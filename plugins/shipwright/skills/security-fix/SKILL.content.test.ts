@@ -127,11 +127,15 @@ describe("SKILL.md — three routes plus the credential exception (PCR-3.3)", ()
       "access-control-sweep-missing",
       "access-control-custom-rule",
     ]) {
-      const row = content.split("\n").find((l) => l.startsWith(`| \`${rule}\``));
+      const row = content
+        .split("\n")
+        .find((l) => l.startsWith(`| \`${rule}\``));
       expect(row).toBeDefined();
       expect(row).toContain("| true | per-finding | review or plan | false |");
     }
-    expect(content).toContain("`access-control-undeclared-route`,\n  `access-control-sweep-missing`");
+    expect(content).toContain(
+      "`access-control-undeclared-route`,\n  `access-control-sweep-missing`",
+    );
   });
 
   it("routes unconfirmable pre-filing findings to review, not auto", () => {
@@ -264,7 +268,9 @@ describe("SKILL.md — embedded rule classification table", () => {
   }
 
   it("routes posture-cve-scan-missing auto, PR-worthy, pointing at the workflow template", () => {
-    const row = content.split("\n").find((l) => l.startsWith("| `posture-cve-scan-missing`"));
+    const row = content
+      .split("\n")
+      .find((l) => l.startsWith("| `posture-cve-scan-missing`"));
     expect(row).toBeDefined();
     expect(row).toContain("| true | never | auto | false |");
     expect(row).toContain(".github/workflows/dependency-scan.yml");
@@ -272,12 +278,23 @@ describe("SKILL.md — embedded rule classification table", () => {
   });
 
   it("queues the add-CI-scan task: Step 3 queues PR-worthy rows and the referenced template exists", () => {
-    expect(content).toContain("Filter to rules with `PR-worthy: true` in the Step 2 table.");
-    expect(existsSync(join(import.meta.dir, "../../references/dependency-scan-workflow-template.md"))).toBe(true);
+    expect(content).toContain(
+      "Filter to rules with `PR-worthy: true` in the Step 2 table.",
+    );
+    expect(
+      existsSync(
+        join(
+          import.meta.dir,
+          "../../references/dependency-scan-workflow-template.md",
+        ),
+      ),
+    ).toBe(true);
   });
 
   it("leaves posture-cve-scan-stale unfiled", () => {
-    const row = content.split("\n").find((l) => l.startsWith("| `posture-cve-scan-stale`"));
+    const row = content
+      .split("\n")
+      .find((l) => l.startsWith("| `posture-cve-scan-stale`"));
     expect(row).toContain("| false | n/a | none | false |");
   });
 
@@ -415,6 +432,51 @@ describe("SKILL.md — SECURITY.md template sections", () => {
   it("template includes both sections and the public-repo warning", () => {
     expect(content).toContain("## Security model");
     expect(content).toContain("## Not vulnerabilities");
-    expect(content).toContain("never write internal hostnames or credential locations");
+    expect(content).toContain(
+      "never write internal hostnames or credential locations",
+    );
+  });
+});
+
+describe("SKILL.md — contract-driven rules are routed and scanned", () => {
+  const scan = readFileSync(
+    join(import.meta.dir, "..", "security-scan", "SKILL.md"),
+    "utf8",
+  );
+  const ids = [
+    "posture-security-contract-missing",
+    "posture-security-contract-incomplete",
+    "posture-sast-scan-missing",
+    "posture-sast-scan-stale",
+    "sast-finding",
+    "access-control-undeclared-route",
+    "access-control-sweep-missing",
+  ];
+  for (const id of ids) {
+    it(`${id} is in the security-fix routing table and the security-scan rule list`, () => {
+      expect(content).toMatch(new RegExp(`^\\| \`${id}\` \\|`, "m"));
+      expect(scan).toContain(id);
+    });
+  }
+
+  it("never routes a model-judged contract rule auto", () => {
+    for (const id of ids.filter((i) => i !== "sast-finding")) {
+      const row = content
+        .split("\n")
+        .find((l) => l.startsWith(`| \`${id}\` |`));
+      expect(row).toBeDefined();
+      expect(row).not.toMatch(/\| auto \|/);
+    }
+  });
+
+  it("queued contract-driven tasks carry class, evidence and options with a recommendation", () => {
+    expect(content).toContain("catalog\n**class** id");
+    expect(content).toContain("**evidence**");
+    expect(content).toContain("**fix option**");
+    expect(content).toContain("**Recommended**");
+  });
+
+  it("re-checks contract findings against contract suppressions", () => {
+    expect(content).toContain('{rule: "contract", class, path}');
   });
 });

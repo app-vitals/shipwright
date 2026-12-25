@@ -614,6 +614,7 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
    | `grype-cve` | `grype` | `cve`, `package` |
    | `image-cve` | `grype` | `cve`, `package` |
    | `posture-*` | `posture` | `path` |
+   | `access-control-*`, `sast-finding` | `contract` | `class` (catalog class id), `path` |
 
    `osv-cve` entries (Step 3.7) use the `osv` rule and `cve` + `package`
    keys, so one `osv` suppression covers every lockfile entry for that CVE and package.

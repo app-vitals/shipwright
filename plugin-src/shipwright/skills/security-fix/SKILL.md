@@ -71,6 +71,11 @@ exception.
 | `access-control-undeclared-route` | true | per-finding | review or plan | false | Contract-driven access-control review (catalog class `access-control-gap`): a route neither covered by the declared auth model nor listed in `auth.public_routes`. Model-judged, so never `auto`. Fix options come from the catalog: `add-missing-check` (review), `declare-public` with a reason in the contract (review — intent must be confirmed), or `central-middleware` (plan, when the fix spans many routes). |
 | `access-control-sweep-missing` | true | per-finding | review or plan | false | A route module not covered by any of the contract's `auth.sweep_tests`. Fix by adding the module to the sweep test (review), or by adopting a sweep test where none exists (plan). |
 | `access-control-custom-rule` | true | per-finding | review or plan | false | A violation of a contract `customRulePrompts` rule, found by free-text review. Always `review` (state the rule in `blockedReason`); `plan` only when the fix crosses boundaries. |
+| `posture-security-contract-missing` | true | never | review | false | No `.shipwright/security.yml`. Drafting a contract needs a human to confirm the auth model, so never `auto`. Fix: add a contract per `references/security-contract-schema.md` (relative to the plugin root). |
+| `posture-security-contract-incomplete` | true | never | review | false | A valid contract lacks a section a check depends on (for example `auth.public_routes`), which limits the access-control review. State which section is missing in `blockedReason`. |
+| `posture-sast-scan-missing` | true | never | review | false | CI runs no recognised SAST tool or uploads no named SARIF artifact. Choosing the tool is a judgment call, so never `auto`. |
+| `posture-sast-scan-stale` | false | n/a | none | false | Not filed — an existing SAST workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
+| `sast-finding` | true | per-finding | auto, review or plan | false | A SAST result mapped to a catalog class (`sast-mapped`, or `sast-unmapped` when no mapping exists). Take the route of the catalog fix option the finding names; `auto` only when that option is marked mechanical in `references/security-class-catalog.yml`, otherwise `review`, or `plan` when the fix spans many files. |
 | `posture-security-md-missing` | true | never | auto | false | Mechanical — add a `SECURITY.md` from a standard template (reporting process + supported versions), or add the missing sections to an existing one. The template must include `## Security model` (trust boundaries, authentication, where secrets live, allowed egress, threat assumptions) and `## Not vulnerabilities` (explicit non-bugs, pointing at `.shipwright/suppressions.yml`). Describe boundaries only: never write internal hostnames or credential locations into `SECURITY.md`, especially in public repos. |
 | `posture-cve-scan-missing` | true | never | auto | false | Mechanical — queue one task per repo to add `.github/workflows/dependency-scan.yml` from `references/dependency-scan-workflow-template.md` (relative to the plugin root); the task's fix guidance points the implementer at that template reference. |
 | `posture-cve-scan-stale` | false | n/a | none | false | Not filed — a stale scan means an existing workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
@@ -95,7 +100,7 @@ duplicate copy of this table elsewhere.
 3. If `--rule` was passed, keep only that rule; if none match print
    "No open findings for rule `{rule_id}`. Nothing to queue." and stop.
 4. Sort critical → high → medium → low.
-5. If nothing survives, print `No PR-worthy findings to queue.` (posture-cve-scan-stale, posture-sbom-missing and
+5. If nothing survives, print `No PR-worthy findings to queue.` (posture-cve-scan-stale, posture-sast-scan-stale, posture-sbom-missing and
    posture-branch-protection-missing are left for manual triage) and stop.
 6. Run each survivor through `references/pre-filing-verification.md` (relative to the plugin
    root) — the store finding is a snapshot that may be stale. Drop findings whose file/line no
@@ -112,11 +117,11 @@ suppression landed can still list them. Before dedup, re-check every surviving
 finding against `.shipwright/suppressions.yml` in the **repo being fixed** (schema:
 `references/suppressions-schema.md`) so a stale finding cannot refile it.
 
-1. **Build candidates** for `osv-cve`, `grype-cve` and `posture-*` findings only, parsing the
+1. **Build candidates** for `osv-cve`, `grype-cve`, `posture-*`, `access-control-*` and `sast-finding` findings only, parsing the
    match key from the finding description (never a line number): `{rule: "osv"|"grype", cve,
    package, aliases}` (description shape `<id> (<alias>, ...) <package>@<version> (fixed in ...)`:
    the first id is `cve`, the parenthesised ids are `aliases`; a description without the
-   parentheses has no `aliases` and matches on its single id) or `{rule: "posture", path}`. Other rules have no suppression schema and pass
+   parentheses has no `aliases` and matches on its single id) `{rule: "posture", path}`, or `{rule: "contract", class, path}` (the class id and file path from the finding's `class` and evidence; never the line). Other rules have no suppression schema and pass
    through unchanged.
 2. **Filter** with the shared script, from the repo being fixed:
    ```bash
@@ -282,6 +287,12 @@ Fix guidance: {rule's fix guidance from the Step 2 table}
 
 Rule: {rule} | Severity: {severity} | Tier: {tier} | Route: {auto|review|plan}
 ```
+
+For contract-driven findings (`access-control-*`, `sast-finding`, `posture-security-contract-*`,
+`posture-sast-scan-missing`), the task description must also carry, per finding: the catalog
+**class** id, the **evidence** (file and route or rule id), and every catalog **fix option** with its
+route and a **Recommended** marker on the one to take. Add a `contract` suppression hint
+(`rule: contract`, `match: {class, path}`) for findings a human may accept as risk.
 
 For review, open with the question; for plan, open with a draft problem statement.
 

@@ -19,7 +19,8 @@ export type SuppressionRule =
   | "grype"
   | "entropy"
   | "posture"
-  | "duplication";
+  | "duplication"
+  | "contract";
 export type SuppressionStatus = "false_positive" | "accepted_risk";
 
 export const DEFAULT_ACCEPTED_RISK_DAYS = 90;
@@ -31,6 +32,7 @@ export const MATCH_KEYS: Record<SuppressionRule, readonly string[]> = {
   entropy: ["file", "symbol"],
   posture: ["path"],
   duplication: ["pattern"],
+  contract: ["class", "path"],
 };
 
 export interface Suppression {
@@ -57,6 +59,8 @@ export interface Finding {
   path?: string;
   /** Short name of an accepted duplication pattern (rule `duplication`). */
   pattern?: string;
+  /** Catalog class id of a contract-driven finding (rule `contract`). */
+  class?: string;
   line?: number;
 }
 
