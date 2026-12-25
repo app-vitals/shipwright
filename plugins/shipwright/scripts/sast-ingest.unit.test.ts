@@ -184,6 +184,8 @@ describe("ingestSarif", () => {
   });
 
   it.each([
+    ["9.0", "critical"],
+    ["8.9", "high"],
     ["7.0", "high"],
     ["6.9", "medium"],
     ["4.0", "medium"],
