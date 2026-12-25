@@ -8,6 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentExtensionContext } from "@app-vitals/agent-runtime/agent-extension";
 import { createCodingExtension } from "./extension.ts";
+import { loopTickOffsetMs } from "./loop-tick-offset.ts";
 
 describe("createCodingExtension periodicPasses", () => {
   test("registers the pr-cron-labels pass with its log prefix", () => {
@@ -78,5 +79,26 @@ describe("createCodingExtension dispatchLoop tick offset", () => {
     });
     await ext.dispatchLoop?.("loop-cron");
     expect(events).toEqual(["tick"]);
+  });
+
+  test("defaults the offset to loopTickOffsetMs(agentId) when none is injected", async () => {
+    const agentCtx = {
+      config: { shipwright: { agentId: "agent-a" } },
+    } as unknown as AgentExtensionContext;
+    const expected = loopTickOffsetMs("agent-a");
+    expect(expected).toBeGreaterThan(0);
+    const events: string[] = [];
+    const ext = createCodingExtension(agentCtx, {
+      createOrchestrator: (async () => async () => {
+        events.push("tick");
+      }) as never,
+      tickOffset: {
+        sleep: async (ms) => {
+          events.push(`sleep:${ms}`);
+        },
+      },
+    });
+    await ext.dispatchLoop?.("loop-cron");
+    expect(events).toEqual([`sleep:${expected}`, "tick"]);
   });
 });
