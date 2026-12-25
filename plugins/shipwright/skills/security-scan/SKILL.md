@@ -97,7 +97,7 @@ Resolve the project's security principles per `references/principles-pattern.md`
 from the repo root (read-only):
 
 ```bash
-bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --name security-principles --legacy-dir ".claude/shipwright" "$PWD"
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --name security-principles --default "${CLAUDE_PLUGIN_ROOT}/references/principles.md" --legacy-dir ".claude/shipwright" "$PWD"
 ```
 
 It prints JSON (`source`, `path`, `notices`, `principles`, `disabled`): `.shipwright/security-principles.yml`

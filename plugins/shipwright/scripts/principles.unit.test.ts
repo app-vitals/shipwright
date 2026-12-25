@@ -218,6 +218,46 @@ describe("loadPrinciples", () => {
     ]);
     expect(s.disabled).toEqual([]);
   });
+  describe("yaml validation errors name the file and field", () => {
+    const cases: [string, string, RegExp][] = [
+      [
+        "duplicate id",
+        "principles:\n  - id: missing_tests\n    severity: low\n  - id: missing_tests\n    severity: medium\n",
+        /principles\.yml: principles\[1\]\.id: duplicate id missing_tests/,
+      ],
+      [
+        "disabled with a sibling field",
+        "principles:\n  - id: missing_tests\n    disabled: noisy\n    severity: low\n",
+        /principles\.yml: principles\[0\]\.severity: not allowed alongside disabled/,
+      ],
+      [
+        "blank disabled reason",
+        'principles:\n  - id: missing_tests\n    disabled: ""\n',
+        /principles\.yml: principles\[0\]\.disabled: must be a non-empty reason/,
+      ],
+      [
+        "bad hitl",
+        "principles:\n  - id: missing_tests\n    hitl: sometimes\n",
+        /principles\.yml: principles\[0\]\.hitl: must be one of always, never, per-finding/,
+      ],
+      [
+        "bad domain",
+        "principles:\n  - id: missing_tests\n    domain: vibes\n",
+        /principles\.yml: principles\[0\]\.domain: must be one of architecture/,
+      ],
+      [
+        "non-boolean pr_worthy",
+        'principles:\n  - id: missing_tests\n    pr_worthy: "yes"\n',
+        /principles\.yml: principles\[0\]\.pr_worthy: must be a boolean/,
+      ],
+    ];
+    for (const [name, yml, re] of cases) {
+      test(name, () => {
+        const root = repo({ ".shipwright/principles.yml": yml });
+        expect(() => loadPrinciples(root, { defaultPath: def() })).toThrow(re);
+      });
+    }
+  });
   test("malformed yaml is reported with the file", () => {
     const root = repo({ ".shipwright/principles.yml": "principles: [" });
     expect(() => loadPrinciples(root, { defaultPath: def() })).toThrow(
@@ -239,6 +279,28 @@ describe("the real plugin default (references/principles.md)", () => {
       expect(["low", "medium", "high"]).toContain(p.severity);
       expect(p.statement).not.toBe("");
     }
+  });
+  test("PR-worthy false and every HITL value parse from the default", () => {
+    const byId = (id: string) => ps.find((p) => p.id === id);
+    expect(byId("commented_out_blocks")).toMatchObject({
+      pr_worthy: false,
+      hitl: "never",
+    });
+    expect(byId("dead_exports")).toMatchObject({
+      pr_worthy: true,
+      hitl: "never",
+    });
+    expect(byId("hardcoded_secrets")).toMatchObject({
+      pr_worthy: true,
+      hitl: "always",
+    });
+    expect(byId("architecture_layering")).toMatchObject({
+      pr_worthy: true,
+      hitl: "per-finding",
+    });
+    // Judgment-only entries carry neither field.
+    expect(byId("error_handling")?.pr_worthy).toBeUndefined();
+    expect(byId("error_handling")?.hitl).toBeUndefined();
   });
   test("a wrapped Detection keeps its continuation lines", () => {
     const d = ps.find((p) => p.id === "dead_exports")?.detection ?? "";
