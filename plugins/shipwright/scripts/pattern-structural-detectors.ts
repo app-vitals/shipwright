@@ -263,7 +263,7 @@ const NOT_FUNCTIONS = new Set([
 ]);
 
 /** Index of the `)` matching the `(` at `open`, or -1. */
-export function matchParen(code: string, open: number): number {
+function matchParen(code: string, open: number): number {
   let depth = 0;
   for (let i = open; i < code.length; i++) {
     const c = code[i];
