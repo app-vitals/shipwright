@@ -104,8 +104,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts prior \
 It prints `{latest, findings, imported}` JSON (read-only). `findings` are the repo's
 `PatrolFinding` rows (all pages already followed): each has `fingerprint`, `status`
 (`tracking` | `ready_to_propose`), `firstSeen`, `lastSeen`, `occurrenceCount`,
-`history`, and a `detail` object holding `description`, `files`, `notes`,
-`consecutive_stable_runs`, `occurrence_count` and `proposed_shape`.
+`history`, and a `detail` object holding `class`, `responsibility`, `canonical_home`,
+`description`, `files`, `notes`, `consecutive_stable_runs`, `occurrence_count` and `proposed_shape`.
 
 **One-time legacy import.** This is the only step that touches the old agent-local
 ledger (`state/consolidation-ledger.json`). When the store has no prior run for this
@@ -260,8 +260,8 @@ rather than a broad directory so unrelated rules stay apart.
 For every fingerprint match found in Step 5:
 
 1. **Always increment `occurrence_count` by 1** (prior effective count from Step 2 plus one; the store's `occurrenceCount` is bumped by the same upsert).** A fingerprint match is by
-   definition a recurrence of the same description + file set, so the raw count
-   always goes up.
+   definition a recurrence of the same responsibility in the same canonical home, so the
+   raw count always goes up.
 2. **Judge shape stability** before touching `consecutive_stable_runs`. Compare this
    run's candidate description/structure notes (from Step 3) against the ledger
    entry's most recently recorded `history` entry:
@@ -275,12 +275,14 @@ For every fingerprint match found in Step 5:
      different scope, or the responsibility has forked into something no longer
      well-described by the stored description) → **reset `consecutive_stable_runs`
      to 0**. Note this only fires on an existing fingerprint match — since the
-     fingerprint (Step 5) is keyed on the description text, a change large enough
-     to alter the *generic* description itself (e.g. "retry with exponential
-     backoff" becoming "retry with a fixed delay and no backoff") would already
-     produce a different fingerprint and register as a new candidate in Step 5,
-     never reaching this branch. What lands here instead is a matched fingerprint
-     (same generic description, same files) whose recorded "why they look like the
+     fingerprint (Step 5) is keyed on the responsibility and its canonical home, a
+     change large enough to alter the responsibility itself (e.g. "retry with
+     exponential backoff" becoming "cache the response") or to move it to a
+     different canonical home would already produce a different fingerprint and
+     register as a new candidate in Step 5, never reaching this branch. A changed
+     description or file list alone does not change the fingerprint. What lands
+     here instead is a matched fingerprint (same responsibility, same canonical
+     home) whose recorded "why they look like the
      same responsibility" reasoning has drifted — e.g. the description still reads
      "retry a flaky network call with backoff" but this run's notes show the
      backoff calculation changed from exponential-with-jitter to a hardcoded fixed
@@ -323,7 +325,7 @@ For every candidate (new or matched) after Step 6's updates, evaluate promotion:
      has now been exceeded). If a suppression matches and its revisit condition has
      **not** been met, the candidate stays suppressed regardless of how high its
      counters are.
-2. If all three hold, set `status: "ready_to_propose"` on the finding.
+2. If both conditions hold, set `status: "ready_to_propose"` on the finding.
 3. Otherwise, the entry's `status` stays `"tracking"` — it is **silently tracked**,
    not listed in the docs file. This is the core "watch, don't act immediately" behavior this
    system exists to implement: a candidate can sit at `occurrence_count: 5` with

@@ -98,17 +98,18 @@ describe("duplication-scan — canonical-home lens and rule-class promotion (PSE
 
   it("states rule 2/1 and utility 3/2 promotion in the skill and the ledger reference", () => {
     const skill = readSkill();
-    expect(skill).toContain("occurrence_count >= 2");
-    expect(skill).toContain("consecutive_stable_runs >= 1");
-    expect(skill).toContain("occurrence_count >= 3");
-    expect(skill).toContain("consecutive_stable_runs >= 2");
+    expect(skill).toMatch(/`rule` class: `occurrence_count >= 2` and\s+`consecutive_stable_runs >= 1`/);
+    expect(skill).toMatch(/`utility` class: `occurrence_count >= 3` and\s+`consecutive_stable_runs >= 2`/);
     const l = ledger();
     expect(l).toMatch(/\| `rule` \|.*\| `>= 2` \| `>= 1` \|/);
     expect(l).toMatch(/\| `utility` \|.*\| `>= 3` \| `>= 2` \|/);
   });
 
   it("keys the fingerprint on responsibility plus canonical home, not the file list", () => {
-    expect(readSkill()).toContain("normalized_responsibility");
+    expect(readSkill()).toContain(
+      'sha256(normalized_responsibility + "|" + normalized_canonical_home)',
+    );
+    expect(readSkill()).not.toMatch(/sha256\([^)]*files/);
     expect(ledger()).toContain("sha256(normalize(responsibility) + \"|\" + normalize(canonical_home))");
     expect(ledger()).toContain("not** part of the key");
   });
