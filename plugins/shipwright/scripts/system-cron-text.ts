@@ -114,7 +114,7 @@ const LEVEL_TEXT: Readonly<
   },
   "security-patrol": {
     2: "Checks that the default branch is protected and requires CI, and that a CODEOWNERS file is present.",
-    3: "Checks that CI scans for secrets and known vulnerabilities, that dependency updates are automated, and that no critical finding is open.",
+    3: "Checks that CI scans for secrets, known vulnerabilities and static-analysis findings, that a security contract is present, that dependency updates are automated, and that no critical finding is open.",
     4: "Checks that no high-severity security finding has stayed open beyond the allowed number of days.",
     5: "Checks that the security-patrol cron is switched on for the repo and keeps running, so security maintains itself.",
   },

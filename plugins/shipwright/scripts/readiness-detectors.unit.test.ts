@@ -276,6 +276,45 @@ describe("individual detectors", () => {
       run("dependency-automation", botOnly),
     ]).toEqual(["fail", "pass"]);
   });
+  test("security-contract-present passes only on a valid .shipwright/security.yml", () => {
+    const f = ".shipwright/security.yml";
+    expect(run("security-contract-present", { [f]: "version: 1\n" })).toBe(
+      "pass",
+    );
+    expect(run("security-contract-present", {})).toBe("fail");
+    expect(run("security-contract-present", { [f]: "notes: x\n" })).toBe(
+      "fail",
+    );
+    expect(run("security-contract-present", { [f]: "version: [" })).toBe(
+      "fail",
+    );
+    expect(
+      run("security-contract-present", { "SECURITY.md": "# policy" }),
+    ).toBe("fail");
+  });
+  test("sast-scan-ci needs a recognised tool and a named SARIF artifact in one workflow", () => {
+    const wf = (body: string) => ({ ".github/workflows/sast.yml": body });
+    const upload =
+      "      - uses: actions/upload-artifact@v4\n        with:\n          name: sast-report\n          path: results.sarif\n";
+    expect(
+      run(
+        "sast-scan-ci",
+        wf(
+          `jobs:\n  a:\n    steps:\n      - run: semgrep --sarif -o results.sarif\n${upload}`,
+        ),
+      ),
+    ).toBe("pass");
+    expect(
+      run(
+        "sast-scan-ci",
+        wf("jobs:\n  a:\n    steps:\n      - run: semgrep ci\n"),
+      ),
+    ).toBe("fail");
+    expect(run("sast-scan-ci", wf(`jobs:\n  a:\n    steps:\n${upload}`))).toBe(
+      "fail",
+    );
+    expect(run("sast-scan-ci", {})).toBe("fail");
+  });
   test("preview-environment needs entry point and a CI job using it", () => {
     const entry = { "docker-compose.yml": "" };
     expect(run("preview-environment", entry)).toBe("fail");
@@ -450,8 +489,8 @@ describe("catalogue linkage", () => {
     const ids = new Set(READINESS_CATALOGUE.map((c) => c.id));
     for (const id of Object.keys(DETECTORS)) expect(ids.has(id)).toBe(true);
   });
-  test("covers the 23 file-answerable checks", () => {
-    expect(Object.keys(DETECTORS)).toHaveLength(24);
+  test("covers every file-answerable check, including the two security checks", () => {
+    expect(Object.keys(DETECTORS)).toHaveLength(26);
   });
 });
 
@@ -750,7 +789,8 @@ const OBSERVABILITY: Record<
     tree: {
       "go.mod":
         "module example.com/x\n\ngo 1.22\n\nrequire github.com/DataDog/datadog-go/v5 v5.5.0\n",
-      "main.go": 'package main\n\nimport "github.com/DataDog/datadog-go/v5/statsd"\n',
+      "main.go":
+        'package main\n\nimport "github.com/DataDog/datadog-go/v5/statsd"\n',
     },
     logging: "fail",
     errors: "fail",

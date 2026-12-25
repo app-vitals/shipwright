@@ -2,7 +2,7 @@
 
 Shipwright scores each repo from Level 1 to Level 5 on how ready it is for agents to deliver changes autonomously. Level 3 is the floor every repo aims for.
 
-The model is open and versioned (catalogue version 2). The source of truth is [`plugins/shipwright/scripts/readiness-catalogue.ts`](../plugins/shipwright/scripts/readiness-catalogue.ts); a content test keeps this page in sync with it.
+The model is open and versioned (catalogue version 3). The source of truth is [`plugins/shipwright/scripts/readiness-catalogue.ts`](../plugins/shipwright/scripts/readiness-catalogue.ts); a content test keeps this page in sync with it.
 
 ## How a level is computed
 
@@ -25,9 +25,11 @@ Level 3 remains the floor every repo aims for. Each cron also has its own level,
 
 ## Checks
 
-Catalogue version 2 lists 42 checks: 5, 9, 12, 8 and 8 at Levels 1 to 5. A check whose detector has not shipped yet returns `n/a` with the reason "detector not yet available", so adding a check never lowers a level.
+Catalogue version 3 lists 44 checks: 5, 9, 14, 8 and 8 at Levels 1 to 5. A check whose detector has not shipped yet returns `n/a` with the reason "detector not yet available", so adding a check never lowers a level.
 
 `dependency-automation` passes only when an update bot is configured (a Dependabot or Renovate config). `cve-scan-ci` passes when a CI workflow runs a recognised dependency vulnerability scanner (for example npm audit, cargo audit, osv-scanner, Snyk or Grype), whether or not the step is allowed to fail and whether or not it is a required status check. Trivy is not recognised, because the security patrol excludes it. A scanner alone no longer satisfies `dependency-automation`.
+
+`security-contract-present` passes when `.shipwright/security.yml` exists and validates, through the same loader the security patrol uses, so it agrees with the patrol rule `posture-security-contract-missing` (an invalid file counts as missing). `sast-scan-ci` passes when a single CI workflow file both runs a recognised SAST tool (CodeQL, Semgrep, gosec, Bandit or Brakeman) and uploads a named SARIF artifact, through the same predicate the security patrol uses, so it agrees with `posture-sast-scan-missing`. A workflow that runs a tool but uploads no named SARIF artifact fails, as does a SARIF upload from a different tool in another file.
 
 The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is enabled and in scope for the repo, its newest run of any outcome (including failed) did not fail, and it has no open finding and no open cron-origin task for the repo older than 30 days. Each failure mode has its own reason: disabled, outside scope, newest run failed, stale finding, stale task.
 
@@ -66,6 +68,8 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 | 3 | `secret-scanning-ci` | Secret scanning in CI | security-patrol |
 | 3 | `dependency-automation` | Dependency update automation configured | security-patrol |
 | 3 | `cve-scan-ci` | CVE scan runs in CI | security-patrol |
+| 3 | `security-contract-present` | A valid .shipwright/security.yml security contract exists | security-patrol |
+| 3 | `sast-scan-ci` | CI runs a recognised SAST tool and uploads a named SARIF artifact | security-patrol |
 | 3 | `no-critical-security-findings` | No open critical security findings | security-patrol |
 | 3 | `preview-environment` | Preview environment: the stack comes up from a PR's own source, locally and in CI, and the smoke/e2e layer runs against it | environments |
 | 3 | `error-tracking-configured` | Error tracking configured | environments |

@@ -13,6 +13,7 @@ import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   READINESS_CATALOGUE,
+  READINESS_CATALOGUE_VERSION,
   READINESS_OWNERS,
 } from "../../plugins/shipwright/scripts/readiness-catalogue.ts";
 import { FixedClock } from "./clock.ts";
@@ -50,7 +51,7 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
         passing: 1,
         failing: 0,
         checks: over.checks ?? [],
-        catalogueVersion: "2",
+        catalogueVersion: String(READINESS_CATALOGUE_VERSION),
         measuredAt: ago(ageMs),
       },
       SYSTEM_PRINCIPAL,

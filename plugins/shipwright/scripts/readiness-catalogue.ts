@@ -1,7 +1,7 @@
 /**
  * plugins/shipwright/scripts/readiness-catalogue.ts
  *
- * The open, versioned agent-readiness model (catalogue version 2, the
+ * The open, versioned agent-readiness model (catalogue version 3, the
  * "ladder"): five levels, pass/fail checks, exactly one owning system cron per
  * check, and a "joins at" level per cron. A cron's cells below its joins-at
  * level read "not yet" and pass automatically. This module is the source of
@@ -15,7 +15,7 @@
  * Pure: no I/O, no clock.
  */
 
-export const READINESS_CATALOGUE_VERSION = 2;
+export const READINESS_CATALOGUE_VERSION = 3;
 
 // ─── Named constants (day counts, budgets, thresholds) ───────────────────────
 
@@ -178,6 +178,18 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
     "security-patrol",
   ),
   check(3, "cve-scan-ci", "CVE scan runs in CI", "security-patrol"),
+  check(
+    3,
+    "security-contract-present",
+    "A valid .shipwright/security.yml security contract exists",
+    "security-patrol",
+  ),
+  check(
+    3,
+    "sast-scan-ci",
+    "CI runs a recognised SAST tool and uploads a named SARIF artifact",
+    "security-patrol",
+  ),
   check(
     3,
     "no-critical-security-findings",

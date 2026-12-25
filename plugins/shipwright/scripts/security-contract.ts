@@ -228,8 +228,19 @@ function readIfExists(path: string): string | null {
  * scan can report the problem and carry on as if there were no contract.
  */
 export function loadSecurityContract(repoDir: string): ContractLoad {
-  const securityProse = readIfExists(join(repoDir, SECURITY_PROSE_PATH));
-  const text = readIfExists(join(repoDir, CONTRACT_PATH));
+  return loadSecurityContractWith((rel) => readIfExists(join(repoDir, rel)));
+}
+
+/**
+ * The loader behind `loadSecurityContract`, over any read-by-relative-path
+ * source (null when absent). Lets a checkout reader, such as the readiness
+ * scorer's, apply the exact same validation as the patrol.
+ */
+export function loadSecurityContractWith(
+  read: (relPath: string) => string | null,
+): ContractLoad {
+  const securityProse = read(SECURITY_PROSE_PATH);
+  const text = read(CONTRACT_PATH);
   if (text === null)
     return {
       status: "none",

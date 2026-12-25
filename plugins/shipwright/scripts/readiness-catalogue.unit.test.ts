@@ -24,16 +24,16 @@ const firstAt = (level: number): ReadinessCheck => {
 };
 
 describe("READINESS_CATALOGUE shape", () => {
-  test("is catalogue version 2", () => {
-    expect(READINESS_CATALOGUE_VERSION).toBe(2);
+  test("is catalogue version 3", () => {
+    expect(READINESS_CATALOGUE_VERSION).toBe(3);
   });
 
-  test("has 42 checks, with per-level counts 5/9/12/8/8", () => {
-    expect(READINESS_CATALOGUE).toHaveLength(42);
+  test("has 44 checks, with per-level counts 5/9/14/8/8", () => {
+    expect(READINESS_CATALOGUE).toHaveLength(44);
     const counts = [1, 2, 3, 4, 5].map(
       (n) => READINESS_CATALOGUE.filter((c) => c.level === n).length,
     );
-    expect(counts).toEqual([5, 9, 12, 8, 8]);
+    expect(counts).toEqual([5, 9, 14, 8, 8]);
   });
 
   test("each cron joins the ladder at its published level", () => {
@@ -98,6 +98,33 @@ describe("READINESS_CATALOGUE shape", () => {
   test("is ordered by level", () => {
     const levels = READINESS_CATALOGUE.map((c) => c.level);
     expect(levels).toEqual([...levels].sort());
+  });
+});
+
+describe("security checks added in catalogue version 3", () => {
+  const NEW = ["security-contract-present", "sast-scan-ci"];
+  const v2Catalogue = READINESS_CATALOGUE.filter((c) => !NEW.includes(c.id));
+
+  test("both are level 3, owned by security-patrol", () => {
+    for (const id of NEW) {
+      const c = READINESS_CATALOGUE.find((x) => x.id === id);
+      expect([c?.level, c?.owner]).toEqual([3, "security-patrol"]);
+    }
+  });
+
+  test("a repo with both artifacts keeps its v2 level; without them it is one level lower", () => {
+    // Levels 1-3 otherwise pass, a level 4 check fails: v2 level is 3.
+    const base = { ...allPass(), [firstAt(4).id]: "fail" as CheckResult };
+    expect(computeLevel(base, v2Catalogue)).toBe(3);
+    expect(computeLevel(base)).toBe(3);
+    for (const id of NEW)
+      expect(computeLevel({ ...base, [id]: "fail" })).toBe(2);
+    expect(
+      computeLevel({
+        ...base,
+        ...Object.fromEntries(NEW.map((i) => [i, "fail"])),
+      }),
+    ).toBe(2);
   });
 });
 
