@@ -37,7 +37,7 @@ describe("single-home", () => {
         [
           'import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl";',
           'export { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl";',
-          'export { DEFAULT_CLAIM_TTL_MS };',
+          "export { DEFAULT_CLAIM_TTL_MS };",
           "// const DEFAULT_CLAIM_TTL_MS = 3;",
           'const s = "const DEFAULT_CLAIM_TTL_MS = 3";',
           "const x = DEFAULT_CLAIM_TTL_MS * 2;",
@@ -74,7 +74,10 @@ describe("single-home", () => {
     };
     const v = detectSingleHome(q, [
       f("src/claim-ttl.ts", "function resolveAccountScope() {}"),
-      f("src/b.ts", "function resolveAccountScope() {}\nresolveAccountScope();"),
+      f(
+        "src/b.ts",
+        "function resolveAccountScope() {}\nresolveAccountScope();",
+      ),
     ]);
     expect(v.map((x) => `${x.file}:${x.line}`)).toEqual(["src/b.ts:1"]);
   });
@@ -98,7 +101,11 @@ describe("single-home", () => {
     ).toThrow("symbol or shape");
     expect(() =>
       detectSingleHome(
-        { ...p, canonical_home: undefined, detector: { type: "single-home", symbol: "X" } },
+        {
+          ...p,
+          canonical_home: undefined,
+          detector: { type: "single-home", symbol: "X" },
+        },
         [],
       ),
     ).toThrow("detector.home");
@@ -116,10 +123,9 @@ describe("required-parameter", () => {
     },
   };
   const scan = (src: string, over: Record<string, unknown> = {}) =>
-    detectRequiredParameter(
-      { ...p, detector: { ...p.detector, ...over } },
-      [f("src/svc.ts", src)],
-    ).map((v) => v.line);
+    detectRequiredParameter({ ...p, detector: { ...p.detector, ...over } }, [
+      f("src/svc.ts", src),
+    ]).map((v) => v.line);
 
   test("flags optional, nullable and defaulted forms", () => {
     const src = [
@@ -215,7 +221,7 @@ describe("required-parameter", () => {
 
   test("a regex with a lone quote does not blank following code", () => {
     const src = [
-      "const re = /[\"]/g;",
+      'const re = /["]/g;',
       "function a(principal?: P) {}", // 2
     ].join("\n");
     expect(scan(src)).toEqual([2]);
@@ -225,16 +231,24 @@ describe("required-parameter", () => {
 
   test("respects pattern paths", () => {
     expect(
-      detectRequiredParameter(p, [f("lib/x.ts", "function a(principal?: P) {}")]),
+      detectRequiredParameter(p, [
+        f("lib/x.ts", "function a(principal?: P) {}"),
+      ]),
     ).toEqual([]);
   });
 
   test("requires function and parameter options", () => {
     expect(() =>
-      detectRequiredParameter({ ...p, detector: { type: "required-parameter", parameter: "x" } }, []),
+      detectRequiredParameter(
+        { ...p, detector: { type: "required-parameter", parameter: "x" } },
+        [],
+      ),
     ).toThrow("detector.function");
     expect(() =>
-      detectRequiredParameter({ ...p, detector: { type: "required-parameter", function: "*" } }, []),
+      detectRequiredParameter(
+        { ...p, detector: { type: "required-parameter", function: "*" } },
+        [],
+      ),
     ).toThrow("detector.parameter");
   });
 });
@@ -245,7 +259,15 @@ describe("runStructuralDetector", () => {
     expect(() => runStructuralDetector(p, [])).toThrow("unknown detector type");
     expect(
       runStructuralDetector(
-        { id: "x", paths: ["**"], detector: { type: "required-parameter", function: "*", parameter: "a" } },
+        {
+          id: "x",
+          paths: ["**"],
+          detector: {
+            type: "required-parameter",
+            function: "*",
+            parameter: "a",
+          },
+        },
         [f("a.ts", "function f(a?: string) {}")],
       ),
     ).toHaveLength(1);

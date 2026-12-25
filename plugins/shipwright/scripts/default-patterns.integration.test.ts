@@ -54,11 +54,12 @@ describe("default patterns on fixtures", () => {
       fixture({
         "src/routes/users.ts":
           'import { prisma } from "../db/client";\nif (user.isAdmin()) {}\n',
-        "src/services/users.ts": "export function listUsers(scope?: Scope) {}\n",
+        "src/services/users.ts":
+          "export function listUsers(scope?: Scope) {}\n",
         "src/tools/search.ts": "return res.items.filter((i) => i.ok);\n",
         "src/clients/github.ts": "export const x = 1;\n",
         "src/handlers/h.ts":
-          'const c = new Octokit({});\nheaders: { Authorization: `Bearer ${t}` }\n',
+          "const c = new Octokit({});\nheaders: { Authorization: `Bearer TOKEN` }\n",
         ".shipwright/notes.md": "# prose\n",
       }),
     );

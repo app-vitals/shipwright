@@ -221,9 +221,9 @@ paths: ["src/**/*.ts"]
     });
     const { code, json } = run(["--repo", repo, "--init-baseline"]);
     expect(json.init).toEqual({ created: ["no-fn"], skipped: ["no-eval"] });
-    expect(JSON.parse(readFileSync(join(repo, BASELINE), "utf8")).entries).toEqual(
-      [],
-    );
+    expect(
+      JSON.parse(readFileSync(join(repo, BASELINE), "utf8")).entries,
+    ).toEqual([]);
     const fn = JSON.parse(
       readFileSync(
         join(repo, ".shipwright/patterns/baselines/no-fn.json"),
