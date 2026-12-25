@@ -55,3 +55,69 @@ describe("duplication-scan — shipwright label on docs PR", () => {
     );
   });
 });
+
+describe("duplication-scan — partitioned survey (PSE-5.1)", () => {
+  it("surveys one least-recently-covered partition per run", () => {
+    const c = readSkill();
+    expect(c).toContain("Pick one partition");
+    expect(c).toContain("partition_coverage");
+    expect(c).toContain("oldest timestamp");
+  });
+  it("records partition coverage metrics and machineState", () => {
+    const c = readSkill();
+    expect(c).toContain("partitions_total");
+    expect(c).toContain("partitions_covered_recent");
+    expect(c).toContain('"machineState": {...}');
+  });
+  it("result-file machineState bullet writes partition and coverage map back", () => {
+    const c = readSkill();
+    const start = c.indexOf("- `machineState`: `{");
+    expect(start).toBeGreaterThan(-1);
+    const end = c.indexOf("\n- `outcome`:", start);
+    expect(end).toBeGreaterThan(start);
+    const bullet = c.slice(start, end);
+    expect(bullet).toContain('"partition": "{name covered this run}"');
+    expect(bullet).toContain('"partition_coverage": { "{partition}": "{ISO time last covered}" }');
+    expect(bullet).toContain("the prior map from Step 3 with this run's partition set to the run's start time");
+    expect(bullet).toContain("A run recorded as `failed` does not update the map");
+  });
+  it("keeps the 150-line docs cap", () => {
+    expect(readSkill()).toContain("capped at 150");
+  });
+});
+
+describe("duplication-scan — canonical-home lens and rule-class promotion (PSE-5.2)", () => {
+  const ledger = () =>
+    readFileSync(join(import.meta.dir, "references", "ledger-schema.md"), "utf8");
+
+  it("adds a canonical-home lens for rule-like responsibilities", () => {
+    const c = readSkill();
+    expect(c).toContain("Canonical-home lens");
+    expect(c).toContain("canonical home");
+    expect(c).toContain("authorization and");
+    expect(c).toContain("client and auth");
+  });
+
+  it("states rule 2/1 and utility 3/2 promotion in the skill and the ledger reference", () => {
+    const skill = readSkill();
+    expect(skill).toMatch(/`rule` class: `occurrence_count >= 2` and\s+`consecutive_stable_runs >= 1`/);
+    expect(skill).toMatch(/`utility` class: `occurrence_count >= 3` and\s+`consecutive_stable_runs >= 2`/);
+    const l = ledger();
+    expect(l).toMatch(/\| `rule` \|.*\| `>= 2` \| `>= 1` \|/);
+    expect(l).toMatch(/\| `utility` \|.*\| `>= 3` \| `>= 2` \|/);
+  });
+
+  it("keys the fingerprint on responsibility plus canonical home, not the file list", () => {
+    expect(readSkill()).toContain(
+      'sha256(normalized_responsibility + "|" + normalized_canonical_home)',
+    );
+    expect(readSkill()).not.toMatch(/sha256\([^)]*files/);
+    expect(ledger()).toContain("sha256(normalize(responsibility) + \"|\" + normalize(canonical_home))");
+    expect(ledger()).toContain("not** part of the key");
+  });
+
+  it("leaves existing findings in place, noted as legacy-keyed", () => {
+    expect(readSkill()).toContain("legacy-keyed");
+    expect(ledger()).toContain("Legacy-keyed findings");
+  });
+});

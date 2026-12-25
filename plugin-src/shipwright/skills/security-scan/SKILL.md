@@ -394,6 +394,18 @@ These are judgment-based Read/Grep passes — no binaries. Keep this tier lightw
 Read for common anti-patterns that Tier 1's tools do not catch, and record each finding in the
 same finding-record shape (Step 6).
 
+**Security contract (run first).** Before any check below, run the contract assessor from the
+repo root (the Step 2 working directory; read-only):
+```bash
+bun "{% plugin_root %}/scripts/security-contract-gaps.ts" "$PWD"
+```
+It prints JSON (`status`, `usingDefaults`, `findings`, `skippedChecks`, `errors`). Keep it for
+Step 5 item 6. When `status` is `valid`, run the checks below with the contract's declarations
+and skip every check named in `skippedChecks`; otherwise run **every** check with best-practice
+defaults from `references/security-class-catalog.yml` (routes require authentication unless
+declared public; cookies carry `Secure`, `HttpOnly` and `SameSite`; secret handling is not
+lenient on decrypt failure). Never abort on contract content.
+
 1. **authn/authz (authorization) anti-patterns.** Look for sensitive routes/handlers missing
    an authorization check, role/permission checks that are commented out or trivially bypassed,
    and weak/timing-unsafe comparison of secrets or tokens (e.g. `==` / `===` on a secret
@@ -414,7 +426,10 @@ Record each Tier 2 finding with `rule` values like `authz-missing-check`,
 Presence/configuration checks, each recorded as a finding when **absent/misconfigured**:
 
 1. **`SECURITY.md` present.** Check for `SECURITY.md` at the repo root (or `.github/SECURITY.md`).
-   If absent, record a finding (`rule: posture-security-md-missing`).
+   If absent, record a finding (`rule: posture-security-md-missing`). If present, also verify
+   it contains both a `## Security model` heading and a `## Not vulnerabilities` heading
+   (case-insensitive match); if either is missing, record the same finding
+   (`rule: posture-security-md-missing`) naming the missing section(s) in its detail.
 2. **SBOM present.** Confirm Tier 1's syft step produced `sbom.cyclonedx.json`. If syft was
    skipped (fallback) or produced no SBOM, record a finding (`rule: posture-sbom-missing`),
    noting whether the cause was a syft download failure.
@@ -469,6 +484,18 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      run. Use `gh run list --repo "$REPO" --workflow dependency-scan.yml --limit 5 --json databaseId,createdAt,conclusion,status`.
      Note which applied. If the listing fails or Step 3.7 was skipped as unreadable, record an
      **inconclusive** posture note instead — never a confirmed finding when you couldn't check.
+
+6. **Security contract.** The assessor already ran at the top of Step 4 (read-only; the starter
+   it proposes is text for the finding and is never written to the repo). Use its output here.
+   - **`posture-security-contract-missing`** (low): no `.shipwright/security.yml`, **or** the file
+     is invalid (list the validation `errors` in the description and treat it as no contract).
+     Record **one** finding per repo per run whose detail contains the proposed starter contract
+     (route-source globs found and the apparent auth mechanism per route group).
+   - **`posture-security-contract-incomplete`** (low, routed `review`): a valid contract lacks a
+     key a check needs. Name each missing key and the check it limits (for example
+     `auth.public_routes` limits `authz-missing-check`). Skip only the dependent checks, and list
+     each skipped check in the Step 9 summary.
+   `posture-security-md-missing` (item 1) is unchanged and independent of these rules.
 
 ---
 
@@ -540,7 +567,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   "fingerprint": "security-{rule}-{repo-slug}-{YYYY-Www}",
   "status": "open",
   "detail": {
-    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | ...>",
+    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | ...>",
     "tier": "1 | 2 | 3",
     "severity": "critical | high | medium | low",
     "count": 0,
@@ -628,6 +655,7 @@ SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (supp
 Tools run: {N} / 6 incl. image-scan and dependency-scan artifacts (skipped: {list})
 {If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
 {If expired suppressions: "Expired suppressions: {N}."}
+{If a contract check was skipped: "Contract: {missing | incomplete | invalid}; skipped checks: {list}."}
 {If --dry-run: "Dry run — nothing recorded."}  {Else: "Recorded to the task store."}
 ```
 
