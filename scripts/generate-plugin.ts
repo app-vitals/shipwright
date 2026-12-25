@@ -9,7 +9,8 @@
  *
  * The mappings live in `plugin-src/plugin-gen.json`. Besides the markdown the
  * library renders, `generate` writes each Codex skill's `agents/openai.yaml`
- * (see `codex-metadata.ts`), and `check` compares those files too.
+ * (see `codex-metadata.ts`) and copies non-markdown sources verbatim to both
+ * trees (see `expectedAssets`), and `check` compares those files too.
  */
 
 import {
@@ -85,6 +86,35 @@ function listHandMaintained(): string[] {
   return out;
 }
 
+const SRC_DIR = "plugin-src/shipwright";
+/** Source trees whose non-markdown files are copied verbatim to both targets. */
+const ASSET_TREES = ["references", "skills"];
+
+/**
+ * The plugin generator only renders markdown, so non-markdown sources under
+ * `plugin-src/shipwright/{references,skills}` (e.g. `references/principles.yml`)
+ * are copied verbatim to the claude tree (`plugins/shipwright/<rel>`) and the
+ * codex tree (`plugins/shipwright/codex/<rel>`). Maps output path to content.
+ */
+export function expectedAssets(base: string = root): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (rel: string): void => {
+    const full = join(base, SRC_DIR, rel);
+    if (!existsSync(full)) return;
+    for (const e of readdirSync(full, { withFileTypes: true })) {
+      const child = posix.join(rel, e.name);
+      if (e.isDirectory()) walk(child);
+      else if (!e.name.endsWith(".md")) {
+        const content = readFileSync(join(base, SRC_DIR, child), "utf8");
+        out.set(`${PLUGIN_DIR}/${child}`, content);
+        out.set(`${CODEX_OUT}/${child}`, content);
+      }
+    }
+  };
+  for (const tree of ASSET_TREES) walk(tree);
+  return out;
+}
+
 function generateAll(): void {
   const keep = new Map(
     listHandMaintained().map((p) => [p, readFileSync(join(root, p))]),
@@ -106,7 +136,7 @@ function generateAll(): void {
     }
   }
   const expected = expectedMetadata(root);
-  for (const [path, content] of expected) {
+  for (const [path, content] of [...expected, ...expectedAssets()]) {
     const full = join(root, path);
     if (existsSync(full) && readFileSync(full, "utf8") === content) continue;
     mkdirSync(dirname(full), { recursive: true });
@@ -131,7 +161,7 @@ export function checkAll(): string[] {
     ...(result.forbidden ?? []).map((p) => p.message),
   ];
   const expected = expectedMetadata(root);
-  for (const [path, content] of expected) {
+  for (const [path, content] of [...expected, ...expectedAssets()]) {
     const full = join(root, path);
     if (!existsSync(full)) {
       messages.push(`${path} is missing. Run \`${GENERATE_COMMAND}\`.`);

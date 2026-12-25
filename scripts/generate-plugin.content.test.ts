@@ -5,7 +5,11 @@ import {
   DEFAULT_MANIFEST_PATH,
   parseManifest,
 } from "@app-vitals/agent-lib/plugin-gen";
-import { checkAll, isHandMaintained } from "./generate-plugin.ts";
+import {
+  checkAll,
+  expectedAssets,
+  isHandMaintained,
+} from "./generate-plugin.ts";
 
 const root = join(import.meta.dir, "..");
 const manifest = parseManifest(
@@ -63,6 +67,21 @@ describe("plugin-src manifest", () => {
 
   test("generated output is current with no orphan markdown", () => {
     expect(checkAll()).toEqual([]);
+  });
+
+  test("non-markdown sources are copied verbatim to the claude and codex trees", () => {
+    const assets = expectedAssets();
+    const src = readFileSync(
+      join(root, "plugin-src/shipwright/references/principles.yml"),
+      "utf8",
+    );
+    for (const path of [
+      "plugins/shipwright/references/principles.yml",
+      "plugins/shipwright/codex/references/principles.yml",
+    ]) {
+      expect(assets.get(path)).toBe(src);
+      expect(readFileSync(join(root, path), "utf8")).toBe(src);
+    }
   });
 });
 
@@ -141,10 +160,7 @@ describe("codex renderings name real Codex paths and behavior", () => {
 
   test("claude renderings keep their pre-port wording", () => {
     const cases: Array<[string, string]> = [
-      [
-        "skills/leak-scan/SKILL.md",
-        '--cron "$CRON_ID" ${DRY_RUN:+--dry-run}',
-      ],
+      ["skills/leak-scan/SKILL.md", '--cron "$CRON_ID" ${DRY_RUN:+--dry-run}'],
       [
         "agents/learning-dreamer.md",
         "~/.claude/projects/<sanitized-path>/*.jsonl",
