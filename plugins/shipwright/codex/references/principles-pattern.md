@@ -119,13 +119,15 @@ that name the file and field.
 Consumers run the loader rather than re-implementing the merge:
 
 ```bash
-bun "../../scripts/principles.ts" [--name <name>] [--default <path>] <repo-root>
+bun "../../scripts/principles.ts" [--name <name>] [--default <path>] [--legacy-dir <dir>] <repo-root>
 ```
 
 It prints JSON `{ source, path, notices, principles, disabled }` (`source` is `shipwright`, `legacy`,
 `default` or `none`; `notices` holds the `Deprecated:` lines to print). `--name` defaults to
-`principles`; `--default` to the plugin's `references/principles.md`. Invalid config exits 1 with
-the errors (each naming the file and field) on stderr.
+`principles`; `--default` to the plugin's `references/principles.md`. `--legacy-dir` names the
+legacy directory (repo-relative); consumers always pass `--legacy-dir ".codex/shipwright"`.
+A bare `principles:` with only comments (the `--init` seed) is an empty override list. Invalid config
+exits 1 with the errors (each naming the file and field) on stderr.
 
 #### Decisions YAML shape
 
@@ -141,7 +143,7 @@ decisions:
     revisit: A 4th call site is added            # optional
 ```
 
-Load it with `bun "../../scripts/principles.ts" --decisions <repo-root>`, which prints
+Load it with `bun "../../scripts/principles.ts" --decisions --legacy-dir ".codex/shipwright" <repo-root>`, which prints
 `{ source, path, notices, decisions, skipped }` for the new file or the legacy markdown alike. An
 entry missing `name`, `item` or `decision` is skipped and named in `skipped` rather than failing the
 load; a file that is not YAML or has no `decisions:` list exits 1.

@@ -141,6 +141,16 @@ describe("resolveConfig precedence", () => {
     const none = resolveConfig(repo({}), "test-readiness-decisions");
     expect(none).toEqual({ source: "none", path: null, notices: [] });
   });
+  test("--legacy-dir reads the Codex legacy dir with a deprecation notice", () => {
+    const root = repo({ ".codex/shipwright/principles.md": DEFAULT_MD });
+    expect(resolveConfig(root, "principles", def()).source).toBe("default");
+    const r = resolveConfig(root, "principles", def(), ".codex/shipwright");
+    expect(r.source).toBe("legacy");
+    expect(r.path).toBe(".codex/shipwright/principles.md");
+    expect(r.notices[0]).toMatch(
+      /^Deprecated: \.codex\/shipwright\/principles\.md is read as a fallback/,
+    );
+  });
   test("resolves the security and decisions names the same way", () => {
     const root = repo({
       ".shipwright/security-principles.yml": "principles: []",
@@ -192,6 +202,21 @@ describe("loadPrinciples", () => {
     expect(() => loadPrinciples(root, { defaultPath: def() })).toThrow(
       /principles\.yml: principles\[0\]\.severity/,
     );
+  });
+  test("the --init seed (bare principles: plus comments) loads as no overrides", () => {
+    const seed =
+      "# Override a principle by id, disable one with a reason, or add one:\n" +
+      "# principles:\n#   - id: missing_tests\n#     severity: medium\n" +
+      "principles:\n#  - id: judgment_only\n#    disabled: not for us\n";
+    const s = loadPrinciples(repo({ ".shipwright/principles.yml": seed }), {
+      defaultPath: def(),
+    });
+    expect(s.source).toBe("shipwright");
+    expect(s.principles.map((p) => p.id)).toEqual([
+      "missing_tests",
+      "judgment_only",
+    ]);
+    expect(s.disabled).toEqual([]);
   });
   test("malformed yaml is reported with the file", () => {
     const root = repo({ ".shipwright/principles.yml": "principles: [" });
@@ -250,6 +275,12 @@ describe("decisions", () => {
       "d.yml: decisions[1].item: required",
       "d.yml: decisions[2]: must be a mapping",
     ]);
+  });
+  test("yaml with a bare decisions: key is an empty registry", () => {
+    expect(parseYamlDecisions("decisions:\n# none yet\n", "d.yml")).toEqual({
+      decisions: [],
+      skipped: [],
+    });
   });
   test("yaml without a decisions list, or malformed, is an error", () => {
     expect(() => parseYamlDecisions("principles: []", "d.yml")).toThrow(
@@ -366,6 +397,33 @@ describe("CLI main", () => {
     expect(JSON.parse(r.out).decisions).toEqual([
       { name: "n", item: "i", decision: "d" },
     ]);
+  });
+  test("--legacy-dir resolves the Codex legacy file for principles and decisions", () => {
+    const root = repo({
+      ".codex/shipwright/principles.md": DEFAULT_MD,
+      ".codex/shipwright/test-readiness-decisions.md":
+        "### m\n**Item:** i\n**Decision:** d\n",
+    });
+    const r = run(["--legacy-dir", ".codex/shipwright", root]);
+    expect(r.code).toBe(0);
+    const j = JSON.parse(r.out);
+    expect(j.source).toBe("legacy");
+    expect(j.path).toBe(".codex/shipwright/principles.md");
+    expect(j.notices[0]).toMatch(/^Deprecated: \.codex\/shipwright/);
+    const d = run(["--decisions", "--legacy-dir", ".codex/shipwright", root]);
+    expect(d.code).toBe(0);
+    expect(JSON.parse(d.out)).toMatchObject({
+      source: "legacy",
+      path: ".codex/shipwright/test-readiness-decisions.md",
+    });
+  });
+  test("a bare principles: seed exits 0", () => {
+    const root = repo({
+      ".shipwright/principles.yml": "principles:\n# add overrides here\n",
+    });
+    const r = run(["--default", def(), root]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).principles).toHaveLength(2);
   });
   test("runs as a script", () => {
     const p = Bun.spawnSync([

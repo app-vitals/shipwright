@@ -29,7 +29,7 @@ mirrors — the generic entry schema, ownership, and consumption contract that
    no decisions configured." and continue to Step 1 with an empty decisions list. This is
    expected on a repo that hasn't recorded any resolved ambiguous items yet — it is not an
    error.
-3. **If it exists**, load it with `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --decisions <repo-root>`.
+3. **If it exists**, load it with `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --decisions --legacy-dir ".claude/shipwright" <repo-root>`.
    It prints `{ source, path, notices, decisions, skipped }`; print each `notices` entry and each
    `skipped` entry. For `.shipwright/test-readiness-decisions.yml` the entries are the
    `decisions:` list (`name`, `item`, `decision`, `rationale`, `revisit`; shape:

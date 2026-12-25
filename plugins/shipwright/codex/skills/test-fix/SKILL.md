@@ -266,7 +266,7 @@ ambiguous one; the check is unconditional, upstream of the routing in Step 5.2.
    `duplication-fix`'s Step 3 uses for a missing `.shipwright/suppressions.yml`. Print: "No
    test-readiness-decisions.md found — no decisions configured." and continue to Step 5 with
    every surviving row unaffected. This is expected and not an error.
-3. **If it exists**, load it with `bun "../../../scripts/principles.ts" --decisions <repo-root>`
+3. **If it exists**, load it with `bun "../../../scripts/principles.ts" --decisions --legacy-dir ".codex/shipwright" <repo-root>`
    exactly as `test-inventory/SKILL.md`'s Step 0 does: for `.shipwright/test-readiness-decisions.yml`
    the entries are the `decisions:` list (`name`, `item`, `decision`, `rationale`, `revisit`), and an
    entry it cannot interpret is listed in `skipped`, never fatal. For the legacy markdown, fall back

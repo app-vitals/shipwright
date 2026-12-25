@@ -40,8 +40,15 @@ describe("principles consumers read .shipwright/principles.yml first", () => {
   ]) {
     it(`${rel} runs the loader CLI and prints its Deprecated: notice`, () => {
       const c = read(rel);
-      expect(c).toContain('scripts/principles.ts" "$PWD"');
+      expect(c).toContain(
+        'scripts/principles.ts" --legacy-dir ".claude/shipwright" "$PWD"',
+      );
       expect(c).toContain("Deprecated:");
+    });
+    it(`codex ${rel} passes the Codex legacy dir to the loader`, () => {
+      expect(read(`codex/${rel}`)).toContain(
+        'scripts/principles.ts" --legacy-dir ".codex/shipwright" "$PWD"',
+      );
     });
   }
 });
@@ -51,7 +58,10 @@ describe("security-scan loads .shipwright/security-principles.yml", () => {
   it("runs the loader with the security name and prints notices", () => {
     expect(c).toContain("## Step 2.5: Load Security Principles");
     expect(c).toContain(
-      'scripts/principles.ts" --name security-principles "$PWD"',
+      'scripts/principles.ts" --name security-principles --legacy-dir ".claude/shipwright" "$PWD"',
+    );
+    expect(read("codex/skills/security-scan/SKILL.md")).toContain(
+      '--name security-principles --legacy-dir ".codex/shipwright" "$PWD"',
     );
     expect(c).toContain(".claude/shipwright/security-principles.md");
     expect(c).toContain("`Deprecated:` line");
@@ -84,8 +94,13 @@ describe("decisions consumers", () => {
       const c = read(rel);
       expect(c).toContain(".shipwright/test-readiness-decisions.yml");
       expect(c).toContain(".claude/shipwright/test-readiness-decisions.md");
-      expect(c).toContain('scripts/principles.ts" --decisions');
+      expect(c).toContain(
+        'scripts/principles.ts" --decisions --legacy-dir ".claude/shipwright"',
+      );
       expect(c).toContain("`decisions:` list");
+      expect(read(`codex/${rel}`)).toContain(
+        '--decisions --legacy-dir ".codex/shipwright"',
+      );
     });
   }
 });

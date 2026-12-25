@@ -3,7 +3,8 @@
  *
  * Resolve and merge principles config. Precedence, highest first:
  *   1. `.shipwright/<name>.yml`           (merged by id over the base below)
- *   2. `.claude/shipwright/<name>.md`     (deprecated; used in its entirety)
+ *   2. `<legacy-dir>/<name>.md`           (deprecated; used in its entirety;
+ *      `.claude/shipwright` by default, `.codex/shipwright` for Codex)
  *   3. plugin default `references/principles.md`
  *
  * YAML shape: `principles:` list. An entry with only `id` + `disabled: <reason>`
@@ -12,11 +13,12 @@
  * Self-contained (js-yaml + node:fs/path only).
  *
  * CLI (prints JSON; exit 1 with the errors on invalid config):
- *   bun principles.ts [--name <name>] [--default <path>] [root]
+ *   bun principles.ts [--name <name>] [--default <path>] [--legacy-dir <dir>] [root]
  *     -> { source, path, notices, principles, disabled }
  *     `--name` defaults to `principles`; `--default` to the plugin's
- *     `references/principles.md`.
- *   bun principles.ts --decisions [root]
+ *     `references/principles.md`; `--legacy-dir` (repo-relative) to
+ *     `.claude/shipwright`.
+ *   bun principles.ts --decisions [--legacy-dir <dir>] [root]
  *     -> { source, path, notices, decisions, skipped }
  */
 
@@ -130,6 +132,9 @@ function validateYaml(
 ): { entries: Record<string, unknown>[]; errors: string[] } {
   const errors: string[] = [];
   const err = (f: string, msg: string) => errors.push(`${file}: ${f}: ${msg}`);
+  // A bare `principles:` followed only by comments (the `--init` seed shape)
+  // parses to null and means no overrides.
+  if (isMapping(raw) && raw.principles == null) raw.principles = [];
   if (!isMapping(raw) || !Array.isArray(raw.principles)) {
     err("principles", "required list");
     return { entries: [], errors };
@@ -227,15 +232,17 @@ export interface Resolved {
 /**
  * Pick which file wins for `<name>` (e.g. `principles`, `security-principles`,
  * `test-readiness-decisions`): new `.shipwright/<name>.yml`, then legacy
- * `.claude/shipwright/<name>.md`, then `defaultPath` if given.
+ * `<legacyDir>/<name>.md`, then `defaultPath` if given. `legacyDir` is the
+ * target's config dir (`.claude/shipwright` default, `.codex/shipwright`).
  */
 export function resolveConfig(
   root: string,
   name: string,
   defaultPath?: string,
+  legacyDir: string = LEGACY_DIR,
 ): Resolved {
   const next = join(CONFIG_DIR, `${name}.yml`);
-  const legacy = join(LEGACY_DIR, `${name}.md`);
+  const legacy = join(legacyDir, `${name}.md`);
   const notices: string[] = [];
   const hasLegacy = existsSync(join(root, legacy));
   if (existsSync(join(root, next))) {
@@ -259,10 +266,10 @@ export function resolveConfig(
 /** Load the effective principles for a repo, applying precedence and merge by id. */
 export function loadPrinciples(
   root: string,
-  opts: { name?: string; defaultPath: string },
+  opts: { name?: string; defaultPath: string; legacyDir?: string },
 ): PrincipleSet & Resolved {
   const name = opts.name ?? "principles";
-  const r = resolveConfig(root, name, opts.defaultPath);
+  const r = resolveConfig(root, name, opts.defaultPath, opts.legacyDir);
   const readDefault = () =>
     existsSync(opts.defaultPath)
       ? parseMarkdownPrinciples(readFileSync(opts.defaultPath, "utf8"))
@@ -321,6 +328,8 @@ export function parseYamlDecisions(
       `${file}: (root): malformed YAML: ${(e as Error).message}`,
     ]);
   }
+  // A bare `decisions:` (no entries yet) is an empty registry.
+  if (isMapping(raw) && raw.decisions === null) raw.decisions = [];
   if (!isMapping(raw) || !Array.isArray(raw.decisions))
     throw new PrinciplesError([`${file}: decisions: required list`]);
   const decisions: Decision[] = [];
@@ -392,8 +401,14 @@ export function parseMarkdownDecisions(text: string): Decision[] {
 /** Load the test-readiness decisions registry (new yml, else legacy md, else none). */
 export function loadDecisions(
   root: string,
+  legacyDir: string = LEGACY_DIR,
 ): Resolved & { decisions: Decision[]; skipped: string[] } {
-  const r = resolveConfig(root, "test-readiness-decisions");
+  const r = resolveConfig(
+    root,
+    "test-readiness-decisions",
+    undefined,
+    legacyDir,
+  );
   if (r.source === "none") return { ...r, decisions: [], skipped: [] };
   const text = readFileSync(join(root, r.path as string), "utf8");
   if (r.source === "legacy")
@@ -426,11 +441,12 @@ export function main(
   if (decisions) args.splice(args.indexOf("--decisions"), 1);
   const name = take("--name") ?? "principles";
   const defaultPath = take("--default") ?? PLUGIN_DEFAULT;
+  const legacyDir = take("--legacy-dir") ?? LEGACY_DIR;
   const root = args[0] ?? ".";
   try {
     const result = decisions
-      ? loadDecisions(root)
-      : loadPrinciples(root, { name, defaultPath });
+      ? loadDecisions(root, legacyDir)
+      : loadPrinciples(root, { name, defaultPath, legacyDir });
     out(JSON.stringify(result));
     return 0;
   } catch (e) {
