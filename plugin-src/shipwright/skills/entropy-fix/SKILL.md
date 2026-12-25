@@ -325,10 +325,12 @@ deletion rules are not cross-checked — they pass through unchanged.
 ### 6.4 Build Task JSON
 
 **Pattern groups:** write the findings of the `pattern:*` groups still queued (after the Step 5
-cap and 6.2) to a temp JSON array, unchanged, plus the active task ids from 6.2, then run:
+cap and 6.2) to a temp JSON array, unchanged, plus the active task ids from 6.2, then run (and
+delete both temp files afterwards):
 
 ```bash
-bun "{% plugin_root %}/scripts/pattern-tasks.ts" pattern-findings.json --repo {org/repo} --active active-ids.json
+bun "{% plugin_root %}/scripts/pattern-tasks.ts" /tmp/entropy-pattern-findings-{unix-timestamp}.json \
+  --repo {org/repo} --active /tmp/entropy-active-ids-{unix-timestamp}.json
 ```
 
 Add the printed tasks to the 6.5 array as they are. Build every other group by hand.
