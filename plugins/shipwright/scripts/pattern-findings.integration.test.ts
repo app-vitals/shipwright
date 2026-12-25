@@ -106,4 +106,15 @@ describe("pattern-findings mapping", () => {
       expect(Number.isFinite(v)).toBe(true);
     }
   });
+
+  it("records no baseline total when pattern-check could not load the patterns", () => {
+    // Exit 2 prints {error, errors}. A 0 here would make the next good run
+    // read as baseline growth in the readiness trend.
+    const out = mapPatternFindings({
+      error: "invalid patterns",
+      errors: ["bad.yml: id: required"],
+    } as Parameters<typeof mapPatternFindings>[0]);
+    expect(out.metrics).toEqual({});
+    expect(out.findings).toEqual([]);
+  });
 });

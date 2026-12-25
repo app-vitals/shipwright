@@ -69,7 +69,11 @@ export function patternMetrics(out: CheckOutput): Record<string, number> {
   for (const m of out.metrics?.patterns ?? []) {
     metrics[`patternBaseline.${m.id}`] = m.baselineSize;
   }
-  metrics.patternBaselineTotal = out.metrics?.totals.baselineSize ?? 0;
+  // No metrics means pattern-check never ran the patterns: record no total,
+  // since a 0 would read as baseline growth on the next good run.
+  if (out.metrics) {
+    metrics.patternBaselineTotal = out.metrics.totals.baselineSize;
+  }
   return metrics;
 }
 
