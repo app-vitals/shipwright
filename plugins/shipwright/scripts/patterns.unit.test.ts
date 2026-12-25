@@ -190,6 +190,13 @@ describe("loadPatterns", () => {
     );
   });
 
+  test.each(["../escape", "Bad_Id"])("id %s is rejected", (id) => {
+    const repo = `id: ${id}\nkind: enforce\ndescription: d\ndetector: {type: forbidden-pattern}\npaths: ["src/**"]\n`;
+    expect(errorsOf(setup({}, { "m.yml": repo })).join("\n")).toContain(
+      "m.yml: id: required, lowercase letters, digits and dashes",
+    );
+  });
+
   test("malformed YAML is reported with the file", () => {
     expect(errorsOf(setup({}, { "x.yml": "id: [\n" })).join("\n")).toMatch(
       /x\.yml: \(root\): malformed YAML/,
