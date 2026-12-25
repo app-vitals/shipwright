@@ -133,8 +133,46 @@ function locate(original: string, index: number) {
 }
 
 /**
+ * A detector option holding a list of non-blank strings; absent means empty.
+ * An empty list is valid, so a repo override can clear a default's list.
+ */
+export function optionalList(p: DetectorPattern, key: string): string[] {
+  const v = p.detector[key];
+  if (v === undefined) return [];
+  if (
+    !Array.isArray(v) ||
+    v.some((x) => typeof x !== "string" || x.trim() === "")
+  )
+    throw new Error(
+      `${p.id}: detector.${key}: must be a list of non-empty strings`,
+    );
+  return v as string[];
+}
+
+/** Compile a detector option as a regex, naming the pattern and option on error. */
+export function compileRegex(
+  p: DetectorPattern,
+  key: string,
+  source: unknown,
+  flags = "",
+): RegExp {
+  if (typeof source !== "string" || source === "")
+    throw new Error(`${p.id}: detector.${key}: required regex string`);
+  try {
+    return new RegExp(source, flags);
+  } catch (e) {
+    throw new Error(`${p.id}: detector.${key}: ${(e as Error).message}`);
+  }
+}
+
+/** `detector.exclude` globs: files no detector of this pattern reads. */
+export const excludeGlobs = (p: DetectorPattern): string[] =>
+  optionalList(p, "exclude");
+
+/**
  * `forbidden-pattern`: `detector.pattern` (regex source) matched in
- * comment-stripped text for JS/TS files, raw text otherwise.
+ * comment-stripped text for JS/TS files, raw text otherwise. A match on a
+ * line matching any `detector.allow` regex is skipped.
  */
 export function detectForbiddenPattern(
   p: DetectorPattern,
@@ -145,6 +183,9 @@ export function detectForbiddenPattern(
     throw new Error(`${p.id}: detector.pattern: required regex string`);
   const flags = typeof p.detector.flags === "string" ? p.detector.flags : "";
   const re = new RegExp(source, `${flags.replace(/[gy]/g, "")}g`);
+  const allow = optionalList(p, "allow").map((a) =>
+    compileRegex(p, "allow", a),
+  );
   const out: Violation[] = [];
   for (const f of files) {
     if (!matchesAny(p.paths, f.path)) continue;
@@ -152,7 +193,7 @@ export function detectForbiddenPattern(
     const seen = new Set<number>();
     for (const m of code.matchAll(re)) {
       const { line, snippet } = locate(f.content, m.index ?? 0);
-      if (seen.has(line)) continue;
+      if (seen.has(line) || allow.some((a) => a.test(snippet))) continue;
       seen.add(line);
       out.push({ patternId: p.id, file: f.path, line, snippet });
     }
@@ -261,14 +302,18 @@ export function listFiles(root: string, dir = ""): string[] {
   return out.sort();
 }
 
-/** Read the files the pattern applies to (forbidden-path needs no content). */
+/**
+ * Read the files the pattern applies to: `paths` minus `detector.exclude`, for
+ * every detector type (forbidden-path needs no content).
+ */
 export function loadSourceFiles(
   root: string,
   p: DetectorPattern,
 ): SourceFile[] {
   const textual = p.detector.type !== "forbidden-path";
+  const exclude = excludeGlobs(p);
   return listFiles(root)
-    .filter((path) => matchesAny(p.paths, path))
+    .filter((path) => matchesAny(p.paths, path) && !matchesAny(exclude, path))
     .map((path) => ({
       path,
       content: textual ? readFileSync(join(root, path), "utf8") : "",

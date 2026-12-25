@@ -16,7 +16,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DETECTOR_TYPES, runDetector } from "./pattern-detectors.ts";
+import {
+  DETECTOR_TYPES,
+  excludeGlobs,
+  runDetector,
+} from "./pattern-detectors.ts";
+import {
+  runSecurityDetector,
+  SECURITY_DETECTOR_TYPES,
+} from "./pattern-security-detectors.ts";
 import {
   runStructuralDetector,
   STRUCTURAL_DETECTOR_TYPES,
@@ -54,12 +62,15 @@ export function validateProposedPattern(
     for (const p of patterns) {
       try {
         const type = p.detector.type;
+        excludeGlobs(p);
         if ((DETECTOR_TYPES as readonly string[]).includes(type))
           runDetector(p, []);
         else if (
           (STRUCTURAL_DETECTOR_TYPES as readonly string[]).includes(type)
         )
           runStructuralDetector(p, []);
+        else if ((SECURITY_DETECTOR_TYPES as readonly string[]).includes(type))
+          runSecurityDetector(p, []);
         else throw new Error(`unknown detector type ${type}`);
       } catch (e) {
         errors.push(`${p.id}: detector: ${(e as Error).message}`);

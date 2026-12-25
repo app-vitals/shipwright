@@ -1,0 +1,472 @@
+/**
+ * plugins/shipwright/scripts/pattern-security-detectors.unit.test.ts
+ */
+
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { runPattern } from "./pattern-detectors.ts";
+import {
+  detectRouteAuth,
+  detectSecretComparison,
+  detectSecretLogging,
+  runSecurityDetector,
+} from "./pattern-security-detectors.ts";
+
+const pat = (type: string, detector: Record<string, unknown> = {}) =>
+  ({ id: "p", detector: { type, ...detector }, paths: ["**/*.ts"] }) as never;
+
+const file = (content: string, path = "src/routes/a.ts") => [{ path, content }];
+
+describe("route-auth", () => {
+  const run = (
+    content: string,
+    opts: Record<string, unknown> = {},
+    path?: string,
+  ) =>
+    detectRouteAuth(pat("route-auth", opts), file(content, path)).map(
+      (v) => v.snippet,
+    );
+
+  test("flags an unguarded route with file, line, snippet and id", () => {
+    expect(
+      detectRouteAuth(
+        pat("route-auth"),
+        file('const x = 1;\napp.get("/users", (c) => c.json([]));\n'),
+      ),
+    ).toEqual([
+      {
+        patternId: "p",
+        file: "src/routes/a.ts",
+        line: 2,
+        snippet: 'app.get("/users", (c) => c.json([]));',
+      },
+    ]);
+  });
+
+  test("covers every method and receiver shape", () => {
+    const src = [
+      'app.post("/a", h);',
+      'router.put("/b", h);',
+      'server.patch("/c", h);',
+      'metricsApp.delete("/d", h);',
+      'userRouter.all("/e", h);',
+      'apiRoutes.get("/f", h);',
+      'this.app.get("/g", h);',
+      'const api = new Hono();\napi.get("/h", h);',
+    ].join("\n");
+    expect(run(src)).toHaveLength(8);
+  });
+
+  test("ignores HTTP clients, maps, getters and schema openapi calls", () => {
+    const src = [
+      'client.get("/x", { params });',
+      'await apiClient.post("/x", body);',
+      'map.get("/x");',
+      'headers.get("authorization");',
+      'app.get("env");',
+      'z.string().openapi({ example: "/x" });',
+      'request(app).get("/health").expect(200);',
+      'makeClient().get("/x", { headers });',
+    ].join("\n");
+    expect(run(src)).toEqual([]);
+  });
+
+  test("ignores registrations in comments and strings", () => {
+    expect(
+      run('// app.get("/x", h)\nconst s = \'app.get("/y", h)\';\n'),
+    ).toEqual([]);
+  });
+
+  test("a guard argument allows the route", () => {
+    const src = [
+      'app.get("/a", requireAuth, (c) => c.json({}));',
+      'app.get("/b", deps.requireAuth, h);',
+      'app.get("/c", createBearerAuthMiddleware({ tokenService }), h);',
+      'app.get("/d", sessionMiddleware, h);',
+      'app.get("/e", apiKeyGuard, h);',
+      'app.get("/f", authMiddleware, h);',
+      'app.get("/g", dev ? createMiddleware(async (c, next) => next()) : createCombinedAuthMiddleware(k), h);',
+    ].join("\n");
+    expect(run(src)).toEqual([]);
+  });
+
+  test("words like author and explicit no-auth names are not guards", () => {
+    const src = [
+      'app.get("/a", authorMiddleware, h);',
+      'app.get("/b", publicNoAuthMiddleware, h);',
+      'app.get("/c", optionalAuth, h);',
+      'app.get("/d", h.authorize);',
+    ].join("\n");
+    expect(run(src)).toHaveLength(4);
+  });
+
+  test("a guard inside the handler body or in the path does not count", () => {
+    const src = [
+      'app.get("/a", (c) => { requireAuth(c); return c.json({}); });',
+      'app.get("/b", async function (c) { await authMiddleware(c); });',
+      'app.get("/c", wrap(async (c) => requireAuth(c)));',
+      'app.get("/auth/login", h);',
+    ].join("\n");
+    expect(run(src)).toHaveLength(4);
+  });
+
+  test("the guard option replaces the default", () => {
+    const src = 'app.get("/a", gatekeeper, h);\napp.get("/b", requireAuth, h);';
+    expect(run(src, { guard: "\\bgatekeeper\\b" })).toEqual([
+      'app.get("/b", requireAuth, h);',
+    ]);
+  });
+
+  test("an earlier use() with a guard covers what follows, not what precedes", () => {
+    const src = [
+      'app.get("/before", h);',
+      'app.use("*", requireAuth);',
+      'app.get("/after", h);',
+      'other.get("/x", h);',
+    ].join("\n");
+    expect(run(src, {})).toEqual(['app.get("/before", h);']);
+    expect(
+      run(src.replace('other.get("/x", h);', 'router.get("/x", h);')),
+    ).toEqual(['app.get("/before", h);', 'router.get("/x", h);']);
+  });
+
+  test("use() with no path covers everything on the receiver", () => {
+    expect(run('app.use(authMiddleware);\napp.get("/a", h);')).toEqual([]);
+  });
+
+  test("use() path forms: prefix, exact and parameter equivalence", () => {
+    const src = [
+      'app.use("/admin/*", requireAuth);',
+      'app.use("/agents/:id/adherence", auth);',
+      'app.get("/admin", h);',
+      'app.get("/admin/a/b", h);',
+      'app.get("/agents/{id}/adherence", h);',
+      'app.get("/administrator", h);',
+      'app.get("/agents/:id/adherence/more", h);',
+      'app.get("/agents/:id", h);',
+    ].join("\n");
+    expect(run(src)).toEqual([
+      'app.get("/administrator", h);',
+      'app.get("/agents/:id/adherence/more", h);',
+      'app.get("/agents/:id", h);',
+    ]);
+  });
+
+  test("a literal use() segment does not cover a parameter route", () => {
+    expect(
+      run('app.use("/agents/all/x", auth);\napp.get("/agents/:id/x", h);'),
+    ).toHaveLength(1);
+  });
+
+  test("a non-guard use() does not cover", () => {
+    expect(run('app.use("*", logger());\napp.get("/a", h);')).toHaveLength(1);
+  });
+
+  test("use() does not leak to another app with the same name", () => {
+    const src = [
+      "function a() {",
+      "  const app = new Hono();",
+      '  app.use("*", requireAuth);',
+      '  app.get("/a", h);',
+      "}",
+      "function b() {",
+      "  const app = new Hono();",
+      '  app.get("/b", h);',
+      "}",
+    ].join("\n");
+    expect(run(src)).toEqual(['app.get("/b", h);']);
+  });
+
+  test("chained registrations share the chain's use()", () => {
+    const guarded =
+      'export const r = new Hono()\n  .use("*", requireAuth)\n  .get("/a", (c) => c.json({}));\nr.get("/b", h);';
+    expect(run(guarded)).toEqual([]);
+    const open =
+      'export const r = new Hono()\n  .get("/a", (c) => c.json({}))\n  .post("/b", h);';
+    expect(run(open)).toEqual([
+      '.get("/a", (c) => c.json({}))',
+      '.post("/b", h);',
+    ]);
+  });
+
+  test("openapi(): resolves createRoute method, path and middleware", () => {
+    const src = [
+      "const a = createRoute({",
+      '  method: "get",',
+      '  path: "/a/{id}",',
+      "  middleware: [requireAuth] as const,",
+      "  responses: {},",
+      "});",
+      "const b = createRoute({",
+      '  method: "post",',
+      '  path: "/b",',
+      "  security: [{ bearerAuth: [] }],",
+      "  responses: {},",
+      "});",
+      "app.openapi(a, h);",
+      "app.openapi(b, h);",
+    ].join("\n");
+    expect(run(src)).toEqual(["app.openapi(b, h);"]);
+    expect(run(src, { public: ["POST /b"] })).toEqual([]);
+  });
+
+  test("openapi(): unresolved route is named by its identifier", () => {
+    const src = "app.openapi(listRoute, async (c) => c.json([]));";
+    expect(run(src)).toEqual([src]);
+  });
+
+  test("openapi(): covered by a use() matching the resolved path", () => {
+    const src = [
+      'const a = createRoute({ method: "get", path: "/a/{id}" });',
+      'app.use("/a/:id", auth);',
+      "app.openapi(a, h);",
+    ].join("\n");
+    expect(run(src)).toEqual([]);
+  });
+
+  test("a bare first line becomes a 'METHOD /path' snippet", () => {
+    const src = [
+      'const r = createRoute({ method: "get", path: "/r" });',
+      "app.openapi(",
+      "  r,",
+      "  h,",
+      ");",
+      "app.post(",
+      '  "/p",',
+      "  h,",
+      ");",
+    ].join("\n");
+    expect(run(src)).toEqual(["GET /r", "POST /p"]);
+  });
+
+  test("constant and template paths are still routes", () => {
+    const src = [
+      'const P = "/p";',
+      "app.get(P, h);",
+      "app.get(OTHER_PATH, h);",
+      "app.get(`/x/${group}`, h);",
+    ].join("\n");
+    expect(run(src)).toHaveLength(3);
+    expect(run(src, { public: ["GET /p", "/x/:group"] })).toEqual([
+      "app.get(OTHER_PATH, h);",
+    ]);
+  });
+
+  test("an entry for an unreadable path matches that expression only", () => {
+    const src = [
+      "app.get(`${A}${B}`, h);",
+      "app.get(`${ADMIN}`, h);",
+      "app.get(PRM_PATH, h);",
+      "app.get(ADMIN_PATH, h);",
+    ].join("\n");
+    expect(run(src, { public: ["GET ${A}${B}", "GET PRM_PATH"] })).toEqual([
+      "app.get(`${ADMIN}`, h);",
+      "app.get(ADMIN_PATH, h);",
+    ]);
+  });
+
+  test("public entries: method, bare path, wildcard, exactness", () => {
+    const src = [
+      'app.get("/health", h);',
+      'app.get("/health/ready", h);',
+      'app.post("/health", h);',
+      'app.get("/public/a/b", h);',
+    ].join("\n");
+    expect(run(src, { public: ["GET /health", "/public/*"] })).toEqual([
+      'app.get("/health/ready", h);',
+      'app.post("/health", h);',
+    ]);
+    expect(run(src, { public: ["/health", "/health/*", "/public/*"] })).toEqual(
+      [],
+    );
+  });
+
+  test("mounted_behind_auth globs allow a whole file", () => {
+    const src = 'app.get("/a", h);';
+    expect(run(src, { mounted_behind_auth: ["src/routes/*.ts"] })).toEqual([]);
+    expect(run(src, { mounted_behind_auth: ["other/**"] })).toHaveLength(1);
+  });
+
+  test("rejects malformed options", () => {
+    expect(() => detectRouteAuth(pat("route-auth", { public: 3 }), [])).toThrow(
+      "detector.public",
+    );
+    expect(() =>
+      detectRouteAuth(pat("route-auth", { mounted_behind_auth: [""] }), []),
+    ).toThrow("detector.mounted_behind_auth");
+    expect(() =>
+      detectRouteAuth(pat("route-auth", { guard: "(" }), []),
+    ).toThrow("detector.guard");
+  });
+});
+
+describe("secret-comparison", () => {
+  const run = (content: string, opts: Record<string, unknown> = {}) =>
+    detectSecretComparison(
+      pat("secret-comparison", opts),
+      file(content, "src/middleware/a.ts"),
+    ).map((v) => v.snippet);
+
+  test.each([
+    "if (token === expected) {}",
+    "if (expected !== apiKey) {}",
+    "if (req.body.password == stored) {}",
+    "if (a?.clientSecret != b) {}",
+    'if (req.headers["x-api-key"] !== key) {}',
+    'if (c.req.header("x-api-key") !== key) {}',
+    'if (request.headers.get("authorization") !== expected) {}',
+    'if (hmac.update(body).digest("hex") === provided) {}',
+    "if (signature.toString('hex') !== other) {}",
+    "if (auth !== `Bearer ${token}`) {}",
+    'if (header === "Bearer " + token) {}',
+    "if (user.passwordHash === x || sig === expectedSignature) {}",
+    "const ok = provided === (deps.internalToken ?? fallback);",
+    "const ok = SESSION_SECRET === value;",
+    "const ok = privateKey! === value;",
+  ])("flags %s", (src) => {
+    expect(run(src)).toEqual([src]);
+  });
+
+  test.each([
+    'if (token === "") {}',
+    "if (token !== undefined) {}",
+    "if (null === secret) {}",
+    "if (password != null) {}",
+    "if (apiKey === false) {}",
+    "if (signature === `v1`) {}",
+    'if (typeof token === "string") {}',
+    "if (typeof token !== typeof other) {}",
+    "if (token.length !== expected.length) {}",
+    "if (tokenCount === limit) {}",
+    "if (tokenType === kind) {}",
+    "if (timingSafeEqual(Buffer.from(token), Buffer.from(expected))) {}",
+    "// token === expected",
+    'const s = "token === expected";',
+    "const f = (token) => token;",
+    "if (pageToken !== nextPageToken) {}",
+  ])("spares %s", (src) => {
+    expect(run(src, { allow: ["pageToken", "nextPageToken"] })).toEqual([]);
+  });
+
+  test("allow ignores names regardless of separators and case", () => {
+    expect(run("if (a.next_page_token !== b) {}", {})).toHaveLength(1);
+    expect(
+      run("if (a.next_page_token !== b) {}", { allow: ["nextPageToken"] }),
+    ).toEqual([]);
+  });
+
+  test("names option replaces the default name rule", () => {
+    const src = "a(pin === x);\nb(token === y);";
+    expect(run(src, { names: "pin$" })).toEqual(["a(pin === x);"]);
+  });
+
+  test("flags a comparison inside a template interpolation", () => {
+    expect(run("const s = `${token === other}`;")).toHaveLength(1);
+  });
+
+  test("a multi-line comparison reports the operator line once", () => {
+    expect(run("const ok =\n  token ===\n  expected;")).toEqual(["token ==="]);
+  });
+});
+
+describe("secret-logging", () => {
+  const run = (content: string, opts: Record<string, unknown> = {}) =>
+    detectSecretLogging(
+      pat("secret-logging", opts),
+      file(content, "src/services/a.ts"),
+    ).map((v) => v.snippet);
+
+  test.each([
+    "console.log(token);",
+    "console.error('failed', apiKey);",
+    "logger.info({ token });",
+    "log.debug({ auth: config.clientSecret });",
+    "this.auditLogger.warn(`using ${password}`);",
+    "console.log('h', req.headers);",
+    'console.log(req.headers["authorization"]);',
+    'console.log(c.req.header("cookie"));',
+    "console.log(JSON.stringify(headers));",
+    "console.log({ ...headers });",
+    "console.log(token.slice(0, 8));",
+    "console.log(ok ? token : null);",
+    "console.log(token ?? 'none');",
+    "logger.info({\n  user,\n  refreshToken,\n});",
+  ])("flags %s", (src) => {
+    expect(run(src)).toHaveLength(1);
+  });
+
+  test.each([
+    "console.log('token expired');",
+    "console.log(`no password set`);",
+    "console.log({ token: 'redacted' });",
+    "console.log({ password: false, id });",
+    "console.log(token.length);",
+    "console.log(token.id);",
+    "console.log(!token, !!secret);",
+    "console.log(typeof apiKey);",
+    "console.log(Boolean(password));",
+    "console.log(token ? 'set' : 'unset');",
+    "console.log(x.ok && cfg.secret ? 1 : 2);",
+    "console.log(token === undefined);",
+    "console.log(redact(token));",
+    "console.log(maskSecret(apiKey), hashToken(token));",
+    "console.log(createHash('sha256').update(token).digest('hex'));",
+    "console.log(fingerprint(req.headers));",
+    "console.log(tokenCount, inputTokens);",
+    "Math.log(token);",
+    "sendToken(token);",
+    "// console.log(token)",
+  ])("spares %s", (src) => {
+    expect(run(src)).toEqual([]);
+  });
+
+  test("allow, names, loggers and safe are configurable", () => {
+    expect(run("console.log(image.digest);", { allow: ["digest"] })).toEqual(
+      [],
+    );
+    expect(run("console.log(pin);", { names: "pin$" })).toHaveLength(1);
+    expect(run("audit.write(token);")).toEqual([]);
+    expect(run("audit.write(token);", { loggers: "^audit$" })).toHaveLength(1);
+    expect(run("console.log(scrub(token));")).toHaveLength(1);
+    expect(run("console.log(scrub(token));", { safe: "scrub" })).toEqual([]);
+  });
+});
+
+describe("runSecurityDetector and exclude", () => {
+  test("rejects an unknown type", () => {
+    expect(() => runSecurityDetector(pat("nope"), [])).toThrow(
+      "unknown detector type",
+    );
+  });
+
+  test("exclude drops files before any detector runs", () => {
+    const root = mkdtempSync(join(tmpdir(), "exclude-"));
+    for (const rel of ["src/a.ts", "src/a.test.ts", "test/b.ts"]) {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      writeFileSync(join(root, rel), "eval(1);\n");
+    }
+    const exclude = ["**/*.test.ts", "**/test/**"];
+    for (const detector of [
+      { type: "forbidden-pattern", pattern: "eval", exclude },
+      { type: "forbidden-path", exclude },
+    ]) {
+      expect(
+        runPattern(root, {
+          id: "x",
+          detector,
+          paths: ["**/*.ts"],
+        }).map((v) => v.file),
+      ).toEqual(["src/a.ts"]);
+    }
+    expect(() =>
+      runPattern(root, {
+        id: "x",
+        detector: { type: "forbidden-path", exclude: 4 },
+        paths: ["**/*.ts"],
+      }),
+    ).toThrow("detector.exclude");
+    rmSync(root, { recursive: true, force: true });
+  });
+});
