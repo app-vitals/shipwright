@@ -75,7 +75,7 @@ exception.
 | `posture-security-contract-incomplete` | true | never | review | false | A valid contract lacks a section a check depends on (for example `auth.public_routes`), which limits the access-control review. State which section is missing in `blockedReason`. |
 | `posture-sast-scan-missing` | true | never | review | false | CI runs no recognised SAST tool or uploads no named SARIF artifact. Choosing the tool is a judgment call, so never `auto`. |
 | `posture-sast-scan-stale` | false | n/a | none | false | Not filed — an existing SAST workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
-| `sast-finding` | true | per-finding | auto, review or plan | false | A SAST result mapped to a catalog class (`sast-mapped`, or `sast-unmapped` when no mapping exists). Take the route of the catalog fix option the finding names; `auto` only when that option's catalog `route` in `references/security-class-catalog.yml` is `auto`, otherwise `review`, or `plan` when the fix spans many files. |
+| `sast-finding` | true | per-finding | auto, review or plan | false | A SAST result mapped to a catalog class (`sast-mapped`, or `sast-unmapped` when no mapping exists). The finding records only the class (the bracketed `[<class id>]` suffix), not a fix option, so route by the class's options in `references/security-class-catalog.yml`: `auto` only when every fix option of that class has catalog `route: auto`; `review` whenever the class has any non-auto option or no catalog options (`sast-unmapped`); `plan` when the fix spans many files. |
 | `posture-security-md-missing` | true | never | auto | false | Mechanical — add a `SECURITY.md` from a standard template (reporting process + supported versions), or add the missing sections to an existing one. The template must include `## Security model` (trust boundaries, authentication, where secrets live, allowed egress, threat assumptions) and `## Not vulnerabilities` (explicit non-bugs, pointing at `.shipwright/suppressions.yml`). Describe boundaries only: never write internal hostnames or credential locations into `SECURITY.md`, especially in public repos. |
 | `posture-cve-scan-missing` | true | never | auto | false | Mechanical — queue one task per repo to add `.github/workflows/dependency-scan.yml` from `references/dependency-scan-workflow-template.md` (relative to the plugin root); the task's fix guidance points the implementer at that template reference. |
 | `posture-cve-scan-stale` | false | n/a | none | false | Not filed — a stale scan means an existing workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
@@ -146,9 +146,14 @@ Decide the route per group using the Step 2 table:
   `## Human steps` section (6.4). Never auto-remediated: a committed or hardcoded credential is
   compromised the moment it exists, and only rotating or revoking it at its issuing source can
   fix that.
-- **auto** → the rule is `HITL: never`, or an `authz-missing-check` group with a **single,
-  obvious, canonical fix shape** and existing precedent in the same repo.
-- **review** → `authz-missing-check`, `access-control-undeclared-route`,
+- **auto** → the rule's Step 2 **Route** is `auto` (the `HITL: never` rows whose Route is
+  `auto` — never the `HITL: never` rows routed `review`), an `authz-missing-check` group with a
+  **single, obvious, canonical fix shape** and existing precedent in the same repo, or a
+  `sast-finding` whose class has only `auto` fix options in the catalog.
+- **review** → `posture-security-contract-missing`, `posture-security-contract-incomplete` and
+  `posture-sast-scan-missing` always (their Route is `review` even though HITL was `never`); a
+  `sast-finding` whose class has any non-auto fix option or no catalog options; and
+  `authz-missing-check`, `access-control-undeclared-route`,
   `access-control-sweep-missing`, `access-control-custom-rule` (or any group failing pre-filing verification) where
   multiple plausible fixes exist, intent is unclear (public vs authenticated), there is no
   precedent, or you are unsure. State the specific question in `blockedReason`

@@ -489,15 +489,37 @@ describe("SKILL.md — contract-driven rules are routed and scanned", () => {
     );
   });
 
-  it("routes a sast-finding auto only when its catalog option route is auto, otherwise review", () => {
+  it("routes a sast-finding auto only when every catalog option of its class is auto, otherwise review", () => {
     const row = content
       .split("\n")
       .find((l) => l.startsWith("| `sast-finding` |"));
     expect(row).toBeDefined();
     expect(row).toContain(
-      "`auto` only when that option's catalog `route` in `references/security-class-catalog.yml` is `auto`",
+      "`auto` only when every fix option of that class has catalog `route: auto`",
     );
-    expect(row).toContain("otherwise `review`");
+    expect(row).toContain(
+      "`review` whenever the class has any non-auto option or no catalog options",
+    );
+    expect(row).not.toContain("the catalog fix option the finding names");
+  });
+
+  it("Step 4 follows the Route column, not HITL, for review-routed never rows", () => {
+    const step4 = content.slice(
+      content.indexOf("## Step 4: Route Each Group"),
+      content.indexOf("## Step 5:"),
+    );
+    expect(step4).toContain("the rule's Step 2 **Route** is `auto`");
+    expect(step4).not.toContain("the rule is `HITL: never`");
+    const review = step4.slice(step4.indexOf("- **review**"));
+    for (const id of [
+      "posture-security-contract-missing",
+      "posture-security-contract-incomplete",
+      "posture-sast-scan-missing",
+      "sast-finding",
+    ]) {
+      expect(review).toContain(`\`${id}\``);
+    }
+    expect(review).toContain("any non-auto fix option");
   });
 
   it("queued contract-driven tasks carry class, evidence and options with a recommendation", () => {
