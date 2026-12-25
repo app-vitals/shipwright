@@ -79,7 +79,7 @@ Research (secondary sources, not all checked against originals): architectural f
 | 8.1 | refactor: loaders read .shipwright config with merge by id | Shared | 6 | 4 | sonnet | 1.1 |
 | 8.2 | chore: move test-readiness-decisions out of .claude ⚠ HITL | Shared | 1 | 1 | haiku | 8.1 |
 | 8.3 | refactor: convert the plugin default principles to YAML | Shared | 6 | 4 | sonnet | 8.1 |
-| 9.1 | feat: default security patterns | Shared | 6 | 4 | sonnet | 1.5 |
+| 9.1 | feat: default security patterns, baselined in the same PR via --init-baseline | Shared | 6 | 4 | sonnet | 2.2 |
 | 9.2 | feat: SECURITY.md security model template and posture check | Shared | 5 | 3 | sonnet | — |
 | 9.3 | docs: shipwright's SECURITY.md security model | CLI | 3 | 2 | haiku | 9.2 |
 | 9.4 | chore: CODEOWNERS for the ratchet files | CLI | 2 | 1 | haiku | 2.2 |
@@ -95,7 +95,7 @@ Task ids carry the `patrol-standards-enforcement-` prefix. Milestone 7 was folde
      └─ 1.4 ─┘       │       │       └─ 9.4  ├─ 6.1
                      │       ├─ 4.1 ─────────┘
                      │       │    └─ 4.2
-                     ├─ 3.2  └─ 9.1 (from 1.5)
+                     ├─ 3.2  └─ 9.1 (from 2.2)
                      ├─ 3.3
                      └─ 5.3 (also 5.2)
 5.1 ─ 5.2 ─ 5.3 ─ 5.4          5.1 + 4.1 ─ 6.2 ─ 6.3
