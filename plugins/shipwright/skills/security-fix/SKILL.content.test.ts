@@ -489,13 +489,13 @@ describe("SKILL.md — contract-driven rules are routed and scanned", () => {
     );
   });
 
-  it("routes a sast-finding auto only when its catalog option is marked mechanical, otherwise review", () => {
+  it("routes a sast-finding auto only when its catalog option route is auto, otherwise review", () => {
     const row = content
       .split("\n")
       .find((l) => l.startsWith("| `sast-finding` |"));
     expect(row).toBeDefined();
     expect(row).toContain(
-      "`auto` only when that option is marked mechanical in `references/security-class-catalog.yml`",
+      "`auto` only when that option's catalog `route` in `references/security-class-catalog.yml` is `auto`",
     );
     expect(row).toContain("otherwise `review`");
   });
@@ -505,6 +505,11 @@ describe("SKILL.md — contract-driven rules are routed and scanned", () => {
     expect(content).toContain("**evidence**");
     expect(content).toContain("**fix option**");
     expect(content).toContain("**Recommended**");
+  });
+
+  it("names where the contract suppression class comes from", () => {
+    expect(content).toContain("bracketed `[<class id>]` suffix");
+    expect(content).toContain("`access-control-gap` for `access-control-*`");
   });
 
   it("re-checks contract findings against contract suppressions", () => {
