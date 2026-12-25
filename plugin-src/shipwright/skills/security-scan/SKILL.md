@@ -398,9 +398,12 @@ else); this step and Step 5's `posture-sast-scan-missing` both use it.
    `.github/workflows/*.y*ml` text and pass it to `detectSastInCi`. When it returns false, skip this
    step quietly (Step 5 handles the posture side). Otherwise take the workflow file that uploads
    the SARIF artifact and its artifact `name:`:
+   Pin the listing to the default branch: a diff-aware PR-branch run covers only changed files, so
+   ingesting it would let Step 7 resolve open `sast-finding` records for code it never scanned.
    ```bash
-   gh run list --repo "$REPO" --workflow "$SAST_WORKFLOW" --status success --limit 1 \
-     --json databaseId,createdAt,conclusion
+   DEFAULT_BRANCH=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
+   gh run list --repo "$REPO" --workflow "$SAST_WORKFLOW" --branch "$DEFAULT_BRANCH" \
+     --status success --limit 1 --json databaseId,createdAt,conclusion
    ```
 2. **Download the artifact into a temp dir** — never in the repo:
    ```bash
@@ -543,7 +546,7 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      which calls the same function.
    - **`posture-sast-scan-stale`**: the predicate passes but the artifact workflow's latest successful
      run is older than **14 days**, there is no completed successful run, or the latest completed run
-     failed. Use `gh run list --repo "$REPO" --workflow "$SAST_WORKFLOW" --limit 5 --json databaseId,createdAt,conclusion,status`.
+     failed. Use `gh run list --repo "$REPO" --workflow "$SAST_WORKFLOW" --branch "$DEFAULT_BRANCH" --limit 5 --json databaseId,createdAt,conclusion,status`.
      If the listing fails or Step 3.8 was skipped as unreadable, record an **inconclusive** posture
      note instead of a confirmed finding.
    `posture-security-md-missing` (item 1) is unchanged and independent of these rules.

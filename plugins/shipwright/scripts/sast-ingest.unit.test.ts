@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as yaml from "js-yaml";
-import { ingestSarif, type SastCatalog } from "./sast-ingest";
+import { ingestDir, ingestSarif, type SastCatalog } from "./sast-ingest";
 
 const catalog = yaml.load(
   readFileSync(
@@ -149,5 +150,103 @@ describe("ingestSarif", () => {
     expect(ingestSarif("{not json", { catalog }).status).toBe("skipped");
     expect(ingestSarif("{}", { catalog }).status).toBe("skipped");
     expect(ingestSarif("", { catalog }).findings).toEqual([]);
+  });
+});
+
+describe("CodeQL extension rules", () => {
+  const ext = JSON.stringify({
+    version: "2.1.0",
+    runs: [
+      {
+        tool: {
+          driver: { name: "CodeQL", rules: [] },
+          extensions: [
+            { name: "other/pack", rules: [{ id: "x/unrelated" }] },
+            {
+              name: "codeql/javascript-queries",
+              rules: [
+                {
+                  id: "js/hardcoded-credentials",
+                  properties: {
+                    tags: ["security", "external/cwe/cwe-798"],
+                    "security-severity": "9.8",
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        results: [
+          {
+            ruleId: "js/hardcoded-credentials",
+            rule: {
+              id: "js/hardcoded-credentials",
+              index: 0,
+              toolComponent: { index: 1 },
+            },
+            message: { text: "m" },
+          },
+        ],
+      },
+    ],
+  });
+
+  it("resolves tags and security-severity through tool.extensions", () => {
+    const f = ingestSarif(ext, { catalog }).findings[0];
+    expect(f.classId).toBe("lenient-crypto-secret-handling");
+    expect(f.mapped).toBe(true);
+    expect(f.severity).toBe("critical");
+  });
+});
+
+describe("OWASP tag handling", () => {
+  it("falls back to an OWASP-tag-only mapping for the catalog edition", () => {
+    const sast = catalog.classes.find(
+      (c) => c.detection === "sast-mapped" && c.precision === "high",
+    );
+    expect(sast).toBeDefined();
+    const r = ingestSarif(semgrep([`OWASP-${sast?.owasp}:2025 - X`]), {
+      catalog,
+      tier: "medium",
+    });
+    expect(r.findings[0].mapped).toBe(true);
+  });
+
+  it("ignores OWASP tags from another edition", () => {
+    const r = ingestSarif(semgrep(["OWASP-A03:2021 - Injection"]), {
+      catalog,
+      tier: "medium",
+    });
+    expect(r.findings[0].classId).toBe("sast-unmapped");
+  });
+});
+
+describe("ingestDir", () => {
+  const mk = (files: Record<string, string>) => {
+    const d = mkdtempSync(join(tmpdir(), "sast-"));
+    for (const [n, c] of Object.entries(files)) writeFileSync(join(d, n), c);
+    return d;
+  };
+
+  it("skips the whole artifact when one file is unparseable", () => {
+    const r = ingestDir(mk({ "a.sarif": codeql, "b.sarif": "{bad" }), {
+      catalog,
+    });
+    expect(r.status).toBe("skipped");
+    expect(r.findings).toEqual([]);
+  });
+
+  it("skips when there is no .sarif file", () => {
+    const r = ingestDir(mk({ "readme.txt": "x" }), { catalog });
+    expect(r.status).toBe("skipped");
+    expect(r.reason).toContain("no SARIF");
+  });
+
+  it("merges findings from every valid file", () => {
+    const r = ingestDir(mk({ "a.sarif": codeql, "b.sarif.json": codeql }), {
+      catalog,
+    });
+    expect(r.status).toBe("ok");
+    expect(r.findings.length).toBe(2);
   });
 });

@@ -31,6 +31,7 @@ export interface CatalogClass {
   precision: "high" | "medium" | "opt-in";
 }
 export interface SastCatalog {
+  owasp_edition?: string | number;
   classes: CatalogClass[];
 }
 
@@ -101,11 +102,14 @@ export function cweIds(tags: string[]): string[] {
   return [...out];
 }
 
-export function owaspIds(tags: string[]): string[] {
+/** Only tags with no year, or the catalog's OWASP edition, map to catalog ids. */
+export function owaspIds(tags: string[], edition?: string): string[] {
   const out = new Set<string>();
   for (const t of tags) {
-    const m = /(?:^|[^A-Za-z0-9])(A(?:0[1-9]|10))(?::\d{4}|\b)/.exec(t);
-    if (m && /owasp|:\d{4}/i.test(t)) out.add(m[1]);
+    const m = /(?:^|[^A-Za-z0-9])(A(?:0[1-9]|10))(?::(\d{4})|\b)/.exec(t);
+    if (!m || !/owasp|:\d{4}/i.test(t)) continue;
+    if (m[2] && edition && m[2] !== edition) continue;
+    out.add(m[1]);
   }
   return [...out];
 }
@@ -124,7 +128,12 @@ function classify(
     catalog.classes.filter((c) => c.cwe.some((w) => cwes.includes(w))),
   );
   if (byCwe) return byCwe;
-  const owasp = owaspIds(tags);
+  const owasp = owaspIds(
+    tags,
+    catalog.owasp_edition === undefined
+      ? undefined
+      : String(catalog.owasp_edition),
+  );
   return pick(
     catalog.classes.filter(
       (c) => c.detection === "sast-mapped" && owasp.includes(c.owasp),
@@ -161,17 +170,47 @@ export function ingestSarif(text: string, opts: IngestOptions): IngestResult {
     const driver =
       isObj(run.tool) && isObj(run.tool.driver) ? run.tool.driver : {};
     const tool = typeof driver.name === "string" ? driver.name : "unknown";
-    const rules = Array.isArray(driver.rules) ? driver.rules.filter(isObj) : [];
+    const rules = Array.isArray(driver.rules) ? driver.rules : [];
+    const extensions =
+      isObj(run.tool) && Array.isArray(run.tool.extensions)
+        ? run.tool.extensions
+        : [];
+    // Rules of a component: index 0.. of driver, or of tool.extensions[i].
+    const rulesOf = (comp: unknown): unknown[] =>
+      isObj(comp) && Array.isArray(comp.rules) ? comp.rules : [];
+    const findRule = (res: Obj, ruleId: string): Obj | undefined => {
+      const ref = isObj(res.rule) ? res.rule : {};
+      const tc = isObj(ref.toolComponent) ? ref.toolComponent : {};
+      const idx =
+        typeof res.ruleIndex === "number"
+          ? res.ruleIndex
+          : typeof ref.index === "number"
+            ? ref.index
+            : -1;
+      const extIdx = typeof tc.index === "number" ? tc.index : -1;
+      const comps: unknown[] = [];
+      if (extIdx >= 0) comps.push(extensions[extIdx]);
+      else if (typeof tc.name === "string")
+        comps.push(extensions.find((e) => isObj(e) && e.name === tc.name));
+      comps.push({ rules }, ...extensions);
+      for (const c of comps) {
+        const list = rulesOf(c);
+        const hit = list[idx];
+        if (idx >= 0 && isObj(hit) && hit.id === ruleId) return hit;
+      }
+      for (const c of comps) {
+        const hit = rulesOf(c).find((r) => isObj(r) && r.id === ruleId);
+        if (isObj(hit)) return hit;
+      }
+      return undefined;
+    };
     const results = Array.isArray(run.results) ? run.results : [];
     for (const res of results) {
       if (!isObj(res)) continue;
       const ruleId = String(
         res.ruleId ?? (isObj(res.rule) ? res.rule.id : undefined) ?? "unknown",
       );
-      const rule =
-        typeof res.ruleIndex === "number" && rules[res.ruleIndex]?.id === ruleId
-          ? rules[res.ruleIndex]
-          : rules.find((r) => r.id === ruleId);
+      const rule = findRule(res, ruleId);
 
       const overrideId = overrides[ruleId];
       let cls: CatalogClass | undefined;
