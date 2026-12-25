@@ -8334,6 +8334,515 @@
         "required": [
           "repos"
         ]
+      },
+      "ChatApiAgentList": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatApiAgent"
+            }
+          }
+        },
+        "required": [
+          "agents"
+        ]
+      },
+      "ChatApiAgent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "agent-1"
+          },
+          "name": {
+            "type": "string",
+            "example": "Coding agent"
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "account-1"
+          },
+          "sendAllowed": {
+            "type": "boolean",
+            "example": true
+          },
+          "sendBlockedReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "accountId",
+          "sendAllowed",
+          "sendBlockedReason"
+        ]
+      },
+      "ChatApiError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "example": "Agent not found"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "ChatApiThreadList": {
+        "type": "object",
+        "properties": {
+          "threads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatApiThread"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null
+          }
+        },
+        "required": [
+          "threads",
+          "nextCursor"
+        ]
+      },
+      "ChatApiThread": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "thread-1"
+          },
+          "agentId": {
+            "type": "string",
+            "example": "agent-1"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Release status"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"ask\" for agent-to-agent ask threads (read-only here).",
+            "example": null
+          },
+          "createdByEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "sam@example.com"
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "mcp"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-01-01T00:00:00.000Z"
+          },
+          "lastActivityAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-01-01T00:05:00.000Z"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ChatApiMessageState"
+          },
+          "link": {
+            "type": "string",
+            "description": "Console thread page; omitted when the admin public base URL is unset.",
+            "example": "https://admin.example.com/admin/chat/agent-1/threads/thread-1"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "title",
+          "kind",
+          "createdByEmail",
+          "origin",
+          "createdAt",
+          "lastActivityAt",
+          "state"
+        ]
+      },
+      "ChatApiMessageState": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "working",
+              "replied",
+              "cancelled",
+              "stalled",
+              "incomplete"
+            ],
+            "example": "working"
+          },
+          "phase": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "reading"
+          },
+          "secondsSinceHeartbeat": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 4
+          },
+          "cancelRequested": {
+            "type": "boolean",
+            "example": false
+          },
+          "replyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "msg-2"
+          },
+          "errorKind": {
+            "type": "string",
+            "example": "timeout"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "description": "State of the newest user message; null when none."
+      },
+      "ChatApiStartResponse": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/ChatApiThread"
+          },
+          "message": {
+            "$ref": "#/components/schemas/ChatApiMessage"
+          }
+        },
+        "required": [
+          "thread",
+          "message"
+        ]
+      },
+      "ChatApiMessage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "msg-1"
+          },
+          "threadId": {
+            "type": "string",
+            "example": "thread-1"
+          },
+          "role": {
+            "type": "string",
+            "example": "assistant"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-01-01T00:00:00.000Z"
+          },
+          "authorEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "sam@example.com"
+          },
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Sam Lee"
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "mcp"
+          },
+          "text": {
+            "type": "string",
+            "example": "The release is not blocked."
+          },
+          "uploadedFiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "report.pdf"
+            ]
+          },
+          "planUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": []
+          },
+          "attachment": {
+            "$ref": "#/components/schemas/ChatApiAttachment"
+          },
+          "inReplyToMessageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "msg-0"
+          },
+          "errorKind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null
+          },
+          "state": {
+            "$ref": "#/components/schemas/ChatApiMessageState"
+          }
+        },
+        "required": [
+          "id",
+          "threadId",
+          "role",
+          "createdAt",
+          "authorEmail",
+          "authorName",
+          "origin",
+          "text",
+          "uploadedFiles",
+          "planUrls",
+          "attachment",
+          "inReplyToMessageId",
+          "errorKind"
+        ]
+      },
+      "ChatApiAttachment": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "filename": {
+            "type": "string",
+            "example": "report.pdf"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 1024
+          }
+        },
+        "required": [
+          "filename",
+          "size"
+        ]
+      },
+      "ChatApiRateLimited": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "example": "Too many messages: at most 30 per minute"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "example": 12
+          },
+          "retryAt": {
+            "type": "string",
+            "example": "2026-01-01T00:01:00.000Z"
+          }
+        },
+        "required": [
+          "error",
+          "retryAfterSeconds",
+          "retryAt"
+        ]
+      },
+      "ChatApiStartBody": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Required: 1 to 80 characters after trimming.",
+            "example": "Release status"
+          },
+          "text": {
+            "type": "string",
+            "example": "Is the release blocked?"
+          },
+          "clientRequestId": {
+            "type": "string",
+            "example": "7f3c9a1e-5d2b-4c8a-9e61-0b4d2f7a8c13"
+          },
+          "file": {
+            "$ref": "#/components/schemas/ChatApiFile"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Only \"chat\" (or absent); ask threads cannot be started.",
+            "example": "chat"
+          }
+        }
+      },
+      "ChatApiFile": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "spec.md"
+          },
+          "text": {
+            "type": "string",
+            "example": "# Spec"
+          },
+          "contentBase64": {
+            "type": "string",
+            "example": "IyBTcGVj"
+          },
+          "mimeType": {
+            "type": "string",
+            "example": "text/markdown"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "ChatApiThreadPage": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/ChatApiThread"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatApiMessage"
+            },
+            "description": "Newest first."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null
+          }
+        },
+        "required": [
+          "thread",
+          "messages",
+          "nextCursor"
+        ]
+      },
+      "ChatApiThreadResponse": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/ChatApiThread"
+          }
+        },
+        "required": [
+          "thread"
+        ]
+      },
+      "ChatApiRenameBody": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "Release status"
+          }
+        }
+      },
+      "ChatApiMessageResponse": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/ChatApiMessage"
+          },
+          "reply": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatApiMessage"
+              },
+              {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "link": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "ChatApiSendBody": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "example": "Is the release blocked?"
+          },
+          "clientRequestId": {
+            "type": "string",
+            "description": "Idempotency key (1-200 characters) per person: a repeat returns the original message with 200.",
+            "example": "7f3c9a1e-5d2b-4c8a-9e61-0b4d2f7a8c13"
+          },
+          "file": {
+            "$ref": "#/components/schemas/ChatApiFile"
+          }
+        }
       }
     },
     "parameters": {}
@@ -17486,6 +17995,1247 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat-api/agents": {
+      "get": {
+        "tags": [
+          "chat-api"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Agents the person may chat with",
+        "description": "Chat key only. Lists every agent the person named in X-Chat-Person-Email may chat with (platform admin: all agents; account owner: their account's agents and memberships; member: their memberships), each with whether sending is allowed and, when not, why (suspended or trial-expired account).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+              "example": "sam@example.com"
+            },
+            "required": true,
+            "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+            "name": "x-chat-person-email",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Display name stored as the author name of sent messages.",
+              "example": "Sam Lee"
+            },
+            "required": false,
+            "description": "Display name stored as the author name of sent messages.",
+            "name": "x-chat-person-name",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiAgentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (the rule is stated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the chat key, or an unknown person, or sending is blocked for the agent's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent, or no access to it (same answer); or no such thread/message on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chat service not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat-api/agents/{agentId}/threads": {
+      "get": {
+        "tags": [
+          "chat-api"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List an agent's threads",
+        "description": "Ordered by last activity, newest first. `q` matches titles (case-insensitive), `activitySince` keeps threads active at or after an ISO time, `cursor` is the previous page's nextCursor, `limit` defaults to 20 (max 50). Each thread carries its state (the state of its newest user message), creator, origin, kind (ask threads are flagged) and the console link when configured.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "agent-1"
+            },
+            "required": true,
+            "name": "agentId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "release"
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-01-01T00:00:00.000Z"
+            },
+            "required": false,
+            "name": "activitySince",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "eyJ0IjpudWxsfQ"
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "20"
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+              "example": "sam@example.com"
+            },
+            "required": true,
+            "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+            "name": "x-chat-person-email",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Display name stored as the author name of sent messages.",
+              "example": "Sam Lee"
+            },
+            "required": false,
+            "description": "Display name stored as the author name of sent messages.",
+            "name": "x-chat-person-name",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Threads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiThreadList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (the rule is stated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the chat key, or an unknown person, or sending is blocked for the agent's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent, or no access to it (same answer); or no such thread/message on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chat service not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "chat-api"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Start a thread with its first message",
+        "description": "One atomic chat-service call: the thread and its first user message both exist or neither does. `title` is required (1 to 80 characters after trimming); `text` is required unless a `file` is sent. `kind` may only be \"chat\": ask threads cannot be started (400). `clientRequestId` makes the call idempotent for the person (a repeat returns 200 with the original thread and message). Refused with 403 when sending is blocked for the agent's account, 429 over the person's send rate limit.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "agent-1"
+            },
+            "required": true,
+            "name": "agentId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+              "example": "sam@example.com"
+            },
+            "required": true,
+            "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+            "name": "x-chat-person-email",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Display name stored as the author name of sent messages.",
+              "example": "Sam Lee"
+            },
+            "required": false,
+            "description": "Display name stored as the author name of sent messages.",
+            "name": "x-chat-person-name",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatApiStartBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Repeat of a clientRequestId: the original thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiStartResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiStartResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (the rule is stated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the chat key, or an unknown person, or sending is blocked for the agent's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent, or no access to it (same answer); or no such thread/message on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "clientRequestId already used for another thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Message or file too large (the chat service's answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "File type not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many messages from this person; retry later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiRateLimited"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chat service not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat-api/agents/{agentId}/threads/{threadId}": {
+      "get": {
+        "tags": [
+          "chat-api"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read a thread with a page of messages",
+        "description": "Messages newest first, `limit` default 20 (max 50); pass nextCursor back as `cursor` for older ones. Assistant text has reply markers removed and lists uploaded file names; user messages carry their state. Ask threads are readable.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "agent-1"
+            },
+            "required": true,
+            "name": "agentId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "thread-1"
+            },
+            "required": true,
+            "name": "threadId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "eyJ0IjpudWxsfQ"
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "20"
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+              "example": "sam@example.com"
+            },
+            "required": true,
+            "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+            "name": "x-chat-person-email",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Display name stored as the author name of sent messages.",
+              "example": "Sam Lee"
+            },
+            "required": false,
+            "description": "Display name stored as the author name of sent messages.",
+            "name": "x-chat-person-name",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thread and messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiThreadPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (the rule is stated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the chat key, or an unknown person, or sending is blocked for the agent's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent, or no access to it (same answer); or no such thread/message on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chat service not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "chat-api"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Rename a thread",
+        "description": "`title`: 1 to 80 characters after trimming. Refused (403) for ask threads and when sending is blocked for the agent's account.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "agent-1"
+            },
+            "required": true,
+            "name": "agentId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "thread-1"
+            },
+            "required": true,
+            "name": "threadId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+              "example": "sam@example.com"
+            },
+            "required": true,
+            "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+            "name": "x-chat-person-email",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Display name stored as the author name of sent messages.",
+              "example": "Sam Lee"
+            },
+            "required": false,
+            "description": "Display name stored as the author name of sent messages.",
+            "name": "x-chat-person-name",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatApiRenameBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiThreadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (the rule is stated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the chat key, or an unknown person, or sending is blocked for the agent's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent, or no access to it (same answer); or no such thread/message on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chat service not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat-api/agents/{agentId}/threads/{threadId}/messages": {
+      "post": {
+        "tags": [
+          "chat-api"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Send a message into a thread",
+        "description": "`text` is required unless a `file` is sent (`name` plus `text` or `contentBase64`, optional `mimeType`). `clientRequestId` makes the send idempotent for the person (a repeat returns 200 with the original message). Refused with 403 for ask threads and when sending is blocked, 429 over the rate limit; the chat service's 413 (message or file too large) is passed through.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "agent-1"
+            },
+            "required": true,
+            "name": "agentId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "thread-1"
+            },
+            "required": true,
+            "name": "threadId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+              "example": "sam@example.com"
+            },
+            "required": true,
+            "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+            "name": "x-chat-person-email",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Display name stored as the author name of sent messages.",
+              "example": "Sam Lee"
+            },
+            "required": false,
+            "description": "Display name stored as the author name of sent messages.",
+            "name": "x-chat-person-name",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatApiSendBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Repeat of a clientRequestId: the original message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiMessageResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiMessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (the rule is stated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the chat key, or an unknown person, or sending is blocked for the agent's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent, or no access to it (same answer); or no such thread/message on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "clientRequestId already used for another thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Message or file too large (the chat service's answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "File type not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many messages from this person; retry later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiRateLimited"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chat service not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat-api/agents/{agentId}/threads/{threadId}/messages/{messageId}": {
+      "get": {
+        "tags": [
+          "chat-api"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read one message's state",
+        "description": "A user message carries its state (queued; working with phase and seconds since the last heartbeat; replied with the reply id; cancelled; stalled; incomplete) and `reply` once answered.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "agent-1"
+            },
+            "required": true,
+            "name": "agentId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "thread-1"
+            },
+            "required": true,
+            "name": "threadId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "msg-1"
+            },
+            "required": true,
+            "name": "messageId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+              "example": "sam@example.com"
+            },
+            "required": true,
+            "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+            "name": "x-chat-person-email",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Display name stored as the author name of sent messages.",
+              "example": "Sam Lee"
+            },
+            "required": false,
+            "description": "Display name stored as the author name of sent messages.",
+            "name": "x-chat-person-name",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiMessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (the rule is stated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the chat key, or an unknown person, or sending is blocked for the agent's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent, or no access to it (same answer); or no such thread/message on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chat service not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat-api/agents/{agentId}/threads/{threadId}/messages/{messageId}/cancel": {
+      "post": {
+        "tags": [
+          "chat-api"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Cancel a running reply",
+        "description": "Asks the agent to stop replying to a user message; it stops on its next heartbeat. 409 when the message is already answered, 400 for an assistant message, 403 for ask threads and when sending is blocked.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "agent-1"
+            },
+            "required": true,
+            "name": "agentId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "thread-1"
+            },
+            "required": true,
+            "name": "threadId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "msg-1"
+            },
+            "required": true,
+            "name": "messageId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+              "example": "sam@example.com"
+            },
+            "required": true,
+            "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+            "name": "x-chat-person-email",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Display name stored as the author name of sent messages.",
+              "example": "Sam Lee"
+            },
+            "required": false,
+            "description": "Display name stored as the author name of sent messages.",
+            "name": "x-chat-person-name",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancel requested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiMessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (the rule is stated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the chat key, or an unknown person, or sending is blocked for the agent's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent, or no access to it (same answer); or no such thread/message on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chat service not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat-api/agents/{agentId}/threads/{threadId}/messages/{messageId}/attachment": {
+      "get": {
+        "tags": [
+          "chat-api"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Fetch an assistant attachment",
+        "description": "Assistant messages only: a user message's attachment is refused (403) without touching it, because the chat service deletes those bytes once read and the agent would lose the file. 404 when the message has no attachment.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "agent-1"
+            },
+            "required": true,
+            "name": "agentId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "thread-1"
+            },
+            "required": true,
+            "name": "threadId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "msg-1"
+            },
+            "required": true,
+            "name": "messageId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+              "example": "sam@example.com"
+            },
+            "required": true,
+            "description": "Email of the person the call acts for. Their role is decided from the admin's own data on every request.",
+            "name": "x-chat-person-email",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Display name stored as the author name of sent messages.",
+              "example": "Sam Lee"
+            },
+            "required": false,
+            "description": "Display name stored as the author name of sent messages.",
+            "name": "x-chat-person-name",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Attachment bytes",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (the rule is stated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the chat key, or an unknown person, or sending is blocked for the agent's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent, or no access to it (same answer); or no such thread/message on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chat service not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatApiError"
                 }
               }
             }
