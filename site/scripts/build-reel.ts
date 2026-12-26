@@ -13,24 +13,36 @@
  *   - the Shipwright Harness logo lockup is added to the top bar of every
  *     slide and to the start screen, so a reel is recognisably ours wherever
  *     it is opened;
- *   - the narration audio it embeds as base64 is written out as files under
- *     site/public/reels/<name>/ and referenced by relative URL. Megabytes of
- *     base64 text trip text scanners by chance and bloat diffs; binary audio
- *     files do neither, and the browser fetches a clip only when it plays.
+ *   - every narration is spoken in the one reel voice (site/reels/voice.json,
+ *     an open model that runs on a CPU on Linux and macOS) and written as
+ *     audio files under site/public/reels/<name>/, referenced by relative
+ *     URL, so the browser fetches a clip only when it plays;
+ *   - the reel is stamped with a hash of its source and the voice, which is
+ *     how scripts/reels.unit.test.ts knows a built reel is out of date.
  * See site/reels/README.md.
  *
- *   cd site && SIZZLE_PLUGIN_DIR=<path to the sizzle plugin> bun scripts/build-reel.ts <name> [--final]
+ *   cd site && SIZZLE_PLUGIN_DIR=<path to the sizzle plugin> bun scripts/build-reel.ts <name>
+ *   cd site && SIZZLE_PLUGIN_DIR=<path to the sizzle plugin> bun scripts/build-reel.ts --stale
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import tokens from "../brand/tokens.json";
 import {
-  checkVoice,
-  parseVoiceReference,
-  recordVoice,
-  type Synthesize,
+  ensureVoiceFiles,
+  parseVoiceConfig,
+  type VoiceConfig,
+  type VoiceFiles,
+  voiceIdentity,
 } from "./reel-voice";
 
 const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -218,153 +230,299 @@ export function m4aSeconds(bytes: Uint8Array): number {
   return 0;
 }
 
-const AUDIO_SRC_RE =
-  /(<audio\b[^>]*?)\spreload="[^"]*"([^>]*?\ssrc=")data:audio\/mp4;base64,([A-Za-z0-9+/=]+)(")/g;
+export interface DeckPart {
+  role: "main" | "detail";
+  narration: string;
+}
 
-export interface ExtractedAudio {
-  /** The reel HTML with each embedded clip replaced by a relative URL. */
-  html: string;
-  /** Clips to write beside the reel, in document order. */
-  files: Array<{ path: string; bytes: Uint8Array }>;
+interface DeckSource {
+  slides: Array<{ narration: string; detail?: { narration: string } }>;
 }
 
 /**
- * Moves every embedded narration clip out of the reel into `<name>/NN.m4a`
- * (relative to the reel) and stops the browser preloading them. Throws if any
- * base64 audio is left behind, so a template change cannot silently ship one.
+ * A deck's narrated parts in the order they appear in the built reel: for
+ * each slide its detail layer, when it has one, and then the slide itself.
  */
-export function extractAudio(html: string, name: string): ExtractedAudio {
-  const files: ExtractedAudio["files"] = [];
-  const out = html.replace(
-    AUDIO_SRC_RE,
-    (_m, head: string, mid: string, b64: string, tail: string) => {
-      const path = `${name}/${String(files.length + 1).padStart(2, "0")}.m4a`;
-      files.push({ path, bytes: new Uint8Array(Buffer.from(b64, "base64")) });
-      return `${head} preload="none"${mid}${path}${tail}`;
-    },
-  );
-  if (/data:audio\//.test(out)) {
-    throw new Error("extractAudio: the reel still embeds audio as a data: URI");
+export function deckParts(deck: DeckSource): DeckPart[] {
+  const parts: DeckPart[] = [];
+  for (const slide of deck.slides) {
+    if (slide.detail) {
+      parts.push({ role: "detail", narration: slide.detail.narration });
+    }
+    parts.push({ role: "main", narration: slide.narration });
   }
-  return { html: out, files };
+  return parts;
 }
 
-/** Speaks a sentence with this machine's system voice (macOS `say`). */
-const sayToAiff: Synthesize = async (sentence) => {
-  const path = join(
-    tmpdir(),
-    `reel-voice-${process.pid}-${performance.now()}.aiff`,
+/** "about 3 minutes": the length shown on a reel's start screen. */
+export function durationLabel(seconds: number): string {
+  if (seconds < 50) {
+    return `about ${Math.max(5, Math.round(seconds / 5) * 5)} seconds`;
+  }
+  const minutes = seconds / 60;
+  return minutes < 1.5
+    ? "about 1 minute"
+    : `about ${Math.round(minutes)} minutes`;
+}
+
+const NARRATION_RE =
+  /(<p class="narration" data-part="(main|detail)" data-seconds=")[0-9.]+(">[^<]*<\/p>)/g;
+const META_RE = /(<div class="meta">\d+ slides? &middot; )about [^<]*(<\/div>)/;
+
+/**
+ * Points each narrated part of a silent reel at its audio clip,
+ * `<name>/NN.m4a` in document order, and records how long each clip runs, so
+ * the player times a slide by its real narration. `clips` holds one entry per
+ * part in the order of `deckParts`. Throws when the reel's parts are not the
+ * ones expected, so a template change cannot ship a reel with the wrong audio.
+ */
+export function addNarration(
+  html: string,
+  name: string,
+  clips: ReadonlyArray<{ role: DeckPart["role"]; seconds: number }>,
+): string {
+  if (/<audio\b[^>]*\ssrc=/.test(html)) {
+    throw new Error("addNarration: the reel already carries audio");
+  }
+  let index = 0;
+  const out = html.replace(
+    NARRATION_RE,
+    (whole, head: string, role: string, tail: string) => {
+      const clip = clips[index];
+      if (!clip || clip.role !== role) {
+        index = Number.NaN;
+        return whole;
+      }
+      index += 1;
+      const file = `${name}/${String(index).padStart(2, "0")}.m4a`;
+      return `${head}${clip.seconds.toFixed(2)}${tail}\n<audio data-part="${role}" preload="none" src="${file}"></audio>`;
+    },
   );
-  const proc = Bun.spawnSync(["say", "-o", path, sentence], {
-    stdout: "ignore",
-    stderr: "pipe",
-  });
-  if (proc.exitCode !== 0) {
+  if (index !== clips.length) {
     throw new Error(
-      `say failed: ${proc.stderr.toString().trim() || "no output"}`,
+      `addNarration: the reel's narrated parts do not match its ${clips.length} clip(s)`,
     );
   }
-  try {
-    return new Uint8Array(readFileSync(path));
-  } finally {
-    rmSync(path, { force: true });
+  if (!META_RE.test(out)) {
+    throw new Error("addNarration: no start-screen length found in the reel");
   }
-};
+  const mainSeconds = clips
+    .filter((clip) => clip.role === "main")
+    .reduce((sum, clip) => sum + clip.seconds, 0);
+  return out.replace(
+    META_RE,
+    (_m, head: string, tail: string) =>
+      `${head}${durationLabel(mainSeconds)}${tail}`,
+  );
+}
+
+/**
+ * A hash of everything a built reel is made from that its author controls:
+ * the deck (whitespace and key layout aside) and the voice. A built reel
+ * whose stamp differs from this is out of date.
+ */
+export function reelStamp(deckJson: string, voice: VoiceConfig): string {
+  return createHash("sha256")
+    .update(JSON.stringify(JSON.parse(deckJson)))
+    .update("\n")
+    .update(voiceIdentity(voice))
+    .digest("hex");
+}
+
+const STAMP_RE = /<meta name="reel-source" content="([0-9a-f]{64})" \/>/;
+
+/** Records the stamp in the reel's head. Throws when there is no head. */
+export function stampReel(html: string, stamp: string): string {
+  if (!/^[0-9a-f]{64}$/.test(stamp)) {
+    throw new Error("stampReel: the stamp must be a sha256 hex string");
+  }
+  if (STAMP_RE.test(html) || !html.includes("</head>")) {
+    throw new Error("stampReel: the reel has no head, or is already stamped");
+  }
+  return html.replace(
+    "</head>",
+    `<meta name="reel-source" content="${stamp}" />\n</head>`,
+  );
+}
+
+/** The stamp a built reel carries, or null when it has none. */
+export function readStamp(html: string): string | null {
+  return STAMP_RE.exec(html)?.[1] ?? null;
+}
+
+/** Names of the deck sources in `reelsDir`, sorted. */
+export function reelNames(reelsDir: string): string[] {
+  return readdirSync(reelsDir)
+    .filter((file) => file.endsWith(".sizzle.json"))
+    .map((file) => file.replace(/\.sizzle\.json$/, ""))
+    .sort();
+}
+
+/** Reels in `siteDir` that are not built, or were built from another source or voice. */
+export function staleReels(siteDir: string, voice: VoiceConfig): string[] {
+  const reelsDir = join(siteDir, "reels");
+  return reelNames(reelsDir).filter((name) => {
+    const built = join(siteDir, "public", "reels", `${name}.sizzle.html`);
+    if (!existsSync(built)) return true;
+    const source = readFileSync(join(reelsDir, `${name}.sizzle.json`), "utf8");
+    return readStamp(readFileSync(built, "utf8")) !== reelStamp(source, voice);
+  });
+}
+
+function fail(message: string, code = 1): never {
+  console.error(`build-reel: ${message}`);
+  process.exit(code);
+}
+
+function run(cmd: string[], what: string, stdin?: string): void {
+  const proc = Bun.spawnSync(cmd, {
+    stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (proc.exitCode !== 0) fail(`${what} failed (exit ${proc.exitCode})`);
+}
+
+interface BuildContext {
+  siteDir: string;
+  builder: string;
+  python: string;
+  voice: VoiceConfig;
+  files: VoiceFiles;
+}
+
+/** Builds one reel into site/public/reels/. Exits non-zero when it cannot. */
+async function buildReel(name: string, ctx: BuildContext): Promise<void> {
+  const source = join(ctx.siteDir, "reels", `${name}.sizzle.json`);
+  if (!existsSync(source)) fail(`no deck source at ${source}`, 2);
+  const deckJson = readFileSync(source, "utf8");
+  const parts = deckParts(JSON.parse(deckJson));
+  const outDir = join(ctx.siteDir, "public", "reels");
+  const out = join(outDir, `${name}.sizzle.html`);
+  const work = mkdtempSync(join(tmpdir(), `reel-${name}-`));
+  try {
+    const silent = join(work, "deck.html");
+    run(
+      [
+        "python3",
+        ctx.builder,
+        source,
+        "--no-brand",
+        "--no-audio",
+        "-o",
+        silent,
+      ],
+      "the deck build",
+    );
+    run(
+      [
+        ctx.python,
+        join(import.meta.dirname, "reel-narrate.py"),
+        ctx.files.model,
+        ctx.files.voices,
+        ctx.voice.voice,
+        ctx.voice.lang,
+        String(ctx.voice.speed),
+        work,
+      ],
+      `narration (it needs the packages in scripts/reel-requirements.txt; set REEL_PYTHON to the Python that has them)`,
+      JSON.stringify(parts.map((part) => part.narration)),
+    );
+    const clips = parts.map((part, i) => {
+      const stem = join(work, String(i + 1).padStart(2, "0"));
+      run(
+        [
+          "ffmpeg",
+          "-y",
+          "-loglevel",
+          "error",
+          "-i",
+          `${stem}.wav`,
+          "-ac",
+          "1",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "48k",
+          "-movflags",
+          "+faststart",
+          `${stem}.m4a`,
+        ],
+        "audio encoding with ffmpeg",
+      );
+      const bytes = new Uint8Array(readFileSync(`${stem}.m4a`));
+      const seconds = m4aSeconds(bytes);
+      if (seconds <= 0) fail(`clip ${i + 1} of ${name} could not be measured`);
+      return { role: part.role, seconds, bytes };
+    });
+    const seconds = clips.reduce((sum, clip) => sum + clip.seconds, 0);
+    if (seconds > MAX_REEL_SECONDS) {
+      fail(
+        `${name} runs ${Math.round(seconds)}s with every detail layer; the limit is ${MAX_REEL_SECONDS}s. Cut narration and rebuild.`,
+      );
+    }
+    const html = stampReel(
+      addNarration(
+        applyLogo(applyBrandStyles(applyBrand(readFileSync(silent, "utf8")))),
+        name,
+        clips,
+      ),
+      reelStamp(deckJson, ctx.voice),
+    );
+    rmSync(join(outDir, name), { recursive: true, force: true });
+    mkdirSync(join(outDir, name), { recursive: true });
+    for (const [i, clip] of clips.entries()) {
+      const file = `${String(i + 1).padStart(2, "0")}.m4a`;
+      await Bun.write(join(outDir, name, file), clip.bytes);
+    }
+    await Bun.write(out, html);
+    console.log(
+      `build-reel: wrote ${out} and ${clips.length} audio clip(s) (${Math.round(seconds)}s of narration, limit ${MAX_REEL_SECONDS}s)`,
+    );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const name = args.find((a) => !a.startsWith("--"));
-  const final = args.includes("--final");
-  const pluginDir = process.env.SIZZLE_PLUGIN_DIR;
-  const voicePath = join(import.meta.dirname, "..", "reels", "voice.json");
-
-  if (args.includes("--record-voice")) {
-    // Deliberate change of reference voice. Rebuild every reel afterwards.
-    const current = parseVoiceReference(readFileSync(voicePath, "utf8"));
-    const fingerprints = await recordVoice(current.sentence, sayToAiff, 60);
-    const raw = JSON.parse(readFileSync(voicePath, "utf8"));
-    await Bun.write(
-      voicePath,
-      `${JSON.stringify({ ...raw, fingerprints }, null, 2)}\n`,
-    );
-    console.log(
-      `build-reel: recorded ${fingerprints.length} fingerprint(s) of this machine's voice in ${voicePath}. Rebuild every reel so they all match.`,
-    );
+  const stale = args.includes("--stale");
+  const siteDir = join(import.meta.dirname, "..");
+  if (stale === Boolean(name) || (name && !NAME_RE.test(name))) {
+    fail("usage: bun scripts/build-reel.ts <kebab-case-name> | --stale", 2);
+  }
+  const voice = parseVoiceConfig(
+    readFileSync(join(siteDir, "reels", "voice.json"), "utf8"),
+  );
+  const names = name ? [name] : staleReels(siteDir, voice);
+  if (names.length === 0) {
+    console.log("build-reel: every reel is built from its current source.");
     process.exit(0);
   }
-  if (!name || !NAME_RE.test(name)) {
-    console.error(
-      "usage: bun scripts/build-reel.ts <kebab-case-name> [--final] | --record-voice",
-    );
-    process.exit(2);
-  }
-  if (!final) {
-    // Every reel must be in the same voice; see reel-voice.ts.
-    let check: Awaited<ReturnType<typeof checkVoice>>;
-    try {
-      check = await checkVoice(
-        parseVoiceReference(readFileSync(voicePath, "utf8")),
-        sayToAiff,
-      );
-    } catch (error) {
-      console.error(
-        `build-reel: could not check this machine's voice (${error instanceof Error ? error.message : error}). Reels are narrated with the reference Mac's system voice; build them there.`,
-      );
-      process.exit(1);
-    }
-    if (!check.ok) {
-      console.error(
-        "build-reel: this machine's system voice does not match the voice the published reels use (site/reels/voice.json), so nothing was built.\n" +
-          "  - Built on a different Mac, or the system voice was changed? Restore it (System Settings, Accessibility, Spoken Content, System Voice) and try again.\n" +
-          "  - Changing the voice on purpose? Run `bun scripts/build-reel.ts --record-voice`, then rebuild every reel.",
-      );
-      process.exit(1);
-    }
-  }
+  const pluginDir = process.env.SIZZLE_PLUGIN_DIR;
   const builder = pluginDir ? join(pluginDir, "scripts", "build_deck.py") : "";
   if (!pluginDir || !existsSync(builder)) {
-    console.error(
-      "build-reel: set SIZZLE_PLUGIN_DIR to the sizzle plugin directory (it must contain scripts/build_deck.py)",
+    fail(
+      "set SIZZLE_PLUGIN_DIR to the sizzle plugin directory (it must contain scripts/build_deck.py)",
+      2,
     );
-    process.exit(2);
   }
-  const siteDir = join(import.meta.dirname, "..");
-  const source = join(siteDir, "reels", `${name}.sizzle.json`);
-  if (!existsSync(source)) {
-    console.error(`build-reel: no deck source at ${source}`);
-    process.exit(2);
-  }
-  const built = join(siteDir, "reels", `${name}.sizzle.html`);
-  const outDir = join(siteDir, "public", "reels");
-  const out = join(outDir, `${name}.sizzle.html`);
-
-  const proc = Bun.spawnSync(
-    ["python3", builder, source, "--no-brand", ...(final ? ["--final"] : [])],
-    { stdout: "inherit", stderr: "inherit" },
+  if (!Bun.which("ffmpeg")) fail("ffmpeg is needed to encode the narration", 2);
+  const files = await ensureVoiceFiles(
+    voice,
+    process.env.REEL_VOICE_DIR ??
+      join(homedir(), ".cache", "shipwright-reel-voice"),
+  ).catch((error) =>
+    fail(error instanceof Error ? error.message : String(error)),
   );
-  if (proc.exitCode !== 0) process.exit(proc.exitCode ?? 1);
-
-  const branded = applyLogo(
-    applyBrandStyles(applyBrand(await Bun.file(built).text())),
-  );
-  const { html, files } = extractAudio(branded, name);
-  rmSync(built);
-  const seconds = files.reduce((sum, file) => sum + m4aSeconds(file.bytes), 0);
-  if (seconds > MAX_REEL_SECONDS) {
-    console.error(
-      `build-reel: ${name} runs ${Math.round(seconds)}s with every detail layer; the limit is ${MAX_REEL_SECONDS}s. Cut narration and rebuild.`,
-    );
-    process.exit(1);
-  }
-  rmSync(join(outDir, name), { recursive: true, force: true });
-  mkdirSync(join(outDir, name), { recursive: true });
-  for (const file of files)
-    await Bun.write(join(outDir, file.path), file.bytes);
-  await Bun.write(out, html);
-  console.log(
-    `build-reel: ${files.length} audio clip(s) in ${join(outDir, name)}`,
-  );
-  console.log(
-    `build-reel: wrote ${out} (${Math.round(seconds)}s of narration, limit ${MAX_REEL_SECONDS}s)`,
-  );
+  const ctx: BuildContext = {
+    siteDir,
+    builder,
+    python: process.env.REEL_PYTHON ?? "python3",
+    voice,
+    files,
+  };
+  for (const reel of names) await buildReel(reel, ctx);
+  console.log(`build-reel: built ${names.length} reel(s): ${names.join(", ")}`);
 }

@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="62893f8f241a6296aca18191f88f4748735dc576785ef354b5783c258cfba604" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">What follows</div><div class="arch-name">One task per repository</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.60">A system cron is a scheduled job that runs once for each repository, such as a docs check or a security patrol. This settings page is where an admin controls them. You switch a cron on, choose the repositories it covers, and come back later to read what it did. The default crons all start disabled, so nothing runs until you decide.</p>
+<p class="narration" data-part="main" data-seconds="20.27">A system cron is a scheduled job that runs once for each repository, such as a docs check or a security patrol. This settings page is where an admin controls them. You switch a cron on, choose the repositories it covers, and come back later to read what it did. The default crons all start disabled, so nothing runs until you decide.</p>
 <audio data-part="main" preload="none" src="system-crons/01.m4a"></audio>
 </section>
 <section class="slide" id="a-tour" data-number="2" aria-label="A tour, top to bottom">
@@ -318,7 +332,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>Inside a card</h4><p>The settings form, then Recent runs, then Run history by repository.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.55">The page reads from the top down. First you pick an account, because each account has its own crons. A field guide explains the labels. Below that is one card for each cron, closed by default so the list stays short. Open a card and you find its settings first, and its history underneath.</p>
+<p class="narration" data-part="main" data-seconds="17.26">The page reads from the top down. First you pick an account, because each account has its own crons. A field guide explains the labels. Below that is one card for each cron, closed by default so the list stays short. Open a card and you find its settings first, and its history underneath.</p>
 <audio data-part="main" preload="none" src="system-crons/02.m4a"></audio>
 </section>
 <section class="slide" id="reading-the-card" data-number="3" aria-label="Reading an open card">
@@ -345,9 +359,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="27.16">Here is how the scope turns into a list of repositories. The platform keeps a listing of what its GitHub lookup App can see. With all repositories chosen, a fire covers everything in that listing except archived repositories, and a repository added later is included without any change here. With a selection, a fire covers only the ticked repositories still in the listing. One that has since been archived, renamed or removed is left out, and the checklist marks it with a badge.</p>
+<p class="narration" data-part="detail" data-seconds="29.97">Here is how the scope turns into a list of repositories. The platform keeps a listing of what its GitHub lookup App can see. With all repositories chosen, a fire covers everything in that listing except archived repositories, and a repository added later is included without any change here. With a selection, a fire covers only the ticked repositories still in the listing. One that has since been archived, renamed or removed is left out, and the checklist marks it with a badge.</p>
 <audio data-part="detail" preload="none" src="system-crons/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="14.39">Three things on a card tell you what it will do. The badge says whether it fires. The schedule says when, and the timezone next to it matters, because the same expression means a different moment in a different zone. The scope says how many repositories each fire will reach.</p>
+<p class="narration" data-part="main" data-seconds="15.55">Three things on a card tell you what it will do. The badge says whether it fires. The schedule says when, and the timezone next to it matters, because the same expression means a different moment in a different zone. The scope says how many repositories each fire will reach.</p>
 <audio data-part="main" preload="none" src="system-crons/04.m4a"></audio>
 </section>
 <section class="slide" id="recent-runs" data-number="4" aria-label="Recent runs: did it fire?">
@@ -368,9 +382,9 @@ tr:last-child td { border-bottom: none; }
   <div class="tl-item"><div class="tl-label">You disable, then enable again</div><h4>The gap is not replayed</h4><p>Counting starts again from the moment you re-enable.</p></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.31">Here is the rule the scheduler follows. About once a minute, the admin service looks for enabled crons with a scheduled time that has come due. It counts from whichever is later, the last fire or the moment the cron was enabled. So switching a cron on never releases a backlog. After the service was down, only the latest missed time fires when it returns. Each scheduled time is claimed once, so a fire never creates the same tasks twice.</p>
+<p class="narration" data-part="detail" data-seconds="24.92">Here is the rule the scheduler follows. About once a minute, the admin service looks for enabled crons with a scheduled time that has come due. It counts from whichever is later, the last fire or the moment the cron was enabled. So switching a cron on never releases a backlog. After the service was down, only the latest missed time fires when it returns. Each scheduled time is claimed once, so a fire never creates the same tasks twice.</p>
 <audio data-part="detail" preload="none" src="system-crons/05.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="22.54">Recent runs answers the first question you will have, which is whether the cron fired. Each line is one fire, with the time it was scheduled for and the number of tasks it created. That number is the repositories the fire actually covered, so it can be lower than the scope count when a selected repository is archived or no longer listed. Until the first scheduled time arrives, the list says the cron has not fired yet.</p>
+<p class="narration" data-part="main" data-seconds="24.06">Recent runs answers the first question you will have, which is whether the cron fired. Each line is one fire, with the time it was scheduled for and the number of tasks it created. That number is the repositories the fire actually covered, so it can be lower than the scope count when a selected repository is archived or no longer listed. Until the first scheduled time arrives, the list says the cron has not fired yet.</p>
 <audio data-part="main" preload="none" src="system-crons/06.m4a"></audio>
 </section>
 <section class="slide" id="run-history" data-number="5" aria-label="Run history: what happened on each repository">
@@ -387,7 +401,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="15.80">A fire only queues tasks. The run history shows what came of them. It has one row for each repository in scope, with the latest run&#x27;s time, outcome, commit and a few counts the cron recorded. The heading totals the rows, so you can read the state of a cron before opening the table.</p>
+<p class="narration" data-part="main" data-seconds="17.30">A fire only queues tasks. The run history shows what came of them. It has one row for each repository in scope, with the latest run&#x27;s time, outcome, commit and a few counts the cron recorded. The heading totals the rows, so you can read the state of a cron before opening the table.</p>
 <audio data-part="main" preload="none" src="system-crons/07.m4a"></audio>
 </section>
 <section class="slide" id="acting-on-it" data-number="6" aria-label="What you can change here">
@@ -415,9 +429,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="25.30">Here is what Save checks before anything is stored. Both templates must have text in them, within a length limit. They understand exactly one placeholder, which is replaced by the organisation and repository name. Anything else you type is kept as plain text. If you choose to select repositories, at least one must be ticked. When a check does not pass, the page returns with your edits still in the form and a message saying what to correct.</p>
+<p class="narration" data-part="detail" data-seconds="25.09">Here is what Save checks before anything is stored. Both templates must have text in them, within a length limit. They understand exactly one placeholder, which is replaced by the organisation and repository name. Anything else you type is kept as plain text. If you choose to select repositories, at least one must be ticked. When a check does not pass, the page returns with your edits still in the form and a message saying what to correct.</p>
 <audio data-part="detail" preload="none" src="system-crons/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.38">Everything on this page is for admins. The button at the top of a card switches the cron on or off, and takes effect at once. The form below it is saved as a whole with one Save button. Template and scope changes apply to future fires, so the tasks a cron has already queued keep the wording they were created with.</p>
+<p class="narration" data-part="main" data-seconds="18.39">Everything on this page is for admins. The button at the top of a card switches the cron on or off, and takes effect at once. The form below it is saved as a whole with one Save button. Template and scope changes apply to future fires, so the tasks a cron has already queued keep the wording they were created with.</p>
 <audio data-part="main" preload="none" src="system-crons/09.m4a"></audio>
 </section>
 <section class="slide" id="when-something-looks-off" data-number="7" aria-label="Four signals and what to do">
@@ -433,7 +447,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="22.99">The page tells you when a cron is waiting on something. The banner is the important one. System crons find their repositories through the platform&#x27;s GitHub lookup App, so until that App is set up, they have nowhere to run. The other three are local to one card. A cron that has not fired is waiting for its scheduled time, has a schedule the scheduler cannot read, or had a fire that queued nothing, which is not recorded.</p>
+<p class="narration" data-part="main" data-seconds="23.34">The page tells you when a cron is waiting on something. The banner is the important one. System crons find their repositories through the platform&#x27;s GitHub lookup App, so until that App is set up, they have nowhere to run. The other three are local to one card. A cron that has not fired is waiting for its scheduled time, has a schedule the scheduler cannot read, or had a fire that queued nothing, which is not recorded.</p>
 <audio data-part="main" preload="none" src="system-crons/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping-it" data-number="8" aria-label="Shaping it beyond the page">
@@ -449,7 +463,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="21.86">Two of these you do on the card. The other two go through the task store, which owns the definitions. An admin can change when a cron fires, or create a new one. A cron you create belongs to one account, the one named in the request, or the default account when none is named. It appears as another card while that account is selected, and fans out across repositories in the same way as the defaults.</p>
+<p class="narration" data-part="main" data-seconds="23.02">Two of these you do on the card. The other two go through the task store, which owns the definitions. An admin can change when a cron fires, or create a new one. A cron you create belongs to one account, the one named in the request, or the default account when none is named. It appears as another card while that account is selected, and fans out across repositories in the same way as the defaults.</p>
 <audio data-part="main" preload="none" src="system-crons/11.m4a"></audio>
 </section>
 <section class="slide" id="where-to-start" data-number="9" aria-label="Where to start">
@@ -462,7 +476,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Enable a cron, choose its scope, and let Recent runs and the run history tell you what it did.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.80">Start with a single cron and a handful of repositories. Confirm there is no banner, open the card, select the repositories, and enable it. After its scheduled time, the fire appears under recent runs, and the results arrive in the run history as each task finishes. When you are happy with what it produces, widen the scope to all repositories.</p>
+<p class="narration" data-part="main" data-seconds="20.78">Start with a single cron and a handful of repositories. Confirm there is no banner, open the card, select the repositories, and enable it. After its scheduled time, the fire appears under recent runs, and the results arrive in the run history as each task finishes. When you are happy with what it produces, widen the scope to all repositories.</p>
 <audio data-part="main" preload="none" src="system-crons/12.m4a"></audio>
 </section>
   </main>
@@ -486,12 +500,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The System Crons settings page</h1>
   <p class="subtitle">Where an admin switches per-repo system crons on, chooses the repositories they cover, and reads what each run did.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

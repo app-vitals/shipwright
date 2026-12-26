@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="a4d6c39c555bffcd1fea526350c171ef9a2efd323863a6f4dbf995b3be01b148" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">A roadmap, then tasks</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.61">Test readiness answers one question about a repository: what should be tested here, and how far is it from that today. Once a day it reads the code, designs the test system the repository ought to have, compares that with the tests that exist, and writes a roadmap. The rows of that roadmap then become tasks.</p>
+<p class="narration" data-part="main" data-seconds="18.54">Test readiness answers one question about a repository: what should be tested here, and how far is it from that today. Once a day it reads the code, designs the test system the repository ought to have, compares that with the tests that exist, and writes a roadmap. The rows of that roadmap then become tasks.</p>
 <audio data-part="main" preload="none" src="test-readiness/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="Scheduled by the platform, run by an agent">
@@ -318,7 +332,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">The switch</div>On: the scheduler queues one task per repo each day. Off: it queues nothing, and tasks already in the queue stay there.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="24.25">This is a system cron, so the platform keeps the schedule, not any single agent. It ships switched off. Once you enable it, a scheduler queues one ordinary task for each repository every morning. It finds those repositories through the platform&#x27;s GitHub lookup app, so that app has to be set up too. An agent that covers that repository picks the task up through its normal loop. Switch it off and the daily task stops arriving.</p>
+<p class="narration" data-part="main" data-seconds="24.60">This is a system cron, so the platform keeps the schedule, not any single agent. It ships switched off. Once you enable it, a scheduler queues one ordinary task for each repository every morning. It finds those repositories through the platform&#x27;s GitHub lookup app, so that app has to be set up too. An agent that covers that repository picks the task up through its normal loop. Switch it off and the daily task stops arriving.</p>
 <audio data-part="main" preload="none" src="test-readiness/02.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="Which repos get a run">
@@ -331,7 +345,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>The prompt asks for a full, real run</h4><p><code>--full</code> runs every phase. <code>--publish</code> writes tasks.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="24.95">Four things decide whether a repository gets a run. The cron has to be on, with a daily slot due. The repository has to be in scope, which means every repository unless you pick a list. And the platform has to be able to list it through its GitHub lookup app. Without that, nothing is queued. The scheduled command then carries two flags, one that runs every phase and one that queues real tasks. Both can be removed.</p>
+<p class="narration" data-part="main" data-seconds="23.94">Four things decide whether a repository gets a run. The cron has to be on, with a daily slot due. The repository has to be in scope, which means every repository unless you pick a list. And the platform has to be able to list it through its GitHub lookup app. Without that, nothing is queued. The scheduled command then carries two flags, one that runs every phase and one that queues real tasks. Both can be removed.</p>
 <audio data-part="main" preload="none" src="test-readiness/03.m4a"></audio>
 </section>
 <section class="slide" id="five-phases" data-number="4" aria-label="Five phases, each feeding the next">
@@ -360,9 +374,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="26.59">Here is what sits behind each phase. The inventory gives every unit of code one test layer and one of three criticality tiers. The design sets a single coverage floor for the whole repository, ninety percent of lines and eighty percent of branches. The migration sorts into five buckets, from tests to keep as they are through to gaps with no test at all. The roadmap always has the same five milestones, starting with infrastructure and ending with cleanup.</p>
+<p class="narration" data-part="detail" data-seconds="25.94">Here is what sits behind each phase. The inventory gives every unit of code one test layer and one of three criticality tiers. The design sets a single coverage floor for the whole repository, ninety percent of lines and eighty percent of branches. The migration sorts into five buckets, from tests to keep as they are through to gaps with no test at all. The roadmap always has the same five milestones, starting with infrastructure and ending with cleanup.</p>
 <audio data-part="detail" preload="none" src="test-readiness/04.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.69">The run is a chain of five phases. The first lists what should be tested and ranks it. The second designs the target test system as if starting fresh. The third sorts every existing test against that target and lists what is missing. The fourth turns it all into a roadmap. The fifth queues the roadmap as tasks.</p>
+<p class="narration" data-part="main" data-seconds="18.94">The run is a chain of five phases. The first lists what should be tested and ranks it. The second designs the target test system as if starting fresh. The third sorts every existing test against that target and lists what is missing. The fourth turns it all into a roadmap. The fifth queues the roadmap as tasks.</p>
 <audio data-part="main" preload="none" src="test-readiness/05.m4a"></audio>
 </section>
 <section class="slide" id="the-pull-request" data-number="5" aria-label="The documents arrive in one pull request">
@@ -377,7 +391,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">One open at a time</div>If an earlier refresh pull request is still open, the run updates that one instead of opening a second.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.89">The four documents live in the repository, so they change through a pull request like any other file. The run opens one only when a document changed in substance. A new timestamp or a reordering does not count. And if an earlier refresh is still open, the new run adds to it, so two pull requests never compete for the same files.</p>
+<p class="narration" data-part="main" data-seconds="19.86">The four documents live in the repository, so they change through a pull request like any other file. The run opens one only when a document changed in substance. A new timestamp or a reordering does not count. And if an earlier refresh is still open, the new run adds to it, so two pull requests never compete for the same files.</p>
 <audio data-part="main" preload="none" src="test-readiness/06.m4a"></audio>
 </section>
 <section class="slide" id="rows-become-tasks" data-number="6" aria-label="Where each roadmap row goes">
@@ -402,9 +416,9 @@ tr:last-child td { border-bottom: none; }
   <div class="tl-item success"><div class="tl-label">A later run</div><h4>The proposal is on the default branch</h4><p>The held row is filed like any other.</p></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.97">Here is how a new kind of test gets approved. Suppose the design proposes a test layer the repository does not have yet. Rows that need it, and rows that depend on those, are held. They appear in the pull request under waiting on approval, and no task is written. Merging that pull request is the approval. A later run sees the proposal on the default branch and files the held rows. Rows that follow existing patterns never wait.</p>
+<p class="narration" data-part="detail" data-seconds="24.64">Here is how a new kind of test gets approved. Suppose the design proposes a test layer the repository does not have yet. Rows that need it, and rows that depend on those, are held. They appear in the pull request under waiting on approval, and no task is written. Merging that pull request is the approval. A later run sees the proposal on the default branch and files the held rows. Rows that follow existing patterns never wait.</p>
 <audio data-part="detail" preload="none" src="test-readiness/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="23.65">The last phase sends each row one of three ways. By default, a row with a nearby test to mirror is built by an agent. A row with one open question is queued blocked, with the question attached, until a person answers it. A row too large for a single task goes to a person to plan. One exception: a change to branch protection settings is always carried out by a person. Rows already in the queue are skipped.</p>
+<p class="narration" data-part="main" data-seconds="24.28">The last phase sends each row one of three ways. By default, a row with a nearby test to mirror is built by an agent. A row with one open question is queued blocked, with the question attached, until a person answers it. A row too large for a single task goes to a person to plan. One exception: a change to branch protection settings is always carried out by a person. Rows already in the queue are skipped.</p>
 <audio data-part="main" preload="none" src="test-readiness/08.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="What a run leaves behind">
@@ -420,7 +434,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">Also in the run record</div>Suite time on a fresh checkout against a 15 minute budget, and whether coverage met the floor.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="27.18">Every run leaves exactly one record, whatever happened. A normal run refreshed documents, queued tasks, or both. A quiet run found nothing new. When a phase fails, the later ones are skipped, because each builds on the one before, and finished documents that changed are still published. If the first phase fails, there is nothing to publish, and the failure shows only in the run record. The record also carries how long the test suite took on a clean checkout.</p>
+<p class="narration" data-part="main" data-seconds="25.05">Every run leaves exactly one record, whatever happened. A normal run refreshed documents, queued tasks, or both. A quiet run found nothing new. When a phase fails, the later ones are skipped, because each builds on the one before, and finished documents that changed are still published. If the first phase fails, there is nothing to publish, and the failure shows only in the run record. The record also carries how long the test suite took on a clean checkout.</p>
 <audio data-part="main" preload="none" src="test-readiness/09.m4a"></audio>
 </section>
 <section class="slide" id="shape-it" data-number="8" aria-label="How to shape it">
@@ -449,9 +463,9 @@ decisions:
     revisit: when to reconsider it</code></pre>
 <div class="callout blue"><div class="callout-title">Written by people only</div>The cron reads this file and never edits it.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="21.06">Here is the decisions file. Each entry names an item, the decision you made, the reason, and the condition for revisiting it. People write this file. The cron only reads it. On every run, each row is compared with the entries, and a row that matches is left out of the queue and counted as suppressed. Once the revisit condition is met, the row is filed again as normal.</p>
+<p class="narration" data-part="detail" data-seconds="21.14">Here is the decisions file. Each entry names an item, the decision you made, the reason, and the condition for revisiting it. People write this file. The cron only reads it. On every run, each row is compared with the entries, and a row that matches is left out of the queue and counted as suppressed. Once the revisit condition is met, the row is filed again as normal.</p>
 <audio data-part="detail" preload="none" src="test-readiness/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="25.33">You shape this cron from three places. On its card in the admin console you choose which repositories it covers and edit the command it runs. An admin changes the schedule and timezone with a request to the task store, because the card only displays them. In the repository, a decisions file records calls you have already made, so a settled row is not queued again. And the repository&#x27;s own instructions say whether canary tests belong in the plan.</p>
+<p class="narration" data-part="main" data-seconds="26.09">You shape this cron from three places. On its card in the admin console you choose which repositories it covers and edit the command it runs. An admin changes the schedule and timezone with a request to the task store, because the card only displays them. In the repository, a decisions file records calls you have already made, so a settled row is not queued again. And the repository&#x27;s own instructions say whether canary tests belong in the plan.</p>
 <audio data-part="main" preload="none" src="test-readiness/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
@@ -464,7 +478,7 @@ decisions:
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Test readiness keeps a current plan for a repo's tests, and turns the plan's rows into tasks.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.43">This cron is off until you turn it on. Start with one repository in scope, enable it, and read the first pull request it opens. That pull request is the plan. Merging it approves any new kinds of test it proposes. From then on, each daily run keeps the plan current and queues the next pieces of work.</p>
+<p class="narration" data-part="main" data-seconds="18.24">This cron is off until you turn it on. Start with one repository in scope, enable it, and read the first pull request it opens. That pull request is the plan. Merging it approves any new kinds of test it proposes. From then on, each daily run keeps the plan current and queues the next pieces of work.</p>
 <audio data-part="main" preload="none" src="test-readiness/12.m4a"></audio>
 </section>
   </main>
@@ -488,12 +502,14 @@ decisions:
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>Test readiness</h1>
   <p class="subtitle">How Shipwright keeps a current plan for a repo&#x27;s tests, and turns that plan into tasks.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

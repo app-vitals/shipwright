@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="5d03e659dfce22a7b44e82f8cec317468a39add0239984c30df5682f567a6f23" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">One rotation task per key</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.44">Leak patrol is a nightly check that runs on the agent itself. It searches the agent&#x27;s own session transcripts for the exact values of its secret environment variables. For every key it finds there, it files one task asking a person to rotate it. Nothing is rotated automatically, and the value itself is never written down.</p>
+<p class="narration" data-part="main" data-seconds="19.86">Leak patrol is a nightly check that runs on the agent itself. It searches the agent&#x27;s own session transcripts for the exact values of its secret environment variables. For every key it finds there, it files one task asking a person to rotate it. Nothing is rotated automatically, and the value itself is never written down.</p>
 <audio data-part="main" preload="none" src="leak-patrol/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="Where it sits, and what its switch does">
@@ -318,7 +332,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">Standalone</div>This cron has its own schedule. It is not a loop phase and does not need <code>shipwright-loop</code> to be on.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.47">This cron keeps its own clock and is separate from the pipeline loop. It is an agent cron, so you switch it on for one agent at a time from that agent&#x27;s cron jobs card. It runs on the agent because that is where the real values and the transcripts live. It ships switched off. While it is off, no transcript is checked.</p>
+<p class="narration" data-part="main" data-seconds="18.48">This cron keeps its own clock and is separate from the pipeline loop. It is an agent cron, so you switch it on for one agent at a time from that agent&#x27;s cron jobs card. It runs on the agent because that is where the real values and the transcripts live. It ships switched off. While it is off, no transcript is checked.</p>
 <audio data-part="main" preload="none" src="leak-patrol/02.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="What counts as a leak">
@@ -343,9 +357,9 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">A finding records</div>The variable name, session, file, line and timestamp. Never the value or any encoding of it.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="18.90">Here is what exact matching covers. For each secret, the scanner prepares the value as the agent holds it, three base sixty-four spellings, and its percent-encoded forms. Each transcript line is searched as raw text, and again as parsed data, so a value inside a nested field is still found. A finding never records the value.</p>
+<p class="narration" data-part="detail" data-seconds="20.07">Here is what exact matching covers. For each secret, the scanner prepares the value as the agent holds it, three base sixty-four spellings, and its percent-encoded forms. Each transcript line is searched as raw text, and again as parsed data, so a value inside a nested field is still found. A finding never records the value.</p>
 <audio data-part="detail" preload="none" src="leak-patrol/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="22.27">Four conditions decide whether a task is filed. The variable must be marked secret on the agent. Its value must be long and varied enough to match safely, which leaves out short flags and placeholders. The exact value must appear in a transcript, and the line must fall inside the run&#x27;s window. This is exact matching only. There is no pattern sweep for keys the agent was never given.</p>
+<p class="narration" data-part="main" data-seconds="22.44">Four conditions decide whether a task is filed. The variable must be marked secret on the agent. Its value must be long and varied enough to match safely, which leaves out short flags and placeholders. The exact value must appear in a transcript, and the line must fall inside the run&#x27;s window. This is exact matching only. There is no pattern sweep for keys the agent was never given.</p>
 <audio data-part="main" preload="none" src="leak-patrol/04.m4a"></audio>
 </section>
 <section class="slide" id="the-window" data-number="4" aria-label="Each run starts where the last one did">
@@ -360,7 +374,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">First run</div>There is no earlier run to measure from, so every transcript is scanned.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="23.32">The patrol keeps no bookmark of its own. It reads the cron&#x27;s run log and takes the start time of the last run that completed. Only transcript files changed since then are opened, and lines stamped earlier than that are passed over. A line with no timestamp is always checked. The very first run has nothing to measure from, so it scans everything. The window moves each time a cron run is recorded as completed.</p>
+<p class="narration" data-part="main" data-seconds="24.21">The patrol keeps no bookmark of its own. It reads the cron&#x27;s run log and takes the start time of the last run that completed. Only transcript files changed since then are opened, and lines stamped earlier than that are passed over. A line with no timestamp is always checked. The very first run has nothing to measure from, so it scans everything. The window moves each time a cron run is recorded as completed.</p>
 <audio data-part="main" preload="none" src="leak-patrol/05.m4a"></audio>
 </section>
 <section class="slide" id="one-task-per-key" data-number="5" aria-label="One task per leaked key">
@@ -387,9 +401,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="22.27">Here is how repeat findings are handled. Before filing, the patrol reads the agent&#x27;s leak tasks that are pending, in progress or blocked. If one already covers the same variable on the same agent, that variable is skipped, and the run says so. Once a task is finished, a later leak of the same variable files a fresh task. So one task stands for one cycle of leak and rotation.</p>
+<p class="narration" data-part="detail" data-seconds="22.23">Here is how repeat findings are handled. Before filing, the patrol reads the agent&#x27;s leak tasks that are pending, in progress or blocked. If one already covers the same variable on the same agent, that variable is skipped, and the run says so. Once a task is finished, a later leak of the same variable files a fresh task. So one task stands for one cycle of leak and rotation.</p>
 <audio data-part="detail" preload="none" src="leak-patrol/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="20.79">Findings are grouped by variable, so ten sessions showing one key still produce one task. The task is marked for a person, carries no repository, and is assigned to the agent. It names the variable, when it was first seen, and the sessions involved. Before anything is sent, the script checks the payload against every secret, and refuses to post if one is in it.</p>
+<p class="narration" data-part="main" data-seconds="21.29">Findings are grouped by variable, so ten sessions showing one key still produce one task. The task is marked for a person, carries no repository, and is assigned to the agent. It names the variable, when it was first seen, and the sessions involved. Before anything is sent, the script checks the payload against every secret, and refuses to post if one is in it.</p>
 <audio data-part="main" preload="none" src="leak-patrol/07.m4a"></audio>
 </section>
 <section class="slide" id="rotation" data-number="6" aria-label="Rotating the key is a person&#x27;s step">
@@ -413,9 +427,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="20.25">Here is the contract for the rotation helper. It runs on your machine, and needs the task store address and token, the A P I address, and the admin key in your environment. The new value is only ever typed at a hidden prompt. Pass anything extra on the command line and it stops without repeating what you typed, since that text might be the secret.</p>
+<p class="narration" data-part="detail" data-seconds="20.22">Here is the contract for the rotation helper. It runs on your machine, and needs the task store address and token, the A P I address, and the admin key in your environment. The new value is only ever typed at a hidden prompt. Pass anything extra on the command line and it stops without repeating what you typed, since that text might be the secret.</p>
 <audio data-part="detail" preload="none" src="leak-patrol/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.56">Each task ends with the steps for a person. Make a new key at the provider and revoke the old one. Then run the rotation helper with the task&#x27;s id. It reads the agent and the variable from the task, asks for the new value without showing it, updates only that key, and releases the task. The agent picks up the new value about a minute later.</p>
+<p class="narration" data-part="main" data-seconds="20.42">Each task ends with the steps for a person. Make a new key at the provider and revoke the old one. Then run the rotation helper with the task&#x27;s id. It reads the agent and the variable from the task, asks for the new value without showing it, updates only that key, and releases the task. The agent picks up the new value about a minute later.</p>
 <audio data-part="main" preload="none" src="leak-patrol/09.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="What you see after a run">
@@ -431,7 +445,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout green"><div class="callout-title">The safety rule</div>The patrol never prints, logs or posts a secret value, and never rotates a key itself.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="23.65">When nothing is found, the run ends on the middle row and files nothing. When a key turns up, you get a task and a short count. If a setting is missing or a call is refused, the scan stops with a short error and files nothing. If the session itself still ends normally, that run is logged as completed, and the next window starts after it. This cron has no pre-check, so every scheduled run starts a session.</p>
+<p class="narration" data-part="main" data-seconds="23.10">When nothing is found, the run ends on the middle row and files nothing. When a key turns up, you get a task and a short count. If a setting is missing or a call is refused, the scan stops with a short error and files nothing. If the session itself still ends normally, that run is logged as completed, and the next window starts after it. This cron has no pre-check, so every scheduled run starts a session.</p>
 <audio data-part="main" preload="none" src="leak-patrol/10.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape it">
@@ -447,7 +461,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="21.05">The seeded schedule is fixed, but there are four real levers. The secret flag decides which variables are searched. A dry run shows what would be filed without filing it. A custom cron runs the same command on your timetable, and naming that cron in the command makes the window follow its own run log. The strongest lever is to hand the agent a tool in place of a key.</p>
+<p class="narration" data-part="main" data-seconds="21.82">The seeded schedule is fixed, but there are four real levers. The secret flag decides which variables are searched. A dry run shows what would be filed without filing it. A custom cron runs the same command on your timetable, and naming that cron in the command makes the window follow its own run log. The strongest lever is to hand the agent a tool in place of a key.</p>
 <audio data-part="main" preload="none" src="leak-patrol/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
@@ -460,7 +474,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Leak patrol finds exact secret values in the agent's own transcripts, files one task per key, and leaves the rotation to a person.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="20.66">This cron ships off, and turning it on is one toggle per agent. Check first that the variables you care about are flagged secret, since those are the only ones searched. The first run reads every transcript, so it can surface older sessions. After that, each night starts from the last completed run. Enable it on any agent that holds keys you would want rotated after exposure.</p>
+<p class="narration" data-part="main" data-seconds="22.38">This cron ships off, and turning it on is one toggle per agent. Check first that the variables you care about are flagged secret, since those are the only ones searched. The first run reads every transcript, so it can surface older sessions. After that, each night starts from the last completed run. Enable it on any agent that holds keys you would want rotated after exposure.</p>
 <audio data-part="main" preload="none" src="leak-patrol/12.m4a"></audio>
 </section>
   </main>
@@ -484,12 +498,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>Leak patrol</h1>
   <p class="subtitle">How a Shipwright agent checks its own transcripts for its secret values, and hands each rotation to a person.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

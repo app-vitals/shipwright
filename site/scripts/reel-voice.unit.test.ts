@@ -1,182 +1,164 @@
-import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  aiffSamples,
-  checkVoice,
-  parseVoiceReference,
-  recordVoice,
-  trimSilence,
-  voiceFingerprint,
+  type Download,
+  ensureVoiceFiles,
+  parseVoiceConfig,
+  sha256OfFile,
+  type VoiceConfig,
+  voiceIdentity,
 } from "./reel-voice";
 
-/** A minimal AIFF file holding the given 16-bit samples. */
-function aiff(samples: number[], extraChunk = true): Uint8Array {
-  const sound = 8 + samples.length * 2;
-  const filler = extraChunk ? 8 + 5 + 1 : 0; // an odd-sized chunk, padded
-  const bytes = new Uint8Array(12 + filler + 8 + sound);
-  const view = new DataView(bytes.buffer);
-  const put = (at: number, text: string) => {
-    for (let i = 0; i < text.length; i++) bytes[at + i] = text.charCodeAt(i);
-  };
-  put(0, "FORM");
-  view.setUint32(4, bytes.length - 8);
-  put(8, "AIFF");
-  let at = 12;
-  if (extraChunk) {
-    put(at, "FLLR");
-    view.setUint32(at + 4, 5);
-    at += 8 + 6;
-  }
-  put(at, "SSND");
-  view.setUint32(at + 4, sound);
-  for (let i = 0; i < samples.length; i++) {
-    view.setInt16(at + 16 + i * 2, samples[i] as number);
-  }
-  return bytes;
-}
-
-describe("aiffSamples", () => {
-  test("reads the sound chunk, skipping other chunks and their padding", () => {
-    expect([...aiffSamples(aiff([1, -2, 300]))]).toEqual([1, -2, 300]);
-    expect([...aiffSamples(aiff([7], false))]).toEqual([7]);
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+const config = (over: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    engine: "kokoro-onnx",
+    voice: "af_test",
+    lang: "en-us",
+    speed: 1,
+    model: {
+      url: "https://example.test/files/model.onnx",
+      sha256: sha("model"),
+    },
+    voices: {
+      url: "https://example.test/files/voices.bin",
+      sha256: sha("voices"),
+    },
+    ...over,
   });
 
-  test("rejects anything that is not an AIFF file with sound", () => {
-    expect(() => aiffSamples(new Uint8Array(4))).toThrow(/not an AIFF/);
-    expect(() => aiffSamples(new TextEncoder().encode("RIFFxxxxWAVE"))).toThrow(
-      /not an AIFF/,
-    );
-    const noSound = aiff([1]);
-    noSound.set([0x58, 0x58, 0x58, 0x58], 26); // overwrite "SSND"
-    expect(() => aiffSamples(noSound)).toThrow(/no sound chunk/);
-  });
-});
-
-describe("trimSilence and voiceFingerprint", () => {
-  test("silence before and after the speech does not change the fingerprint", () => {
-    expect([...trimSilence(new Int16Array([0, 0, 5, 0, 6, 0]))]).toEqual([
-      5, 0, 6,
+describe("parseVoiceConfig", () => {
+  test("accepts a complete config and drops unknown keys", () => {
+    const parsed = parseVoiceConfig(config({ $comment: "notes" }));
+    expect(parsed.voice).toBe("af_test");
+    expect(parsed.model.sha256).toBe(sha("model"));
+    expect(Object.keys(parsed).sort()).toEqual([
+      "engine",
+      "lang",
+      "model",
+      "speed",
+      "voice",
+      "voices",
     ]);
-    expect(voiceFingerprint(aiff([0, 0, 5, 0, 6, 0, 0]))).toBe(
-      voiceFingerprint(aiff([5, 0, 6])),
-    );
   });
 
-  test("different audio gives a different fingerprint", () => {
-    expect(voiceFingerprint(aiff([5, 0, 6]))).not.toBe(
-      voiceFingerprint(aiff([5, 0, 7])),
-    );
-    expect(voiceFingerprint(aiff([5, 0, 6]))).toMatch(/^[0-9a-f]{64}$/);
-  });
-
-  test("a silent clip is an error, not a fingerprint", () => {
-    expect(() => voiceFingerprint(aiff([0, 0, 0]))).toThrow(/silent/);
-  });
-});
-
-describe("checkVoice", () => {
-  const good = aiff([5, 0, 6]);
-  const other = aiff([9, 9, 9]);
-  const reference = {
-    sentence: "Test.",
-    fingerprints: [voiceFingerprint(good)],
-  };
-
-  test("passes on the first matching attempt and stops", async () => {
-    let calls = 0;
-    const result = await checkVoice(reference, async () => {
-      calls++;
-      return good;
-    });
-    expect(result.ok).toBe(true);
-    expect(calls).toBe(1);
-  });
-
-  test("retries past an occasional different run", async () => {
-    const clips = [other, good];
-    const result = await checkVoice(
-      reference,
-      async () => clips.shift() ?? good,
-    );
-    expect(result).toEqual({
-      ok: true,
-      seen: [voiceFingerprint(other), voiceFingerprint(good)],
-    });
-  });
-
-  test("fails after every attempt when the voice is different", async () => {
-    let calls = 0;
-    const result = await checkVoice(
-      reference,
-      async () => {
-        calls++;
-        return other;
-      },
-      3,
-    );
-    expect(result.ok).toBe(false);
-    expect(calls).toBe(3);
-    expect(result.seen).toEqual(Array(3).fill(voiceFingerprint(other)));
-  });
-
-  test("speaks the reference sentence", async () => {
-    const spoken: string[] = [];
-    await checkVoice(reference, async (sentence) => {
-      spoken.push(sentence);
-      return good;
-    });
-    expect(spoken).toEqual(["Test."]);
-  });
-});
-
-describe("recordVoice", () => {
-  test("returns each distinct fingerprint once, sorted", async () => {
-    const clips = [aiff([1, 2]), aiff([3, 4]), aiff([1, 2])];
-    let i = 0;
-    const found = await recordVoice(
-      "Test.",
-      async () => clips[i++ % 3] as Uint8Array,
-      6,
-    );
-    expect(found).toEqual(
-      [voiceFingerprint(aiff([1, 2])), voiceFingerprint(aiff([3, 4]))].sort(),
-    );
-  });
-});
-
-describe("parseVoiceReference", () => {
-  const hash = "a".repeat(64);
-
-  test("accepts a sentence with sha256 fingerprints", () => {
-    expect(
-      parseVoiceReference(
-        JSON.stringify({ sentence: "Hi.", fingerprints: [hash] }),
-      ),
-    ).toEqual({ sentence: "Hi.", fingerprints: [hash] });
-  });
-
-  test("rejects a missing sentence or unusable fingerprints", () => {
-    for (const bad of [
-      { fingerprints: [hash] },
-      { sentence: " ", fingerprints: [hash] },
-      { sentence: "Hi." },
-      { sentence: "Hi.", fingerprints: [] },
-      { sentence: "Hi.", fingerprints: ["nope"] },
-    ]) {
-      expect(() => parseVoiceReference(JSON.stringify(bad))).toThrow(
-        /voice reference/,
-      );
+  test("rejects each malformed field by name", () => {
+    const bad: Array<[Record<string, unknown>, RegExp]> = [
+      [{ engine: "say" }, /engine/],
+      [{ voice: "Sarah!" }, /voice/],
+      [{ lang: "english" }, /lang/],
+      [{ speed: 5 }, /speed/],
+      [{ speed: "1" }, /speed/],
+      [
+        { model: { url: "http://example.test/m.onnx", sha256: sha("m") } },
+        /model\.url/,
+      ],
+      [{ model: { url: "not a url", sha256: sha("m") } }, /model\.url/],
+      [
+        { voices: { url: "https://example.test/v.bin", sha256: "abc" } },
+        /voices\.sha256/,
+      ],
+      [{ voices: undefined }, /voices\.url/],
+    ];
+    for (const [over, message] of bad) {
+      expect(() => parseVoiceConfig(config(over))).toThrow(message);
     }
   });
 
-  test("the committed reference is valid", () => {
-    const reference = parseVoiceReference(
+  test("the committed voice config is valid", () => {
+    const committed = parseVoiceConfig(
       readFileSync(
         join(import.meta.dirname, "..", "reels", "voice.json"),
         "utf8",
       ),
     );
-    expect(reference.sentence.length).toBeGreaterThan(20);
+    expect(committed.engine).toBe("kokoro-onnx");
+  });
+});
+
+describe("voiceIdentity", () => {
+  const base = parseVoiceConfig(config());
+
+  test("is the same for the same settings and files", () => {
+    expect(voiceIdentity(parseVoiceConfig(config({ $comment: "x" })))).toBe(
+      voiceIdentity(base),
+    );
+  });
+
+  test("changes when anything that affects the sound changes", () => {
+    const variants: VoiceConfig[] = [
+      { ...base, voice: "af_other" },
+      { ...base, lang: "en-gb" },
+      { ...base, speed: 1.2 },
+      { ...base, model: { ...base.model, sha256: sha("new model") } },
+      { ...base, voices: { ...base.voices, sha256: sha("new voices") } },
+    ];
+    for (const variant of variants) {
+      expect(voiceIdentity(variant)).not.toBe(voiceIdentity(base));
+    }
+  });
+});
+
+describe("ensureVoiceFiles", () => {
+  let dir = "";
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "reel-voice-test-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const parsed = parseVoiceConfig(config());
+  const serving =
+    (bodies: Record<string, string>, calls: string[]): Download =>
+    async (url, dest) => {
+      calls.push(url);
+      const body = bodies[url];
+      if (body === undefined) throw new Error(`no such file: ${url}`);
+      writeFileSync(dest, body);
+    };
+  const good = { [parsed.model.url]: "model", [parsed.voices.url]: "voices" };
+
+  test("downloads both files once and reuses them afterwards", async () => {
+    const calls: string[] = [];
+    const files = await ensureVoiceFiles(parsed, dir, serving(good, calls));
+    expect(files).toEqual({
+      model: join(dir, "model.onnx"),
+      voices: join(dir, "voices.bin"),
+    });
+    expect(await sha256OfFile(files.model)).toBe(sha("model"));
+    expect(calls).toEqual([parsed.model.url, parsed.voices.url]);
+    await ensureVoiceFiles(parsed, dir, serving(good, calls));
+    expect(calls.length).toBe(2);
+  });
+
+  test("replaces a cached file whose checksum is wrong", async () => {
+    writeFileSync(join(dir, "model.onnx"), "tampered");
+    const calls: string[] = [];
+    const files = await ensureVoiceFiles(parsed, dir, serving(good, calls));
+    expect(readFileSync(files.model, "utf8")).toBe("model");
+    expect(calls).toContain(parsed.model.url);
+  });
+
+  test("keeps nothing when a download does not match its checksum", async () => {
+    const wrong = { ...good, [parsed.model.url]: "something else" };
+    await expect(
+      ensureVoiceFiles(parsed, dir, serving(wrong, [])),
+    ).rejects.toThrow(/model\.onnx has sha256/);
+    expect(existsSync(join(dir, "model.onnx"))).toBe(false);
+    expect(existsSync(join(dir, "model.onnx.download"))).toBe(false);
+  });
+
+  test("passes a failed download on", async () => {
+    await expect(
+      ensureVoiceFiles(parsed, dir, serving({}, [])),
+    ).rejects.toThrow(/no such file/);
   });
 });

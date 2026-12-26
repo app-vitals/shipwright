@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="14b853f8ebf6525e6c611aea2e141b82066c497ff1b9e08fc60ed51e405b65ff" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">Tasks with a migration plan</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="21.37">As a codebase grows, the same job gets solved more than once, in different corners. Duplication patrol reads a repository once a week, notices where one responsibility has been implemented independently in several places, and proposes a single shared version. It changes no code itself. Its output is tasks, each with a plan for merging the copies safely.</p>
+<p class="narration" data-part="main" data-seconds="22.29">As a codebase grows, the same job gets solved more than once, in different corners. Duplication patrol reads a repository once a week, notices where one responsibility has been implemented independently in several places, and proposes a single shared version. It changes no code itself. Its output is tasks, each with a plan for merging the copies safely.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="A weekly patrol, one task per repo">
@@ -318,7 +332,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">Ships off</div>Enable it on the System Crons page. Repos are resolved through the GitHub lookup App, so no task is queued until that App is configured and has synced. Each queued task is an ordinary dev task, so it runs once an agent with that repo in scope has the loop on. The loop ships off too.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="25.44">This is a system cron, and it ships switched off. Once enabled, the scheduler queues one task every Monday for each repository in its scope that the GitHub lookup app can see. Until that app is configured and has synced, nothing is queued. Each runs once an agent covering that repository has the loop on, and the loop ships off too. The task runs a scan, then a fix step. Turn the cron off and no new scans are queued.</p>
+<p class="narration" data-part="main" data-seconds="23.72">This is a system cron, and it ships switched off. Once enabled, the scheduler queues one task every Monday for each repository in its scope that the GitHub lookup app can see. Until that app is configured and has synced, nothing is queued. Each runs once an agent covering that repository has the loop on, and the loop ships off too. The task runs a scan, then a fix step. Turn the cron off and no new scans are queued.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/02.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="What counts as duplication">
@@ -330,7 +344,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>Written independently</h4><p>Neither implementation calls or extends the other.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.43">The scan groups code by purpose, not by matching text. Two functions can share no lines at all and still do the same job. So this is a reading comparison made by the model, not a clone detection tool. It is also cautious. A borderline candidate is left out, because a real one will show up again next week.</p>
+<p class="narration" data-part="main" data-seconds="18.80">The scan groups code by purpose, not by matching text. Two functions can share no lines at all and still do the same job. So this is a reading comparison made by the model, not a clone detection tool. It is also cautious. A borderline candidate is left out, because a real one will show up again next week.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/03.m4a"></audio>
 </section>
 <section class="slide" id="tracked-across-runs" data-number="4" aria-label="It watches before it speaks">
@@ -356,9 +370,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="20.88">Here is how one week&#x27;s candidate is matched to the last. The fingerprint is built from the pattern&#x27;s description and the sorted list of files involved. If both hold, the run counts as a repeat sighting. If the set of files changes, the pattern registers as new and starts counting again. And a pattern that one run misses is never deleted, because one miss does not prove it is gone.</p>
+<p class="narration" data-part="detail" data-seconds="22.06">Here is how one week&#x27;s candidate is matched to the last. The fingerprint is built from the pattern&#x27;s description and the sorted list of files involved. If both hold, the run counts as a repeat sighting. If the set of files changes, the pattern registers as new and starts counting again. And a pattern that one run misses is never deleted, because one miss does not prove it is gone.</p>
 <audio data-part="detail" preload="none" src="duplication-patrol/04.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.14">A single reading can be wrong, so nothing is proposed from one run. Every candidate is stored as a finding in the task store and quietly tracked. Each later run that sees the same pattern adds to its record. Candidates in actively edited files rank first, since that is where keeping two copies in step costs the most.</p>
+<p class="narration" data-part="main" data-seconds="19.41">A single reading can be wrong, so nothing is proposed from one run. Every candidate is stored as a finding in the task store and quietly tracked. Each later run that sees the same pattern adds to its record. Candidates in actively edited files rank first, since that is where keeping two copies in step costs the most.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/05.m4a"></audio>
 </section>
 <section class="slide" id="rule-of-three" data-number="5" aria-label="The rule of three">
@@ -371,7 +385,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Then, and only then</div>The finding becomes <code>ready_to_propose</code> and appears in the repo's report.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.71">A pattern is promoted only when three things are true at once. It has been seen in at least three runs. Its shape was judged consistent two runs in a row. And nobody has recorded a decision to leave it alone. For a repository that starts with no tracked candidates, the third weekly run is the earliest a proposal can appear.</p>
+<p class="narration" data-part="main" data-seconds="19.33">A pattern is promoted only when three things are true at once. It has been seen in at least three runs. Its shape was judged consistent two runs in a row. And nobody has recorded a decision to leave it alone. For a repository that starts with no tracked candidates, the third weekly run is the earliest a proposal can appear.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/06.m4a"></audio>
 </section>
 <section class="slide" id="the-proposal" data-number="6" aria-label="Each proposal is a staged migration">
@@ -401,9 +415,9 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>No task already active</h4><p>A pattern with a pending or in-progress task is skipped.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="21.61">Here is what happens between a ready finding and a queued task. First the decisions file is read again, in case someone accepted the pattern since the scan. Next each recorded occurrence is checked against the current code. Any that have gone are dropped, and if none remain the pattern is skipped. Last, the queue is searched for a pending or in progress task for the same pattern, and a pattern that has one is skipped.</p>
+<p class="narration" data-part="detail" data-seconds="22.83">Here is what happens between a ready finding and a queued task. First the decisions file is read again, in case someone accepted the pattern since the scan. Next each recorded occurrence is checked against the current code. Any that have gone are dropped, and if none remain the pattern is skipped. Last, the queue is searched for a pending or in progress task for the same pattern, and a pattern that has one is skipped.</p>
 <audio data-part="detail" preload="none" src="duplication-patrol/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="23.03">The second command queues one task for each ready pattern. The task lists the occurrences, the first twenty if there are more, proposes the shared shape, and lays out the move in small steps, each its own pull request. Old and new keep passing the same tests throughout, so the work can pause at any point. The task is then routed by size and certainty, which decides whether an agent or a person moves first.</p>
+<p class="narration" data-part="main" data-seconds="23.45">The second command queues one task for each ready pattern. The task lists the occurrences, the first twenty if there are more, proposes the shared shape, and lays out the move in small steps, each its own pull request. Old and new keep passing the same tests throughout, so the work can pause at any point. The task is then routed by size and certainty, which decides whether an agent or a person moves first.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/08.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="What a run leaves behind">
@@ -419,7 +433,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout green"><div class="callout-title">The safety rule</div>The patrol edits no code. It writes findings, one report and tasks.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.87">A scan and a fix step that finish each record a run with its outcome and counts. Early on, expect the scan to run and the fix step to report nothing to do, because patterns are still being watched. The report in the repository lists only the ready patterns, and a pull request for it opens only when its content really changed.</p>
+<p class="narration" data-part="main" data-seconds="19.75">A scan and a fix step that finish each record a run with its outcome and counts. Early on, expect the scan to run and the fix step to report nothing to do, because patterns are still being watched. The report in the repository lists only the ready patterns, and a pull request for it opens only when its content really changed.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/09.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape it">
@@ -448,9 +462,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.38">Here is the contract for a decision. Each entry is a heading with four fields: the pattern, the decision, the reason, and when to revisit it. Only people edit this file. Both commands read it fresh on every run and match entries by meaning, not exact wording. Once the revisit condition is met, the entry stops applying and the pattern can be proposed again. If the file does not exist, the patrol runs with nothing suppressed.</p>
+<p class="narration" data-part="detail" data-seconds="24.34">Here is the contract for a decision. Each entry is a heading with four fields: the pattern, the decision, the reason, and when to revisit it. Only people edit this file. Both commands read it fresh on every run and match entries by meaning, not exact wording. Once the revisit condition is met, the entry stops applying and the pattern can be proposed again. If the file does not exist, the patrol runs with nothing suppressed.</p>
 <audio data-part="detail" preload="none" src="duplication-patrol/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="22.08">The main lever is a file of decisions in your repository. When two copies are duplicated on purpose, record that once and the patrol stops raising it. You also choose which repositories it covers, and you can move its schedule. And because the proposals routed as auto are ordinary tasks, the loop decides how quickly they become pull requests. Review and plan proposals wait for a person.</p>
+<p class="narration" data-part="main" data-seconds="23.04">The main lever is a file of decisions in your repository. When two copies are duplicated on purpose, record that once and the patrol stops raising it. You also choose which repositories it covers, and you can move its schedule. And because the proposals routed as auto are ordinary tasks, the loop decides how quickly they become pull requests. Review and plan proposals wait for a person.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
@@ -463,7 +477,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Duplication patrol waits for a pattern to settle, proposes one staged migration per pattern, and leaves the call to you.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="22.63">Expect a quiet start. On a repository that starts with no tracked candidates, the first two runs only gather evidence. From the third run, proposals can begin to arrive as tasks. For each one you have two good answers. Let the migration go ahead, or write down why the copies should stay. A recorded decision keeps the patrol from raising that pattern again until its revisit condition is met.</p>
+<p class="narration" data-part="main" data-seconds="23.06">Expect a quiet start. On a repository that starts with no tracked candidates, the first two runs only gather evidence. From the third run, proposals can begin to arrive as tasks. For each one you have two good answers. Let the migration go ahead, or write down why the copies should stay. A recorded decision keeps the patrol from raising that pattern again until its revisit condition is met.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/12.m4a"></audio>
 </section>
   </main>
@@ -487,12 +501,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>Duplication patrol</h1>
   <p class="subtitle">How Shipwright notices the same logic written in more than one place, and proposes one shared version.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

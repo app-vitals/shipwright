@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="fe4f0bb9b7ad6c3aca47edccf28a380c6f49d1611a5b26630bc2f4db32c42ba0" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">A plan and its tasks</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.81">The other phases work on tasks. This one creates them. It takes a written spec, reads the codebase the way an engineer would, settles on a design, and breaks it into tasks small enough to ship one pull request at a time. Those tasks go straight into the queue, where the build phase picks them up.</p>
+<p class="narration" data-part="main" data-seconds="17.15">The other phases work on tasks. This one creates them. It takes a written spec, reads the codebase the way an engineer would, settles on a design, and breaks it into tasks small enough to ship one pull request at a time. Those tasks go straight into the queue, where the build phase picks them up.</p>
 <audio data-part="main" preload="none" src="shipwright-plan/01.m4a"></audio>
 </section>
 <section class="slide" id="two-switches" data-number="2" aria-label="It is off twice, on purpose">
@@ -320,7 +334,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout yellow"><div class="callout-title">Both are required</div>With either one off, the loop behaves exactly as if the plan phase did not exist.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.20">Planning without a person is the most consequential thing the loop can do, because one plan can queue days of work. So it is guarded twice. The plan switch on the cron jobs card must be on, and a separate setting must be present in the agent&#x27;s environment. Until both are true, specs are planned the usual way, by a person running the planning command.</p>
+<p class="narration" data-part="main" data-seconds="19.73">Planning without a person is the most consequential thing the loop can do, because one plan can queue days of work. So it is guarded twice. The plan switch on the cron jobs card must be on, and a separate setting must be present in the agent&#x27;s environment. Until both are true, specs are planned the usual way, by a person running the planning command.</p>
 <audio data-part="main" preload="none" src="shipwright-plan/02.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="Which specs it will plan">
@@ -333,7 +347,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>There is a spec to read</h4><p>A spec file for the session, or the text in the task itself.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.86">The loop offers a spec to this phase only when it is clearly meant for it. It has to be a spec task, still waiting, and not set aside for a person. It has to say which repository and which planning session it belongs to. And there has to be something to read. If the spec turns out to be empty, the phase marks it blocked and stops, because there is no one to ask.</p>
+<p class="narration" data-part="main" data-seconds="20.71">The loop offers a spec to this phase only when it is clearly meant for it. It has to be a spec task, still waiting, and not set aside for a person. It has to say which repository and which planning session it belongs to. And there has to be something to read. If the spec turns out to be empty, the phase marks it blocked and stops, because there is no one to ask.</p>
 <audio data-part="main" preload="none" src="shipwright-plan/03.m4a"></audio>
 </section>
 <section class="slide" id="how-it-plans" data-number="4" aria-label="How it gets from spec to tasks">
@@ -347,7 +361,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">5</div><div class="phase-content"><h4>Flag the human steps</h4><p>Work that only a person can do is marked as such.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="22.20">The planning itself follows the same steps a person would be walked through. Read the code. Look things up if the answer is not in the repository. Choose a design. Split it into tasks. Then one last pass over the list, looking for anything that is not really code at all, like creating a credential or clicking through a cloud console. Those tasks are flagged for a person so the build phase never attempts them.</p>
+<p class="narration" data-part="main" data-seconds="22.74">The planning itself follows the same steps a person would be walked through. Read the code. Look things up if the answer is not in the repository. Choose a design. Split it into tasks. Then one last pass over the list, looking for anything that is not really code at all, like creating a credential or clicking through a cloud console. Those tasks are flagged for a person so the build phase never attempts them.</p>
 <audio data-part="main" preload="none" src="shipwright-plan/04.m4a"></audio>
 </section>
 <section class="slide" id="no-one-to-ask" data-number="5" aria-label="When the spec is unclear and no one is there">
@@ -373,9 +387,9 @@ tr:last-child td { border-bottom: none; }
   (the spec named no location)</code></pre>
 <div class="callout blue"><div class="callout-title">Every default is on the record</div>The log is part of the plan file, so a reviewer can see each choice the planner made alone.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="21.52">Here is what makes an unattended plan reviewable. Every time the planner fills a gap with a default, it adds one line to a decision log saying what was open, what it chose and why. That log is saved inside the plan, next to the design and the task list. Anyone reading the plan later can see exactly where the spec was silent, and overrule a choice before much has been built on it.</p>
+<p class="narration" data-part="detail" data-seconds="21.63">Here is what makes an unattended plan reviewable. Every time the planner fills a gap with a default, it adds one line to a decision log saying what was open, what it chose and why. That log is saved inside the plan, next to the design and the task list. Anyone reading the plan later can see exactly where the spec was silent, and overrule a choice before much has been built on it.</p>
 <audio data-part="detail" preload="none" src="shipwright-plan/05.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="19.88">In an interactive session the planner asks questions until the design is approved. Here it cannot. So it follows one rule. If the spec leaves something open and there is a reasonable default, it takes the default and records the decision. If the spec contradicts itself in a way no default can settle, it does not guess. It stops and hands the spec back.</p>
+<p class="narration" data-part="main" data-seconds="20.33">In an interactive session the planner asks questions until the design is approved. Here it cannot. So it follows one rule. If the spec leaves something open and there is a reasonable default, it takes the default and records the decision. If the spec contradicts itself in a way no default can settle, it does not guess. It stops and hands the spec back.</p>
 <audio data-part="main" preload="none" src="shipwright-plan/06.m4a"></audio>
 </section>
 <section class="slide" id="the-tasks" data-number="6" aria-label="What every task carries">
@@ -404,9 +418,9 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">Bundles</div>Tightly coupled tasks can share a branch. They ship in one pull request and all run at the highest model among them.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="21.12">Here is how the scoring works. Small, contained changes are given to the fastest model. Ordinary features go to the middle one. Work that changes the architecture goes to the strongest. When unsure, the planner picks the lower tier, because the build phase steps up by itself if it gets stuck. Tasks that only make sense together can share a branch, and then they land as a single pull request.</p>
+<p class="narration" data-part="detail" data-seconds="22.91">Here is how the scoring works. Small, contained changes are given to the fastest model. Ordinary features go to the middle one. Work that changes the architecture goes to the strongest. When unsure, the planner picks the lower tier, because the build phase steps up by itself if it gets stuck. Tasks that only make sense together can share a branch, and then they land as a single pull request.</p>
 <audio data-part="detail" preload="none" src="shipwright-plan/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.13">A task is more than a title. The planner writes down what done means, as a short list of checks that can be tested, including which tests must exist. It records what has to finish first. And it scores how hard the task is, which decides how capable a model builds it. Everything the later phases rely on is decided here.</p>
+<p class="narration" data-part="main" data-seconds="19.54">A task is more than a title. The planner writes down what done means, as a short list of checks that can be tested, including which tests must exist. It records what has to finish first. And it scores how hard the task is, which decides how capable a model builds it. Everything the later phases rely on is decided here.</p>
 <audio data-part="main" preload="none" src="shipwright-plan/08.m4a"></audio>
 </section>
 <section class="slide" id="what-it-writes" data-number="7" aria-label="What is left behind">
@@ -421,7 +435,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="20.66">A successful run leaves four things. A plan file with the design, the task table and the decision log. The tasks themselves, in the queue. The original spec task, now closed and linked to its plan. And a pull request that saves the plan and the spec to the repository. If the run is blocked instead, nothing is half written. No tasks appear.</p>
+<p class="narration" data-part="main" data-seconds="20.14">A successful run leaves four things. A plan file with the design, the task table and the decision log. The tasks themselves, in the queue. The original spec task, now closed and linked to its plan. And a pull request that saves the plan and the spec to the repository. If the run is blocked instead, nothing is half written. No tasks appear.</p>
 <audio data-part="main" preload="none" src="shipwright-plan/09.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape the planner">
@@ -451,9 +465,9 @@ tr:last-child td { border-bottom: none; }
   </div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="22.31">Here is what a swap covers. Name a subagent for the plan session phase on the agent&#x27;s phase methodology card. That agent then does the thinking: exploring, designing and splitting the work. It must hand back a plan and a task list in a fixed shape, and under the same rule about defaults and contradictions. The phase still finds the spec, checks what comes back, and does all the writing.</p>
+<p class="narration" data-part="detail" data-seconds="22.06">Here is what a swap covers. Name a subagent for the plan session phase on the agent&#x27;s phase methodology card. That agent then does the thinking: exploring, designing and splitting the work. It must hand back a plan and a task list in a fixed shape, and under the same rule about defaults and contradictions. The phase still finds the spec, checks what comes back, and does all the writing.</p>
 <audio data-part="detail" preload="none" src="shipwright-plan/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="19.57">The planner is only as good as what it reads. A principles file in your repository tells it how you layer code, test and handle security. Your instructions file and docs tell it your conventions. A fuller spec means fewer guesses. You can replace the planner itself with an agent of your own. Or you can keep people in the design conversation and leave this phase off.</p>
+<p class="narration" data-part="main" data-seconds="21.40">The planner is only as good as what it reads. A principles file in your repository tells it how you layer code, test and handle security. Your instructions file and docs tell it your conventions. A fuller spec means fewer guesses. You can replace the planner itself with an agent of your own. Or you can keep people in the design conversation and leave this phase off.</p>
 <audio data-part="main" preload="none" src="shipwright-plan/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to let it plan alone">
@@ -466,7 +480,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Autonomous planning never guesses past a contradiction, and it writes down every default it takes.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.74">Most teams run planning by hand for a long time, and that is fine. It is where a person adds the most. Turn this phase on when your specs are complete enough that the planning session has become a formality. From then on a spec dropped into the queue becomes buildable work by itself, with a written record of every decision made along the way.</p>
+<p class="narration" data-part="main" data-seconds="19.41">Most teams run planning by hand for a long time, and that is fine. It is where a person adds the most. Turn this phase on when your specs are complete enough that the planning session has become a formality. From then on a spec dropped into the queue becomes buildable work by itself, with a written record of every decision made along the way.</p>
 <audio data-part="main" preload="none" src="shipwright-plan/12.m4a"></audio>
 </section>
   </main>
@@ -490,12 +504,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The plan phase</h1>
   <p class="subtitle">How a Shipwright agent turns a written spec into a queue of buildable tasks, with no one in the room.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

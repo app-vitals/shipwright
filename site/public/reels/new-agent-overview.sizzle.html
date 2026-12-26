@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="f3171526d57494adfb263cb4df8f88bdb673f479b75996367713c72e2db5a3e6" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">You land on</div><div class="arch-name">The agent's page</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="24.35">This is the page where an agent begins. It looks long, but only a few choices are needed: a name, a specialty, and a runtime. A platform admin also picks the account when several exist, and an account owner&#x27;s specialty is already set. The rest of the form is a set of shortcuts for things you can also do afterwards on the agent&#x27;s own page. So you can fill in a little now and come back for the rest.</p>
+<p class="narration" data-part="main" data-seconds="23.21">This is the page where an agent begins. It looks long, but only a few choices are needed: a name, a specialty, and a runtime. A platform admin also picks the account when several exist, and an account owner&#x27;s specialty is already set. The rest of the form is a set of shortcuts for things you can also do afterwards on the agent&#x27;s own page. So you can fill in a little now and come back for the rest.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/01.m4a"></audio>
 </section>
 <section class="slide" id="a-tour" data-number="2" aria-label="A tour, top to bottom">
@@ -319,7 +333,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">5</div><div class="phase-content"><h4>Slack, GitHub and the Agent template</h4><p>Connections for an in-cluster agent, and the defaults it starts with.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.47">Reading down the page, the form moves from identity to access. First who the agent is. Then where it runs. Then the Claude credential it needs before it can do any work. Then which repositories it may touch and whose pull requests it handles. The last group covers how people reach it, and the defaults it inherits.</p>
+<p class="narration" data-part="main" data-seconds="18.33">Reading down the page, the form moves from identity to access. First who the agent is. Then where it runs. Then the Claude credential it needs before it can do any work. Then which repositories it may touch and whose pull requests it handles. The last group covers how people reach it, and the defaults it inherits.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/02.m4a"></audio>
 </section>
 <section class="slide" id="runtime" data-number="3" aria-label="Runtime: who runs the agent">
@@ -345,9 +359,9 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>Provisions, then seeds crons</h4><p>Cluster resources for in-cluster, then the specialty's built-in crons.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="25.35">Here is what happens when you press create. The service checks the request before it writes anything. It then creates the agent together with its tools, plugins, repositories, allowlists and members as a single unit, so a problem in any of them leaves nothing behind. Credentials are stored next, so an in-cluster agent starts with them in place. If the cluster step cannot complete, the new agent is removed again, and you can retry with the same name.</p>
+<p class="narration" data-part="detail" data-seconds="24.77">Here is what happens when you press create. The service checks the request before it writes anything. It then creates the agent together with its tools, plugins, repositories, allowlists and members as a single unit, so a problem in any of them leaves nothing behind. Credentials are stored next, so an in-cluster agent starts with them in place. If the cluster step cannot complete, the new agent is removed again, and you can retry with the same name.</p>
 <audio data-part="detail" preload="none" src="new-agent-overview/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.75">Runtime is the choice that changes the rest of the form. With an in-cluster agent, the admin service builds everything the agent needs to run, and it can set up Slack and GitHub for you in the same step. With a self-hosted agent, you start the container yourself, so the form only records the agent and leaves those sections out.</p>
+<p class="narration" data-part="main" data-seconds="19.16">Runtime is the choice that changes the rest of the form. With an in-cluster agent, the admin service builds everything the agent needs to run, and it can set up Slack and GitHub for you in the same step. With a self-hosted agent, you start the container yourself, so the form only records the agent and leaves those sections out.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/04.m4a"></audio>
 </section>
 <section class="slide" id="who-sees-what" data-number="4" aria-label="The form adapts to who you are">
@@ -364,7 +378,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="22.98">Two kinds of people can open this page, and each sees a slightly different form. A platform admin opens it from the button on the Agents list, and chooses the specialty, and the account when there is more than one. An account owner opens it by its address, and gets a shorter form. Their agents are always the deployment&#x27;s default type, in their own account, and a card at the top counts the agents they may still create.</p>
+<p class="narration" data-part="main" data-seconds="23.13">Two kinds of people can open this page, and each sees a slightly different form. A platform admin opens it from the button on the Agents list, and chooses the specialty, and the account when there is more than one. An account owner opens it by its address, and gets a shorter form. Their agents are always the deployment&#x27;s default type, in their own account, and a card at the top counts the agents they may still create.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/05.m4a"></audio>
 </section>
 <section class="slide" id="agent-template" data-number="5" aria-label="The Agent template box">
@@ -390,9 +404,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="26.37">Here is how to read the finer points of that table. A secret default is masked, so you can tell it is set without seeing it. Platform admins also get a box for overrides. A value entered there wins over the template for this agent and stays fixed when the template changes later. Each line is a key, then an equals sign, then the value, which may be left empty. Blank lines and comment lines are skipped. A line without a valid key returns you to the form with a message.</p>
+<p class="narration" data-part="detail" data-seconds="27.79">Here is how to read the finer points of that table. A secret default is masked, so you can tell it is set without seeing it. Platform admins also get a box for overrides. A value entered there wins over the template for this agent and stays fixed when the template changes later. Each line is a key, then an equals sign, then the value, which may be left empty. Blank lines and comment lines are skipped. A line without a valid key returns you to the form with a message.</p>
 <audio data-part="detail" preload="none" src="new-agent-overview/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="23.73">Near the bottom, a table lists template defaults. A platform admin sees the rows of every agent template, for every account and agent type. An account owner sees the rows of their own account&#x27;s templates, and not the deployment-wide ones. The applies to column shows whether a row covers one account or all accounts, and which agent type. If you want a bare agent, tick the opt out box, and it starts with only what its specialty provides.</p>
+<p class="narration" data-part="main" data-seconds="25.11">Near the bottom, a table lists template defaults. A platform admin sees the rows of every agent template, for every account and agent type. An account owner sees the rows of their own account&#x27;s templates, and not the deployment-wide ones. The applies to column shows whether a row covers one account or all accounts, and which agent type. If you want a bare agent, tick the opt out box, and it starts with only what its specialty provides.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/07.m4a"></audio>
 </section>
 <section class="slide" id="acting-on-it" data-number="6" aria-label="What each connection choice does">
@@ -417,9 +431,9 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>Create GitHub App resumes</h4><p>It picks up after you return from Slack.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="21.30">Here is the order when you ask for both at once. Anything you typed for GitHub is saved first. Then you go to Slack, since that step needs your approval in the browser. If you asked for a new GitHub App, that starts once you are back. If saving the GitHub details did not work, the Slack step still goes ahead, and a warning is shown when you return so you can enter them again on the agent&#x27;s page.</p>
+<p class="narration" data-part="detail" data-seconds="21.42">Here is the order when you ask for both at once. Anything you typed for GitHub is saved first. Then you go to Slack, since that step needs your approval in the browser. If you asked for a new GitHub App, that starts once you are back. If saving the GitHub details did not work, the Slack step still goes ahead, and a warning is shown when you return so you can enter them again on the agent&#x27;s page.</p>
 <audio data-part="detail" preload="none" src="new-agent-overview/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.50">For an in-cluster agent, the form can carry you straight into connecting Slack and GitHub. Two of the choices finish on this page, because you supply everything they need. The other two hand you to Slack or to GitHub to approve the new app, and bring you back afterwards. Skipping is the default for GitHub, and it costs you nothing.</p>
+<p class="narration" data-part="main" data-seconds="18.11">For an in-cluster agent, the form can carry you straight into connecting Slack and GitHub. Two of the choices finish on this page, because you supply everything they need. The other two hand you to Slack or to GitHub to approve the new app, and bring you back afterwards. Skipping is the default for GitHub, and it costs you nothing.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/09.m4a"></audio>
 </section>
 <section class="slide" id="when-something-looks-off" data-number="7" aria-label="When something looks off">
@@ -435,7 +449,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="16.25">The page tells you plainly where you stand. If you are back on the form with a banner, no agent was made, so there is nothing to tidy up. If you arrive on the agent&#x27;s page with a message, the agent is real and only a connection needs another try. That one distinction tells you where to go next.</p>
+<p class="narration" data-part="main" data-seconds="17.00">The page tells you plainly where you stand. If you are back on the form with a banner, no agent was made, so there is nothing to tidy up. If you arrive on the agent&#x27;s page with a message, the agent is real and only a connection needs another try. That one distinction tells you where to go next.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping-it" data-number="8" aria-label="Shaping what the form offers">
@@ -452,7 +466,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="21.77">The form has no settings of its own. What it offers follows the deployment. Two settings on the admin service decide whether in-cluster is available and which type account owners receive. Templates and a stored Slack token shorten the form for everyone who uses it. And the same create step is open to scripts through the admin interface. It covers the agent itself, and Slack and GitHub are connected separately.</p>
+<p class="narration" data-part="main" data-seconds="23.79">The form has no settings of its own. What it offers follows the deployment. Two settings on the admin service decide whether in-cluster is available and which type account owners receive. Templates and a stored Slack token shorten the form for everyone who uses it. And the same create step is open to scripts through the admin interface. It covers the agent itself, and Slack and GitHub are connected separately.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/11.m4a"></audio>
 </section>
 <section class="slide" id="where-to-start" data-number="9" aria-label="Where to start">
@@ -465,7 +479,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>A name, a specialty and a runtime create the agent. A platform admin also picks the account when more than one exists, and an account owner's specialty is already set. Everything else on the form is optional and can be added later.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="14.52">Start with the runtime, because it decides how much of the form applies to you. Add a Claude credential and a repository if you have them to hand. Then create the agent and talk to it from the chat tab. Connect Slack and GitHub from its page when you are ready for it to work alongside your team.</p>
+<p class="narration" data-part="main" data-seconds="16.79">Start with the runtime, because it decides how much of the form applies to you. Add a Claude credential and a repository if you have them to hand. Then create the agent and talk to it from the chat tab. Connect Slack and GitHub from its page when you are ready for it to work alongside your team.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/12.m4a"></audio>
 </section>
   </main>
@@ -489,12 +503,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The new agent form</h1>
   <p class="subtitle">What each part of the form asks for, what creating an agent sets up, and what can wait until later.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

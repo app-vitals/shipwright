@@ -3,136 +3,159 @@
  *
  * Keeps every reel in the same voice.
  *
- * Reels are narrated with the building Mac's system voice. That voice is not one
- * of the named voices a script can select, so it cannot be pinned by name: the
- * only way to know a build will sound like the published reels is to listen to
- * what the machine actually produces. This module speaks a fixed test sentence,
- * reduces the audio to a fingerprint, and compares it with the fingerprints
- * recorded in site/reels/voice.json. build-reel.ts refuses to build on a
- * mismatch, so a changed system voice (or a different machine) cannot silently
- * ship a reel that sounds different.
- *
- * Synthesis is not perfectly repeatable: now and then a run differs by a few
- * milliseconds. The reference therefore holds every fingerprint seen when it was
- * recorded, and the check retries. A pass means "the same voice, as far as a
- * test sentence can tell"; it is a guard, not a proof.
+ * Reels are narrated with Kokoro, an open (Apache-2.0) text-to-speech model
+ * that runs on a CPU on Linux and macOS, so a reel sounds the same wherever it
+ * is built: a laptop, an agent's sandbox or CI. site/reels/voice.json names
+ * the voice and pins the two model files by sha256. This module validates that
+ * file, fetches the model files once into a cache directory and refuses any
+ * file whose checksum does not match, so a changed download cannot ship a reel
+ * that sounds different.
  */
 
 import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
 
-export interface VoiceReference {
-  /** The sentence spoken for the check. Changing it invalidates the fingerprints. */
-  sentence: string;
-  /** Fingerprints the reference voice has produced for that sentence. */
-  fingerprints: string[];
+export interface VoiceFile {
+  /** Where the file is downloaded from. */
+  url: string;
+  /** The sha256 the downloaded file must have. */
+  sha256: string;
 }
 
-/** Speaks a sentence and returns the AIFF bytes; throws when it cannot. */
-export type Synthesize = (sentence: string) => Promise<Uint8Array>;
+export interface VoiceConfig {
+  engine: "kokoro-onnx";
+  /** The Kokoro voice name, for example `af_sarah`. */
+  voice: string;
+  /** The language the text is spoken as, for example `en-us`. */
+  lang: string;
+  /** Speaking rate; 1 is the voice's natural pace. */
+  speed: number;
+  model: VoiceFile;
+  voices: VoiceFile;
+}
 
-/** The 16-bit samples of an AIFF file's sound chunk; throws if it has none. */
-export function aiffSamples(bytes: Uint8Array): Int16Array {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const tag = (at: number) =>
-    String.fromCharCode(...bytes.subarray(at, at + 4));
-  if (bytes.length < 12 || tag(0) !== "FORM") {
-    throw new Error("aiffSamples: not an AIFF file");
+function parseVoiceFile(value: unknown, key: string): VoiceFile {
+  const file = (value ?? {}) as Partial<VoiceFile>;
+  let https = false;
+  try {
+    https = new URL(String(file.url)).protocol === "https:";
+  } catch {
+    https = false;
   }
-  for (let at = 12; at + 8 <= bytes.length; ) {
-    const size = view.getUint32(at + 4);
-    if (tag(at) === "SSND") {
-      // The chunk body starts with an 8-byte offset/block-size header.
-      const start = at + 16;
-      const count = Math.floor(
-        (Math.min(at + 8 + size, bytes.length) - start) / 2,
-      );
-      const samples = new Int16Array(Math.max(count, 0));
-      for (let i = 0; i < samples.length; i++) {
-        samples[i] = view.getInt16(start + i * 2);
-      }
-      return samples;
-    }
-    at += 8 + size + (size % 2);
+  if (typeof file.url !== "string" || !https) {
+    throw new Error(`voice config: \`${key}.url\` must be an https URL`);
   }
-  throw new Error("aiffSamples: no sound chunk found");
-}
-
-/** Samples with leading and trailing silence removed. */
-export function trimSilence(samples: Int16Array): Int16Array {
-  let start = 0;
-  while (start < samples.length && samples[start] === 0) start++;
-  let end = samples.length;
-  while (end > start && samples[end - 1] === 0) end--;
-  return samples.subarray(start, end);
-}
-
-/** A fingerprint of spoken audio: the hash of its samples, silence trimmed. */
-export function voiceFingerprint(aiff: Uint8Array): string {
-  const samples = trimSilence(aiffSamples(aiff));
-  if (samples.length === 0)
-    throw new Error("voiceFingerprint: the clip is silent");
-  const raw = new Uint8Array(
-    samples.buffer,
-    samples.byteOffset,
-    samples.byteLength,
-  );
-  return createHash("sha256").update(raw).digest("hex");
-}
-
-export interface VoiceCheck {
-  ok: boolean;
-  /** Fingerprints produced during the check, in order. */
-  seen: string[];
-}
-
-/**
- * Speaks the reference sentence up to `attempts` times and passes as soon as
- * one fingerprint is among the recorded ones.
- */
-export async function checkVoice(
-  reference: VoiceReference,
-  synthesize: Synthesize,
-  attempts = 4,
-): Promise<VoiceCheck> {
-  const accepted = new Set(reference.fingerprints);
-  const seen: string[] = [];
-  for (let i = 0; i < attempts; i++) {
-    const fingerprint = voiceFingerprint(await synthesize(reference.sentence));
-    seen.push(fingerprint);
-    if (accepted.has(fingerprint)) return { ok: true, seen };
+  if (typeof file.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(file.sha256)) {
+    throw new Error(
+      `voice config: \`${key}.sha256\` must be a sha256 hex string`,
+    );
   }
-  return { ok: false, seen };
-}
-
-/** Speaks the sentence `runs` times and returns every distinct fingerprint. */
-export async function recordVoice(
-  sentence: string,
-  synthesize: Synthesize,
-  runs = 12,
-): Promise<string[]> {
-  const found = new Set<string>();
-  for (let i = 0; i < runs; i++) {
-    found.add(voiceFingerprint(await synthesize(sentence)));
-  }
-  return [...found].sort();
+  return { url: file.url, sha256: file.sha256 };
 }
 
 /** Validates the shape of site/reels/voice.json. */
-export function parseVoiceReference(json: string): VoiceReference {
-  const data = JSON.parse(json) as Partial<VoiceReference>;
-  if (typeof data.sentence !== "string" || data.sentence.trim() === "") {
-    throw new Error("voice reference: `sentence` must be a non-empty string");
+export function parseVoiceConfig(json: string): VoiceConfig {
+  const data = JSON.parse(json) as Partial<VoiceConfig>;
+  if (data.engine !== "kokoro-onnx") {
+    throw new Error('voice config: `engine` must be "kokoro-onnx"');
+  }
+  if (typeof data.voice !== "string" || !/^[a-z]{2}_[a-z]+$/.test(data.voice)) {
+    throw new Error("voice config: `voice` must be a Kokoro voice name");
   }
   if (
-    !Array.isArray(data.fingerprints) ||
-    data.fingerprints.length === 0 ||
-    !data.fingerprints.every(
-      (f) => typeof f === "string" && /^[0-9a-f]{64}$/.test(f),
-    )
+    typeof data.lang !== "string" ||
+    !/^[a-z]{2}(-[a-z]{2})?$/.test(data.lang)
   ) {
-    throw new Error(
-      "voice reference: `fingerprints` must be a non-empty list of sha256 hex strings",
-    );
+    throw new Error("voice config: `lang` must be a language code");
   }
-  return { sentence: data.sentence, fingerprints: data.fingerprints };
+  if (
+    typeof data.speed !== "number" ||
+    !(data.speed >= 0.5 && data.speed <= 2)
+  ) {
+    throw new Error("voice config: `speed` must be a number from 0.5 to 2");
+  }
+  return {
+    engine: data.engine,
+    voice: data.voice,
+    lang: data.lang,
+    speed: data.speed,
+    model: parseVoiceFile(data.model, "model"),
+    voices: parseVoiceFile(data.voices, "voices"),
+  };
+}
+
+/**
+ * Everything that decides how a reel sounds, as one stable string. Two builds
+ * with the same identity are in the same voice.
+ */
+export function voiceIdentity(config: VoiceConfig): string {
+  return [
+    config.engine,
+    config.voice,
+    config.lang,
+    String(config.speed),
+    config.model.sha256,
+    config.voices.sha256,
+  ].join("|");
+}
+
+/** The sha256 of a file, read as a stream so a large model fits in memory. */
+export async function sha256OfFile(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of Bun.file(path).stream()) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+/** Fetches `url` into the file at `dest`; throws when it cannot. */
+export type Download = (url: string, dest: string) => Promise<void>;
+
+const fetchTo: Download = async (url, dest) => {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`download failed with HTTP ${response.status}: ${url}`);
+  }
+  await Bun.write(dest, response);
+};
+
+export interface VoiceFiles {
+  /** Path of the model file on disk. */
+  model: string;
+  /** Path of the voices file on disk. */
+  voices: string;
+}
+
+/**
+ * Makes sure both model files are in `dir` with the pinned checksums,
+ * downloading whichever is missing or wrong. A file that still does not match
+ * after a fresh download is removed and the call throws.
+ */
+export async function ensureVoiceFiles(
+  config: VoiceConfig,
+  dir: string,
+  download: Download = fetchTo,
+): Promise<VoiceFiles> {
+  mkdirSync(dir, { recursive: true });
+  const ensure = async (file: VoiceFile): Promise<string> => {
+    const path = join(dir, basename(new URL(file.url).pathname));
+    if (existsSync(path) && (await sha256OfFile(path)) === file.sha256) {
+      return path;
+    }
+    const partial = `${path}.download`;
+    rmSync(partial, { force: true });
+    await download(file.url, partial);
+    const got = existsSync(partial) ? await sha256OfFile(partial) : "missing";
+    if (got !== file.sha256) {
+      rmSync(partial, { force: true });
+      throw new Error(
+        `voice file ${basename(path)} has sha256 ${got}, expected ${file.sha256}; nothing was kept`,
+      );
+    }
+    renameSync(partial, path);
+    return path;
+  };
+  return {
+    model: await ensure(config.model),
+    voices: await ensure(config.voices),
+  };
 }

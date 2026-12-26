@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="229569b08cce0324601e95cadbe2973697297fd26c225eabab31ba06d05f2202" />
 </head>
 <body>
 <div class="deck">
@@ -307,7 +321,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Dispatch</div><div class="arch-name">Run its phase</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="14.69">The Shipwright loop is the switch that makes an agent autonomous. It writes no code and reviews nothing. Its only job is to decide what happens next. Once a minute it finds the oldest piece of ready work, locks it, runs the right phase for it, and then looks again.</p>
+<p class="narration" data-part="main" data-seconds="15.66">The Shipwright loop is the switch that makes an agent autonomous. It writes no code and reviews nothing. Its only job is to decide what happens next. Once a minute it finds the oldest piece of ready work, locks it, runs the right phase for it, and then looks again.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/01.m4a"></audio>
 </section>
 <section class="slide" id="why-one-loop" data-number="2" aria-label="Why one loop instead of five timers">
@@ -324,7 +338,7 @@ tr:last-child td { border-bottom: none; }
   </div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.25">There are five phases: plan, build, review, patch and merge. Each could have been its own scheduled job. The trouble is that five timers race. Two phases can reach for the same pull request, and the order of work becomes an accident. One loop removes that. There is a single place where the next item is chosen.</p>
+<p class="narration" data-part="main" data-seconds="18.35">There are five phases: plan, build, review, patch and merge. Each could have been its own scheduled job. The trouble is that five timers race. Two phases can reach for the same pull request, and the order of work becomes an accident. One loop removes that. There is a single place where the next item is chosen.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/02.m4a"></audio>
 </section>
 <section class="slide" id="the-tick" data-number="3" aria-label="What happens on every tick">
@@ -350,7 +364,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.89">Here is what the loop collects. Two phases offer tasks: plan offers specs a person has flagged, and dev-task offers tasks that are ready to build. Three phases offer pull requests: ones ready for review, ones that need fixing, and ones approved and ready to merge. Whichever item wins, the loop runs that phase&#x27;s command with the exact task or pull request named, so the command never has to search for work.</p>
+<p class="narration" data-part="detail" data-seconds="24.00">Here is what the loop collects. Two phases offer tasks: plan offers specs a person has flagged, and dev-task offers tasks that are ready to build. Three phases offer pull requests: ones ready for review, ones that need fixing, and ones approved and ready to merge. Whichever item wins, the loop runs that phase&#x27;s command with the exact task or pull request named, so the command never has to search for work.</p>
 <audio data-part="detail" preload="none" src="shipwright-loop/03.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="17.17">Each tick follows the same four steps. Read which phases are switched on. Ask only those phases what is ready. Choose a single winner. Then claim it, run it, and start over straight away. The loop keeps draining until nothing is ready, so a busy queue is worked continuously, not one item a minute.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/04.m4a"></audio>
@@ -367,7 +381,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="17.04">People expect a priority order, such as always merge before building. There is none. The loop puts every candidate in one line and takes the one that has waited longest. An old task beats a fresh pull request, and an old pull request beats a fresh task. That is what keeps anything from starving.</p>
+<p class="narration" data-part="main" data-seconds="17.73">People expect a priority order, such as always merge before building. There is none. The loop puts every candidate in one line and takes the one that has waited longest. An old task beats a fresh pull request, and an old pull request beats a fresh task. That is what keeps anything from starving.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/05.m4a"></audio>
 </section>
 <section class="slide" id="claim" data-number="5" aria-label="Claim before dispatch">
@@ -382,7 +396,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">Why it matters</div>Several agents can share one queue without two of them building the same task.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="15.32">Before anything runs, the loop claims the winning item in the task store. Only one claim can succeed. If another agent got there first, this agent quietly skips that item and picks again. That single step is what lets you run several agents against the same queue.</p>
+<p class="narration" data-part="main" data-seconds="15.66">Before anything runs, the loop claims the winning item in the task store. Only one claim can succeed. If another agent got there first, this agent quietly skips that item and picks again. That single step is what lets you run several agents against the same queue.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/06.m4a"></audio>
 </section>
 <section class="slide" id="guards" data-number="6" aria-label="Three guards that keep it sane">
@@ -394,7 +408,7 @@ tr:last-child td { border-bottom: none; }
   <div class="stat-card bad"><div class="value">3</div><div class="label">Repeats of one item before a warning</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.97">Three guards stop the loop from misbehaving. If a tick fires while the last one is still working, the new tick does nothing. A pull request that was just handled is left alone for twenty five minutes unless it changes. And if the same item is dispatched three times in a row, the loop logs a warning, so a stuck item is visible.</p>
+<p class="narration" data-part="main" data-seconds="18.71">Three guards stop the loop from misbehaving. If a tick fires while the last one is still working, the new tick does nothing. A pull request that was just handled is left alone for twenty five minutes unless it changes. And if the same item is dispatched three times in a row, the loop logs a warning, so a stuck item is visible.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/07.m4a"></audio>
 </section>
 <section class="slide" id="reading-it" data-number="7" aria-label="Reading what the loop did">
@@ -421,9 +435,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.17">Here is the checklist when a phase is switched on and nothing happens. First, check the loop itself. A phase never runs on its own, so with the loop off, every phase is idle. Second, check that something is truly ready. Third, remember the cooldown on a pull request that has not changed. And the plan phase is special. It needs its switch and a separate setting on the agent before it will run.</p>
+<p class="narration" data-part="detail" data-seconds="21.89">Here is the checklist when a phase is switched on and nothing happens. First, check the loop itself. A phase never runs on its own, so with the loop off, every phase is idle. Second, check that something is truly ready. Third, remember the cooldown on a pull request that has not changed. And the plan phase is special. It needs its switch and a separate setting on the agent before it will run.</p>
 <audio data-part="detail" preload="none" src="shipwright-loop/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="16.61">Every real dispatch shows up as a run in the agent&#x27;s cron logs, tagged with its phase and the task or pull request it worked on. An idle minute leaves no trace, which is why a quiet log is normal. And one failed dispatch does not stop the loop. It is recorded, and the next item is tried.</p>
+<p class="narration" data-part="main" data-seconds="17.77">Every real dispatch shows up as a run in the agent&#x27;s cron logs, tagged with its phase and the task or pull request it worked on. An idle minute leaves no trace, which is why a quiet log is normal. And one failed dispatch does not stop the loop. It is recorded, and the next item is tried.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/09.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape the loop">
@@ -450,9 +464,9 @@ tr:last-child td { border-bottom: none; }
 }</code></pre>
 <div class="callout blue"><div class="callout-title">Custom crons run on their own timer</div>They sit beside the loop, not inside it, and can call a command from any plugin the agent has installed.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="18.76">Here is how to add work the loop does not know about. Install your own plugin on the agent, next to the Shipwright one. Then create a custom cron whose prompt calls one of your commands. It appears under custom on the same card, runs on its own schedule, and can be switched on and off like any other. The loop is untouched, so upgrades stay simple.</p>
+<p class="narration" data-part="detail" data-seconds="19.88">Here is how to add work the loop does not know about. Install your own plugin on the agent, next to the Shipwright one. Then create a custom cron whose prompt calls one of your commands. It appears under custom on the same card, runs on its own schedule, and can be switched on and off like any other. The loop is untouched, so upgrades stay simple.</p>
 <audio data-part="detail" preload="none" src="shipwright-loop/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.59">You shape the loop from the outside. The phase switches decide how much it is allowed to do. Policy settings decide how review and merge behave. Phase methodology lets you swap the agent that carries out a phase. What you cannot change is the set of phases or the ordering rule. For work of your own, add a custom cron next to the loop.</p>
+<p class="narration" data-part="main" data-seconds="19.73">You shape the loop from the outside. The phase switches decide how much it is allowed to do. Policy settings decide how review and merge behave. Phase methodology lets you swap the agent that carries out a phase. What you cannot change is the set of phases or the ordering rule. For work of your own, add a custom cron next to the loop.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="Turning it on">
@@ -465,7 +479,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>The phase switches set what the agent may do. The loop switch sets whether it does anything.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="15.92">A new agent arrives with the loop switched off, so nothing happens until you decide. Pick the phases you are comfortable with, then turn the loop on. When you need the agent to stop taking new work, turn the loop off. That one switch covers every phase, and it takes effect within about a minute.</p>
+<p class="narration" data-part="main" data-seconds="16.43">A new agent arrives with the loop switched off, so nothing happens until you decide. Pick the phases you are comfortable with, then turn the loop on. When you need the agent to stop taking new work, turn the loop off. That one switch covers every phase, and it takes effect within about a minute.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/12.m4a"></audio>
 </section>
   </main>
@@ -489,12 +503,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The Shipwright loop</h1>
   <p class="subtitle">The one cron that decides what an agent works on next, and how to shape it.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>

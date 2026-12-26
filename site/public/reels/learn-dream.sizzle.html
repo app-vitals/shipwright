@@ -55,6 +55,18 @@ body {
   font-size: 13px; color: var(--text-muted);
 }
 .deck-bar strong { color: var(--heading); font-weight: 600; }
+.deck-bar .bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Brand lockup: logo and/or name, added by build_deck.py when a brand is found. */
+.brand-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.brand-lockup img { display: block; width: auto; }
+.deck-bar .brand-lockup { font-size: 14px; }
+.deck-bar .brand-lockup + strong { padding-left: 14px; border-left: 1px solid var(--border); }
+.start .brand-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+.start .attribution { font-size: 12px; color: var(--text-muted); }
+.start .attribution a { color: inherit; }
+@media (max-width: 520px) { .deck-bar .brand-lockup span { display: none; } }
+.slide h2, .start h1, .big, .stat-card .value { font-family: var(--font-display); }
 .stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
 .slide { display: none; max-width: 920px; margin: 0 auto; }
 .slide.active { display: block; animation: slide-in .25s ease-out; }
@@ -88,7 +100,7 @@ body {
 /* ── Captions + controls ────────────────────────────────────── */
 .caption {
   max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
-  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+  font-size: 14px; color: var(--text); max-height: 5.2em; overflow-y: auto;
 }
 .caption[hidden] { display: none; }
 .controls {
@@ -111,7 +123,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn.detail { border-color: var(--accent); color: var(--accent); }
 .btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
 .btn[hidden] { display: none; }
@@ -139,14 +152,14 @@ kbd {
 .callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
 .callout.red    { background: var(--red-soft);    border-color: var(--red); }
 .callout.green  { background: var(--green-soft);  border-color: var(--green); }
-.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.blue   { background: var(--info-soft); border-color: var(--info); }
 .callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
 .callout .callout-title {
   font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
 }
 .callout.red    .callout-title { color: var(--red); }
 .callout.green  .callout-title { color: var(--green); }
-.callout.blue   .callout-title { color: var(--accent); }
+.callout.blue   .callout-title { color: var(--info); }
 .callout.yellow .callout-title { color: var(--yellow); }
 
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -155,7 +168,7 @@ kbd {
 .stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
 .stat-card.bad  .value { color: var(--red); }
 .stat-card.good .value { color: var(--green); }
-.stat-card.info .value { color: var(--accent); }
+.stat-card.info .value { color: var(--info); }
 .stat-card.warn .value { color: var(--yellow); }
 
 .before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
@@ -184,7 +197,7 @@ code {
 }
 pre code { background: none; border: none; padding: 0; font-size: inherit; }
 .comment { color: var(--text-muted); }
-.keyword { color: var(--accent); }
+.keyword { color: var(--info); }
 .string  { color: var(--green); }
 .number  { color: var(--yellow); }
 
@@ -284,6 +297,7 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block; }
   .narration { display: block; color: var(--text-muted); font-size: 14px; }
 </style></noscript>
+<meta name="reel-source" content="71eb50831a534d504acc52ff47709727715fee21367c85b4154ff97fe3615569" />
 </head>
 <body>
 <div class="deck">
@@ -305,7 +319,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">Tasks, then pull requests</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.30">An agent that works alone has nobody correcting it as it goes. Learn dream is how it improves anyway. Once a week it reads back through its own recent sessions, looks for the things that kept happening, and proposes changes to the instructions and docs it works from. Every proposal becomes a task, so it reaches a repository only through a normal pull request.</p>
+<p class="narration" data-part="main" data-seconds="21.53">An agent that works alone has nobody correcting it as it goes. Learn dream is how it improves anyway. Once a week it reads back through its own recent sessions, looks for the things that kept happening, and proposes changes to the instructions and docs it works from. Every proposal becomes a task, so it reaches a repository only through a normal pull request.</p>
 <audio data-part="main" preload="none" src="learn-dream/01.m4a"></audio>
 </section>
 <section class="slide" id="two-tracks" data-number="2" aria-label="Two ways to learn, one result">
@@ -322,7 +336,7 @@ tr:last-child td { border-bottom: none; }
   </div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.36">When a person is working with the agent, a single correction can be captured on the spot, because the person vouches for it. An unattended agent has no such witness. So learn dream uses repetition in place of a person&#x27;s judgment. Something that happened once is an anecdote. Something that happened across several sessions is worth writing down.</p>
+<p class="narration" data-part="main" data-seconds="20.27">When a person is working with the agent, a single correction can be captured on the spot, because the person vouches for it. An unattended agent has no such witness. So learn dream uses repetition in place of a person&#x27;s judgment. Something that happened once is an anecdote. Something that happened across several sessions is worth writing down.</p>
 <audio data-part="main" preload="none" src="learn-dream/02.m4a"></audio>
 </section>
 <section class="slide" id="when-it-runs" data-number="3" aria-label="When it runs, and when it stays quiet">
@@ -335,7 +349,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">Standalone</div>This cron has its own schedule. It is not a loop phase and does not need <code>shipwright-loop</code> to be on.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.29">Unlike the pipeline phases, this cron keeps its own clock. It fires once a week and looks back two weeks, so each session is seen by two runs. Before spending anything, a small check asks whether any session has been recorded since the last successful run. If not, the run is skipped, and you will see it marked skipped in the cron log.</p>
+<p class="narration" data-part="main" data-seconds="19.48">Unlike the pipeline phases, this cron keeps its own clock. It fires once a week and looks back two weeks, so each session is seen by two runs. Before spending anything, a small check asks whether any session has been recorded since the last successful run. If not, the run is skipped, and you will see it marked skipped in the cron log.</p>
 <audio data-part="main" preload="none" src="learn-dream/03.m4a"></audio>
 </section>
 <section class="slide" id="what-it-looks-for" data-number="4" aria-label="What it looks for">
@@ -352,7 +366,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="20.45">The reading is done by a dedicated agent that sees all the transcripts at once. It is looking for five kinds of pattern. Three add knowledge: a repeated mistake, a habit that emerged, a command that keeps failing. Two take knowledge away: guidance the sessions kept ignoring, and lines that repeat or contradict each other. Pruning matters as much as adding.</p>
+<p class="narration" data-part="main" data-seconds="20.95">The reading is done by a dedicated agent that sees all the transcripts at once. It is looking for five kinds of pattern. Three add knowledge: a repeated mistake, a habit that emerged, a command that keeps failing. Two take knowledge away: guidance the sessions kept ignoring, and lines that repeat or contradict each other. Pruning matters as much as adding.</p>
 <audio data-part="main" preload="none" src="learn-dream/04.m4a"></audio>
 </section>
 <section class="slide" id="the-gate" data-number="5" aria-label="Three tests every learning must pass">
@@ -375,9 +389,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="17.39">Here is the difference the first test is drawing. On the left are rules that would guide the next piece of work, whatever it is. On the right are instructions that only made sense for the change in front of you. If a lesson cannot be stated without naming the thing that was just edited, it is not a lesson. When it is unclear, the answer is no.</p>
+<p class="narration" data-part="detail" data-seconds="19.46">Here is the difference the first test is drawing. On the left are rules that would guide the next piece of work, whatever it is. On the right are instructions that only made sense for the change in front of you. If a lesson cannot be stated without naming the thing that was just edited, it is not a lesson. When it is unclear, the answer is no.</p>
 <audio data-part="detail" preload="none" src="learn-dream/05.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.58">Most of what happens in a session is just the work, not a lesson. So every candidate has to clear three tests. Would it help on a different task. Is it missing from the code and docs already. And did it really happen more than once. Anything that fails is dropped, which keeps the instructions short enough to stay useful.</p>
+<p class="narration" data-part="main" data-seconds="17.71">Most of what happens in a session is just the work, not a lesson. So every candidate has to clear three tests. Would it help on a different task. Is it missing from the code and docs already. And did it really happen more than once. Anything that fails is dropped, which keeps the instructions short enough to stay useful.</p>
 <audio data-part="main" preload="none" src="learn-dream/06.m4a"></audio>
 </section>
 <section class="slide" id="where-it-goes" data-number="6" aria-label="Where a learning goes, and how sure it must be">
@@ -403,9 +417,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="18.78">Here is how a proposal is shaped. When the fix is obvious, the task carries the exact edit and the build phase can simply make it. When the pattern is real but the answer is not, the task describes the problem and asks a person a specific question. Either way each one lists the sessions it was drawn from, so a reviewer can check the evidence.</p>
+<p class="narration" data-part="detail" data-seconds="20.16">Here is how a proposal is shaped. When the fix is obvious, the task carries the exact edit and the build phase can simply make it. When the pattern is real but the answer is not, the task describes the problem and asks a person a specific question. Either way each one lists the sessions it was drawn from, so a reviewer can check the evidence.</p>
 <audio data-part="detail" preload="none" src="learn-dream/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="19.40">Each learning gets exactly one home, chosen in order from the widest reach to the narrowest. The wider the reach, the more proof it needs. A change to a tool that many repositories share must have shown up in at least four sessions over two days. A candidate that falls short is simply dropped. If it is real, next week&#x27;s run will find it again.</p>
+<p class="narration" data-part="main" data-seconds="19.86">Each learning gets exactly one home, chosen in order from the widest reach to the narrowest. The wider the reach, the more proof it needs. A change to a tool that many repositories share must have shown up in at least four sessions over two days. A candidate that falls short is simply dropped. If it is real, next week&#x27;s run will find it again.</p>
 <audio data-part="main" preload="none" src="learn-dream/08.m4a"></audio>
 </section>
 <section class="slide" id="what-it-produces" data-number="7" aria-label="Nothing lands in a repo unreviewed">
@@ -421,7 +435,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout green"><div class="callout-title">The safety rule</div>The cron never edits a repository. It queues tasks, and each task becomes a pull request someone reviews.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="20.99">The cron itself changes no repository. Its output is tasks. A builder checks each one against the repositories the agent is allowed to work on, and skips any that already has an open task. From there the ordinary loop takes over, so a learning is built, reviewed and merged like any other change. The only direct edits are to the agent&#x27;s own private notes.</p>
+<p class="narration" data-part="main" data-seconds="21.50">The cron itself changes no repository. Its output is tasks. A builder checks each one against the repositories the agent is allowed to work on, and skips any that already has an open task. From there the ordinary loop takes over, so a learning is built, reviewed and merged like any other change. The only direct edits are to the agent&#x27;s own private notes.</p>
 <audio data-part="main" preload="none" src="learn-dream/09.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape it">
@@ -447,9 +461,9 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box primary"><div class="arch-label">Learn dream</div><div class="arch-name">Routes it as a task</div></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.76">Here is one more job this cron does. During normal work the agent sometimes notices a problem with a shared tool, such as a plugin that lives in another repository. It does not stop to fix it. It leaves a note in its local file instead. Learn dream reads those notes and turns each one into a task for the repository that owns the tool. If that repository is outside the agent&#x27;s reach, the note is reported so a person can act on it.</p>
+<p class="narration" data-part="detail" data-seconds="25.69">Here is one more job this cron does. During normal work the agent sometimes notices a problem with a shared tool, such as a plugin that lives in another repository. It does not stop to fix it. It leaves a note in its local file instead. Learn dream reads those notes and turns each one into a task for the repository that owns the tool. If that repository is outside the agent&#x27;s reach, the note is reported so a person can act on it.</p>
 <audio data-part="detail" preload="none" src="learn-dream/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.84">The built-in schedule cannot be edited, but you are not stuck with it. Add a custom cron that calls the same command on your own timetable, with a shorter or longer window. You can also run it on demand. And because its output is ordinary tasks, how fast those proposals turn into pull requests depends on whether the build phase is running.</p>
+<p class="narration" data-part="main" data-seconds="19.93">The built-in schedule cannot be edited, but you are not stuck with it. Add a custom cron that calls the same command on your own timetable, with a shorter or longer window. You can also run it on demand. And because its output is ordinary tasks, how fast those proposals turn into pull requests depends on whether the build phase is running.</p>
 <audio data-part="main" preload="none" src="learn-dream/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
@@ -462,7 +476,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Learn dream trusts repetition, proposes changes as tasks, and leaves the decision to a reviewer.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.75">This cron is off until you turn it on, and there is no rush. Give the agent a couple of weeks of real work first. Then enable it, and expect a handful of small pull requests each week that tighten your instructions or fix a stale doc. Over time the agent stops repeating its mistakes, and you can see exactly why.</p>
+<p class="narration" data-part="main" data-seconds="18.82">This cron is off until you turn it on, and there is no rush. Give the agent a couple of weeks of real work first. Then enable it, and expect a handful of small pull requests each week that tighten your instructions or fix a stale doc. Over time the agent stops repeating its mistakes, and you can see exactly why.</p>
 <audio data-part="main" preload="none" src="learn-dream/12.m4a"></audio>
 </section>
   </main>
@@ -486,12 +500,14 @@ tr:last-child td { border-bottom: none; }
 
 <div class="start" id="start">
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>Learn dream</h1>
   <p class="subtitle">How a Shipwright agent learns from its own past sessions, and turns what it finds into reviewed changes.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+  
 </div>
 
 <script>
