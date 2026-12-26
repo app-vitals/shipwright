@@ -1,0 +1,10 @@
+id: least-privilege-tokens
+extends: shipwright/least-privilege-tokens
+description: >-
+  Tokens and roles get the minimum scope they need. Extends
+  shipwright/least-privilege-tokens to record why the baselined wildcard scopes
+  exist. task-store/src/auth.ts: an admin token is unrestricted by definition.
+  metrics/src/api.ts: dev auth is refused in production; a signed-in session
+  passes the scope check while non-admins stay limited to their own account;
+  METRICS_DASHBOARD_TOKEN is a single shared token that reads every account,
+  which is debt to remove.

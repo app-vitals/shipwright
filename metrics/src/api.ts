@@ -2775,7 +2775,7 @@ export function createMetricsApp(
   registerExportRoutes(app, {
     provider,
     accountsClient,
-    guard: createExportSessionGuard({ offlineMode, dashboardDevAuth }),
+    exportSessionGuard: createExportSessionGuard({ offlineMode, dashboardDevAuth }),
     qualityTabEnabled,
   });
 

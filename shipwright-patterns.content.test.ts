@@ -103,6 +103,8 @@ describe("shipwright's own patterns", () => {
       "admin/src/planted-route.ts":
         'app.get("/public/tasks", h);\napp.get("/planted", h);\n',
       "task-store/src/routes/tasks.ts": 'app.get("/mounted", h);\n',
+      // A wildcard scope grant.
+      "agent/src/grant.ts": 'export const caller = { scope: "*" };\n',
       // A secret compared with ===; the allowed CI signature is spared.
       "agent/src/compare.ts":
         "export const f = (token: string, x: string) => token === x;\n",
@@ -128,6 +130,7 @@ describe("shipwright's own patterns", () => {
         "admin/src/coding/admin-ui-coding.ts",
         "metrics/src/api.ts",
       ],
+      "least-privilege-tokens": ["agent/src/grant.ts"],
       "mcp-tools-no-filter-or-page": ["mcp-server/src/tools/list.ts"],
       "read-service-scope-required": ["task-store/src/widget-read-service.ts"],
       "route-default-deny": ["admin/src/planted-route.ts"],

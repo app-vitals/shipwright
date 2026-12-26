@@ -6,10 +6,15 @@ description: >-
   Route files are listed one by one, so a new one is flagged until its mount is
   checked: task-store/src/routes/* are mounted in task-store/src/app.ts after
   the bearer auth middleware; mcp-server http-transport is mounted in
-  mcp-server/src/index.ts after the MCP auth middleware; metrics export-routes
-  is registered in metrics/src/api.ts after the /metrics/* auth middleware.
+  mcp-server/src/index.ts after the MCP auth middleware. The route-auth smoke
+  tests in task-store, mcp-server and metrics check the live route tables.
   Routes registered through registerWithAuthz (metrics) carry a policy argument
   and are not seen by this detector.
+  Reasons for the baselined registrations, whose path is a variable:
+  metrics/src/api.ts serves the /dashboard assets, behind the session
+  middleware, and the /public/dashboard assets, public by design;
+  metrics/src/lib/api-utils.ts is the registerWithAuthz wrapper itself, whose
+  routes sit behind the /metrics/* auth middleware or are public by design.
 detector:
   public:
     # Default health probes.
@@ -35,7 +40,6 @@ detector:
     - "GET ${PRM_PATH}${MCP_PATH}"
   mounted_behind_auth:
     - "mcp-server/src/http-transport.ts"
-    - "metrics/src/export-routes.ts"
     - "task-store/src/routes/adherence-facts.ts"
     - "task-store/src/routes/advisory-sibling-findings.ts"
     - "task-store/src/routes/block-episodes.ts"
@@ -50,7 +54,6 @@ detector:
     - "task-store/src/routes/readiness-catalogue.ts"
     - "task-store/src/routes/readiness-snapshots.ts"
     - "task-store/src/routes/readiness-summary.ts"
-    - "task-store/src/routes/reason-code-field.ts"
     - "task-store/src/routes/review-findings.ts"
     - "task-store/src/routes/review-pass-sibling-usage.ts"
     - "task-store/src/routes/review-pass-summary.ts"
