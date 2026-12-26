@@ -21,7 +21,9 @@ const PAGE_LIMIT = 1000;
 /**
  * Every per-PR artifact under state/reviews/. One anchored alternative per
  * name (no wildcard); exactly one capture group matches, holding the PR number.
- * `{type}` in reviewer files is limited to `A-Za-z0-9._-` by the review skill.
+ * The `_reviewer_{type}` and `_verifier` names are legacy: the current review
+ * skill no longer writes them, but files from earlier plugin versions still need
+ * sweeping. Those versions limited `{type}` to `A-Za-z0-9._-`.
  */
 export const REVIEW_FILE_RE = new RegExp(
   `^(?:${[

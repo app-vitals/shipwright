@@ -70,12 +70,6 @@ export type PassPayloadInput = {
   reviewers: string[];
   /** Model resolved by the command for entries without an `@model`. */
   fallbackModel?: string | null;
-  /**
-   * Saved raw response text per bare reviewer type. Not used for counts: a
-   * raw response is pre-merge and can be missing or malformed, so counting it
-   * could put survived above returned.
-   */
-  responses?: Record<string, string | null | undefined>;
   /** True only when `shipwright:finding-verifier` ran and returned verdicts. */
   verifierRan: boolean;
   /** Every merged finding, including ones the verifier dropped. */

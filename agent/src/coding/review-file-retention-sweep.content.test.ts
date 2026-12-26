@@ -30,8 +30,6 @@ describe("review skill per-PR file names are covered by the retention sweep", ()
     for (const n of [
       "PR_REVIEW_{pr}.md",
       "pr_review_{pr}.json",
-      "pr_{pr}_reviewer_{type}.json",
-      "pr_{pr}_verifier.json",
       "pr_{pr}.diff",
       "pr_{pr}_files.txt",
       "pr_{pr}_claude_md.md",
