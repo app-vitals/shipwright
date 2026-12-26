@@ -350,7 +350,7 @@ Break the approved design into tasks. Each task should be independently shippabl
 
 Before writing tasks, load the principles file:
 
-1. Check for a project-level override, per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the default, else the deprecated `{% config_dir %}/principles.md` in full (print its deprecation notice), else `{% plugin_root %}/references/principles.yml`. Run the loader from the repo worktree: `bun "{% plugin_root %}/scripts/principles.ts" --legacy-dir "{% config_dir %}" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
+1. Check for a project-level override, per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the default, else the deprecated `{% config_dir %}/principles.md` in full (print its deprecation notice), else `{% plugin_root %}/references/principles.yml`. Run the loader from the repo worktree: `bun "{% plugin_root %}/scripts/principles.ts" --default "{% plugin_root %}/references/principles.yml" --legacy-dir "{% config_dir %}" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
 2. Print which source was used: "Using project config: `.shipwright/principles.yml`" or "No project config found. Using default principles."
 3. Disabled principles are not applied.
 

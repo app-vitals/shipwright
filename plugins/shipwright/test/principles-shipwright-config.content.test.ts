@@ -41,16 +41,22 @@ describe("principles consumers read .shipwright/principles.yml first", () => {
     it(`${rel} runs the loader CLI and prints its Deprecated: notice`, () => {
       const c = read(rel);
       expect(c).toContain(
-        'scripts/principles.ts" --legacy-dir ".claude/shipwright" "$PWD"',
+        'scripts/principles.ts" --default "${CLAUDE_PLUGIN_ROOT}/references/principles.yml" --legacy-dir ".claude/shipwright" "$PWD"',
       );
       expect(c).toContain("Deprecated:");
     });
     it(`codex ${rel} passes the Codex default and legacy dir to the loader`, () => {
       expect(read(`codex/${rel}`)).toContain(
-        'scripts/principles.ts" --legacy-dir ".codex/shipwright" "$PWD"',
+        'scripts/principles.ts" --default "../../../codex/references/principles.yml" --legacy-dir ".codex/shipwright" "$PWD"',
       );
     });
   }
+});
+
+describe("Codex loads its own default principles", () => {
+  it("the Codex principles.yml carries no Claude-only wording", () => {
+    expect(read("codex/references/principles.yml")).not.toContain("CLAUDE.md");
+  });
 });
 
 describe("security-scan loads .shipwright/security-principles.yml", () => {
@@ -58,10 +64,10 @@ describe("security-scan loads .shipwright/security-principles.yml", () => {
   it("runs the loader with the security name and prints notices", () => {
     expect(c).toContain("## Step 2.5: Load Security Principles");
     expect(c).toContain(
-      'scripts/principles.ts" --name security-principles --legacy-dir ".claude/shipwright" "$PWD"',
+      'scripts/principles.ts" --name security-principles --default "${CLAUDE_PLUGIN_ROOT}/references/principles.yml" --legacy-dir ".claude/shipwright" "$PWD"',
     );
     expect(read("codex/skills/security-scan/SKILL.md")).toContain(
-      '--name security-principles --legacy-dir ".codex/shipwright" "$PWD"',
+      '--name security-principles --default "../../../codex/references/principles.yml" --legacy-dir ".codex/shipwright" "$PWD"',
     );
     expect(c).toContain(".claude/shipwright/security-principles.md");
     expect(c).toContain("`Deprecated:` line");
