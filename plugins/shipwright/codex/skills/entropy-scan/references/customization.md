@@ -1,6 +1,6 @@
 # Customizing Principles
 
-Shipwright ships a default principles file (`references/principles.md`, relative to the
+Shipwright ships a default principles file (`references/principles.yml`, relative to the
 plugin root). You can customize it per project without modifying the plugin.
 
 > **Canonical reference:** see `references/principles-pattern.md` (relative to the plugin
@@ -21,9 +21,9 @@ Create a file at:
 **Priority order** (highest to lowest):
 1. `.shipwright/principles.yml` — project-local, merged **by id** over the plugin default
 2. `.codex/shipwright/principles.md` — deprecated; used in its entirety (no merge), prints a deprecation notice
-3. `<plugin-dir>/references/principles.md` — plugin defaults
+3. `<plugin-dir>/references/principles.yml` — plugin defaults
 
-Only entries containing a detection (`**Detection:**` in markdown, `detection:` in YAML) are
+Only entries containing a detection (`detection:` in YAML, `**Detection:**` in the deprecated markdown) are
 entropy-scannable — everything else is judgment-only (read by `review`/`plan-session`/`dev-task`,
 never mechanically scanned). See `references/schema.md` for the full field reference.
 

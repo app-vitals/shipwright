@@ -68,10 +68,10 @@ handoff's `repo` differs from `--repo`, stop with an error.
 
 Load the same principles file that the scan used, filtered the same way:
 
-1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `.codex/shipwright/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.md`. Run the loader from the repo worktree: `bun "../../../scripts/principles.ts" --default "../../../codex/references/principles.md" --legacy-dir ".codex/shipwright" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
+1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `.codex/shipwright/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.yml`. Run the loader from the repo worktree: `bun "../../../scripts/principles.ts" --default "../../../codex/references/principles.yml" --legacy-dir ".codex/shipwright" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
 2. Disabled principles are not routed.
-3. Read each entry's `**PR-worthy:**` and `**HITL:**` fields (`pr_worthy` / `hitl` in YAML); do not
-   hardcode a duplicate classification table here; principles.md is the single source of truth.
+3. Read each entry's `pr_worthy` and `hitl` fields; do not
+   hardcode a duplicate classification table here; principles.yml is the single source of truth.
 
 ---
 
@@ -158,6 +158,9 @@ No tasks written to task store. No run recorded.
 Re-run without --dry-run to queue tasks.
 ```
 
+For `pattern:*` groups, take each task's id and route from `pattern-tasks.ts` (6.4), run without
+`--active` since a dry run does not query the task store.
+
 Stop after printing.
 
 ---
@@ -214,7 +217,7 @@ numeric backstop: no file-count or line-count threshold ever forces a route.
   tasks; the autonomous plan phase skips it because it is `hitl: true`.
 
 **Built-in tooling baseline findings** (`category: "tooling"`, rule ids `tooling_*`, produced
-by `/entropy-scan` Step 3.2) are not in principles.md, so they skip the `**PR-worthy:**` /
+by `/entropy-scan` Step 3.2) are not in principles.yml, so they skip the `**PR-worthy:**` /
 `**HITL:**` lookup and the Step 6.3 cross-check, and use the `route` the scan stamped on each
 finding. They are always one task per rule and never human-gated beyond the review route:
 
@@ -245,8 +248,12 @@ pattern. In task ids and branches write the rule id as `pattern-{id}` with every
 also replaced by `-` (git branch names cannot contain `:`, and the task store's
 `/tasks/:id/claim` route cannot match an id containing `/`), so `pattern:shipwright/layering`
 becomes `pattern-shipwright-layering`. In the 6.2 dedup set, map each rule group's id the same
-way before comparing it with the ids parsed from active tasks. Fix guidance is the finding's
-`description` plus the pattern file.
+way before comparing it with the ids parsed from active tasks. A stale entry is itself an open
+item (the gate fails on it), so pre-filing verification does not drop it as already fixed.
+
+Pattern task objects are built by `"../../../scripts/pattern-tasks.ts"`, not by hand
+(6.4). It applies the route, the ids and dedup above, and sets `acceptanceCriteria` that require
+removing the fixed entries from the baseline in the same PR: a stale entry fails the gate.
 
 Use judgment for `per-finding` groups (you are the Codex agent running this skill), grounded
 in the principle's prose; no default lean — judge each group on its own facts, at runtime.
@@ -296,7 +303,7 @@ Keep the `.tasks` arrays in memory — the task-store cross-check in 6.3 reuses 
 Before enqueueing any finding for a **deletion** rule — `dead_exports`, `unreferenced_files`,
 or `commented_out_blocks` — cross-check it against the pending and in-progress tasks already
 fetched in 6.2. This prevents deleting code that another queued task is about to depend on.
-(`commented_out_blocks` is currently `PR-worthy: false` in principles.md, so Step 3 filters
+(`commented_out_blocks` is currently `pr_worthy: false` in principles.yml, so Step 3 filters
 it out before it ever reaches this cross-check — this reference applies if that flag is
 ever flipped to `true`.)
 
@@ -315,6 +322,17 @@ skip the whole group and note it as deferred in the summary. Rules other than th
 deletion rules are not cross-checked — they pass through unchanged.
 
 ### 6.4 Build Task JSON
+
+**Pattern groups:** write the findings of the `pattern:*` groups still queued (after the Step 5
+cap and 6.2) to a temp JSON array, unchanged, plus the active task ids from 6.2, then run (and
+delete both temp files afterwards):
+
+```bash
+bun "../../../scripts/pattern-tasks.ts" /tmp/entropy-pattern-findings-{unix-timestamp}.json \
+  --repo {org/repo} --active /tmp/entropy-active-ids-{unix-timestamp}.json
+```
+
+Add the printed tasks to the 6.5 array as they are. Build every other group by hand.
 
 For each remaining rule group, build a task object using the shape for its route. Reuse the
 `repo` and `repo-slug` values from 6.2. Every task — all three routes — carries
@@ -502,6 +520,6 @@ never read, write or delete it directly.
 - **Cross-check before deletion** — never enqueue a `dead_exports` / `unreferenced_files` /
   `commented_out_blocks` finding without running the 6.3 task-store cross-check first.
 - **No cascade** — only queue what's in the current handoff. Do not re-scan during a run.
-- **No principles.md changes** — the fix skill enforces principles, it does not modify them,
-  and it reads the `**HITL:**` classification from principles.md rather than duplicating it.
+- **No principles.yml changes** — the fix skill enforces principles, it does not modify them,
+  and it reads the `hitl` classification from principles.yml rather than duplicating it.
 - **No local state** — no `state/` file is read or written except the Step 7 one-time import.

@@ -289,3 +289,39 @@ describe("entropy-fix SKILL.md — pattern findings and baseline metrics", () =>
     expect(step61).toContain("In the 6.2 dedup set, map each rule group's id the same");
   });
 });
+
+describe("entropy-fix SKILL.md — pattern fix tasks shrink the baseline", () => {
+  const skill = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
+  const section = (from: string, to: string) =>
+    skill.slice(skill.indexOf(from), skill.indexOf(to));
+  const step61 = section(
+    "### 6.1 Route each finding group",
+    "### 6.2 Dedup Check",
+  );
+  const step64 = section("### 6.4 Build Task JSON", "### 6.5 Write and Append");
+
+  it("builds pattern task objects with pattern-tasks.ts, never by hand", () => {
+    expect(step61).toContain('scripts/pattern-tasks.ts"');
+    expect(step61).toContain("not by hand");
+    expect(step64).toContain('scripts/pattern-tasks.ts"');
+    expect(step64).toContain("--repo");
+    expect(step64).toContain("--active");
+  });
+
+  it("requires fixed entries removed from the baseline in the same PR", () => {
+    expect(step61).toContain("`acceptanceCriteria`");
+    expect(step61).toMatch(/removing the fixed entries from the\s+baseline/);
+    expect(step61).toMatch(/in the same PR/);
+    expect(step61).toMatch(/stale entry fails the gate/);
+  });
+
+  it("does not drop a stale-only pattern finding as already fixed", () => {
+    expect(step61).toMatch(/stale entry is itself an open\s+item/);
+  });
+
+  it("--dry-run runs the planner without --active", () => {
+    const step4 = section("## Step 4: Dry-Run Output", "## Step 5: Cap Check");
+    expect(step4).toContain("pattern-tasks.ts");
+    expect(step4).toMatch(/without\s+`--active`/);
+  });
+});

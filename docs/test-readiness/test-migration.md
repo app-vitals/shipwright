@@ -49,7 +49,7 @@ Ambiguous items); it is reuse-grade indirect coverage, not a net-new row.
 ## Isolation contract audit
 
 Grepped the full current suite for the hard-rule signals from root `CLAUDE.md`'s Test isolation
-section and `references/principles.md`'s `t1_no_global_mocking`:
+section and `references/principles.yml`'s `t1_no_global_mocking`:
 
 | Signal | Files matched | Real violations |
 |---|---|---|

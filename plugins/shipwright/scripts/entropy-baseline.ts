@@ -6,7 +6,8 @@
  * config: linter, formatter, type checker, pre-commit hooks, and CI running lint
  * and type check. These are the entropy-owned checks in readiness-catalogue.ts.
  *
- * Exports: detectToolchain, scanBaseline, planBaselineTasks, isoWeek
+ * Exports: detectToolchain, scanBaseline, planBaselineTasks, hasActiveWeeklyTask,
+ *          isoWeek
  * CLI:     bun entropy-baseline.ts scan <repoDir>   → prints the findings as JSON
  *
  * Deterministic: same repo contents → same findings, so an unchanged repo leaves
@@ -342,6 +343,21 @@ export interface PlannedTask {
 }
 
 /**
+ * True when an active task id is `{prefix}{YYYY-Www}` for any week. Patrol task
+ * ids end in the ISO week, so this dedups across weeks without matching a
+ * longer rule id or repo slug that shares the prefix.
+ */
+export function hasActiveWeeklyTask(
+  prefix: string,
+  activeTaskIds: string[],
+): boolean {
+  return activeTaskIds.some(
+    (a) =>
+      a.startsWith(prefix) && /^\d{4}-W\d{2}$/.test(a.slice(prefix.length)),
+  );
+}
+
+/**
  * One task per baseline rule. A rule whose id already appears in an active
  * (pending / in_progress / blocked) task is skipped, so re-running on an
  * unchanged repo queues nothing.
@@ -356,15 +372,7 @@ export function planBaselineTasks(
   const tasks: PlannedTask[] = [];
   for (const f of findings) {
     const id = `entropy-${f.ruleId}-${slug}-${week}`;
-    const prefix = `entropy-${f.ruleId}-${slug}-`;
-    if (
-      activeTaskIds.some(
-        (a) =>
-          a === id ||
-          (a.startsWith(prefix) &&
-            /^\d{4}-W\d{2}$/.test(a.slice(prefix.length))),
-      )
-    )
+    if (hasActiveWeeklyTask(`entropy-${f.ruleId}-${slug}-`, activeTaskIds))
       continue;
     const base = {
       id,

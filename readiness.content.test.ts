@@ -124,7 +124,7 @@ describe("docs/readiness.md sync", () => {
     }
   });
 
-  it("mentions the ladder, the five level questions and catalogue version 4", () => {
+  it("mentions the ladder, the five level questions and catalogue version 5", () => {
     expect(md).toContain("ladder");
     expect(md).toContain(`catalogue version ${READINESS_CATALOGUE_VERSION}`);
     for (const q of Object.values(READINESS_LEVELS)) expect(md).toContain(q);

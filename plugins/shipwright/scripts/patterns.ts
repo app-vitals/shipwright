@@ -17,6 +17,24 @@ import * as yaml from "js-yaml";
 export const PATTERNS_DIR = ".shipwright/patterns";
 export const BASELINES_DIR = `${PATTERNS_DIR}/baselines`;
 export const DEFAULT_NAMESPACE = "shipwright";
+/** The default pattern files shipped with this plugin. */
+export const PLUGIN_DEFAULTS_DIR = join(
+  import.meta.dir,
+  "../references/patterns",
+);
+
+/** Read access to a pattern directory. */
+export interface PatternSource {
+  /** File names directly in `dir`; empty when it is absent. */
+  list(dir: string): string[];
+  /** File contents; throws when unreadable. */
+  read(path: string): string;
+}
+
+const DISK: PatternSource = {
+  list: (dir) => (existsSync(dir) ? readdirSync(dir) : []),
+  read: (path) => readFileSync(path, "utf8"),
+};
 
 export const KINDS = ["enforce", "exemplar"] as const;
 export const SEVERITIES = ["low", "medium", "high", "critical"] as const;
@@ -49,6 +67,8 @@ export interface PatternSet {
   patterns: Pattern[];
   /** Disabled default ids with the reason given. */
   disabled: { id: string; reason: string; file: string }[];
+  /** Default ids a repo pattern `extends` (and so replaces), each once. */
+  extended: string[];
 }
 
 export class PatternError extends Error {
@@ -76,7 +96,7 @@ const FIELDS = new Set([
 
 const ID_RE = /^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)?$/;
 
-const isMapping = (v: unknown): v is Record<string, unknown> =>
+export const isMapping = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const isNonBlank = (v: unknown): v is string =>
   typeof v === "string" && v.trim() !== "";
@@ -174,9 +194,12 @@ function validateFile(
   return errors.length ? { errors } : { value: raw as PatternFile, errors };
 }
 
-function readYaml(path: string): { value?: unknown; error?: string } {
+function readYaml(
+  source: PatternSource,
+  path: string,
+): { value?: unknown; error?: string } {
   try {
-    return { value: yaml.load(readFileSync(path, "utf8")) };
+    return { value: yaml.load(source.read(path)) };
   } catch (e) {
     return {
       error: `${path}: (root): malformed YAML: ${(e as Error).message}`,
@@ -184,9 +207,9 @@ function readYaml(path: string): { value?: unknown; error?: string } {
   }
 }
 
-function listYml(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
+function listYml(source: PatternSource, dir: string): string[] {
+  return source
+    .list(dir)
     .filter((f) => f.endsWith(".yml"))
     .sort()
     .map((f) => join(dir, f));
@@ -217,16 +240,19 @@ function extendDefault(base: PatternFile, over: PatternFile): PatternFile {
 /**
  * Load the merged pattern set. `defaultsDir` holds plugin default files
  * (`shipwright/<id>`); the repo's `.shipwright/patterns/*.yml` is read from
- * `repoRoot`. Throws PatternError listing every problem found.
+ * `repoRoot`, through `source` when given (defaults always come from disk).
+ * Throws PatternError listing every problem found.
  */
 export function loadPatterns(opts: {
   repoRoot: string;
   defaultsDir?: string;
+  source?: PatternSource;
 }): PatternSet {
+  const source = opts.source ?? DISK;
   const errors: string[] = [];
   const defaults = new Map<string, PatternFile>();
-  for (const f of listYml(opts.defaultsDir ?? "")) {
-    const r = readYaml(f);
+  for (const f of listYml(DISK, opts.defaultsDir ?? "")) {
+    const r = readYaml(DISK, f);
     if (r.error) errors.push(r.error);
     const v = r.error ? undefined : validateFile(r.value, f, true);
     if (v) {
@@ -242,8 +268,8 @@ export function loadPatterns(opts: {
   const disabled: PatternSet["disabled"] = [];
   const repo = new Map<string, PatternFile>();
   const seen = new Set<string>();
-  for (const f of listYml(join(opts.repoRoot, PATTERNS_DIR))) {
-    const r = readYaml(f);
+  for (const f of listYml(source, join(opts.repoRoot, PATTERNS_DIR))) {
+    const r = readYaml(source, f);
     if (r.error) {
       errors.push(r.error);
       continue;
@@ -276,13 +302,23 @@ export function loadPatterns(opts: {
   }
   if (errors.length) throw new PatternError(errors);
 
-  const off = new Set(disabled.map((d) => d.id));
-  for (const p of repo.values()) if (p.extends) off.add(p.extends); // extends replaces its default
+  const extended = new Set<string>();
+  for (const p of repo.values()) if (p.extends) extended.add(p.extends);
+  // extends replaces its default
+  const off = new Set([...disabled.map((d) => d.id), ...extended]);
   const patterns = [
     ...[...defaults.values()].filter((d) => !off.has(d.id)),
     ...repo.values(),
   ].map((p) => {
     return finalize(p);
   });
-  return { patterns, disabled };
+  return { patterns, disabled, extended: [...extended] };
+}
+
+/** True when the pattern has no `applies_when` guard or a repo file matches one. */
+export function applicable(files: readonly string[], p: Pattern): boolean {
+  const globs = p.applies_when;
+  if (!globs) return true;
+  const matchers = globs.map((g) => new Bun.Glob(g));
+  return files.some((f) => matchers.some((m) => m.match(f)));
 }

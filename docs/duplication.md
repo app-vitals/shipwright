@@ -8,7 +8,7 @@ Code duplication is normal — patterns emerge independently across a large code
 
 1. **Detection layer** — `duplication-scan` surveys the codebase for emerging, unnamed duplicate/near-duplicate logic using semantic judgment (not a clone-detection tool like jscpd or SonarQube CPD — it catches *shape and responsibility*, not text similarity). It is report-only: no code changes.
 2. **Decision layer** — a human-edited registry (`rule: duplication` entries in `.shipwright/suppressions.yml`) records specific findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
-3. **Action layer** — `duplication-fix` queues task-store tasks for promising candidates, using a strangler-fig execution plan (Build → Coexist → Eliminate) to safely extract and converge duplicates.
+3. **Action layer** — `duplication-fix` queues a task chain for each promising candidate: add the enforcing pattern first, then a strangler-fig execution plan (Build → Coexist → Eliminate) to safely extract and converge duplicates.
 
 The system is driven by the `duplication-patrol` system cron (a built-in, disabled in every account until an operator enables and scopes it).
 
@@ -27,20 +27,21 @@ Supports `--summary` (skip the docs file) and `--dry-run` (write nothing, print 
 
 ## What `duplication-fix` does
 
-`duplication-fix` requires `--repo org/repo`, reads the repo's `ready_to_propose` findings from the task store (requiring `duplication-scan` to have run first), re-validates each `ready_to_propose` entry against the live decisions registry, and queues task-store tasks to merge the duplicates. For each surviving candidate, it builds a **strangler-fig execution plan**:
+`duplication-fix` requires `--repo org/repo`, reads the repo's `ready_to_propose` findings from the task store (requiring `duplication-scan` to have run first), re-validates each entry against the live decisions registry, and queues one task chain per surviving pattern. A suppressed candidate queues nothing. The chains are built by `plugins/shipwright/scripts/duplication-tasks.ts`:
 
-- **Build:** Land the canonical implementation in isolation, no call sites changed yet. Tests and CI must pass.
-- **Coexist:** Migrate call sites one at a time (or in small, topically-related batches), each in its own PR. Both old and new implementations run in parallel; tests for both must pass.
-- **Eliminate:** Remove old implementation(s) once every occurrence is migrated, in a final small PR.
+1. **Pattern:** add `.shipwright/patterns/<id>.yml` (from the finding's `proposed_pattern`) and its baseline, listing every non-canonical occurrence.
+2. **Build:** land the canonical implementation in isolation, no call sites changed yet.
+3. **Coexist:** migrate call sites one at a time (or in small, related batches), each in its own PR. Old and new implementations run in parallel and pass the same tests.
+4. **Eliminate:** remove the old implementation(s). The task is complete only when the pattern's baseline is empty.
 
-This three-phase approach reduces risk by never leaving the codebase in a state where old and new don't both work.
+Each task depends on the one before it and has its own branch, so the chain runs serially. A PR that removes a baselined violation shrinks the baseline in the same PR.
 
-Each candidate is then routed one of three ways, per the finding-routing contract in [`docs/task-store.md`](./task-store.md#finding-routing-auto--review--plan):
-- **auto** — a single clear canonical shape with existing precedent and a single-PR fix: a pending dev task.
-- **review** — a single-PR fix that needs a human answer first (multiple plausible shapes, unconfirmed occurrences): a dev task created blocked with a `needs-review:` reason.
-- **plan** — a strangler-fig plan spanning several PRs, crossing service or repo boundaries, or more than roughly five call sites: a `kind: prd`, `hitl: true` task that a human takes through `/shipwright:prd` or `/shipwright:plan-session`. This is the only route that sets `hitl: true`.
+Each pattern is routed one of three ways, per the finding-routing contract in [`docs/task-store.md`](./task-store.md#finding-routing-auto--review--plan):
+- **auto** — a clear canonical shape with existing precedent, confirmed occurrences and a valid `proposed_pattern`: every task in the chain is a pending dev task.
+- **review** — a human answer is needed first (multiple plausible shapes, unconfirmed occurrences, no valid `proposed_pattern`): the pattern task is created blocked with a `needs-review:` reason and the dependency edges hold the rest. Rejecting means cancelling every task in the chain, because a cancelled dependency counts as satisfied.
+- **plan** — the migration tasks cannot be written up front (more than roughly five call sites, crossing service or repo boundaries, or needing architectural sequencing): the pattern task, then one `kind: prd`, `hitl: true` task that a human takes through `/shipwright:prd` or `/shipwright:plan-session`. This is the only task that sets `hitl: true`.
 
-Tasks are queued to the task store (never opened as PRs directly, with `originKind: "cron"`) with id format `duplication-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}` (ISO week), title `Duplication: {pattern description}`, and branch `fix/{task-id-lowercased}`. Auto tasks run through the normal dev loop; humans unblock review tasks and plan tasks. Run metrics count `auto`, `review` and `plan` separately.
+Tasks are queued to the task store (never opened as PRs directly, with `originKind: "cron"`) with id format `duplication-{fp8}-{repo-slug}-{YYYY-Www}-{step}` (ISO week), title `Duplication: {pattern description} ({step})`, and branch `fix/{task-id-lowercased}`. A pattern with a pending, in-progress, blocked, `pr_open` or approved task is not queued again. Run metrics count `auto`, `review` and `plan` per pattern, not per task.
 
 Supports `--dry-run` (preview only) and `--pattern {fingerprint}` (queue only one candidate).
 

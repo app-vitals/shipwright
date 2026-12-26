@@ -622,6 +622,41 @@ describe("runScorer", () => {
     }
   });
 
+  test("records how the repo has adopted the pattern defaults on the run", async () => {
+    put(
+      ".shipwright/patterns/off.yml",
+      "id: shipwright/layering\ndisabled: no data layer\n",
+    );
+    put(
+      ".shipwright/patterns/scope.yml",
+      "id: scope\nextends: shipwright/required-scope-argument\n",
+    );
+    const metricsOfRun = async () => {
+      const { calls, fetchFn } = recorded();
+      await runScorer({
+        repo: REPO,
+        commitSha: SHA,
+        reader: dirReader(root),
+        detectorDeps: detectorDeps(fetchFn),
+        recorderDeps: recorderDeps(fetchFn),
+      });
+      return calls.find((c) => c.method === "POST" && c.path === "/cron-runs")
+        ?.body?.metrics as Record<string, number>;
+    };
+    expect(await metricsOfRun()).toMatchObject({
+      pattern_defaults_on: 1,
+      pattern_defaults_extended: 1,
+      pattern_defaults_disabled: 1,
+    });
+
+    // Patterns that do not load record no counts, not zeros.
+    put(".shipwright/patterns/bad.yml", "id: bad\n");
+    const metrics = await metricsOfRun();
+    expect(
+      Object.keys(metrics).filter((k) => k.startsWith("pattern_")),
+    ).toEqual([]);
+  });
+
   test("links the run to its task and slot", async () => {
     const { calls, fetchFn } = recorded();
     const taskId = `SC-agent-readiness-20261128T000000Z-acme-${REPO.split("/")[1]}`;

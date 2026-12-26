@@ -5,7 +5,8 @@
  *   1. `.shipwright/<name>.yml`           (merged by id over the base below)
  *   2. `<legacy-dir>/<name>.md`           (deprecated; used in its entirety;
  *      `.claude/shipwright` by default, `.codex/shipwright` for Codex)
- *   3. plugin default `references/principles.md`
+ *   3. plugin default `references/principles.yml` (a `--default` path ending
+ *      `.md` is still read as markdown, a deprecated format)
  *
  * YAML shape: `principles:` list. An entry with only `id` + `disabled: <reason>`
  * disables that principle; any other entry overrides the same id field by field
@@ -16,7 +17,7 @@
  *   bun principles.ts [--name <name>] [--default <path>] [--legacy-dir <dir>] [root]
  *     -> { source, path, notices, principles, disabled }
  *     `--name` defaults to `principles`; `--default` to the plugin's
- *     `references/principles.md`; `--legacy-dir` (repo-relative) to
+ *     `references/principles.yml`; `--legacy-dir` (repo-relative) to
  *     `.claude/shipwright`.
  *   bun principles.ts --decisions [--legacy-dir <dir>] [root]
  *     -> { source, path, notices, decisions, skipped }
@@ -46,6 +47,7 @@ export interface Principle {
   severity: (typeof SEVERITIES)[number];
   statement: string;
   detection?: string;
+  rationale?: string;
   pr_worthy?: boolean;
   hitl?: (typeof HITL)[number];
 }
@@ -69,6 +71,7 @@ const FIELDS = new Set([
   "severity",
   "statement",
   "detection",
+  "rationale",
   "pr_worthy",
   "hitl",
 ]);
@@ -174,7 +177,7 @@ function validateYaml(
       err(`${at}.hitl`, `must be one of ${HITL.join(", ")}`);
     if (e.pr_worthy !== undefined && typeof e.pr_worthy !== "boolean")
       err(`${at}.pr_worthy`, "must be a boolean");
-    for (const k of ["statement", "detection"])
+    for (const k of ["statement", "detection", "rationale"])
       if (e[k] !== undefined && !isNonBlank(e[k]))
         err(`${at}.${k}`, "must be a non-empty string");
     entries.push(e);
@@ -263,6 +266,29 @@ export function resolveConfig(
   return { source: "none", path: null, notices };
 }
 
+/**
+ * Read a plugin-default principles file: YAML (`.yml`/`.yaml`, the current
+ * format) or markdown (deprecated). A missing file yields no principles.
+ */
+export function readDefaultPrinciples(path: string): Principle[] {
+  if (!existsSync(path)) return [];
+  const text = readFileSync(path, "utf8");
+  if (!/\.ya?ml$/.test(path)) return parseMarkdownPrinciples(text);
+  let raw: unknown;
+  try {
+    raw = yaml.load(text);
+  } catch (e) {
+    throw new PrinciplesError([
+      `${path}: (root): malformed YAML: ${(e as Error).message}`,
+    ]);
+  }
+  const { entries, errors } = validateYaml(raw, path);
+  if (errors.length) throw new PrinciplesError(errors);
+  if (entries.some((e) => e.disabled !== undefined))
+    throw new PrinciplesError([`${path}: disabled: not allowed in a default`]);
+  return mergeById([], entries, path).principles;
+}
+
 /** Load the effective principles for a repo, applying precedence and merge by id. */
 export function loadPrinciples(
   root: string,
@@ -270,10 +296,7 @@ export function loadPrinciples(
 ): PrincipleSet & Resolved {
   const name = opts.name ?? "principles";
   const r = resolveConfig(root, name, opts.defaultPath, opts.legacyDir);
-  const readDefault = () =>
-    existsSync(opts.defaultPath)
-      ? parseMarkdownPrinciples(readFileSync(opts.defaultPath, "utf8"))
-      : [];
+  const readDefault = () => readDefaultPrinciples(opts.defaultPath);
   if (r.source === "none") return { ...r, principles: [], disabled: [] };
   if (r.source === "default")
     return { ...r, principles: readDefault(), disabled: [] };
@@ -420,7 +443,7 @@ export const PLUGIN_DEFAULT = resolve(
   import.meta.dir,
   "..",
   "references",
-  "principles.md",
+  "principles.yml",
 );
 
 /** CLI body; returns the process exit code. */

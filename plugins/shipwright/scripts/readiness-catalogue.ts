@@ -1,7 +1,7 @@
 /**
  * plugins/shipwright/scripts/readiness-catalogue.ts
  *
- * The open, versioned agent-readiness model (catalogue version 4, the
+ * The open, versioned agent-readiness model (catalogue version 5, the
  * "ladder"): five levels, pass/fail checks, exactly one owning system cron per
  * check, and a "joins at" level per cron. A cron's cells below its joins-at
  * level read "not yet" and pass automatically. This module is the source of
@@ -15,7 +15,7 @@
  * Pure: no I/O, no clock.
  */
 
-export const READINESS_CATALOGUE_VERSION = 4;
+export const READINESS_CATALOGUE_VERSION = 5;
 
 // ─── Named constants (day counts, budgets, thresholds) ───────────────────────
 
@@ -251,6 +251,13 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
     "Coverage at the gate's target",
     "test-readiness",
   ),
+  check(
+    4,
+    "patterns-declared",
+    "At least one enforce pattern declared by the repo",
+    "entropy-patrol",
+  ),
+  check(4, "pattern-gate-in-ci", "CI runs pattern-check", "entropy-patrol"),
   check(
     4,
     "no-high-entropy-findings",

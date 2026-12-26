@@ -68,7 +68,12 @@ import {
   runStructuralDetector,
   STRUCTURAL_DETECTOR_TYPES,
 } from "./pattern-structural-detectors.ts";
-import { loadPatterns, type Pattern, PatternError } from "./patterns.ts";
+import {
+  applicable,
+  loadPatterns,
+  type Pattern,
+  PatternError,
+} from "./patterns.ts";
 
 interface Options {
   repo: string;
@@ -115,14 +120,6 @@ function detect(root: string, p: Pattern): Found[] {
   if ((STRUCTURAL_DETECTOR_TYPES as readonly string[]).includes(type))
     return runStructuralDetector(p, files);
   throw new Error(`${p.id}: unknown detector type ${type}`);
-}
-
-/** True when the pattern has no `applies_when` guard or a repo file matches one. */
-function applicable(files: string[], p: Pattern): boolean {
-  const globs = p.applies_when;
-  if (!globs) return true;
-  const matchers = globs.map((g) => new Bun.Glob(g));
-  return files.some((f) => matchers.some((m) => m.match(f)));
 }
 
 export function check(o: Options) {

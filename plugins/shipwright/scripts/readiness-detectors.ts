@@ -10,13 +10,15 @@
  * Toolchain detection mirrors references/toolchain-patterns.md: package.json,
  * Cargo.toml, go.mod, Maven/Gradle, Python, Ruby, Makefile.
  *
- * Detectors read ONLY through the injected `ReadinessReader`, so they are
- * testable with fixture trees. Deterministic: no clock, no LLM, no real I/O,
- * and results do not depend on the order the reader lists files in.
+ * Detectors read the repo ONLY through the injected `ReadinessReader`, so they
+ * are testable with fixture trees. The one other input is the default pattern
+ * files shipped with this plugin, read by the pattern loader. Deterministic: no
+ * clock, no LLM, and results do not depend on the order the reader lists files
+ * in.
  *
  * Exports:
- *   ReadinessReader, Detector, DETECTORS, runDetectors, detectToolchains
- *   plus one `detect*` function per check.
+ *   ReadinessReader, Detector, DETECTORS, runDetectors, detectToolchains,
+ *   patternAdoption, plus one `detect*` function per check.
  *
  * Not covered (need GitHub API / task store, not a checkout): default-branch-protected,
  * docs-fresh, no-critical-security-findings, no-high-entropy-findings,
@@ -24,6 +26,16 @@
  * pattern-baselines-shrinking, patrol-coverage, and every catalogue check
  * whose detector has not shipped yet (the scorer reports those as `n/a`).
  */
+import { ciRunsPatternCheck } from "./pattern-gate-detect.ts";
+import {
+  applicable,
+  DEFAULT_NAMESPACE,
+  loadPatterns,
+  PATTERNS_DIR,
+  PatternError,
+  type PatternSet,
+  PLUGIN_DEFAULTS_DIR,
+} from "./patterns.ts";
 import {
   type CheckResult,
   LARGE_FILE_LINES,
@@ -574,6 +586,79 @@ export const detectPreviewEnvironment: Detector = (r) => {
 
 // ---------- Level 4 ----------
 
+/** The repo's merged pattern set, or undefined when its files do not load. */
+function loadRepoPatterns(r: ReadinessReader): PatternSet | undefined {
+  const fs = files(r);
+  try {
+    return loadPatterns({
+      repoRoot: "",
+      defaultsDir: PLUGIN_DEFAULTS_DIR,
+      source: {
+        list: (dir) =>
+          fs.filter((f) => f === `${dir}/${base(f)}`).map((f) => base(f)),
+        read: (p) => {
+          const content = r.read(p);
+          if (content === undefined) throw new Error("unreadable");
+          return content;
+        },
+      },
+    });
+  } catch (e) {
+    if (e instanceof PatternError) return undefined;
+    throw e;
+  }
+}
+
+const isDefaultPattern = (id: string): boolean =>
+  id.startsWith(`${DEFAULT_NAMESPACE}/`);
+
+/**
+ * An `enforce` pattern declared in the repo's own `.shipwright/patterns/` (a new
+ * one or an `extends` of a default). Shipped defaults apply to every repo
+ * without being declared, so they do not count; exemplars enforce nothing.
+ */
+export const detectPatternsDeclared: Detector = (r) =>
+  yn(
+    loadRepoPatterns(r)?.patterns.some(
+      (p) => p.kind === "enforce" && !isDefaultPattern(p.id),
+    ) ?? false,
+  );
+
+function patternsFailReason(r: ReadinessReader): string {
+  return loadRepoPatterns(r)
+    ? `no enforce pattern declared in ${PATTERNS_DIR} (shipped defaults alone do not count)`
+    : `pattern files in ${PATTERNS_DIR} do not load; run pattern-check for the errors`;
+}
+
+export interface PatternAdoption {
+  /** Defaults that run unchanged: not extended or disabled, and applicable. */
+  on: number;
+  /** Defaults a repo pattern `extends`. */
+  extended: number;
+  /** Defaults disabled with a reason (and not extended). */
+  disabled: number;
+}
+
+/** How the repo uses the shipped defaults; undefined when patterns do not load. */
+export function patternAdoption(
+  r: ReadinessReader,
+): PatternAdoption | undefined {
+  const set = loadRepoPatterns(r);
+  if (!set) return undefined;
+  const fs = files(r);
+  return {
+    on: set.patterns.filter((p) => isDefaultPattern(p.id) && applicable(fs, p))
+      .length,
+    extended: set.extended.length,
+    disabled: set.disabled.filter((d) => !set.extended.includes(d.id)).length,
+  };
+}
+
+export const detectPatternGateInCi: Detector = (r) => {
+  const fs = files(r);
+  return yn(ciRunsPatternCheck(fs, ciFiles(fs), (p) => r.read(p)));
+};
+
 const MAX_LINES = LARGE_FILE_LINES;
 const MAX_RATIO = LARGE_FILE_MAX_PERCENT / 100;
 
@@ -681,6 +766,8 @@ export const DETECTORS: Readonly<Record<string, Detector>> = {
   "tracing-metrics-instrumented": detectTracingMetricsInstrumented,
   "staged-canary-deploy": detectStagedCanaryDeploy,
   "docs-links-commands-ci": detectDocsLinksCommandsCi,
+  "patterns-declared": detectPatternsDeclared,
+  "pattern-gate-in-ci": detectPatternGateInCi,
 };
 
 type Verdict = "pass" | "fail" | "n/a";
@@ -817,12 +904,30 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     fail: "no link checker or docs command check step found in any CI workflow",
     "n/a": "docs links and commands check does not apply",
   },
+  "patterns-declared": {
+    pass: "the repo declares at least one enforce pattern",
+    fail: "no enforce pattern declared by the repo",
+    "n/a": "pattern declaration check does not apply",
+  },
+  "pattern-gate-in-ci": {
+    pass: "CI runs pattern-check",
+    fail: "no CI step runs pattern-check",
+    "n/a": "pattern gate check does not apply",
+  },
 };
 
 export interface DetectorOutcome {
   result: CheckResult;
   reason: string;
 }
+
+/** Checks whose fail reason says what is missing. */
+const FAIL_REASONS: Readonly<
+  Record<string, (r: ReadinessReader) => string>
+> = {
+  "pre-commit-configured": preCommitFailReason,
+  "patterns-declared": patternsFailReason,
+};
 
 /** Same detectors as `runDetectors`, each with a short reason. Never `unknown`. */
 export function runDetectorsWithReasons(
@@ -832,10 +937,9 @@ export function runDetectorsWithReasons(
     Object.entries(runDetectors(reader)).map(([id, result]) => {
       const verdict: Verdict =
         result === "pass" || result === "n/a" ? result : "fail";
+      const detailed = verdict === "fail" ? FAIL_REASONS[id] : undefined;
       const reason =
-        id === "pre-commit-configured" && verdict === "fail"
-          ? preCommitFailReason(reader)
-          : (REASONS[id]?.[verdict] ?? `${id}: ${result}`);
+        detailed?.(reader) ?? REASONS[id]?.[verdict] ?? `${id}: ${result}`;
       return [id, { result, reason }];
     }),
   );

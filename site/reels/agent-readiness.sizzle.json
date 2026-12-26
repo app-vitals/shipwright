@@ -87,7 +87,7 @@
       "title": "How the level is computed",
       "html": [
         "<div class=\"stats-row\">",
-        "  <div class=\"stat-card info\"><div class=\"value\">46</div><div class=\"label\">Checks in catalogue version 4</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">48</div><div class=\"label\">Checks in catalogue version 5</div></div>",
         "  <div class=\"stat-card good\"><div class=\"value\">3</div><div class=\"label\">The floor every repo aims for</div></div>",
         "  <div class=\"stat-card info\"><div class=\"value\">0</div><div class=\"label\">Points or partial credit</div></div>",
         "</div>",
@@ -165,6 +165,7 @@
           "    <tr><td><code>level</code></td><td>The repo's level, 0 to 5</td></tr>",
           "    <tr><td><code>checks_passing</code>, <code>checks_failing</code>, <code>checks_unknown</code></td><td>Counts across the catalogue</td></tr>",
           "    <tr><td><code>level_&lt;cron_id&gt;</code></td><td>One level per owning cron</td></tr>",
+          "    <tr><td><code>pattern_defaults_&lt;state&gt;</code></td><td>Shipped default patterns on, extended and disabled</td></tr>",
           "  </tbody>",
           "</table>",
           "<pre><code><span class=\"comment\"># the latest snapshot for one repo, and the fleet roll-up</span>",

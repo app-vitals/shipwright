@@ -49,7 +49,7 @@ describe("code-reviewer.md — Rule 6 test-readiness adherence", () => {
 
   it("documents fallback to universal baseline when context is absent", () => {
     const hasFallback =
-      reviewerContent.includes("principles.md") &&
+      reviewerContent.includes("principles.yml") &&
       (reviewerContent.includes("absent") ||
         reviewerContent.includes("fallback") ||
         reviewerContent.includes("falls back"));
@@ -57,7 +57,7 @@ describe("code-reviewer.md — Rule 6 test-readiness adherence", () => {
   });
 
   it("references principles.md as the source for testing-domain entries", () => {
-    expect(reviewerContent.includes("principles.md")).toBe(true);
+    expect(reviewerContent.includes("principles.yml")).toBe(true);
   });
 
   it("references the pre-existing issue filter from Rule 4", () => {
@@ -104,7 +104,7 @@ describe("code-reviewer.md — Rule 7 architecture-layering adherence", () => {
   });
 
   it("references principles.md as the source for architecture-domain entries", () => {
-    expect(reviewerContent.includes("principles.md")).toBe(true);
+    expect(reviewerContent.includes("principles.yml")).toBe(true);
   });
 
   it("documents graceful degradation when no declared layer structure exists", () => {
@@ -171,7 +171,7 @@ describe("code-reviewer.md — Rule 8 security-domain adherence", () => {
       "security-domain",
     );
     expect(hasSecurityDomainReference).toBe(true);
-    expect(reviewerContent.includes("principles.md")).toBe(true);
+    expect(reviewerContent.includes("principles.yml")).toBe(true);
   });
 
   it("applies the Rule 4 pre-existing issue filter to the new rule", () => {
@@ -221,8 +221,8 @@ describe("code-reviewer.md — principles.md override check (PCO-1.3)", () => {
     expect(rulesPreamble()).toContain(".claude/shipwright/principles.md");
   });
 
-  it("Shipwright-specific Rules preamble mentions fallback to references/principles.md", () => {
-    expect(rulesPreamble()).toContain("references/principles.md");
+  it("Shipwright-specific Rules preamble mentions fallback to references/principles.yml", () => {
+    expect(rulesPreamble()).toContain("references/principles.yml");
   });
 
   it("Shipwright-specific Rules preamble describes checking/loading project override before falling back", () => {
@@ -236,7 +236,7 @@ describe("code-reviewer.md — principles.md override check (PCO-1.3)", () => {
       reviewerContent.indexOf("Architecture-layering adherence"),
     );
     expect(rule6Section).toContain("principles source");
-    expect(rule6Section).not.toContain("`references/principles.md`");
+    expect(rule6Section).not.toContain("`references/principles.yml`");
   });
 
   it("Rule 7 references the override-aware principles source, not a hardcoded plugin path", () => {
@@ -245,7 +245,7 @@ describe("code-reviewer.md — principles.md override check (PCO-1.3)", () => {
       reviewerContent.indexOf("Security-domain adherence"),
     );
     expect(rule7Section).toContain("principles source");
-    expect(rule7Section).not.toContain("`references/principles.md`");
+    expect(rule7Section).not.toContain("`references/principles.yml`");
   });
 
   it("Rule 8 references the override-aware principles source, not a hardcoded plugin path", () => {
@@ -254,7 +254,7 @@ describe("code-reviewer.md — principles.md override check (PCO-1.3)", () => {
       reviewerContent.indexOf("## Confidence Scoring"),
     );
     expect(rule8Section).toContain("principles source");
-    expect(rule8Section).not.toContain("`references/principles.md`");
+    expect(rule8Section).not.toContain("`references/principles.yml`");
   });
 });
 
