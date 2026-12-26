@@ -5,16 +5,20 @@
  * the task-store and admin API. Proves a report-mode miss POSTs exactly one
  * gate outcome and issues no other write.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { ClaudeRunResult } from "@app-vitals/agent-runtime/claude";
 import { FixedClock } from "@app-vitals/agent-runtime/clock";
 import type { CronRunReporter } from "@app-vitals/agent-runtime/cron-run-reporter";
 import { createTaskStoreClient } from "./check-helpers.ts";
+import type { ClosingMessageRecorder } from "./closing-message-recorder.ts";
+import {
+  type GateReaction,
+  createGateReaction,
+} from "./dispatch-gate-reaction.ts";
 import {
   createAgentConfigFetcher,
   createGateRecorder,
 } from "./dispatch-gate-recorder.ts";
-import type { ClosingMessageRecorder } from "./closing-message-recorder.ts";
 import type { CronJobLike } from "./loop-cron-classifier.ts";
 import { createLoopOrchestrator } from "./loop-orchestrator.ts";
 
@@ -69,6 +73,8 @@ async function runLoop(opts: {
   phase?: "dev-task" | "review";
   closingMessageRecorder?: ClosingMessageRecorder;
   onRun?: () => void;
+  reaction?: GateReaction;
+  gateResponse?: Record<string, unknown>;
 }) {
   const phase = opts.phase ?? "review";
   const requests: { method: string; url: string; body?: unknown }[] = [];
@@ -85,6 +91,9 @@ async function runLoop(opts: {
           })
         : new Response("down", { status: 503 });
     }
+    if (url.endsWith("/gate") && opts.gateResponse) {
+      return Response.json(opts.gateResponse);
+    }
     return Response.json({ ok: true });
   }) as unknown as typeof fetch;
 
@@ -98,6 +107,7 @@ async function runLoop(opts: {
       fetchFn,
     }),
     postGate: (target, body) => client.recordGate(target.kind, target.id, body),
+    reaction: opts.reaction,
   });
 
   let consumed = false;
@@ -150,12 +160,16 @@ async function runLoop(opts: {
 
 describe("loop gate recording (injected clients)", () => {
   test("dev-task report mode: a miss POSTs one gate outcome, no PATCH/PUT, no retry", async () => {
+    const reaction = createGateReaction({});
     let runs = 0;
     const requests = await runLoop({
       mode: "report",
       configOk: true,
       phase: "dev-task",
       onRun: () => runs++,
+      reaction,
+      // A first-miss count would queue a retry if the mode did not stop it.
+      gateResponse: { gateMissCount: 1 },
     });
     const writes = requests.filter((r) => r.method !== "GET");
     expect(writes).toEqual([
@@ -170,32 +184,31 @@ describe("loop gate recording (injected clients)", () => {
         }),
       },
     ]);
-    expect(
-      requests.some((r) => r.method === "PATCH" || r.method === "PUT"),
-    ).toBe(false);
+    expect(reaction.takeRetryPrompt("task-dev-9")).toBeUndefined();
     expect(runs).toBe(1);
   });
 
-  test("a throwing closing-message recorder leaves the gate record and dispatch unchanged", async () => {
+  test("a throwing closing-message recorder leaves the gate record and run result unchanged", async () => {
+    const completeRun = spyOn(reporter, "completeRun");
     const warn = console.warn;
     const warned: string[] = [];
     console.warn = (m: string) => warned.push(String(m));
     try {
+      const opts = { mode: "report", configOk: true };
+      const baseline = await runLoop(opts);
+      const baselineRuns = completeRun.mock.calls.splice(0);
       const requests = await runLoop({
-        mode: "report",
-        configOk: true,
+        ...opts,
         closingMessageRecorder: async () => {
           throw new Error("recorder down");
         },
       });
-      const gate = requests.filter((r) => r.url.endsWith("/gate"));
-      expect(gate).toHaveLength(1);
-      expect(gate[0]?.body).toMatchObject({ outcome: "miss", mode: "report" });
-      expect(
-        requests.some((r) => r.method === "PATCH" || r.method === "PUT"),
-      ).toBe(false);
+      expect(requests).toEqual(baseline);
+      expect(baselineRuns).toHaveLength(1);
+      expect(completeRun.mock.calls).toEqual(baselineRuns);
     } finally {
       console.warn = warn;
+      completeRun.mockRestore();
     }
     expect(warned.some((w) => w.includes("[closing-message]"))).toBe(true);
   });
