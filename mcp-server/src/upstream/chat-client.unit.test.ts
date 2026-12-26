@@ -54,6 +54,8 @@ const CALLS: Record<
   cancel: (c, [a = "a1", t = "t1", m = "m1"] = []) => c.cancel(PERSON, a, t, m),
   getAttachment: (c, [a = "a1", t = "t1", m = "m1"] = []) =>
     c.getAttachment(PERSON, a, t, m),
+  waitForReply: (c, [a = "a1", t = "t1", m = "m1"] = []) =>
+    c.waitForReply(PERSON, { agentId: a, threadId: t, messageId: m }, 0),
 };
 
 /** How many path ids (agent, thread, message) each method takes. */
@@ -67,6 +69,7 @@ const ID_COUNT: Record<string, number> = {
   getMessage: 3,
   cancel: 3,
   getAttachment: 3,
+  waitForReply: 3,
 };
 
 describe("ChatClient surface", () => {
@@ -89,6 +92,7 @@ describe("ChatClient surface", () => {
       cancel: "POST /chat-api/agents/a1/threads/t1/messages/m1/cancel",
       getAttachment:
         "GET /chat-api/agents/a1/threads/t1/messages/m1/attachment",
+      waitForReply: "GET /chat-api/agents/a1/threads/t1/messages/m1",
     };
     for (const [name, call] of Object.entries(CALLS)) {
       const r = recorder(() =>
@@ -330,6 +334,254 @@ describe("errors", () => {
     expect(e).toBeInstanceOf(UpstreamError);
     expect(e.upstream).toBe("admin-chat");
     expect(e.status).toBe(403);
-    expect(e.message).toBe("admin-chat upstream returned status 403");
+    expect(e.message).toBe(
+      "admin-chat upstream returned status 403: not allowed",
+    );
+    expect(e.message).not.toContain(KEY);
+    expect(e.message).not.toContain("admin.internal");
+    expect(e.message).not.toContain("boom");
+  });
+
+  const refusal = (status: number, body: unknown, headers = {}) =>
+    recorder(() => Response.json(body, { status, headers }));
+
+  test("admin refusals reach the caller as readable, safe messages", async () => {
+    const cases: [number, unknown, string][] = [
+      [
+        404,
+        { error: "Agent not found" },
+        "admin-chat upstream returned status 404: not found, or you do not have access to it: Agent not found",
+      ],
+      [
+        403,
+        { error: "Sending is blocked: the agent's account is suspended" },
+        "admin-chat upstream returned status 403: not allowed: Sending is blocked: the agent's account is suspended",
+      ],
+      [
+        429,
+        {
+          error: "Too many messages: at most 30 per minute",
+          retryAfterSeconds: 12,
+          retryAt: "2026-01-01T00:01:00.000Z",
+        },
+        "admin-chat upstream returned status 429: rate limited: Too many messages: at most 30 per minute: retry after 12 seconds",
+      ],
+      [
+        413,
+        { error: "Message is too long" },
+        "admin-chat upstream returned status 413: too large: Message is too long",
+      ],
+      [
+        503,
+        { error: `internal ${KEY}` },
+        "admin-chat upstream returned status 503: the admin chat API is unavailable; try again later",
+      ],
+    ];
+    for (const [status, body, message] of cases) {
+      const r = refusal(status, body);
+      const e = (await CALLS.send?.(client(r.fetchImpl)).catch(
+        (x) => x,
+      )) as UpstreamError;
+      expect(e).toBeInstanceOf(UpstreamError);
+      expect(e.status).toBe(status);
+      expect(e.message).toBe(message);
+    }
+  });
+
+  test("the admin's error text is cut, flattened and masks the key and host", async () => {
+    const r = refusal(400, {
+      error: `bad\n\u0007input ${KEY} at admin.internal:3000 ${"x".repeat(500)}`,
+    });
+    const e = (await CALLS.send?.(client(r.fetchImpl)).catch(
+      (x) => x,
+    )) as UpstreamError;
+    expect(e.message).not.toContain(KEY);
+    expect(e.message).not.toContain("admin.internal");
+    expect(e.message).not.toContain("\n");
+    expect(e.message).not.toContain(String.fromCharCode(7));
+    expect(e.message).toContain("bad input [redacted]");
+    expect(e.message.length).toBeLessThan(450);
+  });
+});
+
+/** A fake admin whose message GET answers `working` until `replyAfter` polls. */
+function waitingAdmin(replyAfter: number) {
+  let polls = 0;
+  const fetchImpl = (async () => {
+    polls++;
+    return Response.json(
+      polls > replyAfter
+        ? {
+            message: { id: "m1", state: { state: "replied", replyId: "m2" } },
+            reply: { id: "m2", role: "assistant", text: "Not blocked." },
+          }
+        : { message: { id: "m1", state: { state: "working" } }, reply: null },
+    );
+  }) as unknown as typeof fetch;
+  return { fetchImpl, polls: () => polls };
+}
+
+/** Injected clock and sleep: sleeping advances the clock, no real time passes. */
+function fakeTime() {
+  let t = 1_000_000;
+  const sleeps: number[] = [];
+  return {
+    now: () => t,
+    sleep: async (ms: number) => {
+      sleeps.push(ms);
+      t += ms;
+    },
+    sleeps,
+  };
+}
+
+const REF = { agentId: "a1", threadId: "t1", messageId: "m1" };
+
+describe("waitForReply", () => {
+  test("polls until the admin reports a reply, sleeping between polls", async () => {
+    const admin = waitingAdmin(3);
+    const time = fakeTime();
+    const c = new ChatClient({
+      baseUrl: BASE,
+      key: KEY,
+      fetchImpl: admin.fetchImpl,
+      now: time.now,
+      sleep: time.sleep,
+    });
+    const r = (await c.waitForReply(PERSON, REF, 20)) as {
+      reply: { text: string };
+    };
+    expect(r.reply.text).toBe("Not blocked.");
+    expect(admin.polls()).toBe(4);
+    expect(time.sleeps).toEqual([1000, 1000, 1000]);
+  });
+
+  test("stops at the wait and returns the last (still working) state", async () => {
+    const admin = waitingAdmin(1_000);
+    const time = fakeTime();
+    const c = new ChatClient({
+      baseUrl: BASE,
+      key: KEY,
+      fetchImpl: admin.fetchImpl,
+      now: time.now,
+      sleep: time.sleep,
+      pollIntervalMs: 2000,
+    });
+    const r = (await c.waitForReply(PERSON, REF, 5)) as {
+      message: { state: { state: string } };
+    };
+    expect(r.message.state.state).toBe("working");
+    expect(time.sleeps).toEqual([2000, 2000, 1000]);
+  });
+
+  test("never waits longer than the configured maximum (default 45 s)", async () => {
+    for (const [max, expected] of [
+      [undefined, 45_000],
+      [10, 10_000],
+    ] as const) {
+      const time = fakeTime();
+      const c = new ChatClient({
+        baseUrl: BASE,
+        key: KEY,
+        fetchImpl: waitingAdmin(1_000_000).fetchImpl,
+        now: time.now,
+        sleep: time.sleep,
+        ...(max !== undefined ? { maxWaitSeconds: max } : {}),
+      });
+      await c.waitForReply(PERSON, REF, 600);
+      expect(time.sleeps.reduce((a, b) => a + b, 0)).toBe(expected);
+    }
+  });
+
+  test("a result already in hand that is not waiting costs no request", async () => {
+    const r = recorder();
+    const done = {
+      message: { state: { state: "replied" } },
+      reply: { id: "m2", text: "Done." },
+    };
+    expect(await client(r.fetchImpl).waitForReply(PERSON, REF, 20, done)).toBe(
+      done,
+    );
+    expect(r.calls).toHaveLength(0);
+  });
+
+  test("an answered send response without its reply is read once", async () => {
+    const admin = waitingAdmin(0);
+    const sent = { message: { id: "m1", state: { state: "replied" } } };
+    const r = (await new ChatClient({
+      baseUrl: BASE,
+      key: KEY,
+      fetchImpl: admin.fetchImpl,
+    }).waitForReply(PERSON, REF, 20, sent)) as { reply: { text: string } };
+    expect(r.reply.text).toBe("Not blocked.");
+    expect(admin.polls()).toBe(1);
+  });
+
+  test("a waiting send response stands in for the first poll", async () => {
+    const admin = waitingAdmin(0);
+    const time = fakeTime();
+    const sent = { message: { id: "m1", state: { state: "queued" } } };
+    await new ChatClient({
+      baseUrl: BASE,
+      key: KEY,
+      fetchImpl: admin.fetchImpl,
+      now: time.now,
+      sleep: time.sleep,
+    }).waitForReply(PERSON, REF, 20, sent);
+    expect(admin.polls()).toBe(1);
+    expect(time.sleeps).toEqual([1000]);
+  });
+
+  test("wait 0 makes one read and no sleep", async () => {
+    const admin = waitingAdmin(1_000);
+    const time = fakeTime();
+    await new ChatClient({
+      baseUrl: BASE,
+      key: KEY,
+      fetchImpl: admin.fetchImpl,
+      now: time.now,
+      sleep: time.sleep,
+    }).waitForReply(PERSON, REF, 0);
+    expect(admin.polls()).toBe(1);
+    expect(time.sleeps).toEqual([]);
+  });
+});
+
+describe("concurrency while waiting", () => {
+  test("while one call waits, three other calls complete (one slot)", async () => {
+    let releaseSleep: () => void = () => {};
+    const sleeping = new Promise<void>((resolve) => {
+      releaseSleep = resolve;
+    });
+    let sleepStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      sleepStarted = resolve;
+    });
+    let t = 0;
+    const admin = waitingAdmin(1);
+    const c = new ChatClient({
+      baseUrl: BASE,
+      key: KEY,
+      fetchImpl: admin.fetchImpl,
+      // A single slot: if the sleep held it, nothing else could run.
+      maxInFlight: 1,
+      now: () => t,
+      sleep: async (ms) => {
+        sleepStarted();
+        await sleeping;
+        t += ms;
+      },
+    });
+    const waiting = c.waitForReply(PERSON, REF, 20);
+    await started;
+    const others = await Promise.all([
+      c.listAgents(PERSON),
+      c.listThreads(PERSON, "a1"),
+      c.getThread(PERSON, "a1", "t1"),
+    ]);
+    expect(others).toHaveLength(3);
+    releaseSleep();
+    const r = (await waiting) as { reply: { text: string } };
+    expect(r.reply.text).toBe("Not blocked.");
   });
 });

@@ -744,6 +744,7 @@ describe("review references — files exist and links resolve", () => {
     "guards-detail.md",
     "ledger-and-findings.md",
     "multi-reviewer.md",
+    "pattern-lens.md",
     "private-detail-check.md",
     "review-file-template.md",
     "siblings.md",

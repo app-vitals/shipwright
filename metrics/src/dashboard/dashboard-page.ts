@@ -377,6 +377,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         ${stagedStatus("readiness")}
         <div id="readiness-content">
           <p class="readiness-legend">Level on a 0 to 5 scale, highest first. The arrow shows the change over the selected date range.${infoIcon("Expand a repo to see each owning system cron with its level and status")}</p>
+          <div id="readiness-trend" class="readiness-trend" aria-label="Weekly readiness trend" style="display:none"></div>
           <div id="readiness-list" class="readiness-list"></div>
         </div>
         <p id="readiness-empty" class="empty-state" style="display:none">No readiness snapshots yet. A repo starts reporting once the agent-readiness cron has scored it; it then appears here with its level.</p>

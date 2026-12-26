@@ -43,6 +43,20 @@ export function validateRequiredEnv(required: string[]): void {
 }
 
 /**
+ * Warn when a removed env var is still set, so the operator learns why its
+ * callers now get 401. Never prints the value.
+ */
+export function warnRemovedEnvVars(
+  env: Record<string, string | undefined>,
+  warn: (message: string) => void,
+): void {
+  if (!env.METRICS_DASHBOARD_TOKEN) return;
+  warn(
+    "[metrics-api] METRICS_DASHBOARD_TOKEN is set but no longer supported: a request that sends it gets 401. Give each caller its own METRICS_API_KEYS entry (name:token:*), then unset METRICS_DASHBOARD_TOKEN.",
+  );
+}
+
+/**
  * Check if public mode is enabled for metrics.
  * Reads SHIPWRIGHT_METRICS_PUBLIC_MODE — true if the value is "true" or "1", false otherwise.
  */

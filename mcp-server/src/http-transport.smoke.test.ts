@@ -216,6 +216,7 @@ describe("caller identity reaches the tool handler", () => {
           userId: "user-1",
           email: "a@example.com",
           admin,
+          chat: false,
         },
         hasTaskStore: true,
       });

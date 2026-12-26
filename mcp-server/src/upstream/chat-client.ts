@@ -13,8 +13,22 @@
  *
  * Kept separate from the GET-only readers (upstream-reader.ts) and reachable
  * only from chat tools (tools/chat/), never from the read tool context.
+ *
+ * Waiting for a reply (waitForReply) is a loop of short GETs of one message,
+ * modelled on the platform's ask loop: each poll takes a concurrency slot
+ * only for its own request and the sleep between polls holds none, so a
+ * waiting call never starves other tool calls. The wait is capped by the
+ * configured maximum (SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS, default
+ * 45); the clock and sleep are injectable.
+ *
+ * A refusal from the admin (4xx) becomes an UpstreamError whose message says
+ * what happened: a fixed sentence per status plus the admin's own `error`
+ * text, which the admin chat API writes for clients. That text is cut to one
+ * short line with control characters removed, and the chat key and admin
+ * host are masked out of it, so it is safe to show.
  */
 
+import { DEFAULT_CHAT_MAX_WAIT_SECONDS } from "../config.ts";
 import {
   buildUpstreamUrl,
   createSlots,
@@ -41,7 +55,51 @@ export interface ChatClientConfig {
   logFailure?: (entry: UpstreamFailureLog) => void;
   timeoutMs?: number;
   maxInFlight?: number;
+  /** Longest wait for a reply, in seconds (default 45). */
+  maxWaitSeconds?: number;
+  /** Gap between polls while waiting, in ms (default 1000). */
+  pollIntervalMs?: number;
+  /** Injected clock (epoch ms) for waiting; defaults to Date.now. */
+  now?: () => number;
+  /** Injected sleep for waiting; defaults to a real timer. */
+  sleep?: (ms: number) => Promise<void>;
 }
+
+export const DEFAULT_CHAT_POLL_INTERVAL_MS = 1000;
+
+const realSleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+/** One message, addressed the way the admin chat API addresses it. */
+export interface ChatMessageRef {
+  agentId: string;
+  threadId: string;
+  messageId: string;
+}
+
+/**
+ * True while the admin says a user message is still waiting on the agent
+ * (`queued` or `working`). The state comes from the admin's response; the
+ * client only reads it.
+ */
+export function isAwaitingReply(result: unknown): boolean {
+  const state = (result as { message?: { state?: { state?: unknown } } } | null)
+    ?.message?.state?.state;
+  return state === "queued" || state === "working";
+}
+
+const STATUS_TEXT: Record<number, string> = {
+  400: "the admin chat API refused the request as invalid",
+  401: "the admin chat API did not accept this server's chat key",
+  403: "not allowed",
+  404: "not found, or you do not have access to it",
+  409: "conflict",
+  413: "too large",
+  415: "file type not allowed",
+  429: "rate limited",
+};
+
+const MAX_DETAIL_CHARS = 300;
 
 type ChatMethod = "GET" | "POST" | "PATCH";
 
@@ -150,6 +208,7 @@ export class ChatClient {
   readonly #basePath: string;
   readonly #timeoutMs: number;
   readonly #slots: Slots;
+  readonly #maxWaitSeconds: number;
 
   constructor(config: ChatClientConfig) {
     this.#config = config;
@@ -158,6 +217,52 @@ export class ChatClient {
     const limits = upstreamLimits(config);
     this.#timeoutMs = limits.timeoutMs;
     this.#slots = createSlots(limits.maxInFlight);
+    const max = config.maxWaitSeconds;
+    this.#maxWaitSeconds =
+      max !== undefined && Number.isFinite(max) && max >= 0
+        ? max
+        : DEFAULT_CHAT_MAX_WAIT_SECONDS;
+  }
+
+  /**
+   * Poll one message until the admin reports it is no longer waiting on the
+   * agent, or `waitSeconds` (capped at the configured maximum) runs out.
+   * `first` is a result already in hand (the send's response): while it is
+   * waiting it stands in for the first poll; when it is answered and already
+   * carries the reply it is returned without a request (a send response has
+   * no reply, so an answered one is read once). Returns the last result.
+   */
+  async waitForReply(
+    person: ChatPerson,
+    ref: ChatMessageRef,
+    waitSeconds: number,
+    first?: unknown,
+  ): Promise<unknown> {
+    const now = this.#config.now ?? Date.now;
+    const sleep = this.#config.sleep ?? realSleep;
+    const interval =
+      this.#config.pollIntervalMs ?? DEFAULT_CHAT_POLL_INTERVAL_MS;
+    const budget = Math.max(0, Math.min(waitSeconds, this.#maxWaitSeconds));
+    const deadline = now() + budget * 1000;
+    const hasReply =
+      (first as { reply?: unknown } | null | undefined)?.reply != null;
+    const usable = first !== undefined && (isAwaitingReply(first) || hasReply);
+    let result = !usable
+      ? await this.getMessage(person, ref.agentId, ref.threadId, ref.messageId)
+      : first;
+    while (isAwaitingReply(result)) {
+      const remaining = deadline - now();
+      if (remaining <= 0) break;
+      // The sleep holds no concurrency slot; only the poll below takes one.
+      await sleep(Math.min(interval, remaining));
+      result = await this.getMessage(
+        person,
+        ref.agentId,
+        ref.threadId,
+        ref.messageId,
+      );
+    }
+    return result;
   }
 
   /** Agents the person may chat with. */
@@ -342,8 +447,59 @@ export class ChatClient {
         timeoutMs: this.#timeoutMs,
         fetchImpl: this.#config.fetchImpl,
         logFailure: this.#config.logFailure,
+        describeFailure: (response) => this.#describeFailure(response),
         ...(options.parse ? { parse: options.parse } : {}),
       }),
     );
+  }
+
+  /** A safe, readable sentence for an admin refusal (see the module header). */
+  async #describeFailure(response: Response): Promise<string | undefined> {
+    const base = STATUS_TEXT[response.status];
+    if (!base) {
+      return response.status >= 500
+        ? "the admin chat API is unavailable; try again later"
+        : undefined;
+    }
+    let body: { error?: unknown; retryAfterSeconds?: unknown } = {};
+    try {
+      const parsed = JSON.parse(await response.text());
+      if (parsed && typeof parsed === "object") body = parsed;
+    } catch {
+      // Not JSON: the fixed sentence alone.
+    }
+    const parts = [base];
+    const detail = this.#safeDetail(body.error);
+    if (detail) parts.push(detail);
+    const retry = Number(
+      body.retryAfterSeconds ?? response.headers.get("retry-after"),
+    );
+    if (response.status === 429 && Number.isInteger(retry) && retry > 0) {
+      parts.push(`retry after ${retry} seconds`);
+    }
+    return parts.join(": ");
+  }
+
+  #safeDetail(raw: unknown): string | undefined {
+    if (typeof raw !== "string") return undefined;
+    // Control characters (C0 and DEL) become spaces, then whitespace folds.
+    let text = Array.from(raw, (ch) => {
+      const code = ch.charCodeAt(0);
+      return code < 0x20 || code === 0x7f ? " " : ch;
+    })
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim();
+    for (const secret of [
+      this.#config.key,
+      this.#base.host,
+      this.#base.hostname,
+    ]) {
+      if (secret) text = text.split(secret).join("[redacted]");
+    }
+    if (text.length > MAX_DETAIL_CHARS) {
+      text = `${text.slice(0, MAX_DETAIL_CHARS - 3)}...`;
+    }
+    return text || undefined;
   }
 }

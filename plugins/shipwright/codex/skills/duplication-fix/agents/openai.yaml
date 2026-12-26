@@ -1,6 +1,6 @@
 interface:
   display_name: "Duplication Fix"
-  short_description: "Read a repo's ready_to_propose duplication patterns from the task store and queue them as routed..."
+  short_description: "Read a repo's ready_to_propose duplication patterns from the task store and queue each as a route..."
 
 policy:
   allow_implicit_invocation: false

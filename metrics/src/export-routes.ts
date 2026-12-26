@@ -47,12 +47,12 @@ export function registerExportRoutes(
   deps: {
     provider: MetricsProvider;
     accountsClient: AccountsClient;
-    guard: ReturnType<typeof createExportSessionGuard>;
+    exportSessionGuard: ReturnType<typeof createExportSessionGuard>;
     /** Quality export groups register only while the Quality tab switch is on. */
     qualityTabEnabled?: boolean;
   },
 ): void {
-  const { provider, accountsClient, guard } = deps;
+  const { provider, accountsClient, exportSessionGuard } = deps;
 
   const groups: {
     group: ExportGroup | QualityExportGroup;
@@ -68,7 +68,7 @@ export function registerExportRoutes(
   }
 
   for (const { group, columns: groupColumns } of groups) {
-    app.get(`/metrics/export/${group}`, guard, async (c) => {
+    app.get(`/metrics/export/${group}`, exportSessionGuard, async (c) => {
       const parsed = DateRangeQuerySchema.safeParse(c.req.query());
       if (!parsed.success) {
         return c.json(

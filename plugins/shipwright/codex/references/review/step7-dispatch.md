@@ -14,7 +14,7 @@ subagent response is malformed or fails.
 - **`testReadinessContext`** — contents of `docs/test-readiness/test-system.md` plus the Testing section of the repo's
   AGENTS.md (gathered in Step 5.7); omit the field entirely when no test-readiness content was gathered. The subagent then
   falls back to the universal baseline in the testing-domain entries of the project's principles source: a project-level
-  override at `.codex/shipwright/principles.md` first, then `references/principles.md` (relative to the plugin root).
+  override at `.shipwright/principles.yml` (merged by id over the default), then the deprecated `.codex/shipwright/principles.md`, then `references/principles.yml` (relative to the plugin root); see `references/principles-pattern.md` "Resolution".
 - **`Prior Findings — Requires Resolution Check`** (PVD-1.2) — only when `priorQualifyingReviews` is non-empty: each prior
   qualifying review's `ref` and full `body`. Instruct the subagent that, for each entry, it must explicitly assess whether
   the issue that review originally described is still present in the current diff, and return one `priorFindingsStatus[]`
@@ -28,6 +28,9 @@ subagent response is malformed or fails.
 - **`siblingReposPath`** (optional) and **`repoVisibility`** — see [siblings.md](siblings.md). `siblingReposPath` is the
   absolute path of `pr_{pr}_siblings.txt`, omitted when there are no siblings; `repoVisibility` is always passed. Both go to
   every reviewer and to the finding verifier.
+- **`patternLens`** (optional) — Step 5.9's lens, with its reviewer rules (self-exemption, pattern-hit severity, second
+  implementation, Security model, silence) in [pattern-lens.md](pattern-lens.md) "Reviewer inputs". Passed to every reviewer when
+  the lens applied or `selfExemption` is non-empty; omitted otherwise.
 
 ## Output shape
 

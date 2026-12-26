@@ -19,16 +19,39 @@ suppressions:
 
 A missing file, an empty file and an empty `suppressions` list are all valid and mean "nothing suppressed".
 
+## Pattern exemptions
+
+The same file holds `patternExemptions`: single `pattern-check` occurrences a person has reviewed (a false alarm or an intended grant). Unlike `suppressions`, it does affect the [pattern gate](./patterns.md#the-pr-gate).
+
+```yaml
+patternExemptions:
+  - pattern: no-raw-sql
+    file: src/reports/export.ts
+    snippet: "db.$queryRaw(sql)"
+    status: false_positive
+    reason: The statement is a constant
+    addedBy: dave
+    date: 2026-01-01
+```
+
+- One entry covers one occurrence, matched on pattern id, file and line text. There is no inline comment form.
+- `status`, `expires` and `reason` work as for `suppressions`. An expired entry stops exempting.
+- An entry that matches nothing fails the check until it is removed.
+- A person approves each entry: review reads exemptions from the base branch and raises a new or widened one as self-exemption.
+
+Fields and the `snippet` of each detector: [patterns schema](../plugins/shipwright/references/patterns-schema.md#exemptions).
+
 ## Rules and match keys
 
 An entry matches a finding when the `rule` is equal and every match-key field is equal. Match keys are stable identifiers and never contain line numbers (`line`/`column` under `match` is rejected), so entries survive unrelated edits.
 
 | Rule | Match key | Comparison | Produced from scanner rule |
 |---|---|---|---|
-| `osv` | `cve` + `package` | CVE id case-insensitive, package exact | `osv-cve` |
-| `grype` | `cve` + `package` | CVE id case-insensitive, package exact | `grype-cve`, and `image-cve` (published-image CVEs reuse the `grype` key; one candidate per CVE + package + image) |
+| `osv` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `osv-cve` |
+| `grype` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `grype-cve`, and `image-cve` (published-image CVEs reuse the `grype` key; one candidate per CVE + package + image) |
 | `posture` | `path` | exact | `posture-*` |
 | `entropy` | `file` + `symbol` | exact, no wildcards | every entropy principle |
+| `duplication` | `pattern` | judgment match by the duplication skills | `duplication-scan` candidates |
 
 Entropy findings that report no named symbol use a fixed per-principle `symbol` convention, documented in [`entropy-scan/references/suppressions.md`](../plugins/shipwright/skills/entropy-scan/references/suppressions.md). `rule_id` is not part of the key, so one entry suppresses every principle that reports the same `file` + `symbol`.
 
@@ -62,7 +85,7 @@ bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressi
 
 It prints `{kept, suppressed, expired}`. If the file is invalid the script exits non-zero; the skill prints the error, treats it as "no suppressions applied" and carries on. A bad suppressions file never aborts a scan or fix run.
 
-`duplication-scan` does **not** use this file. It has its own decisions registry (see [Duplication](./duplication.md)).
+`duplication-scan` and `duplication-fix` read this file too, for `rule: duplication` entries (match key `pattern`) that record accepted duplication debt; see [Duplication](./duplication.md).
 
 ## Expired entries resurface
 
@@ -91,4 +114,4 @@ To renew a risk, edit the entry's `expires` (and `reason` if it changed) in a PR
 bun plugins/shipwright/scripts/suppressions.ts .shipwright/suppressions.yml
 ```
 
-Prints `{file, entries, expired}`, or every problem (each prefixed with its entry index, e.g. `suppressions[0]: expires is required for accepted_risk`) and exits non-zero. Parsing, matching and expiry live in `plugins/shipwright/scripts/suppressions.ts` (`parseSuppressions`, `findSuppression`, `evaluateExpiry`, `filterFindings`).
+Prints `{file, entries, expired, patternExemptions, expiredPatternExemptions}`, or every problem of both lists (each prefixed with its entry index, e.g. `suppressions[0]: expires is required for accepted_risk`) and exits non-zero. Parsing, matching and expiry live in `plugins/shipwright/scripts/suppressions.ts` (`parseSuppressions`, `findSuppression`, `evaluateExpiry`, `filterFindings`).

@@ -3,7 +3,7 @@
  * Derives which accounts a /metrics/* caller may read, mirroring the admin
  * pages' account-selector semantics (admin/src/coding/account-selector.ts):
  *
- *   bearer token (API key, dashboard token, dev-auth) -> all accounts
+ *   bearer token (API key, dev-auth)                  -> all accounts
  *   platform admin session (isAdmin claim)            -> all accounts
  *   owner / member session                            -> own account only
  *   failed lookup, or user with no account            -> 403 (never all)

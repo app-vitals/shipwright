@@ -6,7 +6,7 @@
  * required behavior:
  *   - Reads PatrolFinding rows from the store, acts only on ready_to_propose entries
  *     (never `tracking`)
- *   - Cross-checks docs/duplication-decisions.md before queueing
+ *   - Cross-checks .shipwright/suppressions.yml before queueing
  *   - Dedupes against pending/in-progress task-store tasks using the exact same
  *     query/filter mechanism entropy-fix already uses
  *   - Queued task titles carry a "Duplication:" prefix so the dedup filter can
@@ -16,7 +16,7 @@
  *   - hitl classification is a per-finding judgment call, not a blanket value
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
- * reads (mirrors duplication-decisions.content.test.ts / entropy-fix's own
+ * reads (mirrors entropy-fix's own
  * content coverage in plugin-absorption.content.test.ts).
  */
 import { describe, expect, it } from "bun:test";
@@ -66,13 +66,14 @@ describe("duplication-fix — reads PatrolFinding rows, ready_to_propose only", 
   });
 });
 
-// ── Cross-checks duplication-decisions.md before queueing ─────────────────
+// ── Cross-checks suppressions.yml before queueing ─────────────────
 
-describe("duplication-fix — cross-checks duplication-decisions.md", () => {
-  it("mentions docs/duplication-decisions.md", () => {
-    expect(readSkill()).toContain(
-      "docs/duplication-decisions.md",
-    );
+describe("duplication-fix — cross-checks suppressions.yml", () => {
+  it("reads rule: duplication entries from .shipwright/suppressions.yml only", () => {
+    const s = readSkill();
+    expect(s).toContain(".shipwright/suppressions.yml");
+    expect(s).toContain("rule: duplication");
+    expect(s).not.toContain("duplication-decisions");
   });
 
   it("documents cross-checking it before queueing (not just reading it once)", () => {
@@ -92,7 +93,9 @@ describe("duplication-fix — cross-checks duplication-decisions.md", () => {
 
 describe("duplication-fix — dedup mechanism mirrors entropy-fix", () => {
   it("documents one GET /tasks query with a multi-value active status list", () => {
-    expect(readSkill()).toContain("/tasks?status=pending,in_progress&");
+    expect(readSkill()).toContain(
+      "/tasks?status=pending,in_progress,blocked,pr_open,approved&",
+    );
   });
 
   it("narrows to this skill's task ids with idPrefix instead of local filtering", () => {
@@ -249,5 +252,55 @@ describe("duplication-fix — merged command wrapper", () => {
     const lower = readSkill().toLowerCase();
     expect(lower).toContain("usage");
     expect(lower).toContain("--repo");
+  });
+});
+
+// ── Pattern-first task chain ─────────────────────────────────────────────────
+
+describe("duplication-fix — queues the add-pattern task first", () => {
+  it("builds the tasks with the duplication-tasks script, not by hand", () => {
+    expect(readSkill()).toContain("/scripts/duplication-tasks.ts");
+  });
+
+  it("documents the chain order and its dependency edges", () => {
+    expect(readSkill()).toMatch(
+      /pattern.{0,20}->.{0,20}build.{0,20}->.{0,20}coexist.{0,20}->.{0,20}eliminate/,
+    );
+    expect(readSkill()).toContain("dependencies");
+  });
+
+  it("adds the proposed pattern plus its baseline, without plugin defaults", () => {
+    const s = readSkill();
+    expect(s).toContain("proposed_pattern");
+    expect(s).toContain("--init-baseline --no-defaults");
+  });
+
+  it("completes Eliminate only when the pattern's baseline is empty", () => {
+    const s = readSkill();
+    expect(s).toContain('"entries": []');
+    expect(s.toLowerCase()).toContain("baseline is empty");
+  });
+
+  it("queues no task at all for a suppressed candidate", () => {
+    expect(readSkill()).toMatch(
+      /queues no task at all.{0,80}neither.{0,40}pattern.{0,40}migration/s,
+    );
+  });
+
+  it("tells the reviewer that rejecting means cancelling the whole chain", () => {
+    expect(readSkill().toLowerCase()).toContain(
+      "cancelling every task in the chain",
+    );
+  });
+
+  it("keeps one chain per pattern and counts metrics per pattern", () => {
+    const s = readSkill();
+    expect(s).toContain("One task chain per pattern");
+    expect(s).toContain("never bundle patterns");
+    expect(s).toContain("count patterns, not tasks");
+  });
+
+  it("matches an active chain by id prefix, whatever the step suffix", () => {
+    expect(readSkill()).toContain("duplication-{fp8}-{repo-slug}-");
   });
 });

@@ -741,6 +741,10 @@ export interface ReadinessRepoRecord {
   failingChecks: ReadinessFailingCheck[];
   scoredAt: string;
   stale: boolean;
+  /** Catalogue version of the latest snapshot; null when unrecorded. */
+  catalogueVersion: number | null;
+  /** True when the latest snapshot is from an older catalogue and awaits a re-score. */
+  rescorePending: boolean;
   /** Level (0-5) per system cron id; null for a stale repo. */
   cronLevels: Record<string, number> | null;
   /** Level change over the change window; null when unknown or stale. */
@@ -756,6 +760,10 @@ export interface ReadinessTrendPoint {
   weekEnd: string;
   percentAtOrAboveFloor: number | null;
   repoCount: number;
+  /** Distinct catalogue versions among the bucket's snapshots, ascending. */
+  catalogueVersions: number[];
+  /** True when the bucket includes an older-catalogue snapshot. */
+  catalogueChange: boolean;
 }
 
 export interface ReadinessSummaryRecord {
@@ -764,6 +772,8 @@ export interface ReadinessSummaryRecord {
   percentAtOrAboveFloor: number | null;
   repoCount: number;
   staleCount: number;
+  /** Repos whose latest snapshot is from an older catalogue (subset of stale). */
+  rescorePendingCount: number;
   levelDistribution: Record<string, number>;
   repos: ReadinessRepoRecord[];
   trend: ReadinessTrendPoint[];

@@ -16,7 +16,14 @@ import type {
  * identity is treated as the service identity.
  */
 export type Identity =
-  | { kind: "user"; userId?: string; email: string; admin?: boolean }
+  | {
+      kind: "user";
+      userId?: string;
+      email: string;
+      admin?: boolean;
+      /** Chat grant from the OAuth token; absent or false means no chat. */
+      chat?: boolean;
+    }
   | { kind: "service" };
 
 /** What a handler may touch: GET-only readers, a clock and the caller. */

@@ -262,5 +262,5 @@ Full reference: [`cron-jobs.mdx`](../../../site/src/content/docs/cron-jobs.mdx).
 - [`introduction.mdx`](../../../site/src/content/docs/introduction.mdx) — the one-paragraph pitch and architecture overview
 - [`reference.mdx`](../../../site/src/content/docs/reference.mdx) — full env var / config reference
 - [`running-locally.mdx`](../../../site/src/content/docs/running-locally.mdx) — running the full dev stack instead of a deployed agent
-- `plugins/shipwright/references/principles.md` — code-design and testing principles this agent applies to every change
+- `plugins/shipwright/references/principles.yml` — code-design and testing principles this agent applies to every change
 - `plugins/shipwright/references/toolchain-patterns.md` — how the agent detects a target repo's build/test/lint commands

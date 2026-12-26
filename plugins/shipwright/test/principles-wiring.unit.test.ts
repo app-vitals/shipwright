@@ -2,7 +2,7 @@
  * principles.md wiring tests — PRN-2.3
  *
  * Verifies plan-session.md and dev-task.md each reference the shared
- * references/principles.md file — net-new wiring so generated tasks (plan-session)
+ * references/principles.yml file — net-new wiring so generated tasks (plan-session)
  * and execution guidance (dev-task) reflect the architecture/testing principles
  * defined there.
  *
@@ -42,8 +42,8 @@ describe("principles.md wiring — files exist", () => {
 });
 
 describe("plan-session.md — references principles.md", () => {
-  it("mentions references/principles.md", () => {
-    expect(readPlanSession()).toContain("references/principles.md");
+  it("mentions references/principles.yml", () => {
+    expect(readPlanSession()).toContain("references/principles.yml");
   });
 
   it("references principles.md near task generation guidance (Step 5: Task Breakdown)", () => {
@@ -53,13 +53,13 @@ describe("plan-session.md — references principles.md", () => {
     expect(stepIndex).toBeGreaterThan(-1);
     expect(nextStepIndex).toBeGreaterThan(stepIndex);
     const stepSection = content.slice(stepIndex, nextStepIndex);
-    expect(stepSection).toContain("references/principles.md");
+    expect(stepSection).toContain("references/principles.yml");
   });
 });
 
 describe("dev-task.md — references principles.md", () => {
-  it("mentions references/principles.md", () => {
-    expect(readDevTask()).toContain("references/principles.md");
+  it("mentions references/principles.yml", () => {
+    expect(readDevTask()).toContain("references/principles.yml");
   });
 
   it("references principles.md in the Step 6 simplify guidance", () => {
@@ -69,7 +69,7 @@ describe("dev-task.md — references principles.md", () => {
     expect(stepIndex).toBeGreaterThan(-1);
     expect(nextIndex).toBeGreaterThan(stepIndex);
     expect(content.slice(stepIndex, nextIndex)).toContain(
-      "references/principles.md",
+      "references/principles.yml",
     );
   });
 });

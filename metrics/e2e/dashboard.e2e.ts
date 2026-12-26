@@ -1932,6 +1932,9 @@ async function openReadiness(
     isAdmin?: boolean;
     // "fail" makes the catalogue request answer 500.
     catalogue?: "ok" | "fail";
+    // Replaces the mocked repos and trend of the /metrics/readiness response.
+    repos?: Record<string, unknown>[];
+    trend?: Record<string, unknown>[];
   } = {},
 ): Promise<string[]> {
   await mockMetricsAPIs(page);
@@ -1984,14 +1987,14 @@ async function openReadiness(
           repoCount: 4,
           staleCount: 1,
           levelDistribution: {},
-          repos: READINESS_REPOS.map((r) => ({
+          repos: (opts.repos ?? READINESS_REPOS).map((r) => ({
             ...r,
             levelChange:
               r.levelChange === null
                 ? null
                 : r.levelChange * (win === 1 ? 1 : 2),
           })),
-          trend: [],
+          trend: opts.trend ?? [],
         },
         meta: { generatedAt: new Date().toISOString(), queryTimeMs: 1 },
       }),
@@ -2030,6 +2033,8 @@ test.describe("Dashboard — Readiness by repo section", () => {
     await openReadiness(page);
     await expect(page.locator("#readiness-headline")).toHaveCount(0);
     await expect(page.locator("#readiness-trend-chart")).toHaveCount(0);
+    // The mocked trend is empty, so the chip strip is hidden.
+    await expect(page.locator("#readiness-trend")).toBeHidden();
     // org/hidden has no owning cron enabled, so it is not listed.
     await expect(page.locator("#readiness-list .readiness-repo")).toHaveCount(
       4,
@@ -2051,6 +2056,68 @@ test.describe("Dashboard — Readiness by repo section", () => {
     await expect(
       page.locator('[data-repo="org/stale"] .coverage-stale-badge'),
     ).toBeVisible();
+  });
+
+  test("flags a repo awaiting a re-score with a rescore badge instead of the stale one", async ({
+    page,
+  }) => {
+    await openReadiness(page, {
+      repos: [
+        readinessRepo({
+          repo: "org/old-catalogue",
+          level: 1,
+          stale: true,
+          rescorePending: true,
+          catalogueVersion: 2,
+        }),
+        readinessRepo({ repo: "org/age-stale", level: 2, stale: true }),
+      ],
+    });
+    const badge = page.locator(
+      '[data-repo="org/old-catalogue"] .readiness-rescore-badge',
+    );
+    await expect(badge).toHaveText("rescore pending");
+    await expect(
+      page.locator('[data-repo="org/age-stale"] .readiness-rescore-badge'),
+    ).toHaveCount(0);
+    await expect(
+      page.locator('[data-repo="org/age-stale"] .coverage-stale-badge'),
+    ).toHaveText("stale");
+  });
+
+  test("labels a trend week that mixes catalogue versions", async ({
+    page,
+  }) => {
+    await openReadiness(page, {
+      trend: [
+        {
+          weekStart: "2026-06-01T00:00:00.000Z",
+          weekEnd: "2026-06-08T00:00:00.000Z",
+          percentAtOrAboveFloor: 40,
+          repoCount: 3,
+          catalogueVersions: [2],
+          catalogueChange: true,
+        },
+        {
+          weekStart: "2026-06-08T00:00:00.000Z",
+          weekEnd: "2026-06-15T00:00:00.000Z",
+          percentAtOrAboveFloor: 60,
+          repoCount: 3,
+          catalogueVersions: [3],
+          catalogueChange: false,
+        },
+      ],
+    });
+    const trend = page.locator("#readiness-trend");
+    await expect(
+      trend.locator('[data-week="2026-06-01"] .readiness-catalogue-change'),
+    ).toHaveText("catalogue change (v2)");
+    await expect(
+      trend.locator('[data-week="2026-06-08"] .readiness-catalogue-change'),
+    ).toHaveCount(0);
+    await expect(trend.locator('[data-week="2026-06-08"]')).toContainText(
+      "60%",
+    );
   });
 
   test("expands to a row per cron with one status each, and collapses again", async ({

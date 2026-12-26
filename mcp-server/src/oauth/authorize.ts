@@ -11,6 +11,13 @@
  *   GET  /mcp/oauth/resume     restore the parked request after sign-in
  *   POST /mcp/oauth/consent    Allow issues a 60-second code; Deny returns access_denied
  *
+ * Chat grant: when chat is enabled on this server and the redirect URI is on
+ * the chat-approved list (redirect-allowlist.ts), the consent page states that
+ * the connection can send messages to agents as the person, and Allow issues
+ * a code carrying the grant. Any other client sees the read-only page and gets
+ * no grant. The binding covers the grant, so Allow only ever issues what the
+ * page said.
+ *
  * The parked-request cookie is SameSite=Lax, so a cross-site POST to /consent
  * carries no cookie and is refused (that is the CSRF defence). The email is
  * shown on the consent page only; nothing here logs it.
@@ -26,6 +33,7 @@ import {
   verifyResumeCookie,
 } from "./index.ts";
 import { OAUTH_BASE_PATH } from "./metadata.ts";
+import { createChatRedirectAllowlist } from "./redirect-allowlist.ts";
 
 export const RESUME_COOKIE_NAME = "mcp_oauth_resume";
 export const RESUME_PATH = `${OAUTH_BASE_PATH}/resume`;
@@ -42,6 +50,10 @@ export interface AuthorizeOptions {
   publicUrl: string;
   /** Base URL of the metrics service. */
   metricsUrl?: string;
+  /** Chat tools are configured; without it no chat grant is offered. */
+  chatEnabled?: boolean;
+  /** Extra redirect URIs approved for the chat grant (see redirect-allowlist.ts). */
+  chatRedirectUris?: readonly string[];
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -86,6 +98,10 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
   const doFetch = options.fetch ?? fetch;
   const secure = options.publicUrl.startsWith("https:");
   const clock = { now: options.now };
+  const isChatApproved = createChatRedirectAllowlist(options.chatRedirectUris);
+  /** Whether this request is offered (and on Allow, issued) the chat grant. */
+  const offersChat = (req: ParkedRequest) =>
+    options.chatEnabled === true && isChatApproved(req.redirect_uri);
 
   async function identityOf(c: Context): Promise<Identity | "unavailable"> {
     const cookie = c.req.header("cookie");
@@ -174,6 +190,7 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
           req.redirect_uri,
           req.state,
           req.code_challenge,
+          offersChat(req),
         ]),
       )
       .digest("hex");
@@ -205,12 +222,17 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
       "<p>The sign-in service could not be reached. Try again shortly.</p>",
     );
 
+  const scopeText = (req: ParkedRequest, email: string) =>
+    offersChat(req)
+      ? `<p>It can read Shipwright metrics and task data. <strong>It can also send messages to agents as you (${esc(email)})</strong>, read their replies, rename threads and cancel unanswered messages in the conversations you can see.</p>`
+      : "<p>Access is read-only: it can read Shipwright metrics and task data, and cannot change anything.</p>";
+
   const consent = (c: Context, req: ParkedRequest, email: string) =>
     page(
       c,
       200,
       "Allow access?",
-      `<p><strong>${esc(clientLabel(req))}</strong> wants to connect as <strong>${esc(email)}</strong>.</p><p>Access is read-only: it can read Shipwright metrics and task data, and cannot change anything.</p><form method="post" action="${CONSENT_PATH}"><input type="hidden" name="binding" value="${bindingOf(req)}"><button name="decision" value="allow" type="submit">Allow</button> <button name="decision" value="deny" type="submit">Deny</button></form>`,
+      `<p><strong>${esc(clientLabel(req))}</strong> wants to connect as <strong>${esc(email)}</strong>.</p>${scopeText(req, email)}<form method="post" action="${CONSENT_PATH}"><input type="hidden" name="binding" value="${bindingOf(req)}"><button name="decision" value="allow" type="submit">Allow</button> <button name="decision" value="deny" type="submit">Deny</button></form>`,
       new URL(req.redirect_uri).origin,
     );
 
@@ -349,6 +371,7 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
         clientId: req.client_id,
         redirectUri: req.redirect_uri,
         codeChallenge: req.code_challenge,
+        chat: offersChat(req),
       },
       clock,
     );

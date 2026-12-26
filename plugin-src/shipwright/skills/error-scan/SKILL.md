@@ -20,6 +20,14 @@ Issue tracking lives in `PatrolFinding` (fingerprint = the provider's issue id).
 project-to-repo mapping lives in the run's `machineState` as `projectRepoMap`
 (`{ "<project slug>": "org/repo" | null }`).
 
+## Patrol contract
+
+- **Goal:** `error-patrol`: new and regressed errors are triaged.
+- **Scan:** `error-scan`. Changes no code.
+- **Fix:** `error-fix`, `error-resolve`: the first queues routed tasks, the second resolves each issue once its task is deployed or done.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `no-untriaged-error-7d`, `no-untriaged-error-2d`.
+
 ---
 
 ## Setup: Parse Arguments

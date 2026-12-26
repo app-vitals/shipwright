@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CHAT_MAX_WAIT_VAR,
   CHAT_UPSTREAM_VARS,
   ConfigError,
+  DEFAULT_CHAT_MAX_WAIT_SECONDS,
+  idleTimeoutSeconds,
   loadAdminAllowedEmails,
   loadChatConfig,
+  loadChatMaxWaitSeconds,
+  loadChatRedirectUris,
   loadConfig,
   loadExtraRedirectUris,
   METRICS_UPSTREAM_VARS,
@@ -120,6 +125,42 @@ describe("loadExtraRedirectUris", () => {
   });
 });
 
+describe("loadChatRedirectUris", () => {
+  const V = "SHIPWRIGHT_MCP_SERVER_CHAT_REDIRECT_URIS";
+  test("unset or blank is empty; list is split and trimmed", () => {
+    expect(loadChatRedirectUris({})).toEqual([]);
+    expect(loadChatRedirectUris({ [V]: " " })).toEqual([]);
+    expect(
+      loadChatRedirectUris({
+        [V]: "https://a.example/cb ,https://b.example/cb",
+      }),
+    ).toEqual(["https://a.example/cb", "https://b.example/cb"]);
+  });
+  test("is independent of the extra-redirect setting", () => {
+    expect(
+      loadChatRedirectUris({
+        SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: "https://a.example/cb",
+      }),
+    ).toEqual([]);
+  });
+  test("rejects invalid entries naming only the variable", () => {
+    for (const bad of [
+      "http://a.example/cb",
+      "https://u:p@a.example/cb",
+      "x",
+    ]) {
+      try {
+        loadChatRedirectUris({ [V]: bad });
+        throw new Error("expected throw");
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfigError);
+        expect((e as Error).message).toContain(V);
+        expect((e as Error).message).not.toContain(bad);
+      }
+    }
+  });
+});
+
 describe("loadAdminAllowedEmails", () => {
   const V = "SHIPWRIGHT_ADMIN_ALLOWED_EMAILS";
   test("splits, trims, lowercases and drops empty entries", () => {
@@ -193,5 +234,41 @@ describe("loadChatConfig", () => {
         expect((e as Error).message).not.toContain("hunter2");
       }
     }
+  });
+});
+
+describe("loadChatMaxWaitSeconds", () => {
+  test("defaults to 45 seconds when unset or blank", () => {
+    expect(DEFAULT_CHAT_MAX_WAIT_SECONDS).toBe(45);
+    expect(loadChatMaxWaitSeconds({})).toBe(45);
+    expect(loadChatMaxWaitSeconds({ [CHAT_MAX_WAIT_VAR]: " " })).toBe(45);
+  });
+
+  test("reads a whole number of seconds from 1 to 180", () => {
+    expect(loadChatMaxWaitSeconds({ [CHAT_MAX_WAIT_VAR]: "1" })).toBe(1);
+    expect(loadChatMaxWaitSeconds({ [CHAT_MAX_WAIT_VAR]: "30" })).toBe(30);
+    expect(loadChatMaxWaitSeconds({ [CHAT_MAX_WAIT_VAR]: "180" })).toBe(180);
+  });
+
+  test("anything else is a ConfigError naming the variable only", () => {
+    for (const bad of ["0", "-5", "181", "1.5", "abc"]) {
+      try {
+        loadChatMaxWaitSeconds({ [CHAT_MAX_WAIT_VAR]: bad });
+        throw new Error("expected throw");
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfigError);
+        expect((e as Error).message).toContain(CHAT_MAX_WAIT_VAR);
+      }
+    }
+  });
+});
+
+describe("idleTimeoutSeconds", () => {
+  test("sits above the maximum wait and within Bun's 255 s cap", () => {
+    expect(idleTimeoutSeconds(45)).toBeGreaterThan(45);
+    expect(idleTimeoutSeconds(40)).toBeGreaterThan(40);
+    expect(idleTimeoutSeconds(180)).toBeGreaterThan(180);
+    expect(idleTimeoutSeconds(180)).toBeLessThanOrEqual(255);
+    expect(idleTimeoutSeconds(1000)).toBe(255);
   });
 });

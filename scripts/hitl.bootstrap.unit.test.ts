@@ -15,7 +15,7 @@
  * seam is `execStep`, driven here by a recording fake. Booting the real
  * services would need Postgres and blow the integration speed budget for zero
  * added confidence over the sequence assertions. Recorded as a deliberate
- * layer decision in .claude/shipwright/test-readiness-decisions.md.
+ * layer decision in .shipwright/test-readiness-decisions.yml.
  *
  * Existing pure-helper coverage lives in scripts/hitl.unit.test.ts and is
  * untouched — this file adds the orchestration-sequence layer on top.

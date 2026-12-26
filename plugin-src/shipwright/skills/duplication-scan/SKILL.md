@@ -13,7 +13,7 @@ multiple weekly runs in the task store's `PatrolFinding` ledger before proposing
 **no code changes** — it reads and reports only.
 
 **Scope note — how this differs from `entropy-scan`:** `entropy-scan` is stateless
-and deterministic — it checks a fixed set of *named* rules from `references/principles.md`,
+and deterministic — it checks a fixed set of *named* rules from `references/principles.yml`,
 each with an explicit `**Detection:**` instruction, and every run stands alone.
 `duplication-scan` is the opposite shape: there is no named rule to check against.
 It relies on judgment — an LLM reading and comparing the *purpose and structure* of
@@ -22,10 +22,20 @@ can't name in advance. Because a single pass of judgment-driven comparison is no
 and prone to one-off false positives, this skill never proposes anything from a
 single run: it persists what it finds as `PatrolFinding` rows and only
 promotes a candidate once it has recurred, with a stable shape, across multiple runs
-(Rule of Three — see Steps 6-7). Static clone-detection tools (jscpd, SonarQube CPD)
+(Rule of Three for utilities, a lower 2/1 bar for rule-like responsibilities — see Steps 6-7). Static clone-detection tools (jscpd, SonarQube CPD)
 are explicitly not used here — they only catch textual/token clones; this skill's
 job is to catch *semantic* duplication that shares no lines at all (e.g. three
 independently-written retry-with-backoff implementations).
+
+## Patrol contract
+
+- **Goal:** `duplication-patrol`: each rule has one home.
+- **Scan:** `duplication-scan`. Changes no code.
+- **Fix:** `duplication-fix` queues routed task chains.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `patrol-coverage`, `no-stale-duplication-pattern`.
+- **Pattern flow:** Step 7b drafts a `proposed_pattern` for `.shipwright/patterns/` (not written here); `duplication-fix` adds it with its baseline.
+- **Suppressions:** accepted debt (`rule: duplication`) in `.shipwright/suppressions.yml` is not promoted.
 
 ---
 
@@ -56,32 +66,31 @@ Flags:
 
 ---
 
-## Step 1: Load the Decisions Registry (Suppressions)
+## Step 1: Load the Suppressions (Accepted Duplication Debt)
 
-See `references/decisions-registry.md` for the shared decisions-registry pattern this
-mirrors — the generic entry schema, ownership, and consumption contract that
-`docs/duplication-decisions.md` is one concrete instance of.
+Accepted duplication debt is recorded as `rule: duplication` entries in the scanned
+repo's `.shipwright/suppressions.yml`. See `references/suppressions-schema.md` for the
+file schema and `references/decisions-registry.md` for the shared registry pattern.
 
-1. Check for `docs/duplication-decisions.md` in the project root. This is the only
-   registry path: never read or write a decisions file under `{% config_dir %}/`.
-2. **If it does not exist**, treat this as "no suppressions configured" — the same
-   graceful no-op `entropy-scan` uses for a missing `{% config_dir %}/principles.md`
-   override. Print: "No duplication-decisions.md found — no suppressions configured."
-   and continue to Step 2 with an empty suppression list. This is expected on every
-   run until a sibling task adds that file — it is not an error.
-3. **If it exists**, load it and parse its entries. The exact field format is defined
-   by whatever process authors that file (a human or a future skill) — read it
-   generically: each entry describes (at minimum) a **pattern description** (what
-   duplication was accepted as intentional debt) and, optionally, a **revisit
-   condition** (a statement of when the acceptance should be reconsidered — e.g. a
-   date, an occurrence threshold, or a triggering event). Do not assume a specific
-   heading structure beyond "one entry per accepted pattern, with a description and
-   an optional revisit condition" — parse defensively and skip entries you can't
-   confidently interpret rather than failing the whole load.
-4. Build an in-memory suppression list: one entry per parsed accepted-debt pattern,
-   holding at least its description and revisit condition (if any).
+1. Check for `.shipwright/suppressions.yml` in the project root. This is the only
+   registry path: never read or write a decisions file under `{% config_dir %}/`, and
+   never read a `docs/` decisions file.
+2. **If it does not exist**, treat this as "no suppressions configured" and continue
+   to Step 2 with an empty suppression list. Print: "No .shipwright/suppressions.yml
+   found — no suppressions configured." This is not an error.
+3. **If it exists**, validate it with
+   `bun "{% plugin_root %}/scripts/suppressions.ts" .shipwright/suppressions.yml`
+   (non-zero exit: print the error, treat as an empty list, and note it in the
+   summary; never abort the scan), then read it and keep only entries whose `rule` is
+   `duplication`. Entries for other rules belong to other scans; ignore them.
+4. Build an in-memory suppression list: for each `duplication` entry, its
+   `match.pattern` (the pattern name), `reason` (rationale, and any revisit condition
+   in prose) and `expires` (if any). An `accepted_risk` entry whose `expires` day
+   (UTC) has passed is **expired** and no longer suppresses; a `false_positive` entry
+   never expires, but if its `reason` states a revisit condition that has now been
+   met, treat it as no longer suppressing.
 5. Print the count of loaded suppressions, e.g. "Loaded 3 accepted-debt entries from
-   duplication-decisions.md."
+   .shipwright/suppressions.yml."
 
 This suppression list is consulted twice later: once loosely during the survey (Step
 3, to avoid wasting effort re-describing a pattern already accepted as debt) and once
@@ -104,8 +113,8 @@ bun {% plugin_root %}/scripts/cron-run-recorder.ts prior \
 It prints `{latest, findings, imported}` JSON (read-only). `findings` are the repo's
 `PatrolFinding` rows (all pages already followed): each has `fingerprint`, `status`
 (`tracking` | `ready_to_propose`), `firstSeen`, `lastSeen`, `occurrenceCount`,
-`history`, and a `detail` object holding `description`, `files`, `notes`,
-`consecutive_stable_runs`, `occurrence_count` and `proposed_shape`.
+`history`, and a `detail` object holding `class`, `responsibility`, `canonical_home`,
+`description`, `files`, `notes`, `consecutive_stable_runs`, `occurrence_count` and `proposed_shape`.
 
 **One-time legacy import.** This is the only step that touches the old agent-local
 ledger (`state/consolidation-ledger.json`). When the store has no prior run for this
@@ -133,11 +142,21 @@ step of this skill reads or writes that file again.
 This is explicitly **not** an AST/token clone scan. Do not run or emulate jscpd,
 SonarQube CPD, or a diff-based similarity tool. Instead:
 
-1. Read broadly across the codebase's source directories (the plugin's own
-   `plugins/shipwright/`, and — when scanning a target project rather than this repo
-   itself — its own source layout). Favor breadth over exhaustive depth: sample
-   representative files across each service/package rather than reading every file
-   in full.
+0. **Pick one partition.** A run surveys exactly one partition, not the whole repo.
+   A partition is one service or package: each top-level directory under the
+   repo's source layout that holds its own code (a workspace member, a service
+   directory, `plugins/shipwright/`). A repo with no such split is a single
+   partition named `.`. List the partitions, then read
+   `latest.machineState.partition_coverage` from Step 2 — a map of
+   `{partition: ISO timestamp of the last run that covered it}`. Choose the
+   partition with no entry, else the oldest timestamp (ties: alphabetical). Print
+   `Partition this run: {name}`. Partitions that no longer exist are dropped from
+   the map.
+1. Read broadly across **the chosen partition's** source files (when scanning a target project rather than this repo
+   itself, its own layout). Favor breadth over exhaustive depth: sample
+   representative files across the partition rather than reading every file
+   in full. Candidates may cite files outside the partition only when they
+   duplicate code inside it.
 2. Group what you read by **purpose**, not by literal text — e.g. "things that retry
    a flaky operation with backoff," "things that validate an env var is set and
    parseable," "things that paginate a REST API via a cursor header." A candidate
@@ -145,7 +164,20 @@ SonarQube CPD, or a diff-based similarity tool. Instead:
    more places** — independently meaning neither implementation calls or extends the
    other; if both call a shared helper, that's not duplication, it's already
    shared.
-3. For each candidate, record:
+3. **Canonical-home lens.** For rule-like responsibilities — authorization and
+   scope, validation, classification, filtering and paging, client and auth
+   construction — name the **one canonical home** that should own the rule (the
+   existing module that already owns it, else the best-fit layer). Then flag every
+   *other* place that re-implements the rule instead of calling that home; each is
+   an occurrence, even if only one other place exists. Classify each candidate as
+   `rule` (a rule-like responsibility, as above) or `utility` (a generic helper such
+   as retry, formatting or parsing). The class decides the promotion threshold in
+   Step 7.
+4. For each candidate, record:
+   - Its **class** (`rule` | `utility`), its **responsibility** (a short stable
+     noun phrase, e.g. `scope check on task reads`) and its **canonical home**
+     (the file or module that owns, or should own, the rule; for a utility with no
+     clear owner, the directory holding most instances)
    - A one-to-two sentence **pattern description** (the responsibility being
      duplicated, written generically enough to still apply if a third instance
      appears with slightly different code)
@@ -155,12 +187,12 @@ SonarQube CPD, or a diff-based similarity tool. Instead:
      structurally or behaviorally shared, even if no lines are shared verbatim) —
      retain this note; it is persisted to the finding's `detail` and `history` in Step 8 and is
      what future runs compare against to judge shape stability
-4. Before finalizing a candidate, loosely check it against the suppression list from
+5. Before finalizing a candidate, loosely check it against the suppression list from
    Step 1 — if a suppression's pattern description clearly matches, you may skip
    spending further effort refining that candidate's description now (it will be
    filtered authoritatively in Step 7 regardless, so this is just an effort-saving
    shortcut, not the enforcement point).
-5. **Stay conservative.** This is the highest-uncertainty part of the whole skill —
+6. **Stay conservative.** This is the highest-uncertainty part of the whole skill —
    prefer fewer, higher-confidence candidates over a firehose of speculative ones.
    A weak or borderline candidate that shouldn't have been flagged pollutes the
    ledger and can falsely accumulate `occurrence_count` over unrelated runs. When in
@@ -203,14 +235,22 @@ The fingerprint is the join key between this run's candidates and the ledger's p
 entries. Getting this wrong means the stabilization counter (Step 6) never
 accumulates correctly, so keep it conservative and deterministic:
 
-1. **Normalize** the candidate's pattern description: lowercase, collapse
-   whitespace, strip trailing punctuation.
-2. **Sort** the candidate's involved file paths alphabetically.
-3. **Fingerprint** = a stable hash (e.g. SHA-256, truncated to a short hex prefix
-   for readability) of the normalized description concatenated with the sorted file
-   list, e.g. `sha256(normalized_description + "|" + sorted_files.join(","))`.
+1. **Normalize** the candidate's responsibility and canonical home: lowercase,
+   collapse whitespace, strip trailing punctuation.
+2. **Fingerprint** = a stable hash (e.g. SHA-256, truncated to a short hex prefix
+   for readability) of the responsibility plus its canonical home, e.g.
+   `sha256(normalized_responsibility + "|" + normalized_canonical_home)`. The file
+   list is **not** part of the key: a new file re-implementing the same
+   responsibility adds an occurrence to the existing finding instead of resetting
+   its history.
+3. **Legacy-keyed findings.** Findings written before this scheme were keyed on
+   description plus sorted file list. Leave them in place untouched (never rewrite,
+   re-key or delete them) and treat them as *legacy-keyed*: if this run observes the
+   same responsibility, match it to the legacy row by judgment (same responsibility
+   and same files or home) and keep updating that row under its existing fingerprint.
+   Only genuinely new candidates use the responsibility-plus-home key.
 4. For each of this run's candidates, look up its fingerprint in the ledger's
-   `candidates` map from Step 2.
+   findings from Step 2.
    - **Match found** → this is a recurrence of a tracked candidate; proceed to
      Step 6 to update its counters.
    - **No match** → this is a brand-new candidate; create a new finding with
@@ -218,15 +258,9 @@ accumulates correctly, so keep it conservative and deterministic:
      and this run's single observation as its `detail`. The store sets
      `firstSeen`/`lastSeen` and the `history` entry.
 
-**Important limitation to keep in mind:** because the fingerprint includes the
-involved file list, a candidate whose set of duplicated files changes materially
-between runs (e.g. a third occurrence appears in a new file, or one occurrence gets
-renamed/moved) will **not** match the prior fingerprint and will instead register as
-a new candidate. This is a deliberate conservative tradeoff for the first version —
-it undercounts recurrence rather than risking a false match that corrupts an
-unrelated candidate's counters. Note this explicitly when reporting so a human
-reviewing the ledger understands why a pattern might appear to "reset." Expect to
-revisit this matching strategy after a few real runs.
+Keying on responsibility and home means two unrelated patterns can collide only if
+they share both; when a candidate's home is ambiguous, pick the more specific path
+rather than a broad directory so unrelated rules stay apart.
 
 ---
 
@@ -235,8 +269,8 @@ revisit this matching strategy after a few real runs.
 For every fingerprint match found in Step 5:
 
 1. **Always increment `occurrence_count` by 1** (prior effective count from Step 2 plus one; the store's `occurrenceCount` is bumped by the same upsert).** A fingerprint match is by
-   definition a recurrence of the same description + file set, so the raw count
-   always goes up.
+   definition a recurrence of the same responsibility in the same canonical home, so the
+   raw count always goes up.
 2. **Judge shape stability** before touching `consecutive_stable_runs`. Compare this
    run's candidate description/structure notes (from Step 3) against the ledger
    entry's most recently recorded `history` entry:
@@ -250,12 +284,14 @@ For every fingerprint match found in Step 5:
      different scope, or the responsibility has forked into something no longer
      well-described by the stored description) → **reset `consecutive_stable_runs`
      to 0**. Note this only fires on an existing fingerprint match — since the
-     fingerprint (Step 5) is keyed on the description text, a change large enough
-     to alter the *generic* description itself (e.g. "retry with exponential
-     backoff" becoming "retry with a fixed delay and no backoff") would already
-     produce a different fingerprint and register as a new candidate in Step 5,
-     never reaching this branch. What lands here instead is a matched fingerprint
-     (same generic description, same files) whose recorded "why they look like the
+     fingerprint (Step 5) is keyed on the responsibility and its canonical home, a
+     change large enough to alter the responsibility itself (e.g. "retry with
+     exponential backoff" becoming "cache the response") or to move it to a
+     different canonical home would already produce a different fingerprint and
+     register as a new candidate in Step 5, never reaching this branch. A changed
+     description or file list alone does not change the fingerprint. What lands
+     here instead is a matched fingerprint (same responsibility, same canonical
+     home) whose recorded "why they look like the
      same responsibility" reasoning has drifted — e.g. the description still reads
      "retry a flaky network call with backoff" but this run's notes show the
      backoff calculation changed from exponential-with-jitter to a hardcoded fixed
@@ -284,8 +320,13 @@ For every candidate (new or matched) after Step 6's updates, evaluate promotion:
 
 1. A candidate is promoted to `status: "ready_to_propose"` only if **all** of the
    following hold:
-   - `occurrence_count >= 3`
-   - `consecutive_stable_runs >= 2`
+   - the class threshold is met — `rule` class: `occurrence_count >= 2` and
+     `consecutive_stable_runs >= 1`; `utility` class: `occurrence_count >= 3` and
+     `consecutive_stable_runs >= 2` (the Rule of Three, unchanged for utilities).
+     A rule re-implemented outside its canonical home is costly at two copies —
+     divergent authorization or validation is a defect, not just duplication — so
+     rules promote earlier. A legacy-keyed finding with no recorded class is
+     `utility`.
    - The candidate is **not suppressed** by the decisions registry loaded in Step 1
      — i.e. no accepted-debt entry's pattern description matches this candidate's
      description, *or* it matches but the suppression's revisit condition has been
@@ -293,7 +334,7 @@ For every candidate (new or matched) after Step 6's updates, evaluate promotion:
      has now been exceeded). If a suppression matches and its revisit condition has
      **not** been met, the candidate stays suppressed regardless of how high its
      counters are.
-2. If all three hold, set `status: "ready_to_propose"` on the finding.
+2. If both conditions hold, set `status: "ready_to_propose"` on the finding.
 3. Otherwise, the entry's `status` stays `"tracking"` — it is **silently tracked**,
    not listed in the docs file. This is the core "watch, don't act immediately" behavior this
    system exists to implement: a candidate can sit at `occurrence_count: 5` with
@@ -305,6 +346,31 @@ For every candidate (new or matched) after Step 6's updates, evaluate promotion:
    `"tracking"` — the decisions registry is authoritative and always re-checked
    fresh each run, never cached from a prior promotion decision.
 
+### 7b. Draft a `proposed_pattern` for each promoted candidate
+
+For every candidate promoted in this step (status newly or still `ready_to_propose`),
+draft a `proposed_pattern` object for the finding `detail`: a pattern file that
+would enforce the canonical home, in the schema of `references/patterns-schema.md`
+(`id`, `kind`, `description`, `canonical_home`, `detector` with its `type` and
+options, `paths`; a `single-home` detector with the `symbol` or `shape` fits most
+rule-class candidates). Derive `canonical_home` from the candidate's own
+`canonical_home`. When that home is a directory, set `detector.home` to a glob
+covering it (e.g. `src/lib/http/**`) — the default home is `canonical_home` as an
+exact glob and would not match files under it. **Never write it to the repo** — it lives only in the finding
+`detail`; the add-pattern task in `duplication-fix` is what commits a file.
+
+Validate each draft with the pattern loader before recording it:
+
+```bash
+bun {% plugin_root %}/scripts/validate-proposed-pattern.ts {proposal.json}
+```
+
+It prints `{ valid, errors }` and exits 1 when invalid. An **invalid proposal is
+dropped**: omit `proposed_pattern` from that finding's `detail`, record the
+validation errors in `detail.notes` (one line, prefixed `proposed_pattern dropped:`),
+and leave the candidate `ready_to_propose` — a bad draft never blocks promotion
+and never reaches the docs file.
+
 ---
 
 ## Step 8: Write the Docs File, Then Record the Run and Upsert Findings
@@ -314,7 +380,7 @@ Skip all of this under `--dry-run` (print what would be written instead).
 ### 8a. Write `docs/patrols/duplication.md` (readable only)
 
 Build the file from the patterns that are open after Step 7 — the `ready_to_propose`
-findings only. Tracking-but-not-yet-stable patterns stay in the store and never appear
+findings only (`proposed_pattern` drafts stay in the finding `detail` and are never rendered here). Tracking-but-not-yet-stable patterns stay in the store and never appear
 in the file. The file is a human-readable list: per pattern a short title, why the
 instances look like the same responsibility, the involved file paths, and the proposed
 canonical shape. It carries **no** fingerprints, counters, sightings tables, run
@@ -350,18 +416,23 @@ bun {% plugin_root %}/scripts/cron-run-recorder.ts record \
   --legacy-shape consolidation-ledger
 ```
 
-The result file is `{ "outcome": "ok" | "no_op", "metrics": {...}, "findings": [...] }`:
+The result file is `{ "outcome": "ok" | "no_op", "metrics": {...}, "machineState": {...}, "findings": [...] }`:
 
 - `findings`: one `{ fingerprint, status, detail }` per candidate **observed this
   run** (new or matched), with `status` `tracking` or `ready_to_propose` and
-  `detail` = `{ description, files, notes, consecutive_stable_runs, occurrence_count, proposed_shape }`.
+  `detail` = `{ class, responsibility, canonical_home, description, files, notes, consecutive_stable_runs, occurrence_count, proposed_shape, proposed_pattern }` (`proposed_pattern` only on `ready_to_propose` findings, only when valid — Step 7b).
   The store upserts them: new fingerprints get `occurrenceCount` 1, continued ones
   `+1`, `lastSeen` updates, and a `history` entry is appended. Prior findings not
   observed this run are simply not sent — they stay in the store unchanged (a single
   miss is not evidence of resolution, so never delete or decay them). When Step 2
   returned `imported`, the recorder posts those legacy findings first.
 - `metrics`: numeric counts for this run — `new`, `matched`, `promoted`,
-  `ready_to_propose`, `tracking`, `suppressed`, `docs_pr` (1 if a docs PR was opened).
+  `ready_to_propose`, `tracking`, `suppressed`, `docs_pr` (1 if a docs PR was opened),
+  `partitions_total` (partitions in the repo) and `partitions_covered_recent`
+  (partitions whose last coverage, including this run, is within the last 28 days).
+- `machineState`: `{ "partition": "{name covered this run}", "partition_coverage": { "{partition}": "{ISO time last covered}" } }` —
+  the prior map from Step 3 with this run's partition set to the run's start time.
+  A run recorded as `failed` does not update the map.
 - `outcome`: `no_op` when nothing was observed and nothing changed, else `ok`.
 
 The recorder posts **exactly one run** per invocation. If the scan itself fails
@@ -380,6 +451,7 @@ Always print a summary to stdout after the scan:
 DUPLICATION SCAN COMPLETE — {org/repo}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+  Partition covered this run:        {name}   ({covered_recent}/{total} covered recently)
   New candidates tracked this run:   {N}
   Candidates promoted this run:      {N}   (ready_to_propose)
   Total tracked, not yet ready:      {N}   (status: tracking, in the store)
@@ -414,13 +486,14 @@ DUPLICATION SCAN COMPLETE — {org/repo}
 - **Not a clone detector.** Never substitute a token/AST similarity tool or a diff-
   based heuristic for the judgment-driven comparison in Step 3.
 - **Multiple runs before proposing, always.** Never list a pattern in
-  `docs/patrols/duplication.md` on its first observed occurrence — the
-  `occurrence_count >= 3 AND consecutive_stable_runs >= 2` gate in Step 7 is not
-  optional and does not have a "confidence override."
+  `docs/patrols/duplication.md` on its first observed occurrence — the Step 7 gate
+  (`rule`: 2 occurrences and 1 stable run; `utility`: `occurrence_count >= 3` and
+  `consecutive_stable_runs >= 2`) is not optional and does not have a "confidence
+  override."
 - **The decisions registry is authoritative and always re-checked live.** Never
   cache a past suppression decision — re-evaluate it every run against the current
-  `docs/duplication-decisions.md`.
-- **Missing decisions file is not an error.** Scan normally with an empty
+  `.shipwright/suppressions.yml`.
+- **Missing suppressions file is not an error.** Scan normally with an empty
   suppression list.
 - **Never silently drop a prior finding.** A candidate not observed in this run's
   survey stays in the store unchanged.

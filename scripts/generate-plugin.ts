@@ -9,7 +9,10 @@
  *
  * The mappings live in `plugin-src/plugin-gen.json`. Besides the markdown the
  * library renders, `generate` writes each Codex skill's `agents/openai.yaml`
- * (see `codex-metadata.ts`), and `check` compares those files too.
+ * (see `codex-metadata.ts`) and copies non-markdown sources to both trees
+ * (see `expectedAssets`), and `check` compares those files too, runs the
+ * Codex forbidden-string check over the copied assets and flags codex assets
+ * with no source (see `assetProblems`).
  */
 
 import {
@@ -85,6 +88,112 @@ function listHandMaintained(): string[] {
   return out;
 }
 
+const SRC_DIR = "plugin-src/shipwright";
+/** Source trees whose non-markdown files are copied to both targets. */
+const ASSET_TREES = ["references", "skills"];
+
+/**
+ * Claude-only wording in a non-markdown source, rewritten for the Codex copy.
+ * The library's fragments only apply to markdown, so assets need their own
+ * per-target rendering; the forbidden-string check in `assetProblems` catches
+ * anything this list misses.
+ */
+const CODEX_ASSET_REWRITES: ReadonlyArray<readonly [string, string]> = [
+  ["CLAUDE.md or AGENTS.md", "AGENTS.md"],
+];
+
+/** Renders an asset's source for the Codex tree. */
+export function renderCodexAsset(content: string): string {
+  let out = content;
+  for (const [from, to] of CODEX_ASSET_REWRITES) out = out.split(from).join(to);
+  return out;
+}
+
+/**
+ * The plugin generator only renders markdown, so non-markdown sources under
+ * `plugin-src/shipwright/{references,skills}` (e.g. `references/principles.yml`)
+ * are copied verbatim to the claude tree (`plugins/shipwright/<rel>`) and,
+ * through `renderCodexAsset`, to the codex tree (`plugins/shipwright/codex/<rel>`).
+ * Maps output path to content.
+ */
+export function expectedAssets(base: string = root): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (rel: string): void => {
+    const full = join(base, SRC_DIR, rel);
+    if (!existsSync(full)) return;
+    for (const e of readdirSync(full, { withFileTypes: true })) {
+      const child = posix.join(rel, e.name);
+      if (e.isDirectory()) walk(child);
+      else if (!e.name.endsWith(".md")) {
+        const content = readFileSync(join(base, SRC_DIR, child), "utf8");
+        out.set(`${PLUGIN_DIR}/${child}`, content);
+        out.set(`${CODEX_OUT}/${child}`, renderCodexAsset(content));
+      }
+    }
+  };
+  for (const tree of ASSET_TREES) walk(tree);
+  return out;
+}
+
+/**
+ * Non-markdown files in the codex tree that are neither a skill's
+ * `agents/openai.yaml` nor an expected asset. The claude tree is not scanned:
+ * it also holds hand-maintained tests, scripts and JSON next to the assets.
+ */
+export function orphanAssets(
+  base: string = root,
+  expected: ReadonlyMap<string, string> = expectedAssets(base),
+): string[] {
+  const out: string[] = [];
+  const metadata = new Set(existingMetadata(base));
+  const walk = (rel: string): void => {
+    const full = join(base, rel);
+    if (!existsSync(full)) return;
+    for (const e of readdirSync(full, { withFileTypes: true })) {
+      const child = posix.join(rel, e.name);
+      if (e.isDirectory()) walk(child);
+      else if (
+        !e.name.endsWith(".md") &&
+        !metadata.has(child) &&
+        !expected.has(child)
+      ) {
+        out.push(child);
+      }
+    }
+  };
+  for (const tree of ASSET_TREES) walk(`${CODEX_OUT}/${tree}`);
+  return out.sort();
+}
+
+/**
+ * Forbidden-string and orphan problems for the codex assets. The library's
+ * forbidden check only scans the markdown it renders, so copied assets are
+ * checked here; the baseline does not apply, so any hit is a failure.
+ */
+export function assetProblems(
+  strings: readonly string[],
+  base: string = root,
+): string[] {
+  const expected = expectedAssets(base);
+  const messages: string[] = [];
+  for (const [path, content] of expected) {
+    if (!path.startsWith(`${CODEX_OUT}/`)) continue;
+    for (const string of strings) {
+      if (content.includes(string)) {
+        messages.push(
+          `${path} contains Codex-forbidden string "${string}"; add a rewrite to CODEX_ASSET_REWRITES in scripts/generate-plugin.ts or reword the source.`,
+        );
+      }
+    }
+  }
+  for (const path of orphanAssets(base, expected)) {
+    messages.push(
+      `${path} has no source under ${SRC_DIR}; run \`${GENERATE_COMMAND}\`.`,
+    );
+  }
+  return messages;
+}
+
 function generateAll(): void {
   const keep = new Map(
     listHandMaintained().map((p) => [p, readFileSync(join(root, p))]),
@@ -106,7 +215,7 @@ function generateAll(): void {
     }
   }
   const expected = expectedMetadata(root);
-  for (const [path, content] of expected) {
+  for (const [path, content] of [...expected, ...expectedAssets()]) {
     const full = join(root, path);
     if (existsSync(full) && readFileSync(full, "utf8") === content) continue;
     mkdirSync(dirname(full), { recursive: true });
@@ -115,6 +224,10 @@ function generateAll(): void {
   }
   for (const path of existingMetadata(root)) {
     if (expected.has(path)) continue;
+    rmSync(join(root, path));
+    console.log(`removed ${path}`);
+  }
+  for (const path of orphanAssets()) {
     rmSync(join(root, path));
     console.log(`removed ${path}`);
   }
@@ -131,7 +244,7 @@ export function checkAll(): string[] {
     ...(result.forbidden ?? []).map((p) => p.message),
   ];
   const expected = expectedMetadata(root);
-  for (const [path, content] of expected) {
+  for (const [path, content] of [...expected, ...expectedAssets()]) {
     const full = join(root, path);
     if (!existsSync(full)) {
       messages.push(`${path} is missing. Run \`${GENERATE_COMMAND}\`.`);
@@ -146,6 +259,7 @@ export function checkAll(): string[] {
       messages.push(`${path} has no skill; run \`${GENERATE_COMMAND}\`.`);
     }
   }
+  messages.push(...assetProblems(getTarget("codex").forbidden?.strings ?? []));
   return [...new Set(messages)];
 }
 

@@ -153,6 +153,12 @@ export interface UpstreamRequest<T> {
   logFailure?: (entry: UpstreamFailureLog) => void;
   /** Reads a 2xx response; defaults to JSON. A throw becomes "invalid JSON". */
   parse?: (response: Response) => Promise<T>;
+  /**
+   * Optional safe, readable detail for a non-2xx response, appended to the
+   * status message. Must return text that is safe to show the MCP caller
+   * (no token, host or raw body); a throw or undefined adds nothing.
+   */
+  describeFailure?: (response: Response) => Promise<string | undefined>;
 }
 
 const parseJson = async (response: Response): Promise<unknown> =>
@@ -215,9 +221,15 @@ async function fetchAndParse<T>(
   }
 
   if (!response.ok) {
+    let detail: string | undefined;
+    try {
+      detail = await req.describeFailure?.(response);
+    } catch {
+      detail = undefined;
+    }
     throw new UpstreamError(
       upstream,
-      `${upstream} upstream returned status ${response.status}`,
+      `${upstream} upstream returned status ${response.status}${detail ? `: ${detail}` : ""}`,
       response.status,
     );
   }

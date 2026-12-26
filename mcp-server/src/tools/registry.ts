@@ -55,7 +55,9 @@ export const registry: readonly ToolModule[] = [
 ];
 
 /** JSON Schema for a tool's input, as the client sees it. */
-export function inputJsonSchema(tool: ToolModule): Record<string, unknown> {
+export function inputJsonSchema(tool: {
+  inputSchema: z.ZodObject;
+}): Record<string, unknown> {
   return z.toJSONSchema(tool.inputSchema, { io: "input" }) as Record<
     string,
     unknown

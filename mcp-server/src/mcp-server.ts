@@ -23,6 +23,7 @@ import {
   CHAT_NOT_ENABLED,
   type ChatToolModule,
   chatPersonFor,
+  chatRefusalFor,
   chatToolAnnotations,
 } from "./tools/chat/chat-tool-module.ts";
 import { contextFromEnv } from "./tools/context.ts";
@@ -43,7 +44,10 @@ export interface CreateMcpServerOptions {
   tools?: readonly ToolModule[];
   /** Handler context (defaults to one built from the environment per call). */
   context?: ToolContext | (() => ToolContext);
-  /** Admin chat client. Chat tools are listed and callable only when set. */
+  /**
+   * Admin chat client. Chat tools are listed and callable only when set and
+   * the identity is a person whose token carries the chat grant.
+   */
   chat?: ChatClient;
   /** Chat tools served when `chat` is set (defaults to the chat registry). */
   chatTools?: readonly ChatToolModule[];
@@ -66,7 +70,8 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
       throw new Error(`Chat tool name collides with a read tool: ${t.name}`);
     }
   }
-  const servedChatTools = options.chat ? chatTools : [];
+  const servedChatTools =
+    options.chat && chatPersonFor(options.identity) ? chatTools : [];
   const resolveContext = (): ToolContext => {
     const { context } = options;
     if (typeof context === "function") return context();
@@ -135,7 +140,8 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
     if (!chat) return errorResult(CHAT_NOT_ENABLED);
     // Refused before input parsing and before any upstream request.
     const person = chatPersonFor(options.identity);
-    if (!person) return errorResult(CHAT_NEEDS_PERSON);
+    if (!person)
+      return errorResult(chatRefusalFor(options.identity) ?? CHAT_NEEDS_PERSON);
     const parsed = parseArgs(tool.inputSchema, args);
     if ("error" in parsed) return parsed.error;
     return run(tool.name, () =>

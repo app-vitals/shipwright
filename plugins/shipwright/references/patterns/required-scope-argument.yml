@@ -1,0 +1,15 @@
+id: shipwright/required-scope-argument
+kind: enforce
+description: >-
+  Methods that read caller-visible records take a required `scope` argument
+  (account, tenant or owner). An optional, defaulted or nullable scope lets a
+  caller read across boundaries by omission.
+canonical_home: services/
+detector:
+  type: required-parameter
+  function: ["list*", "find*", "get*", "search*"]
+  parameter: scope
+paths: ["**/services/**/*.ts", "**/repositories/**/*.ts"]
+applies_when: ["**/services/**/*.ts", "**/repositories/**/*.ts"]
+severity: high
+route: review

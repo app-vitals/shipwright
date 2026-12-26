@@ -457,9 +457,9 @@ describe("plan-session.md — Step 5 principles override check + security domain
     expect(section).toContain(".claude/shipwright/principles.md");
   });
 
-  it("Step 5 preamble mentions fallback to references/principles.md", () => {
+  it("Step 5 preamble mentions fallback to references/principles.yml", () => {
     const section = extractStep5Section(content);
-    expect(section).toContain("references/principles.md");
+    expect(section).toContain("references/principles.yml");
   });
 
   it("Step 5 preamble describes checking/loading project override before falling back", () => {
@@ -641,7 +641,7 @@ describe("plan-session.md — Configured Methodology Dispatch section (PSM-1.2)"
     expect(testLayerDefs).toContain("Step 2");
     const principles = extractInputBullet(content, "principles");
     expect(principles).toContain(".claude/shipwright/principles.md");
-    expect(principles).toContain("plugins/shipwright/references/principles.md");
+    expect(principles).toContain("plugins/shipwright/references/principles.yml");
     expect(principles).toContain("Step 5");
   });
 
@@ -1868,5 +1868,97 @@ describe("plan-session.md — autonomous spec registration sends originTaskId (o
       "Otherwise use plain branch naming, never an invented bump branch, and note it in the Dependency Map (or the `## Decision Log` under `--autonomous`).",
     );
     expect(content).not.toContain("takes its `branch` from the downstream-consumers lookup, never an invented one");
+  });
+});
+
+describe("plan-session.md — planning reads repo patterns", () => {
+  const between = (from: string, to: string) => {
+    const start = content.indexOf(from);
+    const end = content.indexOf(to, start + from.length);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return content.slice(start, end);
+  };
+  const read = () => between("\n### Repo Patterns", "\n## Step 3: Research");
+  const step4 = () => between("## Step 4: Propose a Design", "## Step 5: Task Breakdown");
+  const exemptions = () => between("**Pattern exemptions.**", "**Interactive staging (CSM-2.3).**");
+  const rules = () => between("**Pattern rules in acceptance criteria.**", "### Complexity and Model Scoring");
+  const dispatched = () => between("#### Pattern Rules", "#### Interactive Approval");
+
+  it("reads patterns at the end of Step 2, per target repo, once touched files are mapped", () => {
+    expect(content.indexOf("\n### Repo Patterns")).toBeGreaterThan(content.indexOf("## Step 2: Explore the Codebase"));
+    const s = prose(read());
+    expect(s).toContain("once the files the plan touches are mapped");
+    expect(s).toContain("paths the plan will create");
+    expect(s).toContain("each target repo");
+    expect(s).toContain("step 0.3");
+    expect(s).toContain("before the step 4 design");
+  });
+
+  it("loads the merged set with the plugin loader and filters by paths and applies_when", () => {
+    const s = read();
+    expect(s).toContain("loadPatterns");
+    expect(s).toContain("defaultsDir: PLUGIN_DEFAULTS_DIR");
+    expect(s).toMatch(/"\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/patterns\.ts" "\{repo-checkout\}"/);
+    expect(s).toContain("`.shipwright/patterns/*.yml`");
+    expect(s).toContain("`paths`");
+    expect(s).toContain("`applies_when`");
+  });
+
+  it("notes a load error or no patterns in one line and continues, never blocking", () => {
+    const s = prose(read());
+    expect(s).toContain("never block planning");
+    expect(s).toMatch(/\*\*load error\*\*[^*]*one line naming the error[^*]*continue/);
+    expect(s).toMatch(/\*\*no pattern applies\*\*[^*]*one line[^*]*continue/);
+    expect(s).toContain("neither is a hard contradiction");
+    expect(s).toContain("existing violations are debt");
+  });
+
+  it("writes each applicable rule into the matching task's acceptance criteria", () => {
+    const s = rules();
+    expect(s).toContain("Pattern {id}");
+    expect(s).toContain("`description`");
+    expect(s).toContain("{canonical_home}");
+    expect(s).toContain("`exemplar`");
+    expect(prose(s)).toContain("only the rules that apply to that task's files");
+    expect(prose(s)).toContain("do not count toward the 2-5");
+  });
+
+  it("raises a needed exemption as its own decision while the human is present", () => {
+    const s = prose(exemptions());
+    expect(s).toContain("its own design decision while the human is present");
+    expect(s).toContain("conforming first");
+    expect(s).toContain("add a patternexemptions entry to .shipwright/suppressions.yml");
+    expect(s).toContain("with a reason, approved by a person at review");
+    expect(s).toContain("never writes `suppressions.yml` or a baseline");
+    expect(s).toContain("never the route for an exemption");
+  });
+
+  it("under --autonomous conforms by default, else records the exemption in the Decision Log", () => {
+    const section = step4();
+    const auto = section.slice(section.indexOf("### `--autonomous` Mode"));
+    const s = prose(auto.slice(auto.indexOf("**Pattern exemptions:**")));
+    expect(s).toContain("conform");
+    expect(s).toContain("`## decision log`");
+    expect(s).toContain("pattern id, file and reason");
+    expect(s).toContain("not a hard contradiction");
+  });
+
+  it("applies the same rules to a dispatched breakdown, after validation and before approval", () => {
+    expect(content.indexOf("#### Pattern Rules")).toBeGreaterThan(content.indexOf("#### Schema Validation"));
+    const s = prose(dispatched());
+    expect(s).toContain("after schema validation passes");
+    expect(s).toContain("inputs and output shape are unchanged");
+    expect(s).toContain("`acceptancecriteria`");
+    expect(s).toContain("before the approval ask");
+    expect(s).toContain("existing `## decision log` section");
+    expect(s).toContain("every new response");
+  });
+
+  it("lets Step 6 keep planMarkdown verbatim apart from those Decision Log bullets", () => {
+    const closing = prose(between("#### Interactive Approval", "## Step 6: Write to Queue"));
+    expect(closing).toContain("except the bullets pattern rules added");
+    const step6a = prose(between("**Step 6a — Save the plan to disk:**", "**Step 6b —"));
+    expect(step6a).toContain("except the bullets pattern rules added");
   });
 });

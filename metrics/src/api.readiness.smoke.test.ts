@@ -12,6 +12,7 @@ import {
   type MetricsDeps,
 } from "./api.ts";
 import { createFixtureTaskStoreProvider } from "./fixtures/task-store-fixtures.ts";
+import { parseApiKeys } from "./lib/api-auth.ts";
 import type {
   ReadinessCatalogueRecord,
   TaskStoreClient,
@@ -26,6 +27,7 @@ import {
 import { ReadinessCatalogueSchema, ReadinessResultSchema } from "./schemas.ts";
 
 const noopAccountsClient = makeAccountsClientMock(async () => []);
+const apiKeys = parseApiKeys("admin:sk_made_up_admin:*");
 
 const ZERO_AGG = {
   input: 0,
@@ -40,6 +42,7 @@ const SUMMARY = {
   percentAtOrAboveFloor: 50,
   repoCount: 2,
   staleCount: 0,
+  rescorePendingCount: 0,
   levelDistribution: { "0": 0, "1": 0, "2": 1, "3": 0, "4": 1, "5": 0 },
   repos: [
     {
@@ -48,6 +51,8 @@ const SUMMARY = {
       failingChecks: [],
       scoredAt: "2026-06-19T00:00:00.000Z",
       stale: false,
+      catalogueVersion: 3,
+      rescorePending: false,
       cronLevels: { "docs-freshness": 4, "entropy-patrol": 4 },
       levelChange: 1,
       anyOwnerRunning: true,
@@ -87,6 +92,8 @@ const SUMMARY = {
       ],
       scoredAt: "2026-06-19T00:00:00.000Z",
       stale: false,
+      catalogueVersion: 3,
+      rescorePending: false,
       cronLevels: null,
       levelChange: -1,
       anyOwnerRunning: true,
@@ -110,6 +117,8 @@ const SUMMARY = {
       weekEnd: "2026-06-20T12:00:00.000Z",
       percentAtOrAboveFloor: 50,
       repoCount: 2,
+      catalogueVersions: [3],
+      catalogueChange: false,
     },
   ],
 };
@@ -242,10 +251,9 @@ describe("GET /metrics/readiness/catalogue (RDY-15.2)", () => {
   });
 
   test("unauthenticated request → 401", async () => {
-    const app = createMetricsApp(new Map(), noopAccountsClient, {
+    const app = createMetricsApp(apiKeys, noopAccountsClient, {
       provider: makeProvider(),
       sessionSecret: "test-secret-test-secret-test-secret",
-      dashboardToken: "dash-token",
     });
     expect((await app.request("/metrics/readiness/catalogue")).status).toBe(
       401,
@@ -307,10 +315,9 @@ describe("GET /metrics/readiness (RDY-5.1)", () => {
   });
 
   test("unauthenticated request → 401", async () => {
-    const app = createMetricsApp(new Map(), noopAccountsClient, {
+    const app = createMetricsApp(apiKeys, noopAccountsClient, {
       provider: makeProvider(),
       sessionSecret: "test-secret-test-secret-test-secret",
-      dashboardToken: "dash-token",
     });
     const res = await app.request("/metrics/readiness");
     expect(res.status).toBe(401);

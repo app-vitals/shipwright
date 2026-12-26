@@ -4,6 +4,56 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: the metrics service no longer accepts `METRICS_DASHBOARD_TOKEN`
+
+**Version**: next
+
+**Who this affects**: installs that set `METRICS_DASHBOARD_TOKEN` on the metrics service and have
+a caller sending it as a bearer token. That caller now gets `401`; there is no deprecation period.
+
+- The metrics service logs a startup warning while the variable is still set, and otherwise ignores
+  it.
+- **Upgrade step**: before upgrading, give each caller its own entry in `METRICS_API_KEYS`
+  (`name:token:*`, comma-separated), switch the caller to that token, then remove
+  `METRICS_DASHBOARD_TOKEN`.
+
+---
+
+## Breaking: `pattern-check.ts` loads the default patterns without `--defaults` _(pattern-exemptions-followups-2.4)_
+
+**Version**: next (pattern-exemptions-followups-2.4)
+
+**Who this affects**: any caller that runs `plugins/shipwright/scripts/pattern-check.ts` without
+`--defaults`, for example a CI step.
+
+- The run now loads the plugin's `shipwright/` default patterns, so it can report new violations or
+  need baselines that it did not before.
+- **Upgrade step**: run once with `--init-baseline` and commit the baselines, or `extends` / disable
+  the defaults that do not fit. Pass `--no-defaults` to keep the old behaviour.
+
+---
+
+## Breaking: duplication decisions move into `.shipwright/suppressions.yml` _(patrol-standards-enforcement-5.5)_
+
+**Version**: next (patrol-standards-enforcement-5.5)
+
+**Who this affects**: every repo the duplication patrol scans that has a
+`docs/duplication-decisions.md` file (the location the 1.505.0 note above asked for).
+
+- `/shipwright:duplication-scan` and `/shipwright:duplication-fix` no longer read
+  `docs/duplication-decisions.md`. An entry left there is ignored, so its pattern is proposed again.
+- **Upgrade step**: in every scanned repo, move each entry into `.shipwright/suppressions.yml` as a
+  `rule: duplication` entry with match key `pattern` (the pattern's short name). Put the decision,
+  rationale and revisit condition in `reason`; use `status: false_positive` for a permanent
+  decision, or `status: accepted_risk` with an `expires` date for one with a revisit date. Then
+  delete `docs/duplication-decisions.md`. Validate with
+  `bun plugins/shipwright/scripts/suppressions.ts .shipwright/suppressions.yml`.
+- **Upgrade the plugin before adding `rule: duplication` entries.** An older plugin rejects the
+  unknown rule and treats the whole file as invalid, so security-scan applies none of its
+  suppressions until the plugin is upgraded.
+
+---
+
 ## Upgrade: deploy the task-store before the admin for `excludeKind` and ready/blocked `agentId` _(service-layer-consolidation-21.6)_
 
 **Version**: next

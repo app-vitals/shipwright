@@ -6,7 +6,7 @@
  * review-routed ones): checking .claude/shipwright/test-readiness-decisions.md
  * for a matching entry, skipping and logging a match as suppressed, and
  * surfacing suppressed rows in the run-summary output. Mirrors
- * duplication-fix.content.test.ts's "cross-checks duplication-decisions.md"
+ * duplication-fix.content.test.ts's "cross-checks suppressions"
  * coverage of duplication-fix/SKILL.md's Step 3.
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
@@ -41,7 +41,9 @@ describe("test-fix — file exists", () => {
 
 describe("test-fix — cross-checks test-readiness-decisions.md", () => {
   it("mentions .claude/shipwright/test-readiness-decisions.md", () => {
-    expect(readSkill()).toContain(".claude/shipwright/test-readiness-decisions.md");
+    expect(readSkill()).toContain(
+      ".claude/shipwright/test-readiness-decisions.md",
+    );
   });
 
   it("documents cross-checking it before filing (not just reading it once)", () => {

@@ -1,0 +1,16 @@
+version: 1
+auth:
+  model: bearer token
+  default_policy: deny
+  public_routes:
+    - path: /health
+      reason: Liveness probe
+  route_sources: ["src/routes/**/*.ts"]
+  sweep_tests: ["test/auth-sweep.test.ts"]
+custom_rules:
+  - id: no-raw-sql
+    description: Use the query builder
+    severity: high
+  - id: no-eval
+    description: Never evaluate dynamic strings
+notes: Example contract.

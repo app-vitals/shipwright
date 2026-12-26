@@ -1,0 +1,18 @@
+id: task-store-client-factory
+kind: enforce
+description: >-
+  Do not construct a task-store client class inline. Flags any
+  `new HttpTaskStoreClient(`, `new HttpTaskStoreProvisioningClient(` or
+  `new TaskStoreReader(` in metrics, admin, agent or mcp-server src. The
+  existing construction sites (metrics/src/server.ts,
+  admin/src/coding/coding-admin-extension.ts, mcp-server/src/start-check.ts,
+  mcp-server/src/testing.ts, mcp-server/src/tools/context.ts, plus tests)
+  are baselined; reuse a client built at one of those sites or inject one. Agent's
+  createTaskStoreClient in agent/src/coding/check-helpers.ts is a factory
+  function, not one of these classes, so this detector does not check it.
+detector:
+  type: forbidden-pattern
+  pattern: '\bnew\s+(?:HttpTaskStoreClient|HttpTaskStoreProvisioningClient|TaskStoreReader)\s*\('
+paths: ["metrics/src/**/*.ts", "admin/src/**/*.ts", "agent/src/**/*.ts", "mcp-server/src/**/*.ts"]
+severity: medium
+route: review

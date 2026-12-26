@@ -252,10 +252,10 @@ changes.
 
 ### duplication-fix
 
-Read a repo's `ready_to_propose` duplication patterns from the task store and queue them as
-tasks, one task per pattern, each carrying a strangler-fig (build -> coexist -> eliminate)
-execution plan and a per-finding HITL classification. Requires duplication-scan to have run
-first.
+Read a repo's `ready_to_propose` duplication patterns from the task store and queue one task
+chain per pattern: add the enforcing pattern file and its baseline, then a strangler-fig
+migration (build -> coexist -> eliminate). Each chain is routed auto, review or plan. Requires
+duplication-scan to have run first.
 
 *Invocation:* Backs the `/shipwright:duplication-fix` command — see
 [Commands Reference](/docs/commands-reference#maintenance-patrols).

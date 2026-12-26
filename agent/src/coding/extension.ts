@@ -39,6 +39,7 @@ import {
 } from "./loop-cron-classifier.ts";
 import { createJobsRef } from "./loop-jobs-ref.ts";
 import { createLoopOrchestratorGetter } from "./loop-orchestrator.ts";
+import { loopTickOffsetMs } from "./loop-tick-offset.ts";
 import {
   patchAuthorAllowlistRef,
   resolvePatchAuthorAllowlist,
@@ -93,6 +94,8 @@ export function createCodingExtension(
     >[0]["createOrchestrator"];
     /** Test seam: override the rate-limit backoff deps (clock, jitter, reset lookup). */
     rateLimit?: Partial<Parameters<typeof withGhAuthGuard>[1]>;
+    /** Test seam: override the per-agent tick start offset (ms) and the sleep used to wait it. */
+    tickOffset?: { offsetMs?: number; sleep?: (ms: number) => Promise<void> };
   } = {},
 ): AgentExtension<AgentConfigResponse> {
   const { config, runner, sessions, cronRunReporter, contextStamp } = ctx;
@@ -101,6 +104,11 @@ export function createCodingExtension(
   // agent holds from before it is an orphan of a replaced pod.
   const startedAtMs = Date.now();
   const agentId = config.shipwright.agentId;
+  // Computed once: stable per agent, 0 when the id is missing.
+  const tickOffsetMs = seams.tickOffset?.offsetMs ?? loopTickOffsetMs(agentId);
+  const sleep =
+    seams.tickOffset?.sleep ??
+    ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const releaseStartupClaimsOnce = runOnceBounded(async (signal) => {
     if (!agentId) return;
     await releaseStartupClaims(
@@ -325,6 +333,10 @@ export function createCodingExtension(
     },
     classifyCronJobs: classifyCronJobsForScheduling,
     async dispatchLoop(loopCronId) {
+      // Spread agents across the minute so they don't all hit the task-store
+      // in the same second. Waits outside the guarded tick, so it never
+      // interacts with the rate-limit backoff.
+      if (tickOffsetMs > 0) await sleep(tickOffsetMs);
       // Everything that can touch GitHub or the task-store runs inside the
       // guarded tick, so a rate-limit backoff skips it all.
       await guardLoopTick(async () => {

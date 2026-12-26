@@ -157,7 +157,7 @@
     "plugins/shipwright/references/suppressions-schema.md",
     "plugins/shipwright/skills/entropy-fix/SKILL.md",
     "plugins/shipwright/skills/entropy-scan",
-    "plugins/shipwright/references/principles.md",
+    "plugins/shipwright/references/principles.yml",
     "plugins/shipwright/skills/error-fix/SKILL.md",
     "plugins/shipwright/skills/error-resolve/SKILL.md",
     "plugins/shipwright/scripts/error-patrol"

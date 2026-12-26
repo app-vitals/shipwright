@@ -8,7 +8,7 @@
  * human-only ownership, the graceful-no-op-when-missing consumption
  * contract, judgment-based (not exact-string) matching, the
  * never-cached/always-re-checked-live rule, and pointers to both concrete
- * instances (duplication-decisions.md and test-readiness-decisions.md).
+ * instances (duplication suppressions and test-readiness-decisions.md).
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
  * reads (mirrors dependency-risk-analysis.content.test.ts).
@@ -105,8 +105,9 @@ describe("decisions-registry.md — consumption contract", () => {
 });
 
 describe("decisions-registry.md — points to both concrete instances", () => {
-  it("points to docs/duplication-decisions.md", () => {
-    expect(content).toContain("docs/duplication-decisions.md");
+  it("points to the duplication rule in .shipwright/suppressions.yml", () => {
+    expect(content).toContain(".shipwright/suppressions.yml");
+    expect(content).not.toContain("duplication-decisions.md");
   });
 
   it("points to .claude/shipwright/test-readiness-decisions.md", () => {

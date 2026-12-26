@@ -21,6 +21,14 @@ before recording), so there is no unmapped group here and no guessed repo.
 > **Task store setup:** If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is
 > missing, invoke `$shipwright:task-store` for setup instructions.
 
+## Patrol contract
+
+- **Goal:** `error-patrol`: new and regressed errors are triaged.
+- **Scan:** `error-scan`. Changes no code.
+- **Fix:** `error-fix`, `error-resolve`: the first queues routed tasks, the second resolves each issue once its task is deployed or done.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `no-untriaged-error-7d`, `no-untriaged-error-2d`.
+
 ---
 
 ## Setup: Parse Arguments
@@ -326,7 +334,7 @@ and service mapping.
 - **Three routes, no `hitl: true`** — every task is auto, review or plan per Step 4; `hitl` is always false.
 - **No numeric/count backstop** — counts never force a route.
 - **Dedup before queueing** — never skip Step 3 outside `--dry-run`.
-- **Companion-task reasoning stays local to this file**, not in `references/principles.md`.
+- **Companion-task reasoning stays local to this file**, not in `references/principles.yml`.
 - **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`; for Datadog, `$DD_API_KEY` or `$DD_APP_KEY`).**
 - **Queue only** — never opens PRs and never leaves the base branch.
 - **`--dry-run` mutates nothing.**

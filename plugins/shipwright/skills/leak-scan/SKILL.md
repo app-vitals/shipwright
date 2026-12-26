@@ -16,6 +16,14 @@ The logic lives in `scripts/leak-scan/patrol.ts` (scanner core: `scripts/leak-sc
 The ledger is task metadata: each task carries `metadata.leakPatrol = { agentId, envVar,
 firstSeen, sessions[] }`. There are no PatrolFinding rows.
 
+## Patrol contract
+
+- **Goal:** `leak-patrol`: no agent secret left in transcripts.
+- **Scan:** `leak-scan`. Changes no code.
+- **Fix:** Files human rotation tasks (`hitl: true`) in the same run as the scan.
+- **Ratchet metric:** None.
+- **Readiness check:** None.
+
 ---
 
 ## Setup: Parse Arguments

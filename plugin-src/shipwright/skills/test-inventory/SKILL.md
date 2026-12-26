@@ -22,15 +22,22 @@ See `references/decisions-registry.md` for the shared decisions-registry pattern
 mirrors — the generic entry schema, ownership, and consumption contract that
 `{% config_dir %}/test-readiness-decisions.md` is one concrete instance of.
 
-1. Check for `{% config_dir %}/test-readiness-decisions.md` in the target repo root.
+1. Resolve the decisions file in the target repo root: `.shipwright/test-readiness-decisions.yml` first, else the deprecated `{% config_dir %}/test-readiness-decisions.md` (print: "Deprecated: `{% config_dir %}/test-readiness-decisions.md` is read as a fallback. Move it to `.shipwright/test-readiness-decisions.yml`."). When both exist the new file wins. There is no plugin default.
 2. **If it does not exist**, treat this as "no decisions configured" — the same graceful
-   no-op `duplication-scan` uses for a missing `docs/duplication-decisions.md`
+   no-op `duplication-scan` uses for a missing `.shipwright/suppressions.yml`
    (see `duplication-scan/SKILL.md`'s Step 1). Print: "No test-readiness-decisions.md found —
    no decisions configured." and continue to Step 1 with an empty decisions list. This is
    expected on a repo that hasn't recorded any resolved ambiguous items yet — it is not an
    error.
-3. **If it exists**, load it and parse its entries the same generic, defensive way
-   `duplication-scan`'s Step 1 parses `duplication-decisions.md`: read each `###` entry for
+3. **If it exists**, load it with `bun "{% plugin_root %}/scripts/principles.ts" --decisions --legacy-dir "{% config_dir %}" <repo-root>`.
+   It prints `{ source, path, notices, decisions, skipped }`; print each `notices` entry and each
+   `skipped` entry. For `.shipwright/test-readiness-decisions.yml` the entries are the
+   `decisions:` list (`name`, `item`, `decision`, `rationale`, `revisit`; shape:
+   `references/principles-pattern.md`, "Decisions YAML shape"); a non-zero exit on that file (not
+   YAML, or no `decisions:` list) means print its stderr and continue with an empty decisions list. For the legacy markdown file the
+   loader parses each `###` entry; if it exits non-zero or returns no entries for a markdown file
+   that has some, parse its entries the same generic, defensive way
+   `duplication-scan`'s Step 1 parses its suppressions: read each `###` entry for
    its **Item**, **Decision**, **Rationale**, and **Revisit** fields where present, but do not
    hardcode assumptions about the registry's exact heading/field layout beyond those four
    fields — skip any entry you can't confidently interpret rather than failing the whole load.
@@ -57,7 +64,7 @@ Read these signals to determine language and frameworks:
 
 Record stack profile (language, package manager, primary framework if obvious — e.g., Hono, Express, FastAPI, Rails).
 
-**{% context_file %} layer-declaration convention:** also check the target repo's root `{% context_file %}` for a section declaring its concrete layer structure (e.g. "handler → service → data", or whatever naming that repo uses — `architecture_layering` in `references/principles.md` is explicit that the layering principle concerns the *relationship* between layers, not literal names, and each repo's own `{% context_file %}` should declare its concrete layer names). This mirrors the existing "## Testing" section pattern: `skills/review/SKILL.md` extracts a repo's {% context_file %} Testing section into `testReadinessContext` for `code-reviewer.md`'s test-readiness rule to consume, falling back to the universal baseline in `references/principles.md` when no such section exists. Apply the same fallback here — if the repo's {% context_file %} declares a layer structure, use its concrete names when classifying and reporting; if it doesn't, fall back to the generic handler/service/data naming from `code-classifier.md`/`layer-criteria.md`. Like the Testing section, a {% context_file %} layer-structure declaration is kept accurate as the repo evolves via the existing docs-refresher (`agents/docs-refresher.md`, invoked from `{% cmd shipwright:dev-task %}` Step 8.5) and `research-docs` mechanisms — no new tooling is required; it is simply another doc surface those mechanisms already watch.
+**{% context_file %} layer-declaration convention:** also check the target repo's root `{% context_file %}` for a section declaring its concrete layer structure (e.g. "handler → service → data", or whatever naming that repo uses — `architecture_layering` in `references/principles.yml` is explicit that the layering principle concerns the *relationship* between layers, not literal names, and each repo's own `{% context_file %}` should declare its concrete layer names). This mirrors the existing "## Testing" section pattern: `skills/review/SKILL.md` extracts a repo's {% context_file %} Testing section into `testReadinessContext` for `code-reviewer.md`'s test-readiness rule to consume, falling back to the universal baseline in `references/principles.yml` when no such section exists. Apply the same fallback here — if the repo's {% context_file %} declares a layer structure, use its concrete names when classifying and reporting; if it doesn't, fall back to the generic handler/service/data naming from `code-classifier.md`/`layer-criteria.md`. Like the Testing section, a {% context_file %} layer-structure declaration is kept accurate as the repo evolves via the existing docs-refresher (`agents/docs-refresher.md`, invoked from `{% cmd shipwright:dev-task %}` Step 8.5) and `research-docs` mechanisms — no new tooling is required; it is simply another doc surface those mechanisms already watch.
 
 **{% context_file %} deploy-model declaration:** also check the target repo's root `{% context_file %}` for a section declaring its deploy model with `## Deploy model` and one of three allowed values: `staged` (the repo has a deploy-staging environment and follows the canary-execution contract), `direct` (the repo deploys directly to production with no staging environment), or `none` (the repo has no automation deploy model yet, or canary eligibility is not applicable). If the repo's {% context_file %} declares a deploy model, use that value when evaluating canary eligibility in Step 5; if it doesn't, treat it as NOT staged (default). Like the layer-structure declaration, this uses the same read-with-fallback mechanism — check the target repo's root {% context_file %} first, and when the section is absent, fall back to a safe default (treat as not staged, i.e., `direct` or `none`).
 

@@ -33,6 +33,7 @@ import { EditedAfterPlanningService } from "./edited-after-planning-service.ts";
 import { GateEventReadService } from "./gate-event-read-service.ts";
 import { createPrincipalLookup } from "./owner-sync.ts";
 import { PatrolFindingService } from "./patrol-finding-service.ts";
+import { enableEventLoopLag } from "./event-loop-lag.ts";
 import { enablePoolMetrics } from "./pool-metrics.ts";
 import {
   createPrismaClientWithPool,
@@ -202,6 +203,12 @@ async function startServer(): Promise<void> {
   // No-op unless Sentry is configured; also feeds the pg_pool error context.
   const poolMetrics = enablePoolMetrics(
     pool,
+    process.env.SENTRY_DSN ? Sentry : undefined,
+  );
+
+  // No-op unless Sentry is configured; distinguishes a blocked event loop
+  // from slow SQL when pool acquires stall.
+  const eventLoopLag = enableEventLoopLag(
     process.env.SENTRY_DSN ? Sentry : undefined,
   );
 
@@ -483,6 +490,7 @@ async function startServer(): Promise<void> {
     cleanup: [
       async () => {
         poolMetrics.stop();
+        eventLoopLag.stop();
         stopPoolObservability();
       },
       () => prisma.$disconnect(),

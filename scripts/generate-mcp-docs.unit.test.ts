@@ -11,6 +11,8 @@ import {
   noopTool,
   richTool,
 } from "../mcp-server/src/tools/fixture-tool.ts";
+import { chatRegistry } from "../mcp-server/src/tools/chat/chat-registry.ts";
+import { chatSend, chatWait } from "../mcp-server/src/tools/chat/chat-tools.ts";
 import { registry } from "../mcp-server/src/tools/registry.ts";
 import { renderMcpToolsDoc } from "./generate-mcp-docs.ts";
 
@@ -53,16 +55,36 @@ describe("renderMcpToolsDoc", () => {
   test("handles an empty tool list", () => {
     expect(renderMcpToolsDoc([])).toContain("_No tools available._");
   });
+
+  test("renders chat tools after the read tools, with their hints", () => {
+    const doc = renderMcpToolsDoc([rich], [chatWait, chatSend]);
+    expect(doc.indexOf("tasks_summary")).toBeLessThan(
+      doc.indexOf("# Chat tools"),
+    );
+    expect(doc.indexOf("## `chat_send`")).toBeLessThan(
+      doc.indexOf("## `chat_wait`"),
+    );
+    expect(doc).toContain(
+      "- **Hints:** write (destructive: no, idempotent: yes)",
+    );
+    expect(doc).toContain("- **Hints:** read-only");
+    expect(doc).toContain("`clientRequestId` (string, required)");
+    expect(doc).toContain(
+      "Ask the coding agent whether the release is blocked.",
+    );
+  });
 });
 
 describe("docs/mcp-tools.md", () => {
-  test("is current with the registry and lists every registry tool and no other", () => {
+  test("is current with the registries and lists every read and chat tool and no other", () => {
     const file = readFileSync(
       join(import.meta.dir, "..", "docs", "mcp-tools.md"),
       "utf8",
     );
-    expect(file).toBe(renderMcpToolsDoc(registry));
+    expect(file).toBe(renderMcpToolsDoc(registry, chatRegistry));
     const headings = [...file.matchAll(/^## `(.+)`$/gm)].map((m) => m[1]);
-    expect(headings.sort()).toEqual(registry.map((t) => t.name).sort());
+    expect(headings.sort()).toEqual(
+      [...registry, ...chatRegistry].map((t) => t.name).sort(),
+    );
   });
 });

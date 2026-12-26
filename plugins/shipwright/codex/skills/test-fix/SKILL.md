@@ -23,6 +23,14 @@ This is the **Phase 5** replacement for the former GitHub-issue publish skill.
 > `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
 > `$shipwright:task-store` for setup instructions.
 
+## Patrol contract
+
+- **Goal:** `test-readiness`: code is tested at the right layer.
+- **Scan:** `test-readiness` phases 1 to 4. Changes no code.
+- **Fix:** Phase 5 (`test-fix`) queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `coverage-at-gate-target`, `test-suite-speed-budget`.
+
 ---
 
 ## Setup: Parse Arguments
@@ -252,7 +260,7 @@ Even though a matching decision may already have shaped an earlier `test-invento
 classification, the registry can change between when `test-readiness-plan.md` was generated
 and when this skill runs — a human may have reviewed a prior ambiguous item and added a new
 decision entry since. Never trust the plan's row as still current on this point; re-check live.
-This mirrors `duplication-fix/SKILL.md`'s Step 3 ("Cross-Check duplication-decisions.md
+This mirrors `duplication-fix/SKILL.md`'s Step 3 ("Cross-Check Suppressions
 (Once More Before Queueing)") exactly, applied to this skill's registry instead. See
 `references/decisions-registry.md` for the shared decisions-registry pattern this mirrors.
 
@@ -261,13 +269,16 @@ review routing in Step 5.2. A registry decision can resolve a row that would
 otherwise be filed as a perfectly ordinary autonomous task just as easily as it can resolve an
 ambiguous one; the check is unconditional, upstream of the routing in Step 5.2.
 
-1. Check for `.codex/shipwright/test-readiness-decisions.md` in the project root.
+1. Resolve the decisions file in the project root exactly as `test-inventory/SKILL.md` Step 0 does: `.shipwright/test-readiness-decisions.yml` first, else the deprecated `.codex/shipwright/test-readiness-decisions.md` (print its deprecation notice).
 2. **If it does not exist**, treat this as "no decisions configured" — the same graceful no-op
-   `duplication-fix`'s Step 3 uses for a missing `duplication-decisions.md`. Print: "No
+   `duplication-fix`'s Step 3 uses for a missing `.shipwright/suppressions.yml`. Print: "No
    test-readiness-decisions.md found — no decisions configured." and continue to Step 5 with
    every surviving row unaffected. This is expected and not an error.
-3. **If it exists**, load and parse it the same generic, defensive way described in
-   `test-inventory/SKILL.md`'s Step 0: read each `###` entry for its **Item**, **Decision**,
+3. **If it exists**, load it with `bun "../../../scripts/principles.ts" --decisions --legacy-dir ".codex/shipwright" <repo-root>`
+   exactly as `test-inventory/SKILL.md`'s Step 0 does: for `.shipwright/test-readiness-decisions.yml`
+   the entries are the `decisions:` list (`name`, `item`, `decision`, `rationale`, `revisit`), and an
+   entry it cannot interpret is listed in `skipped`, never fatal. For the legacy markdown, fall back
+   to parsing it the same generic, defensive way described in `test-inventory/SKILL.md`'s Step 0: read each `###` entry for its **Item**, **Decision**,
    **Rationale**, and **Revisit** fields where present, without hardcoding assumptions about the
    registry's exact heading/field layout beyond those four fields — skip any entry you can't
    confidently interpret rather than failing the whole load.

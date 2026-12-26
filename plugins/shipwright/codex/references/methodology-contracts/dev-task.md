@@ -110,7 +110,7 @@ regardless of which subagent produced the code in Step 5 — there is no configu
 skips or replaces them:
 
 - **Step 6 (Simplify)** — a simplification pass over `git diff main...HEAD`, already
-  independently swappable via a project's `principles.md` override, but always runs after
+  independently swappable via a project's `principles.yml` override, but always runs after
   Step 5 completes.
 - **Step 6.5 (Spec Compliance Check)** — an independent `haiku`-tier subagent verifies the
   diff against the task's acceptance criteria and triggers an auto-fix loop back through Step

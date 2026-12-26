@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": "admin/src/coding/admin-ui-sessions-list.ts",
+      "snippet": "callerScope.kind === \"scoped\" && callerScope.role === \"member\";"
+    },
+    {
+      "file": "metrics/src/api.ts",
+      "snippet": "if (principal.role !== \"owner\") {"
+    },
+    {
+      "file": "metrics/src/api.ts",
+      "snippet": "if (principal?.role !== \"owner\") {"
+    },
+    {
+      "file": "metrics/src/api.ts",
+      "snippet": "if (principal?.role === \"owner\") isAdminViewer = true;"
+    }
+  ]
+}

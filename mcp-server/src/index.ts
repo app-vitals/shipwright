@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { createMcpAuthMiddleware } from "./auth.ts";
+import { createMcpAuthMiddleware, getIdentity } from "./auth.ts";
 import { mountMcpHttpTransport } from "./http-transport.ts";
 import type { CreateMcpServerOptions } from "./mcp-server.ts";
 import { createMcpServer } from "./mcp-server.ts";
@@ -12,6 +12,7 @@ import {
 import { createRegistrationHandler } from "./oauth/register.ts";
 import { createTokenHandler } from "./oauth/token.ts";
 import { chatRegistry } from "./tools/chat/chat-registry.ts";
+import { chatPersonFor } from "./tools/chat/chat-tool-module.ts";
 import { registry } from "./tools/registry.ts";
 
 export interface CreateAppOptions extends CreateMcpServerOptions {
@@ -26,6 +27,12 @@ export interface CreateAppOptions extends CreateMcpServerOptions {
     publicUrl: string;
     signingKey: Buffer;
     extraRedirectUris?: readonly string[];
+    /**
+     * Extra exact-match redirect URIs that may receive the chat grant, beyond
+     * Claude's hosted callback and loopback. An extra redirect URI not listed
+     * here never receives it.
+     */
+    chatRedirectUris?: readonly string[];
     /**
      * Admin allow list checked on refresh (never logged). Unset means empty,
      * so every refresh is refused; main.ts refuses to start without it.
@@ -78,7 +85,10 @@ export function createApp(options: CreateAppOptions): Hono {
   // Authorize / resume / consent run in the user's browser, before any token
   // exists; identity comes from the admin session cookie via the metrics service.
   if (oauth) {
-    const h = createAuthorizeHandlers(oauth);
+    const h = createAuthorizeHandlers({
+      ...oauth,
+      chatEnabled: serverOptions.chat !== undefined,
+    });
     app.get("/mcp/oauth/authorize", h.authorize);
     app.get("/mcp/oauth/resume", h.resume);
     app.post("/mcp/oauth/consent", h.decide);
@@ -142,7 +152,9 @@ export function createApp(options: CreateAppOptions): Hono {
   app.get("/mcp/tools", (c) => {
     const tools = [
       ...(serverOptions.tools ?? registry),
-      ...(serverOptions.chat ? (serverOptions.chatTools ?? chatRegistry) : []),
+      ...(serverOptions.chat && chatPersonFor(getIdentity(c))
+        ? (serverOptions.chatTools ?? chatRegistry)
+        : []),
     ];
     return c.json({
       tools: tools.map((t) => ({

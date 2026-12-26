@@ -602,6 +602,20 @@ body {
   font-size: 0.85rem;
 }
 
+.readiness-trend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0 0 0.75rem;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+
+.readiness-catalogue-change {
+  font-style: normal;
+  color: var(--text);
+}
+
 .readiness-list {
   display: flex;
   flex-direction: column;

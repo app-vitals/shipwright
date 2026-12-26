@@ -159,11 +159,42 @@ describe("SKILL.md — Trivy exclusion note", () => {
 });
 
 describe("SKILL.md — Tier 2 LLM-driven checks", () => {
-  it("mentions authn/authz pattern review", () => {
-    const hasAuthz =
-      content.toLowerCase().includes("authz") ||
-      content.toLowerCase().includes("authorization");
-    expect(hasAuthz).toBe(true);
+  it("replaces the single-sentence authz heuristic with a contract-driven access-control review", () => {
+    const start = content.indexOf("## Step 4");
+    const section = content.slice(start, content.indexOf("## Step 5:", start));
+    expect(section).not.toContain("Look for sensitive routes/handlers missing");
+    expect(section).toContain("security-access-control.ts");
+    for (const id of [
+      "access-control-undeclared-route",
+      "access-control-sweep-missing",
+      "access-control-custom-rule",
+    ])
+      expect(section).toContain(id);
+    expect(section).toContain("auth.public_routes");
+    expect(section).toContain("auth.sweep_tests");
+    expect(section).toContain("--verify");
+    expect(section).toContain("deny unless declared");
+    expect(section).toContain("access-control-gap");
+    expect(section).toContain("never mark one `auto`");
+  });
+
+  it("states severity per catalog policy and keeps authz-missing-check compatible", () => {
+    const start = content.indexOf("## Step 4");
+    const section = content.slice(start, content.indexOf("## Step 5:", start));
+    expect(section).toContain("`high` when the contract declares");
+    expect(section).toContain("`medium` when only");
+    expect(section).toContain("authz-missing-check` compatibility");
+  });
+
+  it("lists the access-control rule ids in the Step 6 record shape", () => {
+    const shape = content.slice(content.indexOf("## Step 6:"));
+    for (const id of [
+      "authz-missing-check",
+      "access-control-undeclared-route",
+      "access-control-sweep-missing",
+      "access-control-custom-rule",
+    ])
+      expect(shape).toContain(id);
   });
 
   it("mentions hardcoded credential checks", () => {
@@ -171,6 +202,37 @@ describe("SKILL.md — Tier 2 LLM-driven checks", () => {
       content.toLowerCase().includes("hardcoded credential") ||
       content.toLowerCase().includes("hardcoded-credential");
     expect(hasCreds).toBe(true);
+  });
+});
+
+describe("SKILL.md — Step 4 security contract assessor (run first)", () => {
+  const step4 = () => {
+    const start = content.indexOf("## Step 4");
+    const end = content.indexOf("## Step 5:", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    return content.slice(start, end);
+  };
+
+  it("runs security-contract-gaps.ts against PWD and keeps skippedChecks", () => {
+    const section = step4();
+    expect(section).toContain("security-contract-gaps.ts");
+    expect(section).toContain('"$PWD"');
+    expect(section).toContain("skippedChecks");
+    expect(section).toContain("limited input, not the whole review");
+  });
+
+  it("does not reference the unset SCAN_ROOT", () => {
+    expect(step4()).not.toContain("$SCAN_ROOT");
+  });
+
+  it("runs the assessor before check 1", () => {
+    const section = step4();
+    const assessor = section.indexOf("security-contract-gaps.ts");
+    const check1 = section.indexOf("1. **Access-control review");
+    expect(assessor).toBeGreaterThanOrEqual(0);
+    expect(check1).toBeGreaterThanOrEqual(0);
+    expect(assessor).toBeLessThan(check1);
   });
 });
 
@@ -585,10 +647,7 @@ describe("SKILL.md — capped final summary (CSM-2.7)", () => {
 
 describe("SKILL.md — Step 3.6 image-scan artifact (image-cve)", () => {
   const section = () =>
-    content.slice(
-      content.indexOf("### 3.6 "),
-      content.indexOf("## Step 4:"),
-    );
+    content.slice(content.indexOf("### 3.6 "), content.indexOf("## Step 4:"));
 
   it("has a Step 3.6 between Step 3.5a and Step 4", () => {
     const start = content.indexOf("### 3.6 ");
@@ -705,8 +764,12 @@ describe("SKILL.md — Step 3.7 dependency-scan artifact (osv-cve)", () => {
     content.slice(content.indexOf("### 3.7 "), content.indexOf("## Step 4:"));
 
   it("sits between Step 3.6 and Step 4", () => {
-    expect(content.indexOf("### 3.7 ")).toBeGreaterThan(content.indexOf("### 3.6 "));
-    expect(content.indexOf("### 3.7 ")).toBeLessThan(content.indexOf("## Step 4:"));
+    expect(content.indexOf("### 3.7 ")).toBeGreaterThan(
+      content.indexOf("### 3.6 "),
+    );
+    expect(content.indexOf("### 3.7 ")).toBeLessThan(
+      content.indexOf("## Step 4:"),
+    );
   });
 
   it("reads the dependency-scan-report artifact of the latest successful run", () => {
@@ -734,11 +797,18 @@ describe("SKILL.md — Step 3.7 dependency-scan artifact (osv-cve)", () => {
   it("treats a repo with no dependency-scan.yml as a counted skip that keeps existing osv-cve findings", () => {
     const s = section();
     expect(s).not.toContain("Skip this step quietly");
-    expect(s).toContain("is **skipped, not empty**: count it in `tools_skipped`");
+    expect(s).toContain(
+      "is **skipped, not empty**: count it in `tools_skipped`",
+    );
     expect(s).toContain("`dependency-scan artifact: no workflow`");
     expect(s).toContain("keep every existing\n   `osv-cve` finding");
-    const step7 = content.slice(content.indexOf("## Step 7"), content.indexOf("## Step 8"));
-    expect(step7).toContain("including when the repo has no `dependency-scan.yml`");
+    const step7 = content.slice(
+      content.indexOf("## Step 7"),
+      content.indexOf("## Step 8"),
+    );
+    expect(step7).toContain(
+      "including when the repo has no `dependency-scan.yml`",
+    );
   });
 
   it("no longer lists osv-report.json as a transient file the skill writes itself", () => {
@@ -783,7 +853,10 @@ describe("SKILL.md — dependency-scan posture rules", () => {
   });
 
   it("lists both rules in the Step 6 enum", () => {
-    const step6 = content.slice(content.indexOf("## Step 6:"), content.indexOf("## Step 7:"));
+    const step6 = content.slice(
+      content.indexOf("## Step 6:"),
+      content.indexOf("## Step 7:"),
+    );
     expect(step6).toContain("posture-cve-scan-missing");
     expect(step6).toContain("posture-cve-scan-stale");
   });
@@ -791,11 +864,171 @@ describe("SKILL.md — dependency-scan posture rules", () => {
 
 describe("SKILL.md — suppressions apply to artifact-sourced osv-cve", () => {
   const step55 = () =>
-    content.slice(content.indexOf("## Step 5.5:"), content.indexOf("## Step 6:"));
+    content.slice(
+      content.indexOf("## Step 5.5:"),
+      content.indexOf("## Step 6:"),
+    );
 
   it("names Step 3.7 as a candidate source with the osv cve + package keys", () => {
     expect(step55()).toContain("Step 3.7");
     expect(step55()).toContain("| `osv-cve` | `osv` | `cve`, `package` |");
-    expect(step55()).toContain("one `osv` suppression covers every lockfile entry");
+    expect(step55()).toContain(
+      "one `osv` suppression covers every lockfile entry",
+    );
+  });
+});
+
+describe("SKILL.md — security contract findings", () => {
+  const RULES = [
+    "posture-security-contract-missing",
+    "posture-security-contract-incomplete",
+  ];
+  const recordShape = () => {
+    const i = content.indexOf("## Step 6: Finding-Record Shape");
+    return content.slice(i, content.indexOf("## Step 7", i));
+  };
+  const summary = () =>
+    content.slice(content.indexOf("## Step 9: Print Summary"));
+
+  for (const rule of RULES) {
+    it(`lists ${rule} in the Step 5 rules and the Step 6 record shape`, () => {
+      const step5 = content.slice(
+        content.indexOf("## Step 5:"),
+        content.indexOf("## Step 5.5"),
+      );
+      expect(step5).toContain(rule);
+      expect(recordShape()).toContain(rule);
+    });
+  }
+
+  it("keeps posture-security-md-missing unchanged", () => {
+    expect(recordShape()).toContain("posture-security-md-missing");
+  });
+
+  it("states the starter is never written to the repo and invalid is treated as no contract", () => {
+    expect(content).toMatch(/never written to the repo/);
+    expect(content).toMatch(/invalid[\s\S]{0,200}treat it as no contract/);
+  });
+
+  it("lists skipped contract checks in the Step 9 summary", () => {
+    expect(summary()).toMatch(/skipped checks/);
+  });
+});
+
+describe("SKILL.md — SAST artifact ingestion (Step 3.8)", () => {
+  const section = () => {
+    const i = content.indexOf("### 3.8");
+    return content.slice(i, content.indexOf("## Step 4", i));
+  };
+
+  it("documents Step 3.8 with artifact discovery and the ingest script", () => {
+    expect(content).toContain("### 3.8 SAST artifact");
+    expect(section()).toContain("gh run list");
+    expect(section()).toContain("gh run download");
+    expect(section()).toContain("sast-ingest.ts");
+    expect(section()).toContain("SARIF");
+  });
+
+  it("pins the SAST run listing to the default branch", () => {
+    expect(section()).toMatch(
+      /gh run list[^\n]*--workflow "\$SAST_WORKFLOW" --branch "\$DEFAULT_BRANCH"/,
+    );
+  });
+
+  it("states failure is a skip that resolves nothing", () => {
+    expect(section()).toMatch(/Failure is a skip, never a crash/);
+    expect(section()).toMatch(/must \*\*not\*\* resolve/);
+  });
+
+  it("documents the generic fallback, override and precision opt-in", () => {
+    expect(section()).toContain("sast-unmapped");
+    expect(section()).toContain("sast_class_overrides");
+    expect(section()).toContain("precision_opt_in");
+  });
+
+  it("lists the SAST posture rules in Step 5 and the Step 6 record shape", () => {
+    const step5 = content.slice(
+      content.indexOf("## Step 5:"),
+      content.indexOf("## Step 5.5"),
+    );
+    const shape = content.slice(
+      content.indexOf("## Step 6: Finding-Record Shape"),
+      content.indexOf("## Step 7"),
+    );
+    for (const rule of [
+      "posture-sast-scan-missing",
+      "posture-sast-scan-stale",
+    ]) {
+      expect(step5).toContain(rule);
+      expect(shape).toContain(rule);
+    }
+    expect(shape).toContain("sast-finding");
+  });
+
+  it("uses the shared detector, not a second pattern", () => {
+    expect(content).toContain("detectSastInCi");
+    expect(content).toContain("sast-detect.ts");
+  });
+
+  it("counts the SAST artifact in the Step 9 summary", () => {
+    const summary = content.slice(content.indexOf("## Step 9: Print Summary"));
+    expect(summary).toContain("sast");
+  });
+});
+
+describe("SKILL.md — SECURITY.md section checks", () => {
+  it("requires the Security model and Not vulnerabilities sections", () => {
+    const step5 = content
+      .slice(content.indexOf("## Step 5:"), content.indexOf("## Step 5.5:"))
+      .replace(/\s+/g, " ");
+    const verify = step5.indexOf("If present, also verify");
+    expect(verify).toBeGreaterThan(-1);
+    const clause = step5.slice(verify);
+    const sec = clause.indexOf("`## Security model` heading");
+    const notVuln = clause.indexOf("`## Not vulnerabilities` heading");
+    const missing = clause.indexOf(
+      "if either is missing, record the same finding",
+    );
+    expect(sec).toBeGreaterThan(-1);
+    expect(notVuln).toBeGreaterThan(sec);
+    expect(missing).toBeGreaterThan(notVuln);
+    expect(
+      clause.indexOf("`rule: posture-security-md-missing`", missing),
+    ).toBeGreaterThan(-1);
+  });
+});
+
+describe("SKILL.md — Step 5.5 contract suppression mapping", () => {
+  const step55 = () =>
+    content.slice(
+      content.indexOf("## Step 5.5:"),
+      content.indexOf("## Step 6"),
+    );
+
+  it("maps access-control-* and sast-finding to the contract rule keyed on class and path", () => {
+    const row = step55()
+      .split("\n")
+      .find((l) => l.includes("`access-control-*`"));
+    expect(row).toBeDefined();
+    expect(row).toContain("`sast-finding`");
+    expect(row).toContain("| `contract` |");
+    expect(row).toContain("`class`");
+    expect(row).toContain("`path`");
+  });
+
+  it("makes Tier 2 access-control and SAST findings candidates, not pass-through", () => {
+    const s = step55();
+    const candidates = s.slice(
+      s.indexOf("Build the candidate list"),
+      s.indexOf("| Scanner rule"),
+    );
+    expect(candidates).toContain("access-control");
+    expect(candidates).toContain("Step 3.8");
+    const passThrough = s.slice(
+      s.indexOf("Findings from rules with no suppression schema"),
+    );
+    expect(
+      passThrough.slice(0, passThrough.indexOf("2. **Filter")),
+    ).not.toContain("authn/authz");
   });
 });

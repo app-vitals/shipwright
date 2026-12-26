@@ -81,3 +81,24 @@ export function makeAccountsClientMock(
     validateAgentToken: async () => null,
   };
 }
+
+// ─── Spawned-server helpers ───────────────────────────────────────────────────
+
+/** A port that was free a moment ago, for booting server.ts in a subprocess. */
+export function freePort(): number {
+  const s = Bun.serve({ port: 0, fetch: () => new Response("") });
+  const p = s.port as number;
+  s.stop(true);
+  return p;
+}
+
+/** Resolve once GET /health answers on the port; throw after ~10s. */
+export async function waitHealthy(port: number): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    try {
+      if ((await fetch(`http://localhost:${port}/health`)).ok) return;
+    } catch {}
+    await Bun.sleep(100);
+  }
+  throw new Error("server did not become healthy");
+}

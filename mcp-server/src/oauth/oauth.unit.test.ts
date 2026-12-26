@@ -5,10 +5,12 @@ import {
   OAuthError,
   SIGNING_KEY_VAR,
   signAccessToken,
+  signAuthCode,
   signClientId,
   signRefreshToken,
   signResumeCookie,
   verifyAccessToken,
+  verifyAuthCode,
   verifyClientId,
   verifyRefreshToken,
   verifyResumeCookie,
@@ -71,6 +73,7 @@ describe("access and refresh tokens", () => {
       userId: "user-1",
       email: "a@example.com",
       admin: true,
+      chat: false,
       aud: AUD,
     });
     const r = signRefreshToken(key, claims, { now: () => T0 });
@@ -176,6 +179,115 @@ describe("access and refresh tokens", () => {
     );
     expect(msg).not.toContain("a@example.com");
     expect(msg).not.toContain(t);
+  });
+});
+
+describe("chat grant claim", () => {
+  const now = () => T0;
+  test("a granted token round-trips chat: true on access and refresh", () => {
+    const granted = { ...claims, chat: true };
+    expect(
+      verifyAccessToken(key, signAccessToken(key, granted, { now }), AUD, {
+        now,
+      }).chat,
+    ).toBe(true);
+    expect(
+      verifyRefreshToken(key, signRefreshToken(key, granted, { now }), AUD, {
+        now,
+      }).chat,
+    ).toBe(true);
+  });
+  test("a token signed without the grant carries none", () => {
+    const t = signAccessToken(key, claims, { now });
+    expect(verifyAccessToken(key, t, AUD, { now }).chat).toBe(false);
+  });
+  test("a pre-change token (no chat claim at all) parses with no grant", () => {
+    // Exactly the payload shape issued before the chat grant existed.
+    const iat = Math.floor(T0 / 1000);
+    const old = {
+      tt: "access",
+      aud: AUD,
+      sub: "user-1",
+      email: "a@example.com",
+      admin: true,
+      iat,
+      exp: iat + 3600,
+    };
+    expect(
+      verifyAccessToken(
+        key,
+        forge({ alg: "HS256", typ: "JWT" }, old, key),
+        AUD,
+        { now },
+      ),
+    ).toEqual({
+      aud: AUD,
+      userId: "user-1",
+      email: "a@example.com",
+      admin: true,
+      chat: false,
+    });
+    const oldRefresh = { ...old, tt: "refresh" };
+    expect(
+      verifyRefreshToken(
+        key,
+        forge({ alg: "HS256", typ: "JWT" }, oldRefresh, key),
+        AUD,
+        { now },
+      ).chat,
+    ).toBe(false);
+  });
+  test("a chat claim that is not a boolean is rejected", () => {
+    const iat = Math.floor(T0 / 1000);
+    for (const chat of ["true", 1, null, {}]) {
+      const p = {
+        tt: "access",
+        aud: AUD,
+        sub: "user-1",
+        email: "a@example.com",
+        admin: true,
+        chat,
+        iat,
+        exp: iat + 3600,
+      };
+      rejects(() =>
+        verifyAccessToken(
+          key,
+          forge({ alg: "HS256", typ: "JWT" }, p, key),
+          AUD,
+          { now },
+        ),
+      );
+    }
+  });
+  test("adding the grant to a signed token breaks its signature", () => {
+    const t = signAccessToken(key, claims, { now });
+    const [h, p, s] = t.split(".") as [string, string, string];
+    const evil = b64u(
+      JSON.stringify({
+        ...JSON.parse(Buffer.from(p, "base64url").toString()),
+        chat: true,
+      }),
+    );
+    rejects(() => verifyAccessToken(key, `${h}.${evil}.${s}`, AUD, { now }));
+  });
+  test("authorization codes carry the grant; codes without it carry none", () => {
+    const base = {
+      userId: "u1",
+      email: "a@example.com",
+      admin: true,
+      clientId: "cid",
+      redirectUri: "http://localhost/callback",
+      codeChallenge: "c",
+    };
+    expect(
+      verifyAuthCode(key, signAuthCode(key, { ...base, chat: true }, { now }), {
+        now,
+      }).chat,
+    ).toBe(true);
+    expect(
+      verifyAuthCode(key, signAuthCode(key, base, { now }), { now }).chat,
+    ).toBe(false);
   });
 });
 

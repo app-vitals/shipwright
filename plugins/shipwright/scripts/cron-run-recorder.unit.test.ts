@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -575,6 +575,61 @@ describe("account on record writes", () => {
       ).toBe(0);
     } finally {
       process.stdout.write = out;
+    }
+  });
+});
+
+describe("record CLI — partition coverage (PSE-5.1)", () => {
+  // Pin the account env so the write path doesn't depend on the ambient
+  // environment (CI sets neither SHIPWRIGHT_AGENT_ID nor SHIPWRIGHT_ACCOUNT_ID).
+  const saved = { ...process.env };
+  beforeEach(() => {
+    delete process.env.SHIPWRIGHT_AGENT_ID;
+    process.env.SHIPWRIGHT_ACCOUNT_ID = "acct-part";
+  });
+  afterEach(() => {
+    for (const k of ["SHIPWRIGHT_AGENT_ID", "SHIPWRIGHT_ACCOUNT_ID"]) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  test("posts partitions_total / partitions_covered_recent metrics and partition_coverage machineState unchanged", async () => {
+    const d = mkdtempSync(join(tmpdir(), "rec-part-"));
+    try {
+      const f = join(d, "result.json");
+      const machineState = {
+        partition: "a",
+        partition_coverage: {
+          a: "2026-12-25T00:00:00.000Z",
+          b: "2026-12-18T00:00:00.000Z",
+        },
+      };
+      writeFileSync(
+        f,
+        JSON.stringify({
+          outcome: "ok",
+          metrics: { partitions_total: 3, partitions_covered_recent: 2 },
+          machineState,
+        }),
+      );
+      const store = fakeStore({});
+      const { deps } = makeDeps(store);
+      expect(
+        await main(
+          ["record", "--cron", "duplication-patrol", "--repo", REPO, "--commit", "abc123", "--result", f],
+          deps,
+        ),
+      ).toBe(0);
+      const posts = runPosts(store);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].body?.metrics).toEqual({
+        partitions_total: 3,
+        partitions_covered_recent: 2,
+      });
+      expect(posts[0].body?.machineState).toEqual(machineState);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
     }
   });
 });

@@ -168,7 +168,7 @@ Each fix skill maintains its own ledger or output format for tracking verificati
   final summary (Step 6q.6)
 - **error-fix**: skipped-on-fetch-failure (Step 3), unmapped issues surfaced for triage (Step 2)
 - **security-fix**: same dedup check pattern as entropy-fix (via Step 3/Step 6)
-- **duplication-fix**: cross-check against duplication-decisions.md (Step 3)
+- **duplication-fix**: cross-check against `rule: duplication` entries in .shipwright/suppressions.yml (Step 3)
 - **test-fix**: dedup check (Step 4), final summary listing skipped/deferred items
 
 There is no unified, centralized ledger for pre-filing verification across all five skills.

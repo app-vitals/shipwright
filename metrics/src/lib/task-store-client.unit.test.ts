@@ -413,6 +413,7 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
       percentAtOrAboveFloor: 50,
       repoCount: 2,
       staleCount: 0,
+      rescorePendingCount: 0,
       levelDistribution: { "0": 0, "1": 1, "2": 0, "3": 1, "4": 0, "5": 0 },
       repos: [],
       trend: [],
