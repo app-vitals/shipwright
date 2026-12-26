@@ -96,14 +96,14 @@ describe("entropy-scan support files", () => {
     });
   }
 
-  it("references/principles.md exists", () => {
-    expect(existsSync(pluginPath("references", "principles.md"))).toBe(true);
+  it("references/principles.yml exists", () => {
+    expect(existsSync(pluginPath("references", "principles.yml"))).toBe(true);
   });
 });
 
 // ── entropy-scan/entropy-fix repoint to principles.md ────────────────────────
 
-describe("entropy-scan/entropy-fix reference principles.md, not golden-principles.yaml", () => {
+describe("entropy-scan/entropy-fix reference principles.yml, not golden-principles.yaml", () => {
   const skillFiles = [
     pluginPath("skills", "entropy-scan", "SKILL.md"),
     pluginPath("skills", "entropy-fix", "SKILL.md"),
@@ -117,9 +117,9 @@ describe("entropy-scan/entropy-fix reference principles.md, not golden-principle
       expect(content.includes("golden-principles.yaml")).toBe(false);
     });
 
-    it(`${relPath} references principles.md`, () => {
+    it(`${relPath} references principles.yml`, () => {
       const content = readFileSync(file, "utf8");
-      expect(content.includes("principles.md")).toBe(true);
+      expect(content.includes("principles.yml")).toBe(true);
     });
   }
 });

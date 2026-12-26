@@ -457,9 +457,9 @@ describe("plan-session.md — Step 5 principles override check + security domain
     expect(section).toContain(".claude/shipwright/principles.md");
   });
 
-  it("Step 5 preamble mentions fallback to references/principles.md", () => {
+  it("Step 5 preamble mentions fallback to references/principles.yml", () => {
     const section = extractStep5Section(content);
-    expect(section).toContain("references/principles.md");
+    expect(section).toContain("references/principles.yml");
   });
 
   it("Step 5 preamble describes checking/loading project override before falling back", () => {
@@ -641,7 +641,7 @@ describe("plan-session.md — Configured Methodology Dispatch section (PSM-1.2)"
     expect(testLayerDefs).toContain("Step 2");
     const principles = extractInputBullet(content, "principles");
     expect(principles).toContain(".claude/shipwright/principles.md");
-    expect(principles).toContain("plugins/shipwright/references/principles.md");
+    expect(principles).toContain("plugins/shipwright/references/principles.yml");
     expect(principles).toContain("Step 5");
   });
 

@@ -97,12 +97,12 @@ Resolve the project's security principles per `references/principles-pattern.md`
 from the repo root (read-only):
 
 ```bash
-bun "{% plugin_root %}/scripts/principles.ts" --name security-principles --default "{% plugin_root %}/references/principles.md" --legacy-dir "{% config_dir %}" "$PWD"
+bun "{% plugin_root %}/scripts/principles.ts" --name security-principles --default "{% plugin_root %}/references/principles.yml" --legacy-dir "{% config_dir %}" "$PWD"
 ```
 
 It prints JSON (`source`, `path`, `notices`, `principles`, `disabled`): `.shipwright/security-principles.yml`
 merged by id over the plugin default, else the deprecated `{% config_dir %}/security-principles.md` in
-full, else the plugin default `references/principles.md`.
+full, else the plugin default `references/principles.yml`.
 
 1. Print every `notices` entry (the `Deprecated:` line when the legacy file is read or ignored) and the
    source used.

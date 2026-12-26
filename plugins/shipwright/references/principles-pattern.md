@@ -14,7 +14,7 @@ re-describing the pattern inline.
 | `entropy-scan`/`entropy-fix`, `review`, `plan-session`, `dev-task` | `.shipwright/principles.yml` (legacy `.claude/shipwright/principles.md`) | architecture/testing/security-domain judgment + entropy-scannable detection rules |
 | `security-scan` | `.shipwright/security-principles.yml` (legacy `.claude/shipwright/security-principles.md`) | project-specific security-check customization |
 
-Both inherit the same plugin default: `references/principles.md` (relative to the plugin root) — the single
+Both inherit the same plugin default: `references/principles.yml` (relative to the plugin root) — the single
 shared source-of-truth content file. Different consumers keep separate override
 *paths* so a project can customize entropy-scan's judgment/detection entries
 independently of security-scan's checks; the override *format* (below) is identical
@@ -24,48 +24,44 @@ for both.
 
 ## Schema
 
-Each principle is one `###` entry with a fixed field order:
+The plugin default (`references/principles.yml`) and the preferred override
+(`.shipwright/principles.yml`) are YAML: a `principles:` list of entries with these keys.
 
+```yaml
+principles:
+  - id: <snake_case id>
+    domain: <architecture | testing | security | dead_code | todo_debt | docs>
+    severity: <low | medium | high>
+    statement: |
+      <prose: what to do and why>
+    detection: <instruction for a scanning agent>   # optional
+    rationale: <why the rule exists>                # optional
+    pr_worthy: <true | false>                       # only with detection
+    hitl: <always | never | per-finding>            # only with detection, on pr_worthy: true entries
 ```
-### `<id>`
 
-**Domain:** <architecture | testing | security | dead_code | todo_debt | docs>
-**Severity:** <low | medium | high>
+- **`id`** (required) — unique `snake_case` identifier; the merge key for overrides.
+- **`domain`** (required) — machine-authoritative grouping; consumers key off this field.
+- **`severity`** (required) — `high` (correctness/security risk, fix before next release), `medium`
+  (compounding tech debt, fix this cycle), or `low` (cosmetic, fix when convenient).
+- **`statement`** (required) — human-readable description of what the entry covers and why. Read
+  directly by judgment-only consumers (`review`, `plan-session`, `dev-task`).
+- **`detection`** (optional) — natural-language instruction for a scanning agent: specific enough to
+  execute without guessing, naming exact patterns/paths/constructs and what to report. Omitting it
+  marks the entry judgment-only: read for context, never mechanically scanned.
+- **`rationale`** (optional) — why the rule exists, for readers deciding whether to override it.
+- **`pr_worthy`** (with `detection`) — whether a fix skill should queue a task-store task for
+  findings. `false` when the fix needs human judgment, is high-risk, or is informational only.
+- **`hitl`** (with `detection`, on `pr_worthy: true`) — the authoritative routing source for a fix
+  skill: `always` (human review), `never` (autonomous fix), or `per-finding` (decided at fix time).
 
-<statement prose — what to do and why>
+**Deprecated markdown format.** A legacy `.claude/shipwright/<name>.md` file (and a `--default` path
+ending `.md`) still uses one `###` entry per principle: the id in backticks as the heading, then
+`**Domain:**`, `**Severity:**`, the statement prose, and optionally `**Detection:**`,
+`**PR-worthy:**` and `**HITL:**`. The loader normalises it to the same fields.
 
-**Detection:** <instruction for a scanning agent>
-**PR-worthy:** <true | false>
-**HITL:** <always | never | per-finding>
-```
-
-- **`id`** — unique `snake_case` identifier, given as the `###` heading text in
-  backticks (e.g. `` ### `dead_exports` ``). Must be unique across the file.
-- **`**Domain:**`** (required) — machine-authoritative grouping. The `##` headings
-  in a principles file are a presentation grouping for human readers only; a
-  consumer keys off each entry's own `**Domain:**` field, not the heading it's
-  nested under.
-- **`**Severity:**`** (required) — `high` (correctness/security risk, fix before
-  next release), `medium` (compounding tech debt, fix this cycle), or `low`
-  (cosmetic, fix when convenient).
-- **Statement prose** (required) — human-readable description of what the entry
-  covers and why, written immediately after `**Severity:**`. Read directly by
-  judgment-only consumers (e.g. `review`, `plan-session`, `dev-task`).
-- **`**Detection:**`** (present only on scannable entries) — natural-language
-  instruction for a scanning agent: specific enough to execute without guessing,
-  naming exact patterns/paths/constructs to look for and what to report. Omitting
-  this field marks the entry judgment-only — read by consumers for context, never
-  mechanically scanned.
-- **`**PR-worthy:**`** (present only alongside `**Detection:**`) — whether a fix
-  skill should queue a task-store task for findings from this entry. `false` when
-  the fix needs human judgment, is high-risk, or the entry is informational only.
-- **`**HITL:**`** (present only alongside `**Detection:**`, on `**PR-worthy:** true`
-  entries) — the authoritative routing source for a fix skill: `always` (every
-  finding routes to human review), `never` (routes to an autonomous fix), or
-  `per-finding` (decided per finding at fix time).
-
-**Removing an entry:** in the markdown format (plugin default, legacy override) omit the entry.
-In `.shipwright/*.yml` disable it by id with a reason (see Resolution).
+**Removing an entry:** in the deprecated markdown format omit the entry. In `.shipwright/*.yml`
+disable it by id with a reason (see Resolution).
 
 ---
 
@@ -83,9 +79,8 @@ Precedence, highest first (loader: `scripts/principles.ts`, `loadPrinciples` / `
    before. Print: "Deprecated: `.claude/shipwright/<name>.md` is read as a fallback. Move it to
    `.shipwright/<name>.yml`." When both exist the new file wins and the legacy file is ignored
    (print a notice to delete it).
-3. **`<plugin-dir>/references/principles.md`** — the plugin default (still markdown; it is
-   normalised to the same model: id, domain, severity, statement, optional detection,
-   pr_worthy, hitl).
+3. **`<plugin-dir>/references/principles.yml`** — the plugin default (YAML, the same shape as an
+   override; ids merge as described in 1).
 
 `<name>` is `principles` for `entropy-scan`/`entropy-fix`/`review`/`plan-session`/`dev-task`,
 `security-principles` for `security-scan`. `.shipwright/test-readiness-decisions.yml` follows the
@@ -111,7 +106,7 @@ principles:
 ```
 
 Fields: `id`, `disabled`, `domain`, `severity`, `statement`, `detection`, `pr_worthy`, `hitl`
-(values as in Schema above). Unknown fields, duplicate ids, and disabling an unknown id are errors
+(`rationale` is an optional string; other values as in Schema above). Unknown fields, duplicate ids, and disabling an unknown id are errors
 that name the file and field.
 
 #### Loader CLI
@@ -124,7 +119,7 @@ bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" [--name <name>] [--default <pa
 
 It prints JSON `{ source, path, notices, principles, disabled }` (`source` is `shipwright`, `legacy`,
 `default` or `none`; `notices` holds the `Deprecated:` lines to print). `--name` defaults to
-`principles`; `--default` to the plugin's `references/principles.md`. `--legacy-dir` names the
+`principles`; `--default` to the plugin's `references/principles.yml` (a path ending `.md` is read as markdown). `--legacy-dir` names the
 legacy directory (repo-relative); consumers always pass `--legacy-dir ".claude/shipwright"`.
 A bare `principles:` with only comments (the `--init` seed) is an empty override list. Invalid config
 exits 1 with the errors (each naming the file and field) on stderr.
@@ -172,7 +167,7 @@ three-step shape:
 ## Adding a new principles-consuming skill
 
 1. Pick an override name under `.shipwright/` (`<name>.yml`) — reuse
-   `principles.md` to share the existing architecture/testing/security judgment
+   `principles.yml` to share the existing architecture/testing/security judgment
    entries with `entropy-scan`/`dev-task`/`plan-session`/`review`, or pick a
    distinct name (as `security-scan` does with `security-principles.md`) when the
    new skill's customization needs diverge from those consumers'.

@@ -69,10 +69,10 @@ handoff's `repo` differs from `--repo`, stop with an error.
 
 Load the same principles file that the scan used, filtered the same way:
 
-1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `.claude/shipwright/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.md`. Run the loader from the repo worktree: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --default "${CLAUDE_PLUGIN_ROOT}/references/principles.md" --legacy-dir ".claude/shipwright" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
+1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `.claude/shipwright/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.yml`. Run the loader from the repo worktree: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --default "${CLAUDE_PLUGIN_ROOT}/references/principles.yml" --legacy-dir ".claude/shipwright" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
 2. Disabled principles are not routed.
-3. Read each entry's `**PR-worthy:**` and `**HITL:**` fields (`pr_worthy` / `hitl` in YAML); do not
-   hardcode a duplicate classification table here; principles.md is the single source of truth.
+3. Read each entry's `pr_worthy` and `hitl` fields; do not
+   hardcode a duplicate classification table here; principles.yml is the single source of truth.
 
 ---
 
@@ -218,7 +218,7 @@ numeric backstop: no file-count or line-count threshold ever forces a route.
   tasks; the autonomous plan phase skips it because it is `hitl: true`.
 
 **Built-in tooling baseline findings** (`category: "tooling"`, rule ids `tooling_*`, produced
-by `/entropy-scan` Step 3.2) are not in principles.md, so they skip the `**PR-worthy:**` /
+by `/entropy-scan` Step 3.2) are not in principles.yml, so they skip the `**PR-worthy:**` /
 `**HITL:**` lookup and the Step 6.3 cross-check, and use the `route` the scan stamped on each
 finding. They are always one task per rule and never human-gated beyond the review route:
 
@@ -304,7 +304,7 @@ Keep the `.tasks` arrays in memory — the task-store cross-check in 6.3 reuses 
 Before enqueueing any finding for a **deletion** rule — `dead_exports`, `unreferenced_files`,
 or `commented_out_blocks` — cross-check it against the pending and in-progress tasks already
 fetched in 6.2. This prevents deleting code that another queued task is about to depend on.
-(`commented_out_blocks` is currently `PR-worthy: false` in principles.md, so Step 3 filters
+(`commented_out_blocks` is currently `pr_worthy: false` in principles.yml, so Step 3 filters
 it out before it ever reaches this cross-check — this reference applies if that flag is
 ever flipped to `true`.)
 
@@ -521,6 +521,6 @@ never read, write or delete it directly.
 - **Cross-check before deletion** — never enqueue a `dead_exports` / `unreferenced_files` /
   `commented_out_blocks` finding without running the 6.3 task-store cross-check first.
 - **No cascade** — only queue what's in the current handoff. Do not re-scan during a run.
-- **No principles.md changes** — the fix skill enforces principles, it does not modify them,
-  and it reads the `**HITL:**` classification from principles.md rather than duplicating it.
+- **No principles.yml changes** — the fix skill enforces principles, it does not modify them,
+  and it reads the `hitl` classification from principles.yml rather than duplicating it.
 - **No local state** — no `state/` file is read or written except the Step 7 one-time import.

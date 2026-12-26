@@ -79,7 +79,7 @@ The page is a thin layer over `POST /system-crons`, `PATCH /system-crons/:id` an
 
 If all you need is to tweak config or data — not add a new command or skill — a full companion plugin is overkill. The `entropy-scan` skill, the `review` command, the `plan-session` command, and the `dev-task` command all support a local override file under `.claude/shipwright/` in the target repo, checked before falling back to the plugin's shipped default — the reference pattern for this kind of lightweight customization:
 
-- Default: `<plugin-dir>/references/principles.md`
+- Default: `<plugin-dir>/references/principles.yml`
 - Override: `.shipwright/principles.yml` (project-local, merged by id over the default; disable a principle with `disabled: <reason>`). The legacy `.claude/shipwright/principles.md` is a deprecated fallback used in its entirety
 
 **For `entropy-scan`:** Run `/entropy-scan --init` to seed the override file from the plugin default, then edit it to match your project's norms (disable entries, change severity, add project-specific checks).

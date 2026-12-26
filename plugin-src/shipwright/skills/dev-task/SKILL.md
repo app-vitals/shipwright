@@ -71,7 +71,7 @@ touch, and state each one's `id` and canonical home in the working notes and the
 
 ## Step 6: Simplify
 
-Load principles with `bun "{% plugin_root %}/scripts/principles.ts" --default "{% plugin_root %}/references/principles.md" --legacy-dir "{% config_dir %}" "$PWD"` (`.shipwright/principles.yml` merged by id over `{% plugin_root %}/references/principles.md`; else the deprecated `{% config_dir %}/principles.md`, printing its `Deprecated:` notice from `notices`; per `references/principles-pattern.md` "Resolution"; on a non-zero exit print its stderr and fix or report the config),
+Load principles with `bun "{% plugin_root %}/scripts/principles.ts" --default "{% plugin_root %}/references/principles.yml" --legacy-dir "{% config_dir %}" "$PWD"` (`.shipwright/principles.yml` merged by id over `{% plugin_root %}/references/principles.yml`; else the deprecated `{% config_dir %}/principles.md`, printing its `Deprecated:` notice from `notices`; per `references/principles-pattern.md` "Resolution"; on a non-zero exit print its stderr and fix or report the config),
 review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, tally the counts
 (`simplify_*`), re-run typecheck.
 

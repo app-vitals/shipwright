@@ -1,13 +1,16 @@
 # Principles Schema Reference
 
-This document describes the markdown format for Shipwright principles entries
-(`references/principles.md`, and the deprecated project-level override at
-`.claude/shipwright/principles.md`). The preferred override is `.shipwright/principles.yml`, merged by id
-(see `references/principles-pattern.md`, "Resolution").
+This document describes the fields of a Shipwright principles entry. The plugin default
+(`references/principles.yml`) and the preferred override (`.shipwright/principles.yml`, merged by
+id; see `references/principles-pattern.md`, "Resolution") are YAML: each entry is a mapping with
+the keys `id`, `domain`, `severity`, `statement`, and optionally `detection`, `rationale`,
+`pr_worthy` and `hitl`. The headings below use the markdown field names (`**Detection:**` is the
+`detection` key, `**PR-worthy:**` is `pr_worthy`, `**HITL:**` is `hitl`). The deprecated override
+`.claude/shipwright/principles.md` still uses the markdown layout shown here.
 
 ## File structure
 
-Each principle is one `###` entry with a fixed field order:
+In the deprecated markdown layout each principle is one `###` entry with a fixed field order:
 
 ```
 ### `<id>`
