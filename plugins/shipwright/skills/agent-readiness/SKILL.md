@@ -46,7 +46,8 @@ the run record carries `taskId` and `scheduledFor`. With no task id (a manual ru
 The script resolves the commit (`git rev-parse HEAD`), runs the file-based detectors and the
 GitHub and task-store detectors, computes the level with `computeLevel`, posts the snapshot and
 records the run (outcome `ok`, metrics `level`, `checks_passing`, `checks_failing`,
-`checks_unknown`). A repo with no owning system cron enabled for it (`agent-readiness` itself does
+`checks_unknown`, one `level_<cron_id>` per owning cron, and `pattern_defaults_on` / `_extended` /
+`_disabled` unless the repo's pattern files do not load). A repo with no owning system cron enabled for it (`agent-readiness` itself does
 not count) is not scored: the run is `no_op`, no snapshot is posted and the script prints
 `{"outcome":"no_op"}`. A detector whose source is unreachable fails its
 checks rather than aborting. It exits non-zero, after recording a `failed` run, if a post fails.
