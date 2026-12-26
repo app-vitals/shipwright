@@ -342,6 +342,8 @@ Patrol and system-cron fix skills route every finding one of three ways, so a hu
 
 A review task is created directly in `blocked` (see "Create-as-blocked" above), so it is never briefly ready.
 
+`duplication-fix` routes a pattern, not a single task: `auto` and `review` queue a dependency chain of single-PR tasks, and `plan` is for a migration whose tasks cannot be written up front ([`duplication.md`](./duplication.md#what-duplication-fix-does)).
+
 **Pattern findings.** `entropy-fix` takes the route from the pattern's `route` field: `auto` → auto, `review` (the default) → review, `hitl` → plan. Each task's acceptance criteria require removing the fixed entries from the pattern's baseline in the same PR.
 
 ### System-cron contract

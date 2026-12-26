@@ -1,0 +1,14 @@
+id: task-state-classify-single-home
+kind: enforce
+description: >-
+  Task-state classification has one home: classifyTaskState lives in
+  task-store/src/task-state.ts. Callers import it rather than re-deriving
+  ready / in_progress / blocked / closed from raw status strings.
+canonical_home: task-store/src/task-state.ts
+detector:
+  type: single-home
+  symbol: classifyTaskState
+  home: task-store/src/task-state.ts
+paths: ["task-store/src/**/*.ts", "admin/src/**/*.ts", "metrics/src/**/*.ts", "mcp-server/src/**/*.ts", "agent/src/**/*.ts"]
+severity: high
+route: review

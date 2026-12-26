@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": "mcp-server/src/tools/chat/chat-tools.smoke.test.ts",
+      "snippet": "authorization: `Bearer ${TOKEN}`,"
+    },
+    {
+      "file": "mcp-server/src/tools/chat/chat-tools.smoke.test.ts",
+      "snippet": "headers: { authorization: `Bearer ${TOKEN}` },"
+    },
+    {
+      "file": "mcp-server/src/tools/chat/chat-tools.smoke.test.ts",
+      "snippet": "headers: { authorization: `Bearer ${bearer}` },"
+    },
+    {
+      "file": "mcp-server/src/tools/chat/chat-tools.smoke.test.ts",
+      "snippet": "{ authorization: `Bearer ${bearer}` },"
+    },
+    {
+      "file": "task-store/src/routes/adherence-facts.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/adherence-facts.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/advisory-sibling-findings.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/advisory-sibling-findings.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/block-episodes.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/block-episodes.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/blocked-summary.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/blocked-summary.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/ci-result-reads.smoke.test.ts",
+      "snippet": "const auth = (t: string) => ({ Authorization: `Bearer ${t}` });"
+    },
+    {
+      "file": "task-store/src/routes/ci-results.smoke.test.ts",
+      "snippet": "Authorization: `Bearer ${ADMIN_TOKEN}`,"
+    },
+    {
+      "file": "task-store/src/routes/ci-results.smoke.test.ts",
+      "snippet": "const agentHeaders = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/coverage-snapshots.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/coverage-snapshots.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/cron-runs.latest-by-repo.unit.test.ts",
+      "snippet": "const ADMIN = { Authorization: \"Bearer admin-token\" };"
+    },
+    {
+      "file": "task-store/src/routes/cron-runs.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/cron-runs.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/documents.smoke.test.ts",
+      "snippet": "Authorization: `Bearer ${t}`,"
+    },
+    {
+      "file": "task-store/src/routes/gate-events.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/gate-events.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/patrol-findings.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/patrol-findings.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/patrol-findings.smoke.test.ts",
+      "snippet": "const agent2 = { Authorization: `Bearer ${AGENT2_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/readiness-catalogue.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/readiness-catalogue.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/readiness-catalogue.smoke.test.ts",
+      "snippet": "expect((await get({ Authorization: \"Bearer nope\" })).status).toBe(401);"
+    },
+    {
+      "file": "task-store/src/routes/readiness-snapshots.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/readiness-snapshots.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/readiness-summary.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/readiness-summary.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/review-findings-summary.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/review-findings-summary.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/review-findings.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/review-findings.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/review-pass-sibling-usage.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/review-pass-sibling-usage.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/review-pass-summary.smoke.test.ts",
+      "snippet": "const auth = (t: string) => ({ Authorization: `Bearer ${t}` });"
+    },
+    {
+      "file": "task-store/src/routes/review-passes.smoke.test.ts",
+      "snippet": "Authorization: `Bearer ${token}`,"
+    },
+    {
+      "file": "task-store/src/routes/review-passes.smoke.test.ts",
+      "snippet": "Authorization: `Bearer ${token}`,"
+    },
+    {
+      "file": "task-store/src/routes/review-passes.smoke.test.ts",
+      "snippet": "headers: { Authorization: `Bearer ${token}` },"
+    },
+    {
+      "file": "task-store/src/routes/task-summaries.smoke.test.ts",
+      "snippet": "const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/task-summaries.smoke.test.ts",
+      "snippet": "const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/verification-checks.smoke.test.ts",
+      "snippet": "return { Authorization: `Bearer ${ADMIN_TOKEN}` };"
+    },
+    {
+      "file": "task-store/src/routes/verification-checks.smoke.test.ts",
+      "snippet": "return { Authorization: `Bearer ${AGENT_TOKEN}` };"
+    }
+  ]
+}
