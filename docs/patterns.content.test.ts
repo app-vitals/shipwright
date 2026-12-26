@@ -17,7 +17,9 @@ function section(title: string): string {
 function item(title: string, prefix: string): string {
   const line = section(title)
     .split("\n")
-    .find((l) => l.replace(/^\d+\. /, "").startsWith(prefix) && /^\d/.test(l));
+    .find(
+      (l) => /^\d+\. /.test(l) && l.replace(/^\d+\. /, "").startsWith(prefix),
+    );
   if (!line)
     throw new Error(`"## ${title}" has no item starting with ${prefix}`);
   return line;

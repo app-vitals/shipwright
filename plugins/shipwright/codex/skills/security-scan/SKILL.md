@@ -44,7 +44,7 @@ The three tiers are:
 - **Scan:** `security-scan`. Changes no code.
 - **Fix:** `security-fix` queues routed tasks.
 - **Ratchet metric:** None.
-- **Readiness check:** `no-critical-security-findings`, `no-high-security-finding-stale`.
+- **Readiness check:** e.g. `no-critical-security-findings`, `no-high-security-finding-stale`.
 - **Suppressions:** Step 5.5 drops findings matched in `.shipwright/suppressions.yml`.
 
 ---

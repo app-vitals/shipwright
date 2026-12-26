@@ -20,7 +20,7 @@ contract"). Records exactly one `environments` run for the task. Findings never 
 - **Scan:** `environments-scan`. Changes no code.
 - **Fix:** `environments-fix` queues routed tasks.
 - **Ratchet metric:** None.
-- **Readiness check:** `dependencies-pinned`, `preview-environment`.
+- **Readiness check:** e.g. `dependencies-pinned`, `preview-environment`.
 
 ## Setup: Parse Arguments
 

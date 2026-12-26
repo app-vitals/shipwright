@@ -26,7 +26,7 @@ project-to-repo mapping lives in the run's `machineState` as `projectRepoMap`
 - **Scan:** `error-scan`. Changes no code.
 - **Fix:** `error-fix`, `error-resolve`: the first queues routed tasks, the second resolves each issue once its task is deployed or done.
 - **Ratchet metric:** None.
-- **Readiness check:** `no-untriaged-error-7d`, `no-untriaged-error-2d`.
+- **Readiness check:** e.g. `no-untriaged-error-7d`, `no-untriaged-error-2d`.
 
 ---
 

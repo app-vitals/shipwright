@@ -21,7 +21,7 @@ this skill reads no report file and writes no finding to any repo path.
 - **Scan:** `security-scan`. Changes no code.
 - **Fix:** `security-fix` queues routed tasks.
 - **Ratchet metric:** None.
-- **Readiness check:** `no-critical-security-findings`, `no-high-security-finding-stale`.
+- **Readiness check:** e.g. `no-critical-security-findings`, `no-high-security-finding-stale`.
 - **Suppressions:** Step 3.5 re-checks `.shipwright/suppressions.yml` before queueing.
 
 ---

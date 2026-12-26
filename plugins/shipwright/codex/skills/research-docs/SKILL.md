@@ -17,7 +17,7 @@ If `the arguments the user gave` is provided without `--auto`, focus on just tha
 - **Scan:** `research-docs --auto` (Steps A1 to A4). Changes no code.
 - **Fix:** Same command (Steps A5 to A7) updates stale docs and queues routed tasks.
 - **Ratchet metric:** None.
-- **Readiness check:** `docs-fresh`, `readme-present`.
+- **Readiness check:** e.g. `docs-fresh`, `readme-present`.
 
 ---
 

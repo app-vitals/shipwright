@@ -30,7 +30,7 @@ This is the **Phase 5** replacement for the former GitHub-issue publish skill.
 - **Scan:** `test-readiness` phases 1 to 4. Changes no code.
 - **Fix:** Phase 5 (`test-fix`) queues routed tasks.
 - **Ratchet metric:** None.
-- **Readiness check:** `coverage-at-gate-target`, `test-suite-speed-budget`.
+- **Readiness check:** e.g. `coverage-at-gate-target`, `test-suite-speed-budget`.
 
 ---
 

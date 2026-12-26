@@ -26,7 +26,7 @@ chains the two for you).
 - **Scan:** `entropy-scan`. Changes no code.
 - **Fix:** `entropy-fix` queues routed tasks.
 - **Ratchet metric:** `patternBaselineTotal` (may only shrink).
-- **Readiness check:** `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings`.
+- **Readiness check:** e.g. `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings`.
 - **Pattern flow:** one task per violated `.shipwright/patterns/` or default pattern, routed by its `route`; acceptance criteria require the baseline to shrink.
 - **Suppressions:** Step 3.5 re-checks `.shipwright/suppressions.yml` before queueing.
 

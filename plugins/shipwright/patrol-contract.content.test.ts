@@ -150,9 +150,9 @@ describe("docs/patterns.md patrol table", () => {
     for (const row of patrols) {
       for (const id of backticked(row.checks)) {
         const check = READINESS_CATALOGUE.find((c) => c.id === id);
-        expect({ id, owner: check?.owner }).toEqual({
+        expect({ id, owner: String(check?.owner) }).toEqual({
           id,
-          owner: row.cron as never,
+          owner: row.cron,
         });
       }
     }

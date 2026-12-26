@@ -32,7 +32,7 @@ independently-written retry-with-backoff implementations).
 - **Scan:** `duplication-scan`. Changes no code.
 - **Fix:** `duplication-fix` queues routed task chains.
 - **Ratchet metric:** None.
-- **Readiness check:** `patrol-coverage`, `no-stale-duplication-pattern`.
+- **Readiness check:** e.g. `patrol-coverage`, `no-stale-duplication-pattern`.
 - **Pattern flow:** Step 7b drafts a `proposed_pattern` for `.shipwright/patterns/` (not written here); `duplication-fix` adds it with its baseline.
 - **Suppressions:** accepted debt (`rule: duplication`) in `.shipwright/suppressions.yml` is not promoted.
 
