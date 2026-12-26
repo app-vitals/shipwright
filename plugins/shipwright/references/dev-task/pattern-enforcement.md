@@ -7,7 +7,7 @@ the PR opens. The post-check always runs: the defaults apply to a repo with no p
 ## Pre-flight (Step 5, before dispatch)
 
 1. Read the repo's `.shipwright/patterns/*.yml` and the plugin defaults in
-   `${CLAUDE_PLUGIN_ROOT}/references/patterns/*.yml`, merged per the schema (a repo pattern that `extends` a default
+   `${CLAUDE_PLUGIN_ROOT}/scripts/../references/patterns/*.yml`, merged per the schema (a repo pattern that `extends` a default
    replaces it; a disabled default is off). List the files the task will touch (from the task description,
    acceptance criteria and plan).
 2. Keep the patterns whose `paths` globs match those files (and whose `applies_when`, if set, matches a repo

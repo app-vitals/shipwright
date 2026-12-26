@@ -7,7 +7,7 @@ posted body). Schema: [patterns-schema.md](../patterns-schema.md).
 ## Applies when
 
 Evaluated after Step 0 (trust base), never against the PR head: the base branch has pattern files
-(`git ls-tree origin/$base .shipwright/patterns`) or the plugin defaults (`${CLAUDE_PLUGIN_ROOT}/references/patterns`) declare an `enforce`
+(`git ls-tree origin/$base .shipwright/patterns`) or the plugin defaults (`${CLAUDE_PLUGIN_ROOT}/scripts/../references/patterns`) declare an `enforce`
 pattern whose `paths` match a changed file. Neither → the lens is silent: print `5.9 pattern lens: skipped (no covered code)`, add
 nothing to the reviewer inputs, and the verdict is unaffected (an otherwise clean PR still approves). The self-exemption check in Step 0 is the exception: it runs whenever
 the diff touches `.shipwright/patterns/**` or `SECURITY.md`, even when the lens is otherwise skipped, and its hits are always passed
