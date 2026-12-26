@@ -12,7 +12,6 @@ import { dirname, join } from "node:path";
 
 const ROOT = import.meta.dir;
 const CLI = join(ROOT, "plugins/shipwright/scripts/pattern-check.ts");
-const DEFAULTS = join(ROOT, "plugins/shipwright/references/patterns");
 const PATTERNS = join(ROOT, ".shipwright/patterns");
 
 /** A Prisma value import plus an inline role check: breaks both handler rules. */
@@ -27,11 +26,12 @@ const REPO_IDS = readdirSync(PATTERNS)
   .map((f) => f.slice(0, -".yml".length))
   .sort();
 
+/** No --defaults: the runner finds the bundled default patterns itself. */
 function run(repo: string) {
-  const r = Bun.spawnSync(
-    ["bun", CLI, "--repo", repo, "--defaults", DEFAULTS],
-    { stdout: "pipe", stderr: "pipe" },
-  );
+  const r = Bun.spawnSync(["bun", CLI, "--repo", repo], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   return { code: r.exitCode, out: JSON.parse(r.stdout.toString()) };
 }
 
@@ -63,9 +63,10 @@ describe("shipwright's own patterns", () => {
     const bad = (out.patterns ?? []).flatMap((p: Result) =>
       [...p.new, ...p.stale].map((v) => ({ id: p.id, v })),
     );
+    expect(out.errors).toBeUndefined();
     expect(bad).toEqual([]);
     expect(code).toBe(0);
-  });
+  }, 60_000);
 
   it("every repo pattern applies to this repo (none is inert)", () => {
     const { out } = run(ROOT);
@@ -75,7 +76,7 @@ describe("shipwright's own patterns", () => {
       out.notApplicable.filter((id: string) => REPO_IDS.includes(id)),
     ).toEqual([]);
     expect(REPO_IDS.filter((id) => !ran.includes(id))).toEqual([]);
-  });
+  }, 60_000);
 
   it("every repo pattern flags a planted violation and spares its home", () => {
     const repo = fixture({

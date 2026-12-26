@@ -80,6 +80,14 @@ describe("review pattern lens", () => {
     expect(LENS).toContain('--base "$BASE_SHA"');
   });
 
+  it("leaves the default patterns to the runner", () => {
+    expect(LENS).not.toContain("--defaults");
+    expect(LENS).not.toContain("DEFAULTS");
+    expect(LENS).not.toMatch(/PLUGIN_ROOT\}\/patterns/);
+    expect(norm(LENS)).not.toContain("when shipped");
+    expect(LENS).toContain("references/patterns");
+  });
+
   it("puts a lens load error in the posted body without changing the verdict", () => {
     const line = "`Pattern lens could not load: {PATTERN_LENS_ERROR}`";
     const folding = norm(read("references/review/verdict-folding.md"));

@@ -354,9 +354,9 @@ runs serially and baseline edits never conflict. Each has its own branch, becaus
 dependency on the same branch is already satisfied at `pr_open`.
 
 - **Pattern task:** commits `.shipwright/patterns/{pattern-id}.yml` from
-  `proposed_pattern` and its baseline, using `pattern-check.ts --repo . --init-baseline`
-  without `--defaults`. The baseline must list every non-canonical occurrence named in
-  the finding, or an empty baseline later would prove nothing.
+  `proposed_pattern` and its baseline, using `pattern-check.ts --repo . --init-baseline --no-defaults`,
+  so no baseline is created for a plugin default. The baseline must list every non-canonical
+  occurrence named in the finding, or an empty baseline later would prove nothing.
 - **Later tasks:** Build and Coexist shrink the baseline with `--update-baseline` in
   the same PR when they remove a baselined violation; Eliminate is complete only when
   the baseline is empty (`"entries": []`, file kept).

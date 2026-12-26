@@ -9,6 +9,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { parseArgs } from "./pattern-check.ts";
+import { PLUGIN_DEFAULTS_DIR } from "./patterns.ts";
 
 const CLI = join(import.meta.dir, "pattern-check.ts");
 const dirs: string[] = [];
@@ -26,7 +28,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function run(args: string[], env?: Record<string, string | undefined>) {
+function cli(args: string[], env?: Record<string, string | undefined>) {
   const r = Bun.spawnSync(["bun", CLI, ...args], {
     stdout: "pipe",
     stderr: "pipe",
@@ -35,6 +37,10 @@ function run(args: string[], env?: Record<string, string | undefined>) {
   const text = r.stdout.toString();
   return { code: r.exitCode, json: text ? JSON.parse(text) : null };
 }
+
+/** The runner over a fixture's own patterns, without the plugin defaults. */
+const run = (args: string[], env?: Record<string, string | undefined>) =>
+  cli(["--no-defaults", ...args], env);
 
 const PATTERN = `id: no-eval
 kind: enforce
@@ -444,6 +450,87 @@ describe("pattern-check --base", () => {
       const { code, json } = run(args);
       expect(code).toBe(2);
       expect(json.error).toBe("--base requires a value");
+    }
+  });
+});
+
+/** Extends a default, so it loads only when the defaults do. */
+const EXTENDS_DEFAULT = `id: compare
+extends: shipwright/constant-time-secrets
+detector:
+  allow: [pageToken]
+`;
+const COMPARE_SOURCE =
+  "export const f = (token: string, x: string) => token === x;\n";
+
+describe("pattern-check default patterns", () => {
+  const extending = () =>
+    fixture({
+      ".shipwright/patterns/compare.yml": EXTENDS_DEFAULT,
+      // A path the default's applies_when matches.
+      "src/middleware/a.ts": COMPARE_SOURCE,
+    });
+
+  it("loads a pattern that extends a default with no flags", () => {
+    const { code, json } = cli(["--repo", extending()]);
+    expect(json.errors).toBeUndefined();
+    expect(code).toBe(1);
+    const p = json.patterns.find((x: { id: string }) => x.id === "compare");
+    expect(p.counts.new).toBe(1);
+  });
+
+  it("--no-defaults on it exits 2 with the unknown-default error", () => {
+    const { code, json } = cli(["--repo", extending(), "--no-defaults"]);
+    expect(code).toBe(2);
+    expect(json.errors.join("\n")).toContain(
+      "extends: unknown default shipwright/constant-time-secrets",
+    );
+  });
+
+  it("gives a repo with no patterns the defaults, and none with --no-defaults", () => {
+    const repo = fixture({ "src/a.ts": "x\n" });
+    const withDefaults = cli(["--repo", repo]);
+    expect(withDefaults.code).toBe(0);
+    expect(withDefaults.json.patternsDeclared).toBe(
+      readdirSync(PLUGIN_DEFAULTS_DIR).filter((f) => f.endsWith(".yml")).length,
+    );
+    const none = cli(["--repo", repo, "--no-defaults"]);
+    expect(none.code).toBe(0);
+    expect(none.json.patternsDeclared).toBe(0);
+    expect(none.json.patterns).toEqual([]);
+  });
+
+  it("--init-baseline --no-defaults creates no baseline for a default", () => {
+    const repo = fixture({
+      ".shipwright/patterns/no-eval.yml": PATTERN,
+      "src/a.ts": "eval(1);\n",
+    });
+    const { json } = cli([
+      "--repo",
+      repo,
+      "--init-baseline",
+      "--no-defaults",
+    ]);
+    expect(json.init).toEqual({ created: ["no-eval"], skipped: [] });
+    expect(readdirSync(join(repo, ".shipwright/patterns/baselines"))).toEqual([
+      "no-eval.json",
+    ]);
+  });
+
+  it("parseArgs defaults to the bundled patterns unless told otherwise", () => {
+    expect(parseArgs([]).defaults).toBe(PLUGIN_DEFAULTS_DIR);
+    expect(parseArgs(["--defaults", "/tmp/d"]).defaults).toBe("/tmp/d");
+    expect(parseArgs(["--no-defaults"]).defaults).toBeUndefined();
+  });
+
+  it("exits 2 when --defaults and --no-defaults are combined", () => {
+    for (const args of [
+      ["--defaults", PLUGIN_DEFAULTS_DIR, "--no-defaults"],
+      ["--no-defaults", "--defaults", PLUGIN_DEFAULTS_DIR],
+    ]) {
+      const { code, json } = cli(args);
+      expect(code).toBe(2);
+      expect(json.error).toBe("--defaults and --no-defaults are exclusive");
     }
   });
 });

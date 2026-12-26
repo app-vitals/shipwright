@@ -91,9 +91,8 @@ describe("pattern task", () => {
     expect(t.description).toContain(".shipwright/patterns/single-retry.yml");
     expect(t.description).toContain(BASELINE);
     expect(t.description).toContain(
-      "pattern-check.ts --repo . --init-baseline",
+      "pattern-check.ts --repo . --init-baseline --no-defaults",
     );
-    expect(t.description).toContain("without --defaults");
     expect(t.description).toContain('"symbol": "retryWithBackoff"');
     expect(t.acceptanceCriteria.join("\n")).toContain(
       "every non-canonical occurrence",

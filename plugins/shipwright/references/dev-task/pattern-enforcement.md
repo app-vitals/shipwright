@@ -1,17 +1,19 @@
 # Pattern Enforcement (pre-flight and post-check)
 
-Patterns are declared in `.shipwright/patterns/*.yml` (schema: [patterns-schema.md](../patterns-schema.md)).
-dev-task reads them before building and re-checks them before the PR opens. A repo with no patterns
-(`patternsDeclared: 0`) skips both; say so in one line and carry on.
+Patterns are declared in `.shipwright/patterns/*.yml`, over the plugin default patterns (schema:
+[patterns-schema.md](../patterns-schema.md)). dev-task reads them before building and re-checks them before
+the PR opens. The post-check always runs: the defaults apply to a repo with no patterns of its own.
 
 ## Pre-flight (Step 5, before dispatch)
 
-1. Read the repo's `.shipwright/patterns/*.yml` (plugin defaults, when shipped, are merged under them per the
-   schema). List the files the task will touch (from the
-   task description, acceptance criteria and plan).
-2. Keep the patterns whose `paths` globs match those files. For each, record in the working notes: the pattern
-   `id`, its `description`, and its `canonical_home` (the single place that rule's implementation lives).
-   For `exemplar` patterns, name the file to copy.
+1. Read the repo's `.shipwright/patterns/*.yml` and the plugin defaults in
+   `${CLAUDE_PLUGIN_ROOT}/references/patterns/*.yml`, merged per the schema (a repo pattern that `extends` a default
+   replaces it; a disabled default is off). List the files the task will touch (from the task description,
+   acceptance criteria and plan).
+2. Keep the patterns whose `paths` globs match those files (and whose `applies_when`, if set, matches a repo
+   file). If none match, say in one line that no pattern applies and carry on. For each, record in the working
+   notes: the pattern `id`, its `description`, and its `canonical_home` (the single place that rule's
+   implementation lives). For `exemplar` patterns, name the file to copy.
 3. Put those lines in the Step 5 brief under "Patterns to respect" so the subagent builds in the canonical
    home instead of adding a second implementation.
 

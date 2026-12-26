@@ -1262,6 +1262,19 @@ describe("dev-task — pattern pre-flight and post-check (patrol-standards-enfor
     expect(push).toMatch(/[Kk]eep the existing body/);
   });
 
+  it("runs the post-check even when the repo declares no patterns", () => {
+    const r = reference().replace(/\s+/g, " ");
+    expect(r).not.toContain("skips both");
+    expect(r).toContain("The post-check always runs");
+  });
+
+  it("pre-flight reads the plugin default patterns next to the repo's own", () => {
+    const pre = reference().split("## Pre-flight")[1]?.split("\n## ")[0] ?? "";
+    expect(pre).toContain("references/patterns/*.yml");
+    expect(pre).not.toContain("when shipped");
+    expect(skill()).toContain("repo and plugin default patterns");
+  });
+
   it("reference runs pattern-check and never baselines away new violations", () => {
     const r = reference();
     expect(r).toContain("pattern-check.ts");

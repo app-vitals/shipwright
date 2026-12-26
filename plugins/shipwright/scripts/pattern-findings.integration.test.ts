@@ -29,10 +29,12 @@ detector:
 paths: ["src/**"]
 ${extra}`;
 
+/** The mapping over a fixture's own patterns, without the plugin defaults. */
 function check(repo: string) {
-  const r = Bun.spawnSync(["bun", CHECK, "--repo", repo, "--metrics"], {
-    stdout: "pipe",
-  });
+  const r = Bun.spawnSync(
+    ["bun", CHECK, "--repo", repo, "--metrics", "--no-defaults"],
+    { stdout: "pipe" },
+  );
   return JSON.parse(r.stdout.toString());
 }
 
