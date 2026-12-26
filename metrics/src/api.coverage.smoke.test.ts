@@ -7,6 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { createMetricsApp, type MetricsDeps } from "./api.ts";
+import { parseApiKeys } from "./lib/api-auth.ts";
 import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 import {
@@ -16,6 +17,7 @@ import {
 import { CoverageResultSchema } from "./schemas.ts";
 
 const noopAccountsClient = makeAccountsClientMock(async () => []);
+const apiKeys = parseApiKeys("admin:sk_made_up_admin:*");
 
 const ZERO_AGG = {
   input: 0,
@@ -141,10 +143,9 @@ describe("GET /metrics/coverage (CVT-3.1)", () => {
   });
 
   test("unauthenticated request → 401", async () => {
-    const app = createMetricsApp(new Map(), noopAccountsClient, {
+    const app = createMetricsApp(apiKeys, noopAccountsClient, {
       provider: makeProvider(),
       sessionSecret: "test-secret-test-secret-test-secret",
-      dashboardToken: "dash-token",
     });
     const res = await app.request("/metrics/coverage");
     expect(res.status).toBe(401);

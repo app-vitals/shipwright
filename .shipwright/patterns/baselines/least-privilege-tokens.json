@@ -3,10 +3,6 @@
   "entries": [
     {
       "file": "metrics/src/api.ts",
-      "snippet": "c.set(\"caller\", { name: \"dashboard-token\", scope: \"*\" });"
-    },
-    {
-      "file": "metrics/src/api.ts",
       "snippet": "c.set(\"caller\", { name: \"dev-auth\", scope: \"*\" });"
     },
     {

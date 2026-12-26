@@ -1,7 +1,7 @@
 /**
  * metrics/src/api.auth-gate.integration.test.ts
- * Integration tests for SW-2.3: owner-gate optional, METRICS_DASHBOARD_TOKEN gate,
- * and toolbar/nav assertions.
+ * Integration tests for SW-2.3: owner-gate optional, bearer auth, and
+ * toolbar/nav assertions.
  *
  * Uses app.request() — no real server, no PostHog network calls.
  */
@@ -19,7 +19,6 @@ import type { HogQLResult } from "./types.ts";
 
 const ADMIN_KEY = "sk_admin_gate_test";
 const SCOPED_KEY = "sk_scoped_gate_test";
-const DASHBOARD_TOKEN = "dt_my_secret_dashboard_token";
 const apiKeys = parseApiKeys(
   `admin:${ADMIN_KEY}:*,agent:${SCOPED_KEY}:client-xyz`,
 );
@@ -297,64 +296,30 @@ describe("owner gate — on when requireOwnerRole: true", () => {
   });
 });
 
-// ─── METRICS_DASHBOARD_TOKEN gate ────────────────────────────────────────────
+// ─── bearer auth ─────────────────────────────────────────────────────────────
 
-describe("METRICS_DASHBOARD_TOKEN gate", () => {
-  test("with dashboardToken unset → existing admin bearer token → 200", async () => {
-    const deps: MetricsDeps = {
+describe("bearer auth on /metrics/summary", () => {
+  async function summaryStatus(headers?: {
+    Authorization: string;
+  }): Promise<number> {
+    const app = createMetricsApp(apiKeys, noopAccountsClient, {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
-    };
-    const app = createMetricsApp(apiKeys, noopAccountsClient, deps);
-
-    const res = await app.request("/metrics/summary", {
-      headers: authHeader(ADMIN_KEY),
     });
+    const res = await app.request("/metrics/summary", { headers });
+    return res.status;
+  }
 
-    expect(res.status).toBe(200);
+  test("admin API key → 200", async () => {
+    expect(await summaryStatus(authHeader(ADMIN_KEY))).toBe(200);
   });
 
-  test("with dashboardToken set → correct token → 200 on /metrics/summary", async () => {
-    const deps: MetricsDeps = {
-      provider: makeMockProvider(),
-      sessionSecret: TEST_SESSION_SECRET,
-      dashboardToken: DASHBOARD_TOKEN,
-    };
-    const app = createMetricsApp(apiKeys, noopAccountsClient, deps);
-
-    const res = await app.request("/metrics/summary", {
-      headers: authHeader(DASHBOARD_TOKEN),
-    });
-
-    expect(res.status).toBe(200);
+  test("no auth → 401", async () => {
+    expect(await summaryStatus()).toBe(401);
   });
 
-  test("with dashboardToken set → no auth → 401 on /metrics/summary", async () => {
-    const deps: MetricsDeps = {
-      provider: makeMockProvider(),
-      sessionSecret: TEST_SESSION_SECRET,
-      dashboardToken: DASHBOARD_TOKEN,
-    };
-    const app = createMetricsApp(apiKeys, noopAccountsClient, deps);
-
-    const res = await app.request("/metrics/summary");
-
-    expect(res.status).toBe(401);
-  });
-
-  test("with dashboardToken set → wrong token → 401 on /metrics/summary", async () => {
-    const deps: MetricsDeps = {
-      provider: makeMockProvider(),
-      sessionSecret: TEST_SESSION_SECRET,
-      dashboardToken: DASHBOARD_TOKEN,
-    };
-    const app = createMetricsApp(apiKeys, noopAccountsClient, deps);
-
-    const res = await app.request("/metrics/summary", {
-      headers: authHeader("wrong_token_value"),
-    });
-
-    expect(res.status).toBe(401);
+  test("unknown token → 401", async () => {
+    expect(await summaryStatus(authHeader("wrong_token_value"))).toBe(401);
   });
 });
 
