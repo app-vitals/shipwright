@@ -16,11 +16,14 @@ describe("isOldCatalogue", () => {
   it("treats version 3 as old", () => {
     expect(isOldCatalogue("3")).toBe(true);
   });
+  it("treats version 4 as old", () => {
+    expect(isOldCatalogue("4")).toBe(true);
+  });
   it("treats the current version as current", () => {
-    expect(isOldCatalogue("4")).toBe(false);
+    expect(isOldCatalogue("5")).toBe(false);
   });
   it("treats a newer version as current", () => {
-    expect(isOldCatalogue("5")).toBe(false);
+    expect(isOldCatalogue("6")).toBe(false);
   });
   it("treats a missing or unparseable version as current (never re-read as old)", () => {
     expect(isOldCatalogue(undefined)).toBe(false);

@@ -107,6 +107,17 @@ describe("pattern-findings mapping", () => {
     }
   });
 
+  it("records no baseline total when pattern-check could not load the patterns", () => {
+    // Exit 2 prints {error, errors}. A 0 here would make the next good run
+    // read as baseline growth in the readiness trend.
+    const out = mapPatternFindings({
+      error: "invalid patterns",
+      errors: ["bad.yml: id: required"],
+    } as Parameters<typeof mapPatternFindings>[0]);
+    expect(out.metrics).toEqual({});
+    expect(out.findings).toEqual([]);
+  });
+
   it("carries the baseline path and every location, without matched content", () => {
     const repo = fixture({
       ".shipwright/patterns/no-eval.yml": pattern("no-eval"),

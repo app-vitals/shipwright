@@ -22,7 +22,8 @@
  *
  * Not covered (need GitHub API / task store, not a checkout): default-branch-protected,
  * docs-fresh, no-critical-security-findings, no-high-entropy-findings,
- * test-suite-speed-budget, no-stale-duplication-pattern, and every catalogue check
+ * test-suite-speed-budget, no-stale-duplication-pattern,
+ * pattern-baselines-shrinking, patrol-coverage, and every catalogue check
  * whose detector has not shipped yet (the scorer reports those as `n/a`).
  */
 import { ciRunsPatternCheck } from "./pattern-gate-detect.ts";
