@@ -9,8 +9,10 @@
  *
  * Pure: reads only through the injected `read`.
  */
+import { posix } from "node:path";
 import * as yaml from "js-yaml";
 import { isJsLike, stripComments } from "./pattern-detectors.ts";
+import { isMapping } from "./patterns.ts";
 
 interface Repo {
   files: readonly string[];
@@ -18,11 +20,6 @@ interface Repo {
   /** Scripts and targets already followed, so cycles end. */
   seen: Set<string>;
 }
-
-const base = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
-
-const isMapping = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 function parseYaml(text: string): unknown {
   try {
@@ -57,7 +54,7 @@ const JENKINS_SH =
   /\bsh\b\s*\(?\s*(?:script\s*:\s*)?(?:'''([\s\S]*?)'''|"""([\s\S]*?)"""|'([^'\n]*)'|"([^"\n]*)")/g;
 
 function ciCommands(path: string, content: string): string[] {
-  if (base(path) !== "Jenkinsfile")
+  if (posix.basename(path) !== "Jenkinsfile")
     return yamlCommands(parseYaml(content), false);
   return [...stripComments(content).matchAll(JENKINS_SH)].map(
     (m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? "",
@@ -113,7 +110,7 @@ function runsCommand(repo: Repo, words: string[]): boolean {
   while (start < words.length && PREFIX.test(words[start] as string)) start++;
   const [head, ...args] = words.slice(start);
   if (!head) return false;
-  const tool = base(head);
+  const tool = posix.basename(head);
   const plain = args.filter((a) => !a.startsWith("-"));
   const afterRun = plain.includes("run")
     ? plain.slice(plain.indexOf("run") + 1)
@@ -168,8 +165,8 @@ const TYPE_IMPORT = /\bimport\s+type\b[^;'"]*["'][^"'\n]*["']/g;
 function runsScript(repo: Repo, path: string): boolean {
   // Drop a leading directory variable ($GITHUB_WORKSPACE/, ${ROOT}/) and ./
   const rel = path.replace(/^\$\{?\w+\}?\//, "").replace(/^(\.\/)+/, "");
-  if (/^pattern-check\.[cm]?[jt]s$/.test(base(rel))) return true;
-  if (/[._](test|spec)\./.test(base(rel))) return false;
+  if (/^pattern-check\.[cm]?[jt]s$/.test(posix.basename(rel))) return true;
+  if (/[._](test|spec)\./.test(posix.basename(rel))) return false;
   // A suffix match covers a `cd` or working-directory before the command.
   return repo.files
     .filter((f) => f === rel || f.endsWith(`/${rel}`))
@@ -194,7 +191,7 @@ function follow(
   if (repo.seen.has(key)) return false;
   repo.seen.add(key);
   return repo.files
-    .filter((f) => fileName.test(base(f)))
+    .filter((f) => fileName.test(posix.basename(f)))
     .some((f) => visit(repo.read(f) ?? ""));
 }
 

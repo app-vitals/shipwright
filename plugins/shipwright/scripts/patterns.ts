@@ -96,7 +96,7 @@ const FIELDS = new Set([
 
 const ID_RE = /^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)?$/;
 
-const isMapping = (v: unknown): v is Record<string, unknown> =>
+export const isMapping = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const isNonBlank = (v: unknown): v is string =>
   typeof v === "string" && v.trim() !== "";
