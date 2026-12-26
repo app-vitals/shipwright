@@ -48,7 +48,7 @@
  * unmet dependency.
  */
 
-import { computeBlockedBy } from "./blocked-by.ts";
+import { blockedByResolver } from "./blocked-by.ts";
 import type { Clock } from "./clock.ts";
 import type { ReadyTaskLike } from "./ready.ts";
 import { CLOSED_STATUSES } from "./statuses.ts";
@@ -132,7 +132,7 @@ function isArchived(session?: SessionRollupSessionLike): boolean {
  */
 function classifyWaiting(
   task: SessionRollupTaskLike,
-  dependencyPool: SessionRollupTaskLike[],
+  blockedByOf: ReturnType<typeof blockedByResolver>,
   prBlockedSet: Set<number>,
 ): WaitingKind | null {
   if (task.status === "blocked") {
@@ -144,7 +144,7 @@ function classifyWaiting(
   }
 
   if (task.hitl === true) {
-    const blockedBy = computeBlockedBy(task, dependencyPool);
+    const blockedBy = blockedByOf(task);
     const hasUnmetDependency = blockedBy.some(
       (entry) => entry.type === "dependency",
     );
@@ -201,9 +201,10 @@ export function computeSessionRollup(
 
   const dependencyPool =
     externalTasks.length > 0 ? [...tasks, ...externalTasks] : tasks;
+  const blockedByOf = blockedByResolver(dependencyPool);
   const waitingTasks: WaitingTaskEntry[] = [];
   for (const task of openTasks) {
-    const kind = classifyWaiting(task, dependencyPool, prBlockedSet);
+    const kind = classifyWaiting(task, blockedByOf, prBlockedSet);
     if (kind) {
       waitingTasks.push({ id: task.id, kind, title: task.title });
     }

@@ -62,13 +62,36 @@ const TERMINAL_STATUSES = new Set<string>(CLOSED_STATUSES);
  * Compute all reasons why `task` is currently blocked.
  * Returns an empty array when nothing blocks the task.
  *
+ * To evaluate many tasks against one list, use blockedByResolver().
+ *
  * @param task      The task to evaluate.
- * @param allTasks  The full task list used to resolve dependency IDs.
+ * @param allTasks  The task list used to resolve dependency IDs; it must hold
+ *                  every task `task` depends on.
  */
 export function computeBlockedBy(
   task: ReadyTaskLike,
   allTasks: ReadyTaskLike[],
   isUnbundled: UnbundledLookup = isUnbundledBranch,
+): BlockedByEntry[] {
+  return blockedByResolver(allTasks, isUnbundled)(task);
+}
+
+/**
+ * computeBlockedBy() over a fixed task list: the id lookup is built here, once,
+ * and reused by every call of the returned function.
+ */
+export function blockedByResolver(
+  allTasks: ReadyTaskLike[],
+  isUnbundled: UnbundledLookup = isUnbundledBranch,
+): (task: ReadyTaskLike) => BlockedByEntry[] {
+  const byId = new Map(allTasks.map((t) => [t.id, t]));
+  return (task) => resolveBlockedBy(task, byId, isUnbundled);
+}
+
+function resolveBlockedBy(
+  task: ReadyTaskLike,
+  byId: ReadonlyMap<string, ReadyTaskLike>,
+  isUnbundled: UnbundledLookup,
 ): BlockedByEntry[] {
   const blocks: BlockedByEntry[] = [];
 
@@ -86,8 +109,6 @@ export function computeBlockedBy(
 
   // Dependency gate.
   if (task.dependencies && task.dependencies.length > 0) {
-    const byId = new Map(allTasks.map((t) => [t.id, t]));
-
     for (const entry of task.dependencies) {
       const { id: depId, gate } = parseDependency(entry);
       const dep = byId.get(depId);
