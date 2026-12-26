@@ -23,6 +23,14 @@ This is the **Phase 5** replacement for the former GitHub-issue publish skill.
 > `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
 > `$shipwright:task-store` for setup instructions.
 
+## Patrol contract
+
+- **Goal:** `test-readiness`: code is tested at the right layer.
+- **Scan:** `test-readiness` phases 1 to 4. Changes no code.
+- **Fix:** Phase 5 (`test-fix`) queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `coverage-at-gate-target`, `test-suite-speed-budget`.
+
 ---
 
 ## Setup: Parse Arguments

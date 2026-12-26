@@ -15,6 +15,16 @@ Run by the admin's `entropy-patrol` system cron, one task per repo, as
 `/shipwright:entropy-scan --repo {repo}` then `/shipwright:entropy-fix --repo {repo}`
 (the system-cron contract: [docs/task-store.md](../../../../docs/task-store.md), "System-cron contract").
 
+## Patrol contract
+
+- **Goal:** `entropy-patrol`: code follows the repo's principles and patterns.
+- **Scan:** `entropy-scan`. Changes no code.
+- **Fix:** `entropy-fix` queues routed tasks.
+- **Ratchet metric:** `patternBaselineTotal` (may only shrink).
+- **Readiness check:** e.g. `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings`.
+- **Pattern flow:** Step 2.5 runs `pattern-check` over `.shipwright/patterns/` and the plugin defaults; each pattern with new, stale or baseline entries is one finding.
+- **Suppressions:** Step 3.5 drops findings listed in `.shipwright/suppressions.yml`; the pattern gate ignores that file.
+
 ---
 
 ## Setup: Parse Arguments
