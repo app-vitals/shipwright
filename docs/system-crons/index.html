@@ -1,0 +1,615 @@
+<!DOCTYPE html><html lang="en" data-astro-cid-ccykbmgk><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="Astro v7.4.13"><title>System Crons — Shipwright Harness</title><meta name="description" content="The default system crons Shipwright can run for every repo — what each one does, when it runs, what it produces, and what its outcomes mean."><link rel="canonical" href="https://shipwrightharness.com/docs/system-crons/"><link rel="icon" type="image/svg+xml" href="/shipwright-icon.svg"><link rel="icon" type="image/png" href="/shipwright-icon.png"><link rel="apple-touch-icon" href="/shipwright-icon.png"><meta property="og:type" content="website"><meta property="og:url" content="https://shipwrightharness.com/docs/system-crons/"><meta property="og:title" content="System Crons — Shipwright Harness"><meta property="og:description" content="The default system crons Shipwright can run for every repo — what each one does, when it runs, what it produces, and what its outcomes mean."><meta property="og:site_name" content="Shipwright Harness"><meta property="og:image" content="https://shipwrightharness.com/og-default-1280x640.png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><!-- Google Analytics 4 --><!-- Google tag (gtag.js) — GA4 --><script async src="https://www.googletagmanager.com/gtag/js?id=G-WS5TVR713J"></script><script>(function(){const GA_MEASUREMENT_ID = "G-WS5TVR713J";
+
+  // Skip analytics on localhost / dev to avoid polluting production data.
+  if (
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1"
+  ) {
+    // no-op: do not initialize GA4
+  } else {
+    window.dataLayer = window.dataLayer || [];
+    function gtag() {
+      dataLayer.push(arguments);
+    }
+    gtag("js", new Date());
+    gtag("config", GA_MEASUREMENT_ID);
+  }
+})();</script><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://api.fontshare.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"><link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" rel="stylesheet"><!-- Pagefind UI — the ONE permitted script on the docs layout --><link href="/pagefind/pagefind-ui.css" rel="stylesheet"><script>
+      import("/pagefind/pagefind-ui.js").then(function () {
+        new window.PagefindUI({ element: "#search", showImages: false });
+      });
+    </script><link rel="stylesheet" href="/_astro/SiteHeader.CpxeaauZ.css"><style>#docs-sidebar-toggle[data-astro-cid-ccykbmgk],.docs-sidebar-overlay[data-astro-cid-ccykbmgk]{display:none}@media (width<=767px){.docs-sidebar[data-astro-cid-ccykbmgk]{z-index:50;background:var(--sw-color-bg-raised);border-right:1px solid var(--sw-color-border-muted);width:280px;height:100vh;padding:1.5rem;transition:transform .25s;position:fixed;top:0;left:0;overflow-y:auto;transform:translate(-100%)}#docs-sidebar-toggle[data-astro-cid-ccykbmgk]:checked~.docs-layout[data-astro-cid-ccykbmgk] .docs-sidebar[data-astro-cid-ccykbmgk]{transform:translate(0)}#docs-sidebar-toggle[data-astro-cid-ccykbmgk]:checked~.docs-sidebar-overlay[data-astro-cid-ccykbmgk]{z-index:40;background:color-mix(in srgb, var(--sw-color-bg-base) 65%, transparent);display:block;position:fixed;inset:0}.docs-mobile-menu-btn[data-astro-cid-ccykbmgk],.docs-mobile-close-btn[data-astro-cid-ccykbmgk]{display:flex}}@media (width>=768px){.docs-mobile-menu-btn[data-astro-cid-ccykbmgk],.docs-mobile-close-btn[data-astro-cid-ccykbmgk]{display:none}.docs-sidebar[data-astro-cid-ccykbmgk]{height:fit-content;max-height:calc(100vh - 3rem);position:sticky;top:1.5rem;overflow-y:auto}}.docs-layout[data-astro-cid-ccykbmgk]{grid-template-columns:1fr;gap:0;min-height:calc(100vh - 80px);display:grid}@media (width>=768px){.docs-layout[data-astro-cid-ccykbmgk]{grid-template-columns:260px 1fr 220px;align-items:start;gap:2rem}}.docs-sidebar-link[data-astro-cid-ccykbmgk]{border-radius:var(--sw-radius-sm);font-size:var(--sw-text-small-size);color:var(--sw-color-text-editorial);padding:.3rem .75rem;text-decoration:none;transition:background .15s,color .15s;display:block}.docs-sidebar-link[data-astro-cid-ccykbmgk]:hover,.docs-sidebar-link[data-astro-cid-ccykbmgk][aria-current=page]{background:var(--sw-color-bg-overlay);color:var(--sw-color-text-heading)}.docs-sidebar-link[data-astro-cid-ccykbmgk][aria-current=page]{color:var(--sw-color-brand-default);font-weight:500}.docs-toc-link[data-astro-cid-ccykbmgk]{font-size:var(--sw-text-small-size);color:var(--sw-color-text-editorial);padding:.2rem 0;line-height:1.4;text-decoration:none;display:block}.docs-toc-link[data-astro-cid-ccykbmgk]:hover{color:var(--sw-color-text-heading)}.docs-toc-link[data-astro-cid-ccykbmgk].depth-3{font-size:var(--sw-text-label-size);color:var(--sw-color-text-muted);padding-left:.75rem}.docs-prevnext[data-astro-cid-ccykbmgk]{border-top:1px solid var(--sw-color-border-subtle);flex-wrap:wrap;justify-content:space-between;gap:1rem;margin-top:2rem;padding-top:2rem;display:flex}.docs-prevnext[data-astro-cid-ccykbmgk] a[data-astro-cid-ccykbmgk]{border-radius:var(--sw-radius-md);border:1px solid var(--sw-color-border-muted);background:var(--sw-color-bg-raised);color:var(--sw-color-text-body);font-size:var(--sw-text-small-size);align-items:center;gap:.4rem;padding:.6rem 1rem;text-decoration:none;transition:border-color .15s,color .15s;display:inline-flex}.docs-prevnext[data-astro-cid-ccykbmgk] a[data-astro-cid-ccykbmgk]:hover{border-color:var(--sw-color-brand-default);color:var(--sw-color-brand-default)}
+</style></head><body class="min-h-screen" data-astro-cid-ccykbmgk><!-- Glow orb (decorative) --><div class="sw-orb sw-orb-brand" aria-hidden="true" style="top: -12rem; left: 50%; width: 42rem; height: 42rem; transform: translateX(-50%);" data-astro-cid-ccykbmgk></div><!-- Site header --><header class="sw-container relative z-10 flex items-center justify-between py-6"><a href="/" class="flex items-center gap-3" aria-label="Shipwright Harness — home"><img src="/shipwright-icon.svg" alt="" width="36" height="36" class="rounded-lg"><span class="text-lg" style="font-family: var(--sw-font-display); font-weight: 700; letter-spacing: -0.01em; color: var(--sw-color-text-heading);">Shipwright <span style="color: var(--sw-color-brand-default);">Harness</span></span></a><nav class="hidden md:flex items-center gap-6" aria-label="Primary"><a href="/docs/introduction" class="sw-label">Docs</a><a href="/compare" class="sw-label">Compare</a><a href="/vs/devin" class="sw-label">vs Devin</a><a href="/agent-model" class="sw-label">Agent Model</a><a href="/story" class="sw-label">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_header" class="sw-label">GitHub ↗</a><a href="https://vitals-os.com/cal/book/discovery" class="sw-btn sw-btn-secondary">Book a call</a></nav></header><!-- Main docs layout --><div class="sw-container relative z-10 pb-20" data-astro-cid-ccykbmgk><!-- Mobile: hamburger button --><div class="docs-mobile-menu-btn py-4" data-astro-cid-ccykbmgk><label for="docs-sidebar-toggle" class="sw-btn sw-btn-secondary" style="cursor: pointer; font-size: var(--sw-text-small-size); padding: 0.4rem 0.75rem;" aria-label="Open navigation" data-astro-cid-ccykbmgk>☰ Menu</label></div><!-- CSS-only mobile sidebar toggle (placed before docs-layout for correct sibling selector) --><input type="checkbox" id="docs-sidebar-toggle" aria-hidden="true" data-astro-cid-ccykbmgk><!-- Overlay (click to close) --><label for="docs-sidebar-toggle" class="docs-sidebar-overlay" aria-hidden="true" data-astro-cid-ccykbmgk></label><div class="docs-layout" data-astro-cid-ccykbmgk><!-- Sidebar --><aside class="docs-sidebar" data-astro-cid-ccykbmgk><!-- Mobile-only nav links (hidden on desktop) --><nav class="md:hidden" aria-label="Mobile top navigation" style="margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/introduction" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Docs</a></li><li data-astro-cid-ccykbmgk><a href="/compare" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Compare</a></li><li data-astro-cid-ccykbmgk><a href="/vs/devin" class="docs-sidebar-link" data-astro-cid-ccykbmgk>vs Devin</a></li><li data-astro-cid-ccykbmgk><a href="/agent-model" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Model</a></li><li data-astro-cid-ccykbmgk><a href="/story" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Story</a></li><li data-astro-cid-ccykbmgk><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs_sidebar" class="docs-sidebar-link" data-astro-cid-ccykbmgk>GitHub ↗</a></li><li data-astro-cid-ccykbmgk><a href="https://vitals-os.com/cal/book/discovery" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Book a call</a></li></ul></nav><!-- Pagefind search widget --><div id="search" style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk></div><!-- Mobile close button --><div class="docs-mobile-close-btn" style="justify-content: flex-end; margin-bottom: 1rem;" data-astro-cid-ccykbmgk><label for="docs-sidebar-toggle" style="cursor: pointer; color: var(--sw-color-text-editorial); font-size: var(--sw-text-small-size);" aria-label="Close navigation" data-astro-cid-ccykbmgk>✕ Close</label></div><nav aria-label="Docs navigation" data-astro-cid-ccykbmgk><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Getting Started</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/introduction" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Introduction</a></li><li data-astro-cid-ccykbmgk><a href="/docs/getting-started" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Getting Started</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Plugin</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/the-plugin" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Plugin</a></li><li data-astro-cid-ccykbmgk><a href="/docs/running-locally" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Running Locally</a></li><li data-astro-cid-ccykbmgk><a href="/docs/agent-skills" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Skills</a></li><li data-astro-cid-ccykbmgk><a href="/docs/commands-reference" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Commands Reference</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Agent</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/the-agent" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Agent</a></li><li data-astro-cid-ccykbmgk><a href="/docs/configuring-autonomy" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Configuring Autonomy</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Operations</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/deploying-to-cloud" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Deploying to Cloud</a></li><li data-astro-cid-ccykbmgk><a href="/docs/slack-integration" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Slack Integration</a></li><li data-astro-cid-ccykbmgk><a href="/docs/day-to-day-operations" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Day-to-Day Operations</a></li><li data-astro-cid-ccykbmgk><a href="/docs/admin-console" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Admin Console</a></li><li data-astro-cid-ccykbmgk><a href="/docs/admin-console-glossary" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Admin Console Glossary</a></li><li data-astro-cid-ccykbmgk><a href="/docs/cron-jobs" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Cron Jobs</a></li><li data-astro-cid-ccykbmgk><a href="/docs/system-crons" class="docs-sidebar-link" aria-current="page" data-astro-cid-ccykbmgk>System Crons</a></li><li data-astro-cid-ccykbmgk><a href="/docs/the-shipwright-loop" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Shipwright Loop</a></li><li data-astro-cid-ccykbmgk><a href="/docs/security" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Security</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Reference</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/reference" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Configuration Reference</a></li><li data-astro-cid-ccykbmgk><a href="/docs/task-store-api" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Task Store API</a></li><li data-astro-cid-ccykbmgk><a href="/docs/prs-api" class="docs-sidebar-link" data-astro-cid-ccykbmgk>PRs API</a></li><li data-astro-cid-ccykbmgk><a href="/agent-model" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Model</a></li><li data-astro-cid-ccykbmgk><a href="/service-architecture" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Service Architecture</a></li></ul></div></nav></aside><!-- Main content --><main class="sw-prose" style="min-width: 0;" data-pagefind-body data-astro-cid-ccykbmgk><h1 id="system-crons">System Crons</h1>
+<p>System crons are scheduled jobs that run per repo, owned by the platform and added disabled. Enable
+the ones you want from the admin console; each fire queues one task per selected repo. This page is
+the reference for each default system cron. The agent’s own loop crons are a different set, covered
+in <a href="/docs/cron-jobs#agent-loop-crons">Cron Jobs</a>.</p>
+<h2 id="per-account-settings">Per-account settings</h2>
+<p>System crons are set up per account. Every account lists all the built-in crons below, each disabled
+until someone turns it on; nothing is created for an account until then. Turning a cron on or off,
+and choosing which repos it covers, applies to that account only. Two accounts can run the same cron
+over different repos without affecting each other.</p>
+<ul>
+<li><strong>Who can manage them.</strong> Platform admins pick the account with the navbar account selector.
+Account owners see the same page fixed to their own account, with no selector. Members who are not
+owners, and users with no account, do not see the page.</li>
+<li><strong>Coverage warnings.</strong> A cron only queues tasks for repos that at least one agent in the account
+can work, with its loop running. An enabled cron’s card warns when the account has no
+loop-enabled agent, or lists the selected repos no loop-enabled agent covers. Disabled crons show
+no warning. A slot with nothing to queue is still used up, so adding an agent later does not
+release a backlog.</li>
+<li><strong>Custom crons.</strong> Platform admins and account owners can create, edit and delete custom crons
+from the same page. A custom cron has an id, name, schedule, title and description templates and
+a repo scope. It is created disabled and always runs in UTC, and its id cannot be the id of a
+built-in. Deleting one also removes its trigger history; tasks it already filed stay. Built-in
+cards keep their name, schedule and templates read-only and cannot be deleted.</li>
+<li><strong>Task ids.</strong> Tasks queued for the store’s bootstrap account keep the id
+<code>SC-{cron}-{slot}-{owner}-{repo}</code>. In any other account the account id is added after the slot.</li>
+<li><strong>The stranded-cron banner.</strong> Older installs may have crons enabled in the <code>default</code> account
+while their agents live in a different account. When the deployment has exactly one account, it is
+not <code>default</code>, and a cron is enabled in <code>default</code>, platform admins see a banner naming those
+crons and the target account. Nothing changes until you confirm. On confirm, each enabled cron is
+enabled in the target account with the same repo selection (custom crons are copied and enabled
+there) and then disabled in <code>default</code>. A cron the target already has enabled is skipped and
+listed, so confirming twice changes nothing. Trigger history and filed tasks are not moved.</li>
+</ul>
+<p>Every cron below reports one of three outcomes: <strong>ran</strong> (it did work), <strong>no-op</strong> (nothing needed
+doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
+<h2 id="docs-freshness">Docs freshness</h2>
+<p>Checks that a repo’s docs still match its code, opens a pull request refreshing what has gone stale, and queues tasks for docs that are missing. While it is off, which is the default, no check is queued for any repo.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Docs freshness</div></figcaption><div class="mt-4"><a href="/reels/docs-freshness.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="docs-freshness" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/docs-freshness.sizzle.html" title="Docs freshness" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Daily at 07:00 UTC (<code>0 7 * * *</code>). It ships disabled. At each slot the scheduler queues one task per repo in scope, holding <code>/shipwright:research-docs --auto --repo {repo}</code>. The repo list comes from the platform’s GitHub lookup App, with archived repos left out, or, with no lookup App, from the repos of the account’s loop-enabled agents. When a configured lookup App has not synced yet, or when a selected scope holds no repo the list contains, nothing is queued for that slot; once the list is available, only the latest missed slot fires (earlier ones are skipped). The task is an ordinary pending task, so an agent that works on that repo must have its loop running for the check to happen.</p>
+<p><strong>Produces:</strong> A pull request that refreshes the stale parts of the repo’s <code>docs/*.md</code> files, plus tasks for anything that needs more than a refresh.</p>
+<ul>
+<li><strong>The range.</strong> The run takes the commit of the repo’s last recorded <code>ok</code> or <code>no_op</code> run from the task store and diffs the source from there to <code>HEAD</code>. Changes under <code>docs/</code>, <code>state/</code> and <code>.github/</code> are ignored. The first run has no starting commit, so it checks every doc.</li>
+<li><strong>The candidates.</strong> Only docs that name a changed file or symbol are checked. Files under <code>docs/test-readiness/</code> are never edited.</li>
+<li><strong>Staleness.</strong> A doc is stale when a reference in it no longer resolves: a file path, an API endpoint, a function, class or model name, a script behind a CLI command, or an environment variable. Prose, diagrams, examples and external links are not graded. One doc has a second rule: <code>docs/testing.md</code> is also stale when <code>docs/test-readiness/test-system.md</code> exists and was modified more recently than it.</li>
+<li><strong>The rewrite.</strong> For a broken reference, only the sections holding it are edited. Heading order and hand-written explanation are kept, as are diagrams that don’t reference removed code. The exception is <code>docs/testing.md</code> when the newer <code>test-system.md</code> is its only staleness signal: it is regenerated in full from that file, keeping its <code>## References</code> block. If the repo’s <code>CLAUDE.md</code> has a docs reference section, its entries are kept in step.</li>
+<li><strong>The pull request.</strong> Opened from branch <code>docs/auto-refresh-YYYYMMDD</code> with the title <code>docs: auto-refresh (YYYYMMDD)</code> and the labels <code>shipwright</code> and <code>cron:docs-freshness</code>, and only when at least one doc changed materially. A timestamp-only change or a pure reorder is discarded.</li>
+<li><strong>Tasks, never automatic edits.</strong> A changed module with no doc becomes a <code>Document {module} module</code> task for an agent. Each rewritten doc gets four quality checks (a table that copies a canonical source, a value that disagrees with its own paraphrase, a convention with no named mechanism, a measured value), and each hit becomes a blocked <code>needs-review</code> task holding a question for a person. A rewritten doc over 200 lines gets a split proposal for review, or a task to convert it to a pointer when a described API spec already covers it. A gap that spans a whole subsystem becomes one planning task. The cron never writes a new doc itself.</li>
+</ul>
+<p><strong>Outcomes:</strong> Every run records one entry. The cron’s card shows the newest run for each repo in scope under <strong>Run history by repository</strong>, a collapsed table of when it finished, its outcome, its commit and its counts. <strong>Recent runs</strong> on the same card is a different list: the last five slots the cron fired and how many tasks each one queued, with no outcome. A slot that was skipped is not listed. Ran (<code>ok</code>): docs were updated or tasks were filed. No-op (<code>no_op</code>): no source file changed since the last recorded commit, or no candidate doc was stale and nothing was filed. Failed (<code>failed</code>): the run is recorded with the counts gathered so far; a failed run never moves the starting commit, so the next run covers the same range again. A repo with no <code>docs/</code> directory is skipped: no directory is created and no run is recorded.</p>
+<p><strong>Turning it off:</strong> the scheduler reads only enabled crons, so no task is queued for any repo and no scheduled docs check runs. Tasks and pull requests that already exist are unaffected. Turning it back on fires no backlog: the first run is the first slot after enabling.</p>
+<p><strong>Extending it:</strong> the staleness rules are fixed; you choose where, when and how the command runs.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Only some repos checked</td>
+<td><strong>Scope</strong> on the cron’s card: all repositories, or only the ones you select.</td>
+</tr>
+<tr>
+<td>A different time or timezone</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+</tr>
+<tr>
+<td>A different instruction in the queued task</td>
+<td>Not editable on the default definition: the templates are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>) and shown read-only on the card. Create your own system cron definition (<code>POST /system-crons</code>) with the instruction you want.</td>
+</tr>
+<tr>
+<td>A check for one repo right now</td>
+<td>Ask an agent to run <code>/shipwright:research-docs --auto --repo org/repo</code>.</td>
+</tr>
+<tr>
+<td>A full audit that also writes missing docs</td>
+<td>Run <code>/shipwright:research-docs</code> in a session, optionally with a module or topic. It shows what is current, stale and missing, and waits for your approval before writing.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/research-docs/SKILL.md">research-docs command</a> and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/doc-refresh-recipe.md">doc refresh recipe</a> it applies.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="docs-freshness-level-1">Level 1</h3>
+<p>Checks that the repo has a README.</p>
+<h3 id="docs-freshness-level-2">Level 2</h3>
+<p>Checks that agent instructions exist and that the build and test commands are documented.</p>
+<h3 id="docs-freshness-level-3">Level 3</h3>
+<p>Checks that the docs were refreshed by a successful run within the last two weeks.</p>
+<h3 id="docs-freshness-level-4">Level 4</h3>
+<p>Checks that CI verifies the docs’ links and the commands they document.</p>
+<h3 id="docs-freshness-level-5">Level 5</h3>
+<p>Checks that the docs-freshness cron is switched on for the repo and keeps running, so the docs maintain themselves.</p>
+<h2 id="test-readiness">Test readiness</h2>
+<p>Works out what a repo should test, designs the target test system, and queues tasks to close the gaps. Turn it off to stop the daily runs; tasks already queued stay in the queue.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Test readiness</div></figcaption><div class="mt-4"><a href="/reels/test-readiness.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="test-readiness" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/test-readiness.sizzle.html" title="Test readiness" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Daily at 06:00 UTC, once you enable it; it ships disabled. The admin’s scheduler checks once a minute and, when a slot is due, queues one task per repo in the cron’s scope with the prompt <code>/shipwright:test-readiness --repo {repo} --full --publish</code>. The task is an ordinary <code>dev</code> task, so an agent that covers the repo runs it through its normal loop. Enabling never queues a backlog: the first run is the first slot after you enable it.</p>
+<p>The GitHub lookup App is optional. With it configured, the scheduler lists repos through it (archived repos left out), narrowed to repos a loop-enabled agent covers. Without it, the scheduler uses the repos of the account’s loop-enabled agents directly: “all” fires on every covered repo, re-read each tick, and “selected” on the saved list narrowed to covered repos. Archived repos are not filtered in that mode. When a configured lookup App has not synced yet or its listing fails, the scheduler queues nothing and records nothing for the slot; slots that pass in the meantime are queued once the repos can be listed.</p>
+<p><strong>Produces:</strong> Each run works in its own worktree of the repo and does four things.</p>
+<ul>
+<li><strong>Measures.</strong> Records the repo’s coverage, then times the install and test command on a fresh checkout against a 15 minute budget and checks coverage against the floor (90% line, 80% branch). A measurement that cannot be taken is left out; it never blocks the phases.</li>
+<li><strong>Refreshes four documents</strong> under <code>docs/test-readiness/</code>: <code>test-inventory.md</code> (what should be tested, at which layer, how critical), <code>test-system.md</code> (the target test system), <code>test-migration.md</code> (every existing test sorted into reuse, promote, rebuild or trim, plus the net-new gaps) and <code>test-readiness-plan.md</code> (five milestones and a flat list of <code>T-NNN</code> task rows).</li>
+<li><strong>Opens or updates one pull request</strong> on a <code>docs/test-readiness-refresh-&lt;YYYYMMDD&gt;</code> branch, labelled <code>shipwright</code> and <code>cron:test-readiness</code>, only when a document changed materially. A timestamp-only change or a reorder opens nothing. If an earlier refresh pull request is still open, the run merges <code>main</code> into that branch and updates it instead of opening a second one.</li>
+<li><strong>Queues tasks</strong> from the roadmap rows. Each row is routed <strong>auto</strong> (the default: an agent builds it), <strong>review</strong> (created <code>blocked</code> with a <code>needs-review:</code> question for a person, then built by an agent once unblocked) or <strong>plan</strong> (a <code>prd</code> task a person plans first). One kind of row sits outside those three routes: a change to branch protection settings is queued as a <code>hitl</code> task with a <code>## Human steps</code> section, which a person carries out through <code>/shipwright:hitl</code>; it is never handed to an agent. Rows whose task is already pending or in progress are skipped, and rows matched by the repo’s decisions file are left out. Rows that need a test layer or approach the default branch does not have yet are held, listed in the pull request under “Waiting on approval”, and filed on a later run once that pull request is merged.</li>
+</ul>
+<p>Every run appends one run record with its outcome, commit and metrics, shown on the cron’s card.</p>
+<p><strong>Outcomes:</strong> Ran (<code>ok</code>): the phases ran, and documents were refreshed in a pull request, tasks were queued, or both. No-op (<code>no_op</code>): nothing changed materially and nothing was queued, so no pull request is opened. Failed (<code>failed</code>): a phase failed, so the later phases were skipped. When at least one phase finished and its document changed materially, those documents are still published and the pull request title names the failed phase. When the first phase fails, or no finished document changed materially, there is no commit and no pull request, and the failure appears only in the run record and the run’s summary. A run is also recorded as failed when <code>main</code> cannot be merged cleanly into an earlier open refresh pull request; that conflict is left for a person to resolve.</p>
+<p><strong>Turning it off:</strong> the scheduler stops queueing the daily task, so nothing is measured, refreshed or queued. Tasks already in the queue, the documents in the repo and any open refresh pull request stay as they are, and held rows stay unfiled until the cron runs again. Slots that pass while it is off are not replayed when you turn it back on.</p>
+<p><strong>Extending it:</strong> six settings in three places (the cron’s card, the task store and the target repo), none of which needs a fork.</p>
+<table>
+<thead>
+<tr>
+<th>You change</th>
+<th>Where</th>
+<th>It affects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Scope</td>
+<td>The cron’s card on the system crons page: <strong>All repositories</strong> or <strong>Only select repositories</strong></td>
+<td>Which repos get a task each day.</td>
+</tr>
+<tr>
+<td><code>--publish</code></td>
+<td>Part of the cron’s <strong>Description template</strong>, which is managed by the platform and read-only</td>
+<td>A custom definition without it: the last phase becomes a preview that writes no tasks.</td>
+</tr>
+<tr>
+<td><code>--full</code></td>
+<td>Part of the cron’s <strong>Description template</strong>, which is managed by the platform and read-only</td>
+<td>A custom definition without it: a run starts at the first document that is missing or older than 24 hours; when all four are fresh only the queueing phase runs.</td>
+</tr>
+<tr>
+<td>Schedule and timezone</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+<td>When the daily task is queued.</td>
+</tr>
+<tr>
+<td>Decisions file</td>
+<td><code>.shipwright/test-readiness-decisions.yml</code> in the target repo, written by people only</td>
+<td>A row that matches an entry is not filed until the entry’s <strong>Revisit</strong> condition is met.</td>
+</tr>
+<tr>
+<td>Repo instructions</td>
+<td><code>CLAUDE.md</code> in the target repo: a <code>## Deploy model</code> section (<code>staged</code>, <code>direct</code> or <code>none</code>) and a section declaring the repo’s code layer structure (for example handler, service, data)</td>
+<td>Whether canary tests are planned (only for <code>staged</code>), and the names the inventory uses for the repo’s code layers when it classifies and reports; without a declaration it falls back to handler, service and data. This does not rename the test layers (unit, integration, smoke, E2E).</td>
+</tr>
+</tbody>
+</table>
+<p>To run it by hand, ask an agent to run <code>/shipwright:test-readiness --repo org/repo</code>. With no other flag the run is gated on document age and the queueing phase is a preview.</p>
+<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/test-readiness/SKILL.md">test-readiness skill</a> the task runs, the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/test-fix/SKILL.md">test-fix skill</a> for how rows are routed and held, and <a href="https://github.com/app-vitals/shipwright/blob/main/docs/test-readiness/">Shipwright’s own test-readiness documents</a> as an example of the output.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="test-readiness-level-1">Level 1</h3>
+<p>Checks that the repo has unit tests.</p>
+<h3 id="test-readiness-level-2">Level 2</h3>
+<p>Checks that the test suite passes from a clean checkout with a single command.</p>
+<h3 id="test-readiness-level-3">Level 3</h3>
+<p>Checks that CI runs the tests and that a smoke or end-to-end test layer exists.</p>
+<h3 id="test-readiness-level-4">Level 4</h3>
+<p>Checks that the test suite stays within its speed budget and that coverage reaches the gate’s target.</p>
+<h3 id="test-readiness-level-5">Level 5</h3>
+<p>Checks that the test-readiness cron is switched on for the repo and keeps running, so the tests maintain themselves.</p>
+<h2 id="entropy-patrol">Entropy patrol</h2>
+<p>Scans a repo against its golden principles and a built-in tooling baseline, then queues one task for each violated rule that is worth a pull request. While it is off, the repo is not scanned and no entropy tasks are queued.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Entropy patrol</div></figcaption><div class="mt-4"><a href="/reels/entropy-patrol.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="entropy-patrol" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/entropy-patrol.sizzle.html" title="Entropy patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Mondays at 04:00 UTC. It is seeded disabled. Once enabled, each fire queues one task per repo in the cron’s scope, and that task runs <code>/shipwright:entropy-scan --repo {repo}</code> followed by <code>/shipwright:entropy-fix --repo {repo}</code>. Enabling never fires a backlog: the first fire is the first slot after you enable it. The scheduler lists the account’s repos through the GitHub lookup App, or from its loop-enabled agents’ repos when that App is absent, and an agent whose scope includes the repo runs the task through the normal loop.</p>
+<p><strong>Produces:</strong> A report at <code>docs/patrols/entropy.md</code> listing the open items, highest priority first; a docs PR is opened only when its content materially changed. Then one task per violated rule, never one per finding and never a direct code change. The scan runs the repo’s <a href="https://github.com/app-vitals/shipwright/blob/main/docs/patterns.md">patterns</a> (rules a script checks against a shrink-only baseline) and covers every principle that has a <code>**Detection:**</code> field and is not named by one of those patterns, plus a built-in tooling baseline (linter, formatter, type checker, pre-commit hooks, CI running lint and type check, stricter mode) that needs no configuration. Only rules marked <code>**PR-worthy:** true</code>, and the tooling baseline, become tasks. Each finding is checked against the current repo again before it is filed, a rule that already has an active task is skipped, and a run queues at most 10 tasks, highest severity first.</p>
+<p><strong>Three routes:</strong> <code>auto</code> when the fix is obvious, a pending task that agents build through the normal loop; <code>review</code> when it needs one human decision, a task created blocked with a <code>needs-review:</code> question; and <code>plan</code> when the work is bigger than one pull request, a <code>prd</code> task for a person to take through <code>/shipwright:prd</code> or <code>/shipwright:plan-session</code>. A hardcoded secret always goes to review, because the credential has to be rotated first.</p>
+<p><strong>Outcomes:</strong> Ran: tasks were queued, or the scan found open items; the report is refreshed if it changed and tasks are queued for rules that are PR-worthy and not already active. No-op: the scan found no open items and nothing was queued. A run that finds open items but none worth a pull request queues nothing, and the fix skill’s instructions differ on that case, so it can be recorded as either Ran or No-op. Failed: the scan, the report step or the queueing errored, and the run is recorded as <code>failed</code>. <code>/shipwright:entropy-fix</code> records each run once for the repo, with the finding counts by severity and the number of tasks per route. A run that stops before that step can leave no record: a scan skipped because an open report branch would not merge cleanly, a fix run that finds no scan handoff, or an account the scheduler skips because its configured GitHub lookup App has not synced or its listing failed.</p>
+<p><strong>Turning it off:</strong> no new runs fire, so the repo is not scanned, <code>docs/patrols/entropy.md</code> is no longer refreshed and no entropy tasks are queued. Tasks already in the queue stay there. Slots that pass while it is off are not replayed when you turn it back on. This is the default.</p>
+<p><strong>Extending it:</strong> the scan reads its rules from the repo, so most changes are a file in that repo.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>To cover only some repos</td>
+<td>Set the cron’s scope to “Only select repositories” on the system-crons page.</td>
+</tr>
+<tr>
+<td>Your own rules, or fewer of them</td>
+<td>Add <code>.shipwright/principles.yml</code> to the repo’s main branch. It merges by <code>id</code> over the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/principles.yml">default principles</a>: list an id with <code>disabled: &lt;reason&gt;</code> to drop that rule, or set fields such as <code>severity</code> to override it. <code>/shipwright:entropy-scan --repo org/repo --init</code> writes an empty <code>.shipwright/principles.yml</code> in the agent’s scan worktree and stops; it does not commit, push or open a PR.</td>
+</tr>
+<tr>
+<td>A new rule that is scanned</td>
+<td>Add an entry to <code>.shipwright/principles.yml</code> with a new <code>id</code> and a <code>detection</code> instruction. Set <code>pr_worthy</code> to choose whether it queues a task and <code>hitl</code> (<code>never</code>, <code>always</code> or <code>per-finding</code>) to choose how it is routed.</td>
+</tr>
+<tr>
+<td>To accept one finding</td>
+<td>Add an <code>entropy</code> entry to <code>.shipwright/suppressions.yml</code> in the scanned repo, matched on <code>file</code> and <code>symbol</code>. An <code>accepted_risk</code> entry needs an <code>expires</code> date.</td>
+</tr>
+<tr>
+<td>To preview without queueing</td>
+<td>Ask the agent to run <code>/shipwright:entropy-scan --repo org/repo --dry-run</code>, then <code>/shipwright:entropy-fix --repo org/repo --dry-run</code>.</td>
+</tr>
+<tr>
+<td>A different day or time</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+</tr>
+<tr>
+<td>To see the trend</td>
+<td>Ask the agent to run <code>/shipwright:entropy-scan --repo org/repo --trend</code>, which reads the recorded runs.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-scan/SKILL.md">entropy-scan skill</a>, the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-fix/SKILL.md">entropy-fix skill</a>, the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/principles.yml">default principles</a>, <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-scan/references/customization.md">customizing principles</a>, and this repository’s own <a href="https://github.com/app-vitals/shipwright/blob/main/docs/patrols/entropy.md">entropy patrol report</a>.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="entropy-patrol-level-1">Level 1</h3>
+<p>Checks that a linter, a type checker (where the language has one) and a formatter are configured.</p>
+<h3 id="entropy-patrol-level-2">Level 2</h3>
+<p>Checks that pre-commit hooks meet the standard.</p>
+<h3 id="entropy-patrol-level-3">Level 3</h3>
+<p>Checks that CI runs the linter and the type checker.</p>
+<h3 id="entropy-patrol-level-4">Level 4</h3>
+<p>Checks that the repo declares a pattern and CI runs the pattern check, that no high-severity entropy finding is open, that few source files exceed the size limit and that pattern baselines are not growing.</p>
+<h3 id="entropy-patrol-level-5">Level 5</h3>
+<p>Checks that the entropy-patrol cron is switched on for the repo and keeps running, so code quality maintains itself.</p>
+<h2 id="environments">Environments patrol</h2>
+<p>Checks a repo for seven environment basics, from a committed lockfile to a staged or canary deploy, and queues one task per gap. While it is off, the default, no scan runs and nothing is queued.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Environments patrol</div></figcaption><div class="mt-4"><a href="/reels/environments.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="environments" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/environments.sizzle.html" title="Environments patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Mondays at 03:00 UTC (<code>0 3 * * 1</code>). It ships disabled. Once enabled, each fire queues one task per repo in scope: an ordinary pending <code>dev</code> task with no assignee, which an agent that has the repo in its scope picks up through its normal loop. That one task runs <code>/shipwright:environments-scan --repo {repo}</code> and then <code>/shipwright:environments-fix --repo {repo}</code>.</p>
+<p><strong>Produces:</strong> A report, tasks and one run record. Detection is deterministic file inspection with no network calls, and the scan changes no code. It looks for seven things:</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Reported when</th>
+<th>Route</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lockfile</code></td>
+<td>A dependency manifest has no committed lockfile</td>
+<td>auto</td>
+</tr>
+<tr>
+<td><code>tool-versions</code></td>
+<td>The repo has a dependency manifest, and no tool-version file, container file or devcontainer fixes the runtime</td>
+<td>auto</td>
+</tr>
+<tr>
+<td><code>preview-environment</code></td>
+<td>There is no bring-up entry point (a compose file, Tilt or Skaffold file, or a task, make or package script target), or no CI workflow brings the stack up and runs tests against it. Both are needed</td>
+<td>plan</td>
+</tr>
+<tr>
+<td><code>structured-logging</code></td>
+<td>No structured logging library is found in the dependencies or source</td>
+<td>review</td>
+</tr>
+<tr>
+<td><code>error-tracking</code></td>
+<td>No error-tracking SDK is a dependency</td>
+<td>review</td>
+</tr>
+<tr>
+<td><code>tracing-metrics</code></td>
+<td>No OpenTelemetry, Prometheus or StatsD client is a dependency</td>
+<td>plan</td>
+</tr>
+<tr>
+<td><code>staged-canary</code></td>
+<td>No workflow or manifest stages a rollout or runs a canary</td>
+<td>plan</td>
+</tr>
+</tbody>
+</table>
+<p>The report is <code>docs/patrols/environments.md</code>: current open items only, highest priority first, at most 150 lines, with no counts, history or timestamps. It is written through a docs pull request on a <code>docs/environments-patrol-</code> branch, and only when the content has materially changed; a pure reorder opens nothing. All numbers go to the run record instead. On the system crons page, the cron’s card shows the latest run record for each repo under “Run history by repository” (outcome, commit and metrics); its “Recent runs” list shows scheduler fires and how many tasks each created.</p>
+<p>Each open check then becomes one task, never bundled, with the id <code>environments-{check}-{repo}-{ISO week}</code>. A check that already has a pending, in-progress, blocked or PR-open task is skipped, so a re-run on an unchanged repo queues nothing. Only those four statuses hold a check back: once the earlier task is approved, merged, finished or cancelled, a later week queues the check again if the gap is still detected. The route decides the task’s shape:</p>
+<table>
+<thead>
+<tr>
+<th>Route</th>
+<th>Task</th>
+<th>Who acts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>auto</td>
+<td>A pending <code>dev</code> task</td>
+<td>An agent builds it through the normal loop</td>
+</tr>
+<tr>
+<td>review</td>
+<td>A <code>dev</code> task created <code>blocked</code>, with a <code>needs-review:</code> reason holding the choice to make (for error tracking, which provider)</td>
+<td>A person answers and unblocks it, then an agent builds it</td>
+</tr>
+<tr>
+<td>plan</td>
+<td>A <code>prd</code> task marked for a person, holding a draft problem statement and the finding</td>
+<td>A person takes it through planning, which produces the tasks agents build</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Outcomes:</strong> Ran: at least one task was queued or the report changed; the run is recorded as <code>ok</code> with the number of findings and the count per route. No-op: nothing new was queued and the report is unchanged, because every check passes or every open check already has an active task; recorded as <code>no_op</code>. Failed: the scan, the report step or a task-store call errored; recorded as <code>failed</code>. Running it again is safe, because checks that already have an active task are skipped.</p>
+<p><strong>Turning it off:</strong> the scheduler stops queuing the weekly task, so no scan runs, the report is not refreshed and no new tasks are queued. Tasks already in the queue stay there. The <code>environments-self-maintaining</code> readiness check fails for the repo while the cron is disabled or the repo is outside its scope. When it is enabled again, missed weeks are not replayed; the first run is the next scheduled slot. This is the default.</p>
+<p><strong>Extending it:</strong> the name, schedule, timezone and templates are managed by the platform: the API rejects edits to them with <code>422</code>, and they are reapplied from code at every boot. Your enable state and repo scope are kept. To customize the job, create your own system cron definition.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Only some repos</td>
+<td>On the system crons page, set the scope to “Only select repositories” and pick them. The default is all repositories, current and future.</td>
+</tr>
+<tr>
+<td>A different day, time or timezone</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+</tr>
+<tr>
+<td>To change what the queued task says</td>
+<td>Not editable on the default definition: the templates are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>) and shown read-only on the card. Create your own system cron definition (<code>POST /system-crons</code>) with the instruction you want.</td>
+</tr>
+<tr>
+<td>To run it now for one repo</td>
+<td>Ask an agent with the repo in scope to run <code>/shipwright:environments-scan --repo org/repo</code>, then <code>/shipwright:environments-fix --repo org/repo</code>.</td>
+</tr>
+<tr>
+<td>A preview with nothing written</td>
+<td>Add <code>--dry-run</code> to both commands: no commit, no pull request, no tasks and no run record. <code>--summary</code> on the scan prints the summary only.</td>
+</tr>
+<tr>
+<td>To move a review finding forward</td>
+<td>Answer the question in the task’s blocked reason, then call <code>POST /tasks/{id}/unblock</code>.</td>
+</tr>
+<tr>
+<td>To act on a plan finding</td>
+<td>Take the <code>prd</code> task through <code>/shipwright:prd</code> or <code>/shipwright:plan-session</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/environments-scan/SKILL.md">scan</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/environments-fix/SKILL.md">fix</a> skills, the <a href="https://github.com/app-vitals/shipwright/blob/main/docs/readiness.md">readiness catalogue</a> these checks belong to, and Shipwright’s own <a href="https://github.com/app-vitals/shipwright/blob/main/docs/patrols/environments.md">environments patrol report</a>.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="environments-level-1">Level 1</h3>
+<p>Not yet: this cron joins the ladder at Level 2, so nothing is checked here and the level passes automatically.</p>
+<h3 id="environments-level-2">Level 2</h3>
+<p>Checks that dependencies are pinned in a lockfile, tool versions are pinned, and logging is structured.</p>
+<h3 id="environments-level-3">Level 3</h3>
+<p>Checks that a preview environment comes up from a pull request’s own source, and that error tracking, tracing and metrics are in place.</p>
+<h3 id="environments-level-4">Level 4</h3>
+<p>Checks that the repo ships through a staged or canary deploy.</p>
+<h3 id="environments-level-5">Level 5</h3>
+<p>Checks that the environments cron is switched on for the repo and keeps running, so the environment basics maintain themselves.</p>
+<h2 id="agent-readiness">Agent readiness</h2>
+<p>Scores a repo from Level 0 to 5 against the agent-readiness catalogue and records a readiness snapshot, without creating tasks or editing files. Turned off, repos are no longer scored and their readiness reading goes stale after 7 days.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Agent readiness</div></figcaption><div class="mt-4"><a href="/reels/agent-readiness.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="agent-readiness" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/agent-readiness.sizzle.html" title="Agent readiness" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Daily at 08:00 UTC, one task per repo in the cron’s scope, each running <code>/shipwright:agent-readiness --repo org/repo</code>. It ships disabled. A repo is scored only when at least one of the seven owning crons (docs freshness, test readiness, entropy patrol, security patrol, environments patrol, error patrol, duplication patrol) is enabled for it; agent readiness itself does not count.</p>
+<p><strong>Produces:</strong> One readiness snapshot per repo and commit, plus one run record. The snapshot holds the level from 0 to 5, the passing and failing counts, and every check with its result, its owning cron and a short reason. The run record carries the metrics <code>level</code>, <code>checks_passing</code>, <code>checks_failing</code>, <code>checks_unknown</code> and one <code>level_&lt;cron_id&gt;</code> per owning cron, plus how many shipped default patterns the repo has on, extended or disabled (<code>pattern_defaults_on</code>, <code>pattern_defaults_extended</code>, <code>pattern_defaults_disabled</code>; omitted when its pattern files do not load). Scoring is done by a deterministic script with no model judgment. It never creates tasks, opens a pull request or writes to the scanned repo; each check has exactly one owning cron that closes the gap. The scores appear under “Readiness by repo” on the signed-in metrics dashboard; the public, read-only dashboard leaves that section out.</p>
+<p><strong>How the level is computed:</strong> Catalogue version 5 has 48 checks across five levels (5, 9, 14, 11 and 9). A repo’s level is the highest level where every check at that level and every level below it passes. There are no points and no partial credit, and a repo with a failing Level 1 check is Level 0. Level 3 is the floor every repo aims for. A check that does not apply (<code>n/a</code>) counts as a pass. A check whose source cannot be read is <code>unknown</code>: it keeps its last known result for 7 days, then counts as failing, or counts as failing at once when there is no earlier result. When an owning cron is off for the repo, only that cron’s own checks on its open findings or run history are <code>n/a</code>. There are ten such checks across the catalogue: fresh docs (docs freshness), the test suite speed budget (test readiness), high entropy findings and growing pattern baselines (entropy patrol), critical and stale high security findings (security patrol), untriaged errors at 7 and 2 days (error patrol), and stale duplication patterns and partition coverage (duplication patrol). Environments patrol has none. The off cron’s self-maintaining check fails. Every other check is still scored. Two of them, the clean-checkout check at Level 2 and the coverage check at Level 4, read the latest test-readiness run and fail when no run has recorded the result.</p>
+<p><strong>Outcomes:</strong> Ran: a snapshot is recorded, the run is <code>ok</code>, and the task gets a one-line note with the level and the passing, failing and unknown counts. No-op: no owning cron is enabled for the repo, so the run is recorded as <code>no_op</code> and no snapshot is written. Failed: the scorer stopped on an error, such as a rejected post to the task store; the run is recorded as <code>failed</code>, and the next daily run scores the repo again.</p>
+<p><strong>Turning it off:</strong> No new snapshots are recorded; the other system crons keep running exactly as before. The dashboard keeps each repo’s last level, marks the repo stale once its latest snapshot is more than 7 days old, and leaves stale repos out of the Level 3+ percentage. This is the default.</p>
+<p><strong>Extending it:</strong> the scorer has no settings of its own. What you shape is its scope, its schedule and the crons that own the checks.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Only some repos scored</td>
+<td>On the cron’s card in the admin console, set Repositories to “Only select repositories” and pick them.</td>
+</tr>
+<tr>
+<td>A different time or cadence</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+</tr>
+<tr>
+<td>A score right now</td>
+<td>Ask an agent to run <code>/shipwright:agent-readiness --repo org/repo</code>.</td>
+</tr>
+<tr>
+<td>A repo that reports no-op to be scored</td>
+<td>Enable at least one owning cron for that repo.</td>
+</tr>
+<tr>
+<td>A higher level</td>
+<td>Read the repo’s failing checks and enable the cron that owns each one for that repo; the scorer fixes nothing itself.</td>
+</tr>
+<tr>
+<td>The scores in another tool</td>
+<td>Read <code>GET /readiness-snapshots/latest?repo=org/repo</code> for one repo or <code>GET /readiness/summary</code> for the fleet roll-up.</td>
+</tr>
+<tr>
+<td>A new or changed check</td>
+<td>Edit the catalogue (<code>plugins/shipwright/scripts/readiness-catalogue.ts</code>) and its detector in a pull request to Shipwright. A check whose detector has not shipped returns <code>n/a</code>, so adding one never lowers a level.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/readiness.md">Agent readiness</a>, the full catalogue of checks and owners, and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/agent-readiness/SKILL.md">agent-readiness skill</a> the cron runs.</p>
+<h2 id="security-patrol">Security patrol</h2>
+<p>Scans a repo for leaked secrets, vulnerable dependencies and images, and risky patterns, then queues fix tasks, one per rule, and routes leaked credentials to a person. While it is off, which is the default, the repo is not scanned and nothing is queued.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Security patrol</div></figcaption><div class="mt-4"><a href="/reels/security-patrol.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="security-patrol" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/security-patrol.sizzle.html" title="Security patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Daily at 06:00 UTC (<code>0 6 * * *</code>). It ships disabled. Each fire queues one task per repo in the cron’s scope that the platform’s GitHub lookup App lists (archived repos dropped), or that the account’s loop-enabled agents cover when there is no lookup App, and that task runs <code>/shipwright:security-scan --repo {repo}</code> and then <code>/shipwright:security-fix --repo {repo}</code>. It is an ordinary dev task, so an agent with the repo in its scope picks it up through the loop. Enabling the cron is not enough on its own: while a configured lookup App has not synced or its listing fails, nothing is queued and nothing is recorded.</p>
+<p><strong>Produces:</strong> Findings recorded in the task store, one per rule per repo per week, and nothing written to the repo. The patrol runs daily, and repeat runs in the same week update the same findings rather than adding new ones. A finding’s fingerprint includes the ISO week, and a run classifies each finding as new, regressed, unchanged or resolved by comparing fingerprints with what is stored. The scan has three tiers. Tier 1 runs pinned, checksum-verified tools (gitleaks over the full git history, Grype for vulnerabilities in the file tree, Syft for an SBOM, zizmor over the GitHub Actions workflows) and reads the reports the repo’s own <code>dependency-scan.yml</code> and <code>image-scan.yml</code> workflows publish, keeping High and Critical vulnerabilities that have a fix. Tier 2 is judgment checks for missing authorization checks, weak comparison of secrets, and hardcoded credentials. Tier 3 is posture: <code>SECURITY.md</code>, an SBOM, branch protection, and, where they apply, whether those two workflows exist and ran recently. The fix step then queues one task per rule, at most 10 per run with the highest severity first.</p>
+<p><strong>Routes:</strong> <code>auto</code> is a ready dev task for a mechanical fix, such as a dependency bump or pinning an action. <code>review</code> is a dev task created blocked with a question for a person, used when an authorization finding has more than one plausible fix, unclear intent or no precedent in the repo, when any finding cannot be confirmed by a literal check against the current code, and when a vulnerable dependency has no patched version. <code>plan</code> is a planning task for a fix bigger than one task. A leaked or hardcoded credential is always a human task with rotation steps, picked up with <code>/shipwright:hitl</code>, because only rotating or revoking it at its source fixes it. So <code>auto</code>, and <code>review</code> once a person unblocks it, end in a pull request; <code>plan</code> and credential tasks do not start as one.</p>
+<p><strong>Outcomes:</strong> The scan and the fix step each record a run under the same cron and repo, and the system crons page shows only the newest run per repo, with its outcome, commit and counts. Once the fix step records, its routing counts replace the scan’s counts on that row. Ran: findings were recorded as new, regressed, unchanged or resolved, or tasks were queued, with counts per route. No-op: nothing is new, regressed or resolved, or nothing was routed. Failed: recorded when the findings could not be saved to the task store. The fix step records no run when it stops early: there are no open findings, none of them is a rule it queues, or the task store could not be read, in which case nothing is queued without the duplicate check. A rerun is safe because findings are saved by fingerprint and rules that already have a task are skipped. A tool that cannot be downloaded or verified is skipped and named in the summary; it does not fail the run.</p>
+<p><strong>Not queued:</strong> a rule that already has an active task, or one closed in the last 14 days, is skipped. A stale dependency scan, a missing SBOM and missing branch protection are recorded and left for a person to triage. Findings from published images and the image-scan posture rules are recorded too; the routing table has no row for them, so no task is queued.</p>
+<p><strong>Turning it off:</strong> the repo is no longer scanned and no new tasks are queued. Findings already recorded and tasks already queued stay as they are. Turning it back on starts from the next scheduled slot; slots missed while it was off are not run. This is the default.</p>
+<p><strong>Extending it:</strong> the patrol’s rule set and routing table are fixed, and these are the points you can change.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Only some repos scanned</td>
+<td>On the system crons page, set the cron’s scope to <strong>Only select repositories</strong> and tick them.</td>
+</tr>
+<tr>
+<td>A different schedule or timezone</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+</tr>
+<tr>
+<td>A known finding to stay quiet</td>
+<td>Add an entry to <code>.shipwright/suppressions.yml</code> in the scanned repo through a pull request: <code>false_positive</code>, or <code>accepted_risk</code> with an <code>expires</code> date. It covers dependency, Grype and posture findings.</td>
+</tr>
+<tr>
+<td>A secret or workflow finding to stay quiet</td>
+<td>Use the tool’s own file: <code>.gitleaksignore</code> for gitleaks, <code>.github/zizmor.yml</code> for zizmor.</td>
+</tr>
+<tr>
+<td>Dependency vulnerabilities reported</td>
+<td>Add <code>.github/workflows/dependency-scan.yml</code> from the template. When the repo has dependency manifests and no dependency scanner is found in any CI workflow, the patrol queues that task itself.</td>
+</tr>
+<tr>
+<td>Published images scanned</td>
+<td>Add <code>.github/workflows/image-scan.yml</code> from the template; the scan reads its <code>image-scan-report</code> artifact.</td>
+</tr>
+<tr>
+<td>To preview without recording</td>
+<td>Ask the agent to run <code>/shipwright:security-scan --repo org/repo --dry-run</code>; it runs the full scan and prints what it would record. <code>/shipwright:security-fix --repo org/repo --dry-run</code> prints how the findings already in the store would be routed.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/security-scan/SKILL.md">security-scan</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/security-fix/SKILL.md">security-fix</a> skills, <a href="https://github.com/app-vitals/shipwright/blob/main/docs/suppressions.md">finding suppressions</a>, and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/dependency-scan-workflow-template.md">dependency-scan</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/image-scan-workflow-template.md">image-scan</a> workflow templates.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="security-patrol-level-1">Level 1</h3>
+<p>Not yet: this cron joins the ladder at Level 2, so nothing is checked here and the level passes automatically.</p>
+<h3 id="security-patrol-level-2">Level 2</h3>
+<p>Checks that the default branch is protected and requires CI, and that a CODEOWNERS file is present.</p>
+<h3 id="security-patrol-level-3">Level 3</h3>
+<p>Checks that CI scans for secrets, known vulnerabilities and static-analysis findings, that a security contract is present, that dependency updates are automated, and that no critical finding is open.</p>
+<h3 id="security-patrol-level-4">Level 4</h3>
+<p>Checks that no high-severity security finding has stayed open beyond the allowed number of days.</p>
+<h3 id="security-patrol-level-5">Level 5</h3>
+<p>Checks that the security-patrol cron is switched on for the repo and keeps running, so security maintains itself.</p>
+<h2 id="duplication-patrol">Duplication patrol</h2>
+<p>Finds the same logic written independently in more than one place in a repo, watches each pattern across weekly runs, and queues a task to merge it once it has recurred in a stable shape. Turn it off and no new scans are queued.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Duplication patrol</div></figcaption><div class="mt-4"><a href="/reels/duplication-patrol.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="duplication-patrol" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/duplication-patrol.sizzle.html" title="Duplication patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Mondays at 05:00 UTC (<code>0 5 * * 1</code>). It ships disabled. Each fire queues one task per unarchived repo in the cron’s scope that the GitHub lookup App can see (or, with no lookup App, that the account’s loop-enabled agents cover), and that task runs two commands in order: <code>/shipwright:duplication-scan --repo {repo}</code>, then <code>/shipwright:duplication-fix --repo {repo}</code>. The queued task is an ordinary <code>dev</code> task, so it runs when an agent with that repo in scope picks it up through the loop’s dev-task phase. <code>shipwright-loop</code> also ships disabled: until it is on for such an agent, the scan tasks wait in the queue (<code>shipwright-dev-task</code> is on by default). The scheduler resolves repos through the GitHub lookup App, or from the account’s loop-enabled agents when there is none: while a configured App has not synced yet or its listing fails, no task is queued and nothing is recorded. Enabling never fires a backlog: the first run is the first slot after you enable it.</p>
+<p><strong>Produces:</strong> A report at <code>docs/patrols/duplication.md</code> (docs PR on material change), tracked pattern candidates, and a chain of migration tasks for each ready pattern. The cron itself changes no code.</p>
+<ul>
+<li><strong>The scan</strong> reads across the repo and groups code by purpose, not by matching text: a candidate is one responsibility implemented independently in two or more places, where neither implementation calls the other. It is a judgment-driven comparison, not a clone-detection tool. Each candidate is ranked by how recently and how often its files changed over the last 90 days, given a fingerprint, and stored as a finding in the task store with a status of <code>tracking</code> or <code>ready_to_propose</code>.</li>
+<li><strong>The report</strong> lists only the patterns that are <code>ready_to_propose</code>, most actively edited first, within a 150-line cap. It holds no counts and no run history; those stay in the task store. An unchanged report opens no pull request.</li>
+<li><strong>The fix step</strong> queues one chain of tasks per ready pattern, titled <code>Duplication: ...</code>. Each task depends on the one before it and is its own pull request: add a pattern file and its baseline so new copies can be caught, build the shared implementation, move call sites over one at a time while old and new both pass the same tests, then delete the old code until the baseline is empty.</li>
+</ul>
+<p><strong>When a pattern is proposed:</strong> only when it has been observed in at least 3 runs, its shape was judged consistent for 2 runs in a row, and it is not accepted as debt in <code>.shipwright/suppressions.yml</code>. For a repo that starts with no tracked candidates, the earliest proposal on the weekly schedule is therefore the third run. A candidate that keeps reappearing in a changing shape stays <code>tracking</code>, and a candidate missed by one run is kept unchanged.</p>
+<p><strong>How a pattern is routed:</strong> <code>auto</code> when there is one clear shape with precedent in the codebase and the occurrences are confirmed (every task in the chain is a pending <code>dev</code> task); <code>review</code> when a person has to answer a question first (the pattern task is created <code>blocked</code> with a <code>needs-review:</code> reason, and the rest of the chain waits behind it); <code>plan</code> when the migration tasks cannot be written up front, usually beyond roughly five call sites or across service boundaries (the pattern task, then a <code>prd</code> task with <code>hitl: true</code> that a person takes through <code>/shipwright:prd</code> or <code>/shipwright:plan-session</code>).</p>
+<p><strong>Outcomes:</strong> A scan and a fix step that complete each record a run. Ran: candidates were observed and stored, and a task chain was queued for each pattern that was ready. No-op: the scan observed nothing and nothing changed, or no pattern is ready to propose yet; in the first two weeks the usual result is a scan that ran and a fix step that is a no-op. Failed: a scan that fails part-way is recorded as <code>failed</code>, and so is a fix step that cannot read the findings, when the run recorder is reachable. A fix step that stops while checking the queue or while queueing tasks logs the error and records no run. Tracked patterns stay as they were, and running the fix step again is safe because it skips patterns that already have a pending, in-progress, blocked, <code>pr_open</code> or approved task.</p>
+<p><strong>Turning it off:</strong> the scheduler stops queueing scan tasks for this cron. Tasks already queued stay in the queue, and the tracked patterns stay in the task store. Slots that pass while it is off are not replayed when you turn it back on. Off is the default.</p>
+<p><strong>Extending it:</strong> five places, none of which needs a fork.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+<th>It affects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A pattern left as it is</td>
+<td>Add a <code>rule: duplication</code> entry to <code>.shipwright/suppressions.yml</code> in the target repo, with a <code>pattern</code> match key and a <code>reason</code></td>
+<td>The scan stops promoting that pattern and the fix step skips it, until the entry expires or its stated revisit condition is met. The file is edited by people only and is read fresh on every run.</td>
+</tr>
+<tr>
+<td>Only some repos covered</td>
+<td>The cron’s scope on the admin console’s System Crons page: all repositories, or only selected ones</td>
+<td>Which repos get a task on each fire.</td>
+</tr>
+<tr>
+<td>A different day, time or timezone</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+<td>When the cron fires.</td>
+</tr>
+<tr>
+<td>A preview, or one pattern only</td>
+<td>Ask an agent to run <code>/shipwright:duplication-scan --repo org/repo --dry-run</code>, or <code>/shipwright:duplication-fix --repo org/repo --dry-run</code>; add <code>--pattern &lt;fingerprint&gt;</code> to the fix command to queue a single pattern</td>
+<td>Neither dry run writes anything. The scan’s does the full scan. The fix command’s prints the tasks it would queue without checking the queue for tasks already open, so it can list a pattern that a real run would skip.</td>
+</tr>
+<tr>
+<td>Scans run and proposals built by an agent</td>
+<td>Turn on <code>shipwright-loop</code> for an agent with the repo in scope (it ships off) and leave <code>shipwright-dev-task</code> on (its default)</td>
+<td>The weekly scan task and each <code>auto</code> task are ordinary tasks that only the loop’s dev-task phase picks up, and <code>auto</code> tasks become pull requests that way; <code>review</code> and <code>plan</code> tasks wait for a person.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/duplication.md">Duplication</a> for the ledger, the fingerprint and the decisions registry, and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/duplication-scan/SKILL.md">duplication-scan</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/duplication-fix/SKILL.md">duplication-fix</a> skills the cron runs.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="duplication-patrol-level-1">Level 1</h3>
+<p>Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.</p>
+<h3 id="duplication-patrol-level-2">Level 2</h3>
+<p>Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.</p>
+<h3 id="duplication-patrol-level-3">Level 3</h3>
+<p>Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.</p>
+<h3 id="duplication-patrol-level-4">Level 4</h3>
+<p>Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.</p>
+<h3 id="duplication-patrol-level-5">Level 5</h3>
+<p>Checks that no duplication pattern has stayed ready to merge for too long, that every partition has been surveyed recently, and that the duplication-patrol cron keeps running.</p>
+<h2 id="error-patrol">Error patrol</h2>
+<p>Each day, records the new and regressed Sentry errors that map to a repo, queues a fix task for each one that has no task yet, and resolves each Sentry issue once its fix is deployed. Turn it off and the schedule stops queuing patrol runs; it is off by default.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Error patrol</div></figcaption><div class="mt-4"><a href="/reels/error-patrol.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="error-patrol" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/error-patrol.sizzle.html" title="Error patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Daily at 04:00 UTC. It is seeded disabled. Each fire queues one task per repo in the cron’s scope, and an agent with that repo in scope runs it. The task runs three commands in order, in one session: <code>/shipwright:error-scan</code>, <code>/shipwright:error-fix</code> and <code>/shipwright:error-resolve</code>, each with <code>--repo</code>. The agent needs <code>SENTRY_ORG</code> and <code>SENTRY_AUTH_TOKEN</code> in its environment, or <code>DD_API_KEY</code> and <code>DD_APP_KEY</code> (optional <code>DD_SITE</code>) to use Datadog Error Tracking instead; Sentry wins when both are set.</p>
+<p><strong>Produces:</strong> Findings in the task store, tasks, and resolved Sentry issues. It writes nothing to the repo and opens no pull request itself.</p>
+<ul>
+<li><strong>Scan</strong> reads the unresolved issues from Sentry and keeps those whose Sentry project maps to this repo. A project maps only when one of its <code>service</code> tag values appears in the repo as a quoted string beside Sentry setup and a <code>service</code> key; anything less leaves the project unmapped, or mapped to another repo when an earlier run already placed it there. Either way its issues are counted, as <code>unmapped</code> or <code>other_repo</code>, and get no finding and no task. A kept issue is <strong>new</strong> when no finding exists for it, and <strong>regressed</strong> when its finding was resolved or suppressed and the issue is unresolved again, or the finding is open and the event count grew. Open issues whose count has not grown are counted only.</li>
+<li><strong>Fix</strong> reads the detail and latest stack trace from Sentry for each open finding that has no task yet. It skips an issue that already has a pending, in-progress or blocked task, drops one whose call site is gone or already fixed, and queues the rest as tasks named <code>error-{sentry issue id}</code>, at most 10 issues per run, highest event count first. Where the trace shows missing context at the call site, it adds a companion task, <code>error-{sentry issue id}-obs</code>, to improve the instrumentation. An issue that is plain noise gets the companion task alone.</li>
+<li><strong>Resolve</strong> looks up the current status of each finding’s linked task and resolves the Sentry issue only when that task is <code>deployed</code> or <code>done</code>. <code>merged</code>, <code>released</code> and <code>pr_open</code> never resolve it. The finding is marked resolved only after the Sentry call succeeds, so the next scan counts a later reappearance as regressed.</li>
+</ul>
+<p><strong>Three routes:</strong> <code>auto</code> when the trace shows one clear cause with an obvious fix; the task is ready and an agent builds it. <code>review</code> when the cause or the fix is unclear or a product decision is needed; the task waits as blocked with a specific question for a person. <code>plan</code> when the fix is bigger than one task; a spec task waits as blocked for a planning session. Event counts only order the queue; neither event counts nor user counts ever force a route, and when unsure the route is never <code>auto</code>.</p>
+<p><strong>Outcomes:</strong> Each of the three commands records its own run, and the cron’s card shows the newest run per repo. The outcome and counts on the card are therefore those of the last command that recorded one, so a day on which scan found issues and fix queued tasks can still show a no-op from resolve. Ran: that command recorded new, regressed or resolved findings, queued tasks, or resolved issues. No-op: the command ran through and changed nothing: scan recorded nothing new, regressed or resolved, or fix routed none of the findings it loaded. Failed: the scan’s findings could not be posted to the task store, and that run is recorded as failed. A command that stops early records no run, and the card keeps the newest one recorded: scan stops without the Sentry credentials, fix stops when no open finding lacks a task, and resolve stops when no open finding has a linked task. On a quiet day the card therefore shows the scan’s run. A failed Sentry call for one issue skips that issue only; the run is still recorded, and a later run picks the issue up.</p>
+<p><strong>Turning it off:</strong> no new slots fire, so no new patrol task is queued. A patrol task that is already queued stays in the queue, and still scans, queues and resolves when an agent runs it. Slots that fall while it is disabled are not replayed when you enable it again. This is the default.</p>
+<p><strong>Extending it:</strong> the three commands are fixed, and you shape the patrol around them.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Only some repos covered</td>
+<td><strong>Scope</strong> on the cron’s card on the system-crons settings page: all repositories, or only the ones you select.</td>
+</tr>
+<tr>
+<td>A different time or cadence</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+</tr>
+<tr>
+<td>Different commands in the queued task</td>
+<td>Not editable on the default definition: the templates are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>) and shown read-only on the card. Create your own system cron definition (<code>POST /system-crons</code>) with the instruction you want.</td>
+</tr>
+<tr>
+<td>A Sentry project matched to this repo</td>
+<td>Tag the service’s events with a <code>service</code> value, and keep that value as a quoted string beside the Sentry setup in the repo. The mapping is derived again on every run.</td>
+</tr>
+<tr>
+<td>A preview with no writes</td>
+<td>Ask the agent to run any of the three commands with <code>--dry-run</code>, for example <code>/shipwright:error-scan --repo org/repo --dry-run</code>.</td>
+</tr>
+<tr>
+<td>The obvious fixes built automatically</td>
+<td>Keep <code>shipwright-loop</code> and <code>shipwright-dev-task</code> enabled on an agent with the repo in scope; <code>auto</code> tasks are ordinary tasks.</td>
+</tr>
+<tr>
+<td>One task for several issues with one cause</td>
+<td>Fix writes a hint on tasks it suspects are related and never merges them itself. Ask the agent to confirm the cluster: the oldest task survives, the others are cancelled, and its deploy resolves every member issue.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-scan/SKILL.md">error-scan</a>, <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-fix/SKILL.md">error-fix</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-resolve/SKILL.md">error-resolve</a> skills the task runs.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="error-patrol-level-1">Level 1</h3>
+<p>Not yet: this cron joins the ladder at Level 3, so nothing is checked here and the level passes automatically.</p>
+<h3 id="error-patrol-level-2">Level 2</h3>
+<p>Not yet: this cron joins the ladder at Level 3, so nothing is checked here and the level passes automatically.</p>
+<h3 id="error-patrol-level-3">Level 3</h3>
+<p>Checks that no new or regressed production error has gone untriaged for a week.</p>
+<h3 id="error-patrol-level-4">Level 4</h3>
+<p>Checks that no new or regressed production error has gone untriaged for two days.</p>
+<h3 id="error-patrol-level-5">Level 5</h3>
+<p>Checks that the error-patrol cron is switched on for the repo and keeps running, so error triage maintains itself.</p>
+<h2 id="codex-agents">Codex agents</h2>
+<p>Cron prompts are stored in the canonical <code>/shipwright:&lt;name&gt;</code> form and translated to <code>$shipwright:&lt;name&gt;</code> at run time when the agent’s <code>SHIPWRIGHT_AGENT_RUNTIME</code> is <code>codex</code>, so the same cron rows work on either runtime. In the per-phase methodology config, the <code>subagentType</code> model may be a tier name (<code>haiku</code>, <code>sonnet</code>, <code>opus</code>) or a Codex slug such as <code>gpt-5.5</code> (validated in <code>admin/src/coding/agent-phase-methodology.ts</code>); a leading <code>$</code> on the type is accepted.</p><!-- Prev/next navigation --><div class="docs-prevnext" data-astro-cid-ccykbmgk><a href="/docs/cron-jobs" data-nav="prev" data-astro-cid-ccykbmgk>← Previous</a><a href="/docs/the-shipwright-loop" data-nav="next" data-astro-cid-ccykbmgk>Next →</a></div><!-- Star CTA (STAR-1.1) — desktop-visible star ask. The sidebar's
+               GitHub link above only renders in the mobile-only nav, so
+               desktop docs readers otherwise never see a GitHub/star link. --><div class="docs-star-cta" style="margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><p data-astro-cid-ccykbmgk>Finding Shipwright useful? <a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs" class="sw-btn sw-btn-secondary" data-astro-cid-ccykbmgk>Star us on GitHub ↗</a></p></div></main><!-- TOC (on-page, static) --><aside style="min-width: 0;" data-astro-cid-ccykbmgk><nav aria-label="On this page" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.75rem;" data-astro-cid-ccykbmgk>On this page</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="#per-account-settings" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Per-account settings</a></li><li data-astro-cid-ccykbmgk><a href="#codex-agents" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Codex agents</a></li></ul></nav></aside></div></div><!-- Footer --><footer class="sw-container relative z-10 py-12"><div class="flex flex-col gap-6 pt-8 sm:flex-row sm:items-center sm:justify-between" style="border-top: 1px solid var(--sw-color-border-subtle);"><p class="sw-label flex items-center gap-2"><img src="/shipwright-icon.svg" alt="" width="20" height="20" class="rounded">Shipwright Harness by <a href="https://app-vitals.com/">App Vitals</a> · MIT-licensed · © 2026</p><nav class="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Footer"><a href="/story">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_footer">GitHub</a><a href="https://github.com/app-vitals/shipwright/blob/main/LICENSE">MIT License</a><a href="https://claude.com/claude-code">Claude Code</a><a href="https://github.com/app-vitals/shipwright/discussions">GitHub Discussions</a><a href="/crew/">Crew</a><a href="/vs/devin">vs Devin</a><a href="https://vitals-os.com/cal/book/discovery">Book a call</a></nav></div></footer></body></html>

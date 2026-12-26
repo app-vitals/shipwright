@@ -1,0 +1,1267 @@
+<!DOCTYPE html><html lang="en" data-astro-cid-ccykbmgk><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="Astro v7.4.13"><title>Admin Console Glossary — Shipwright Harness</title><meta name="description" content="Plain-English definitions of the terms, columns, and badges shown in the Shipwright admin console, grouped by area."><link rel="canonical" href="https://shipwrightharness.com/docs/admin-console-glossary/"><link rel="icon" type="image/svg+xml" href="/shipwright-icon.svg"><link rel="icon" type="image/png" href="/shipwright-icon.png"><link rel="apple-touch-icon" href="/shipwright-icon.png"><meta property="og:type" content="website"><meta property="og:url" content="https://shipwrightharness.com/docs/admin-console-glossary/"><meta property="og:title" content="Admin Console Glossary — Shipwright Harness"><meta property="og:description" content="Plain-English definitions of the terms, columns, and badges shown in the Shipwright admin console, grouped by area."><meta property="og:site_name" content="Shipwright Harness"><meta property="og:image" content="https://shipwrightharness.com/og-default-1280x640.png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><!-- Google Analytics 4 --><!-- Google tag (gtag.js) — GA4 --><script async src="https://www.googletagmanager.com/gtag/js?id=G-WS5TVR713J"></script><script>(function(){const GA_MEASUREMENT_ID = "G-WS5TVR713J";
+
+  // Skip analytics on localhost / dev to avoid polluting production data.
+  if (
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1"
+  ) {
+    // no-op: do not initialize GA4
+  } else {
+    window.dataLayer = window.dataLayer || [];
+    function gtag() {
+      dataLayer.push(arguments);
+    }
+    gtag("js", new Date());
+    gtag("config", GA_MEASUREMENT_ID);
+  }
+})();</script><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://api.fontshare.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"><link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" rel="stylesheet"><!-- Pagefind UI — the ONE permitted script on the docs layout --><link href="/pagefind/pagefind-ui.css" rel="stylesheet"><script>
+      import("/pagefind/pagefind-ui.js").then(function () {
+        new window.PagefindUI({ element: "#search", showImages: false });
+      });
+    </script><link rel="stylesheet" href="/_astro/SiteHeader.CpxeaauZ.css"><style>#docs-sidebar-toggle[data-astro-cid-ccykbmgk],.docs-sidebar-overlay[data-astro-cid-ccykbmgk]{display:none}@media (width<=767px){.docs-sidebar[data-astro-cid-ccykbmgk]{z-index:50;background:var(--sw-color-bg-raised);border-right:1px solid var(--sw-color-border-muted);width:280px;height:100vh;padding:1.5rem;transition:transform .25s;position:fixed;top:0;left:0;overflow-y:auto;transform:translate(-100%)}#docs-sidebar-toggle[data-astro-cid-ccykbmgk]:checked~.docs-layout[data-astro-cid-ccykbmgk] .docs-sidebar[data-astro-cid-ccykbmgk]{transform:translate(0)}#docs-sidebar-toggle[data-astro-cid-ccykbmgk]:checked~.docs-sidebar-overlay[data-astro-cid-ccykbmgk]{z-index:40;background:color-mix(in srgb, var(--sw-color-bg-base) 65%, transparent);display:block;position:fixed;inset:0}.docs-mobile-menu-btn[data-astro-cid-ccykbmgk],.docs-mobile-close-btn[data-astro-cid-ccykbmgk]{display:flex}}@media (width>=768px){.docs-mobile-menu-btn[data-astro-cid-ccykbmgk],.docs-mobile-close-btn[data-astro-cid-ccykbmgk]{display:none}.docs-sidebar[data-astro-cid-ccykbmgk]{height:fit-content;max-height:calc(100vh - 3rem);position:sticky;top:1.5rem;overflow-y:auto}}.docs-layout[data-astro-cid-ccykbmgk]{grid-template-columns:1fr;gap:0;min-height:calc(100vh - 80px);display:grid}@media (width>=768px){.docs-layout[data-astro-cid-ccykbmgk]{grid-template-columns:260px 1fr 220px;align-items:start;gap:2rem}}.docs-sidebar-link[data-astro-cid-ccykbmgk]{border-radius:var(--sw-radius-sm);font-size:var(--sw-text-small-size);color:var(--sw-color-text-editorial);padding:.3rem .75rem;text-decoration:none;transition:background .15s,color .15s;display:block}.docs-sidebar-link[data-astro-cid-ccykbmgk]:hover,.docs-sidebar-link[data-astro-cid-ccykbmgk][aria-current=page]{background:var(--sw-color-bg-overlay);color:var(--sw-color-text-heading)}.docs-sidebar-link[data-astro-cid-ccykbmgk][aria-current=page]{color:var(--sw-color-brand-default);font-weight:500}.docs-toc-link[data-astro-cid-ccykbmgk]{font-size:var(--sw-text-small-size);color:var(--sw-color-text-editorial);padding:.2rem 0;line-height:1.4;text-decoration:none;display:block}.docs-toc-link[data-astro-cid-ccykbmgk]:hover{color:var(--sw-color-text-heading)}.docs-toc-link[data-astro-cid-ccykbmgk].depth-3{font-size:var(--sw-text-label-size);color:var(--sw-color-text-muted);padding-left:.75rem}.docs-prevnext[data-astro-cid-ccykbmgk]{border-top:1px solid var(--sw-color-border-subtle);flex-wrap:wrap;justify-content:space-between;gap:1rem;margin-top:2rem;padding-top:2rem;display:flex}.docs-prevnext[data-astro-cid-ccykbmgk] a[data-astro-cid-ccykbmgk]{border-radius:var(--sw-radius-md);border:1px solid var(--sw-color-border-muted);background:var(--sw-color-bg-raised);color:var(--sw-color-text-body);font-size:var(--sw-text-small-size);align-items:center;gap:.4rem;padding:.6rem 1rem;text-decoration:none;transition:border-color .15s,color .15s;display:inline-flex}.docs-prevnext[data-astro-cid-ccykbmgk] a[data-astro-cid-ccykbmgk]:hover{border-color:var(--sw-color-brand-default);color:var(--sw-color-brand-default)}
+</style></head><body class="min-h-screen" data-astro-cid-ccykbmgk><!-- Glow orb (decorative) --><div class="sw-orb sw-orb-brand" aria-hidden="true" style="top: -12rem; left: 50%; width: 42rem; height: 42rem; transform: translateX(-50%);" data-astro-cid-ccykbmgk></div><!-- Site header --><header class="sw-container relative z-10 flex items-center justify-between py-6"><a href="/" class="flex items-center gap-3" aria-label="Shipwright Harness — home"><img src="/shipwright-icon.svg" alt="" width="36" height="36" class="rounded-lg"><span class="text-lg" style="font-family: var(--sw-font-display); font-weight: 700; letter-spacing: -0.01em; color: var(--sw-color-text-heading);">Shipwright <span style="color: var(--sw-color-brand-default);">Harness</span></span></a><nav class="hidden md:flex items-center gap-6" aria-label="Primary"><a href="/docs/introduction" class="sw-label">Docs</a><a href="/compare" class="sw-label">Compare</a><a href="/vs/devin" class="sw-label">vs Devin</a><a href="/agent-model" class="sw-label">Agent Model</a><a href="/story" class="sw-label">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_header" class="sw-label">GitHub ↗</a><a href="https://vitals-os.com/cal/book/discovery" class="sw-btn sw-btn-secondary">Book a call</a></nav></header><!-- Main docs layout --><div class="sw-container relative z-10 pb-20" data-astro-cid-ccykbmgk><!-- Mobile: hamburger button --><div class="docs-mobile-menu-btn py-4" data-astro-cid-ccykbmgk><label for="docs-sidebar-toggle" class="sw-btn sw-btn-secondary" style="cursor: pointer; font-size: var(--sw-text-small-size); padding: 0.4rem 0.75rem;" aria-label="Open navigation" data-astro-cid-ccykbmgk>☰ Menu</label></div><!-- CSS-only mobile sidebar toggle (placed before docs-layout for correct sibling selector) --><input type="checkbox" id="docs-sidebar-toggle" aria-hidden="true" data-astro-cid-ccykbmgk><!-- Overlay (click to close) --><label for="docs-sidebar-toggle" class="docs-sidebar-overlay" aria-hidden="true" data-astro-cid-ccykbmgk></label><div class="docs-layout" data-astro-cid-ccykbmgk><!-- Sidebar --><aside class="docs-sidebar" data-astro-cid-ccykbmgk><!-- Mobile-only nav links (hidden on desktop) --><nav class="md:hidden" aria-label="Mobile top navigation" style="margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/introduction" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Docs</a></li><li data-astro-cid-ccykbmgk><a href="/compare" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Compare</a></li><li data-astro-cid-ccykbmgk><a href="/vs/devin" class="docs-sidebar-link" data-astro-cid-ccykbmgk>vs Devin</a></li><li data-astro-cid-ccykbmgk><a href="/agent-model" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Model</a></li><li data-astro-cid-ccykbmgk><a href="/story" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Story</a></li><li data-astro-cid-ccykbmgk><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs_sidebar" class="docs-sidebar-link" data-astro-cid-ccykbmgk>GitHub ↗</a></li><li data-astro-cid-ccykbmgk><a href="https://vitals-os.com/cal/book/discovery" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Book a call</a></li></ul></nav><!-- Pagefind search widget --><div id="search" style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk></div><!-- Mobile close button --><div class="docs-mobile-close-btn" style="justify-content: flex-end; margin-bottom: 1rem;" data-astro-cid-ccykbmgk><label for="docs-sidebar-toggle" style="cursor: pointer; color: var(--sw-color-text-editorial); font-size: var(--sw-text-small-size);" aria-label="Close navigation" data-astro-cid-ccykbmgk>✕ Close</label></div><nav aria-label="Docs navigation" data-astro-cid-ccykbmgk><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Getting Started</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/introduction" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Introduction</a></li><li data-astro-cid-ccykbmgk><a href="/docs/getting-started" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Getting Started</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Plugin</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/the-plugin" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Plugin</a></li><li data-astro-cid-ccykbmgk><a href="/docs/running-locally" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Running Locally</a></li><li data-astro-cid-ccykbmgk><a href="/docs/agent-skills" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Skills</a></li><li data-astro-cid-ccykbmgk><a href="/docs/commands-reference" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Commands Reference</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Agent</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/the-agent" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Agent</a></li><li data-astro-cid-ccykbmgk><a href="/docs/configuring-autonomy" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Configuring Autonomy</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Operations</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/deploying-to-cloud" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Deploying to Cloud</a></li><li data-astro-cid-ccykbmgk><a href="/docs/slack-integration" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Slack Integration</a></li><li data-astro-cid-ccykbmgk><a href="/docs/day-to-day-operations" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Day-to-Day Operations</a></li><li data-astro-cid-ccykbmgk><a href="/docs/admin-console" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Admin Console</a></li><li data-astro-cid-ccykbmgk><a href="/docs/admin-console-glossary" class="docs-sidebar-link" aria-current="page" data-astro-cid-ccykbmgk>Admin Console Glossary</a></li><li data-astro-cid-ccykbmgk><a href="/docs/cron-jobs" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Cron Jobs</a></li><li data-astro-cid-ccykbmgk><a href="/docs/system-crons" class="docs-sidebar-link" data-astro-cid-ccykbmgk>System Crons</a></li><li data-astro-cid-ccykbmgk><a href="/docs/the-shipwright-loop" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Shipwright Loop</a></li><li data-astro-cid-ccykbmgk><a href="/docs/security" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Security</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Reference</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/reference" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Configuration Reference</a></li><li data-astro-cid-ccykbmgk><a href="/docs/task-store-api" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Task Store API</a></li><li data-astro-cid-ccykbmgk><a href="/docs/prs-api" class="docs-sidebar-link" data-astro-cid-ccykbmgk>PRs API</a></li><li data-astro-cid-ccykbmgk><a href="/agent-model" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Model</a></li><li data-astro-cid-ccykbmgk><a href="/service-architecture" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Service Architecture</a></li></ul></div></nav></aside><!-- Main content --><main class="sw-prose" style="min-width: 0;" data-pagefind-body data-astro-cid-ccykbmgk><h1 id="admin-console-glossary">Admin Console Glossary</h1>
+<p>Short definitions for the terms you see in the <a href="/docs/admin-console">admin console</a>. Each term has a
+stable anchor, so tooltips in the UI can link straight to it. Each entry starts with a one or two
+sentence summary; any extra detail follows it. The first entry in a group is that area’s overview,
+with a narrated walkthrough where one exists.</p>
+<h2 id="queue--activity">Queue &amp; activity</h2>
+<h3 id="queue-activity">Queue &amp; Activity</h3>
+<p>Shows the work queue each agent last reported and what its scheduled jobs recently did, for one agent
+or for all of them. Upcoming is that reported queue, so it only changes while the agent’s
+shipwright-loop is switched on.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Queue &amp; Activity</div></figcaption><div class="mt-4"><a href="/reels/queue-activity.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="queue-activity" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/queue-activity.sizzle.html" title="Queue &amp; Activity" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> From the top: the page title, with the agent selector beside it (platform admins
+also get an account selector). Then <strong>Upcoming</strong>: on one agent’s page, a <em>Last computed</em> line and a
+table of up to 50 ranked items with the columns #, Type, Phase, Item and Age. Then <strong>Past</strong>: a filter
+card with Cron and Outcome, and the run table with the columns Outcome, Cron, Started, Duration, Last
+Heartbeat, Tokens, Model, Phase, Item, Session and Detail, 20 runs to a page. On one agent’s page the
+main table holds the runs of <code>shipwright-loop</code>; the runs of every other scheduled job on that page sit
+below it, collapsed under the job’s name with a run count. The <strong>All agents</strong> view merges every agent
+you can see: Upcoming gains the Eligible agents and Queued by columns and is paged 20 items at a time,
+and Past becomes one table with an Agent column in front and no Cron filter.</p>
+<p><strong>What you can do here:</strong> The page is read-only; nothing on it changes an agent or its work. You can
+switch to another agent or to <strong>All agents</strong> with the selector, filter Past by Cron and Outcome and
+clear the filters with <strong>Reset</strong>, and page through the runs. A task id opens its task detail page, a
+pull request reference opens the pull request on GitHub, and a name in the Cron column filters the
+agent’s page to that job. Anyone signed in can open the page for an agent they can see: platform
+admins see every agent, an account owner sees every agent in their account, and other people see the
+agents they have been added to (see <a href="#agent-members">Agent members</a>).</p>
+<p><strong>How to read it:</strong> Read <a href="#queue-upcoming">Upcoming</a> from row 1 down: it is the order the loop takes
+work in, highest priority first and oldest first within a priority, and each row says what kind of item it is (<a href="#queue-col-type">Type</a>), which
+step it is waiting for (<a href="#queue-col-phase">Phase</a>) and how long it has waited (<a href="#queue-col-age">Age</a>).
+Check <a href="#queue-last-computed">Last computed</a> first, because the list is only as fresh as that time;
+while a run is in progress the list is not recomputed, so that time can be as old as the current run,
+and on an idle agent it can be a few minutes old because the loop pauses between checks. In
+<a href="#queue-past">Past</a>, the <a href="#queue-col-outcome">Outcome</a> badge is the result, and hovering it or
+reading Detail gives the skip reason or the error. A run that is still going shows as unknown. Once it has reported progress, its
+<a href="#queue-col-duration">Duration</a> starts with ~ and its <a href="#queue-col-last-heartbeat">Last Heartbeat</a>
+tells you whether it is still reporting; until its first progress report both cells show a dash. <a href="#queue-col-tokens">Tokens</a>, <a href="#queue-col-model">Model</a> and
+<a href="#queue-col-session">Session</a> say what the run cost and where to find its session. A loop tick that
+finds nothing to do records no run, so a quiet Past table on an idle agent is expected. On the All
+agents view, <a href="#queue-col-queued-by">Queued by</a> lists the agents reporting the item and
+<a href="#queue-col-eligible-agents">Eligible agents</a> is filled in for pull requests only; a task row shows a
+dash there. The <a href="#queue-filter-cron">Cron</a> and <a href="#queue-filter-outcome">Outcome</a> filters decide which
+runs you are looking at, and skipped runs stay hidden until you select them.</p>
+<p><strong>Where the data comes from:</strong> Both sections are read from the admin database when the page loads;
+reload the page to refresh it. Upcoming is one snapshot per agent. The agent’s loop ranks everything
+that is ready and reports the list on every pass that looks for work, including a pass that finds
+nothing, and each report replaces the one before it, so there is no history. After three passes in a
+row find nothing, the loop pauses for five minutes by default before it looks again, and it reports
+nothing during that pause, so <em>Last computed</em> on an idle agent can be about five minutes old. A
+report holds at most 50 items. Past is
+the agent’s cron run records, newest first. A run’s row is created when the run starts and is updated
+as it reports progress and when it ends.</p>
+<p><strong>Extending it:</strong> the layout is fixed. You change what the page shows with its filters, its address,
+and the agent’s own settings.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One scheduled job’s runs</td>
+<td>The <strong>Cron</strong> filter, or <code>?cronId=&lt;cron id&gt;</code> on the agent’s page. The <strong>Logs</strong> links on the agent detail page open the page this way.</td>
+</tr>
+<tr>
+<td>Skipped runs, or only failures</td>
+<td>The <strong>Outcome</strong> filter, or one <code>?outcome=</code> per value: <code>completed</code>, <code>skipped</code>, <code>failed</code>, <code>unknown</code>. With none given the page shows completed, failed and unknown.</td>
+</tr>
+<tr>
+<td>Every agent on one page</td>
+<td><strong>All agents</strong> in the agent selector, or open <code>/admin/queue-activity</code>.</td>
+</tr>
+<tr>
+<td>One account’s agents (platform admins)</td>
+<td>The account selector, or <code>?account=&lt;account id&gt;</code>.</td>
+</tr>
+<tr>
+<td>Different kinds of work in Upcoming</td>
+<td>The phase toggles on the agent’s <strong>Cron Jobs</strong> card. Only enabled phases add items to the queue, and the plan phase adds items only when the agent’s environment also sets <code>SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED</code> to <code>true</code>. Nothing is reported while <code>shipwright-loop</code> is off. See <a href="/docs/cron-jobs#shipwright-loop">The loop</a>.</td>
+</tr>
+<tr>
+<td>The queue in a script</td>
+<td><code>GET /agents/{id}/work-queue</code> on the admin API returns the same snapshot, or 404 when the agent has not reported one.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="/docs/admin-console#queue--activity--get-adminagentsidqueue-activity">Queue &amp; Activity</a>
+in the console walkthrough, and <a href="/docs/the-shipwright-loop">The Shipwright Loop</a> for how the queue is
+ranked and dispatched.</p>
+<h3 id="queue-upcoming">Upcoming</h3>
+<p>The ranked list of work the agent will pick up next, highest priority first, then oldest first. A low-priority item older than 7 days ranks as medium (SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS).</p>
+<h3 id="queue-past">Past</h3>
+<p>The history of the agent’s scheduled job runs, newest first, with what each run did and how it ended.</p>
+<h3 id="queue-last-computed">Last computed</h3>
+<p>When the agent last reported its ranked work queue. If this is old, the list below may be out of date.</p>
+<h3 id="queue-col-type">Type</h3>
+<p>Whether a queued item is a task from the task store or a pull request.</p>
+<h3 id="queue-col-phase">Phase</h3>
+<p>The step of the delivery loop the item is waiting for: dev-task (build the task), plan (plan a session), review (review a pull request), patch (fix review findings or failing checks), or merge (merge an approved pull request).</p>
+<h3 id="queue-col-age">Age</h3>
+<p>How long the item has been waiting.</p>
+<h3 id="queue-col-eligible-agents">Eligible agents</h3>
+<p>The agents that are allowed to work this item, based on their repos and settings.</p>
+<h3 id="queue-col-queued-by">Queued by</h3>
+<p>The agents that currently have this item in their own queue. The same item is shown once even when several agents queued it.</p>
+<h3 id="queue-col-outcome">Outcome</h3>
+<p>How the run ended: completed, skipped (nothing to do), failed, or unknown (no result was recorded). Skipped runs are hidden by default; select skipped in the Outcome filter to see them.</p>
+<h3 id="queue-col-duration">Duration</h3>
+<p>How long the run took. A leading ~ means the run has no completion time, so the figure is approximate: it runs until the last heartbeat instead.</p>
+<h3 id="queue-col-last-heartbeat">Last Heartbeat</h3>
+<p>When the run last reported progress; a dash means it never reported one. A run that stopped reporting may be stalled or have crashed.</p>
+<h3 id="queue-col-tokens">Tokens</h3>
+<p>Input and output tokens the run used, summed across all models. A dash means no usage was recorded.</p>
+<h3 id="queue-col-model">Model</h3>
+<p>The AI models the run used, with the cost of each in US dollars.</p>
+<h3 id="queue-col-session">Session</h3>
+<p>The first eight characters of the run’s session id; hover for the full id. A dash means the run had no session.</p>
+<h3 id="queue-filter-cron">Cron</h3>
+<p>Limits the run history to one scheduled job. Leave it on Any to see runs from every job.</p>
+<h3 id="queue-filter-outcome">Outcome</h3>
+<p>Limits the run history to the selected outcomes; hold Ctrl or Cmd to pick several. Skipped runs are hidden until you select skipped.</p>
+<h2 id="tasks">Tasks</h2>
+<h3 id="tasks-overview">Tasks</h3>
+<p>The work your agents draw from, shown as a board of what is being planned, queued, in progress and
+blocked. The board holds open tasks only; switch to Table view to filter by state and to find
+closed ones.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Reading the Tasks page: the board, the table and a task&#39;s detail</div></figcaption><div class="mt-4"><a href="/reels/tasks-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="tasks-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/tasks-overview.sizzle.html" title="Reading the Tasks page: the board, the table and a task's detail" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> the Tasks page opens on the board. From top to bottom:</p>
+<ol>
+<li>The header: the page title, the account selector (full admins only), and the <strong>Table view</strong>
+button.</li>
+<li>The <strong>Mine</strong> and <strong>All</strong> switch. With no choice made, the page opens on Mine when you own at
+least one task, and on All otherwise.</li>
+<li>The quick-add form: Title, Notes, Repo, Session, Owner and <a href="#tasks-quick-add-kind">Kind</a>, plus
+<a href="#tasks-quick-add-account">Account</a> when there is more than one account to choose from.</li>
+<li>The filter row: Org, Repo, <a href="#tasks-filter-kind">Kind</a> and <strong>Show ideas</strong>, with
+<a href="#tasks-filter-status">Status</a>, <a href="#tasks-filter-hitl">HITL</a>, <a href="#tasks-filter-session">Session</a>,
+<a href="#tasks-filter-source">Source</a> and Agent under <strong>More filters</strong>.</li>
+<li>The columns: <a href="#tasks-board-planning">Planning</a>, <a href="#tasks-board-queued">Queued</a>,
+<a href="#tasks-board-in-progress">In Progress</a> and <a href="#tasks-board-blocked-hitl">Blocked-HITL</a>, plus
+<a href="#tasks-board-ideas">Ideas</a> when Show ideas is ticked. Each card shows the task’s title, status,
+id, repo, agent, session, pull request and age.</li>
+</ol>
+<p>The table view replaces the columns with one row per task and adds four state tabs:
+<a href="#tasks-state-ready">Ready</a>, <a href="#tasks-state-in-progress">In Progress</a>,
+<a href="#tasks-state-blocked">Blocked</a> and <a href="#tasks-state-closed">Closed</a>. Its columns are ID, Title,
+Status, <a href="#tasks-col-assignee">Assignee</a>, Session, Repo, <a href="#tasks-col-source">Source</a>,
+<a href="#tasks-col-origin">Origin</a>, <a href="#tasks-col-owner">Owner</a>, PR and Created; full admins also get an
+Account column.</p>
+<p>A task’s detail page shows, when the task has them: a Blockers card, the Description, the
+Acceptance Criteria, a table of fields (including <a href="#task-detail-layer">Layer</a>,
+<a href="#task-detail-agent-hint">Agent Hint</a>, <a href="#task-detail-claimed-by">Claimed By</a>,
+<a href="#task-detail-complexity">Complexity</a>, <a href="#task-detail-skip-count">Skip Count</a> and
+<a href="#task-detail-dependencies">Dependencies</a>), a Timeline of its timestamps, a Pull Request Review
+card with <a href="#review-cycles">Review Cycles</a> and <a href="#patch-cycles">Patch Cycles</a>, and its
+<a href="#verification-checks">verification checks</a>.</p>
+<p>The public board is the table on its own: no toolbar, tabs, filter form, pager or actions, and
+limited to the one configured repository. It lists that repository’s most recently created tasks
+only, 50 at most, and never ideas.</p>
+<p><strong>What you can do here:</strong></p>
+<ul>
+<li>Open a task. Clicking a board card opens a side panel with its description and pull request;
+the title and id link to the full detail page. In the table, the whole row is the link.</li>
+<li><a href="#tasks-action-release">Release</a> a task whose status is <code>in_progress</code>. The claim is cleared and
+the task goes back to <code>pending</code>.</li>
+<li>Add an initiative or an idea with the quick-add form. It is created as <code>pending</code> with the source
+<code>admin-quick-add</code>.</li>
+<li><a href="#tasks-action-promote">Promote</a> an idea to an initiative. On an initiative’s detail page, a
+<strong>Plan this initiative</strong> card gives the two commands that turn it into planned work.</li>
+</ul>
+<p>Full admins and account owners can take these actions. Agent members can read the tasks of their
+agents and those agents’ repositories, and nothing more; the public board offers no actions.</p>
+<p><strong>How to read it:</strong></p>
+<ul>
+<li>A task sits in one column at a time. A closed task leaves the board. Otherwise an initiative is
+in <a href="#tasks-board-planning">Planning</a> and an idea in <a href="#tasks-board-ideas">Ideas</a>; any other task
+is in <a href="#tasks-board-blocked-hitl">Blocked-HITL</a> if anything holds it, then
+<a href="#tasks-board-in-progress">In Progress</a> if its status is <code>in_progress</code>, <code>pr_open</code> or <code>approved</code>,
+then <a href="#tasks-board-queued">Queued</a> if it is <code>pending</code> with no claim.</li>
+<li>The number on a column header is the column’s full size, not the number of cards loaded. A
+column loads 50 cards at a time; <strong>Load more</strong> adds the next 50, up to 500 cards in a column.</li>
+<li>The age on a card is the time since the task was created, not the time it has spent in its
+column.</li>
+<li>On a board card, in the side panel and in a table row, the status badge is blue for
+<code>in_progress</code>, <code>pr_open</code> and <code>approved</code>, green for <code>merged</code>, <code>done</code>, <code>deployed</code> and <code>released</code>,
+red for <code>blocked</code> and <code>cancelled</code>, and grey for <code>pending</code>. On the task detail page it is blue
+for <code>in_progress</code>, green for <code>done</code> and grey for every other status.
+<a href="#tasks-filter-status">Status</a> explains the stages.</li>
+<li><strong>Waiting: HITL</strong> means the task waits on a person. <strong>Blocked:</strong> names the task it depends on,
+or gives the reason it was blocked. <strong>PR Blocked</strong> on a card means its pull request is held.</li>
+<li><strong>PRD</strong>, <strong>Initiative</strong> and <strong>Idea</strong> badges mark the task’s <a href="#tasks-filter-kind">Kind</a>; a task
+with no badge is ordinary code work.</li>
+<li><a href="#tasks-col-assignee">Assignee</a> is an agent and <a href="#tasks-col-owner">Owner</a> is a person.</li>
+<li>The four table tabs and the board columns group tasks a little differently, so use each one’s
+own entry: <a href="#tasks-state-blocked">Blocked</a> against
+<a href="#tasks-board-blocked-hitl">Blocked-HITL</a>, for example.</li>
+</ul>
+<p><strong>Where the data comes from:</strong> the task store. Every page load asks it for the tasks, one query
+per board column or one page of 50 for the table, and joins each task’s pull request record for
+the PR Blocked badge. The <a href="#tasks-state-ready">Ready</a> and <a href="#tasks-state-blocked">Blocked</a> tabs are
+the exception: the task store works those two out across every task, so they list every match on
+one page with no pager, unless the Agent filter is set. Nothing is cached and the page does not refresh itself: reload to see
+changes. Agent names come from the console’s own agent records. If the task store cannot be
+reached, the page shows “Task store unavailable” above an empty board or table.</p>
+<p><strong>Extending it:</strong></p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The dense table instead of the board</td>
+<td><strong>Table view</strong>, or <code>?view=table</code></td>
+</tr>
+<tr>
+<td>One state, including closed work</td>
+<td>A table tab, or <code>?state=ready</code>, <code>in_progress</code>, <code>blocked</code> or <code>closed</code></td>
+</tr>
+<tr>
+<td>One exact status</td>
+<td>The Status filter, or <code>?status=</code>. The board’s list leaves out the closed statuses</td>
+</tr>
+<tr>
+<td>Only tasks marked as waiting on a person, or only tasks marked as not</td>
+<td>The HITL filter, or <code>?hitl=true</code> or <code>?hitl=false</code>. No matches the mark exactly, so it also leaves out tasks where it was never set, such as quick-added ones</td>
+</tr>
+<tr>
+<td>One kind of task, or ideas shown</td>
+<td>The Kind filter and <strong>Show ideas</strong>, or <code>?kind=</code> and <code>?ideas=1</code></td>
+</tr>
+<tr>
+<td>One organisation, repository, session or source</td>
+<td>Those filters, or <code>?org=</code>, <code>?repo=</code>, <code>?session=</code> and <code>?source=</code>. Org and Repo can repeat</td>
+</tr>
+<tr>
+<td>One agent’s tasks</td>
+<td>The Agent filter, by name. It filters at most 500 fetched tasks, and the page says so</td>
+</tr>
+<tr>
+<td>Your own tasks, or everyone’s</td>
+<td><strong>Mine</strong> and <strong>All</strong>, or <code>?owner=</code></td>
+</tr>
+<tr>
+<td>One account’s tasks (full admins)</td>
+<td>The account selector, or <code>?account=</code></td>
+</tr>
+<tr>
+<td>A read-only board anyone can open</td>
+<td>Set <code>SHIPWRIGHT_ADMIN_PUBLIC_REPO</code> to one <code>org/repo</code>; it is served at <code>/public/tasks</code> and accepts <code>?source=</code>. It lists the most recently created tasks only, 50 at most, and never ideas</td>
+</tr>
+</tbody>
+</table>
+<p>Every filter lives in the page address, so a filtered view can be bookmarked or shared.</p>
+<p><strong>Learn more:</strong> <a href="/docs/admin-console#tasks">Admin console: Tasks</a> walks through the list, the task
+detail page and the public board. <a href="#session-state">Sessions</a> group tasks into plans, and
+<a href="#queue-activity">Queue &amp; Activity</a> shows what each agent will pick up next.</p>
+<h3 id="review-cycles">Review Cycles</h3>
+<p>How many times a task’s pull request has gone through a review pass. A high count usually means the
+reviewer keeps finding new issues after each update.</p>
+<h3 id="patch-cycles">Patch Cycles</h3>
+<p>How many times the agent has pushed fixes to a task’s pull request in response to review findings,
+conflicts, or failing checks. It resets nothing; it only counts up.</p>
+<h3 id="task-detail-layer">Layer</h3>
+<p>The part of the system the task changes, such as Frontend or Backend. It tells the planner which kind of agent and tests the work needs.</p>
+<h3 id="task-detail-agent-hint">Agent Hint</h3>
+<p>The agent the planner suggests for this task. It is only a preference: any eligible agent can still claim the task.</p>
+<h3 id="task-detail-claimed-by">Claimed By</h3>
+<p>The agent that currently holds the task. Nobody else can pick it up until the agent finishes, or the claim expires or is released.</p>
+<h3 id="task-detail-complexity">Complexity</h3>
+<p>The planner’s estimate of how hard the task is, on a 1 to 5 scale. Higher scores usually mean a more capable model and more review.</p>
+<h3 id="task-detail-skip-count">Skip Count</h3>
+<p>How many times an agent looked at this task and passed on it. A rising count suggests the task is stuck or not workable as written.</p>
+<h3 id="task-detail-dependencies">Dependencies</h3>
+<p>Tasks that must finish before this one can start. A plain entry waits for the task to merge; @released waits until it has shipped in a release, and @deployed until the change is live.</p>
+<h3 id="tasks-state-ready">Ready</h3>
+<p>Tasks that are waiting to be picked up and have nothing blocking them.</p>
+<h3 id="tasks-state-in-progress">In Progress</h3>
+<p>Tasks an agent has claimed or that have an open pull request still moving through review.</p>
+<h3 id="tasks-state-blocked">Blocked</h3>
+<p>Tasks that cannot move forward: they wait on another task, on a person (HITL), or are marked blocked.</p>
+<h3 id="tasks-state-closed">Closed</h3>
+<p>Tasks that are finished: merged, done, deployed, released or cancelled.</p>
+<h3 id="tasks-board-planning">Planning</h3>
+<p>Initiatives: larger pieces of work that are still being planned into tasks.</p>
+<h3 id="tasks-board-queued">Queued</h3>
+<p>Ready tasks that no one has started yet, waiting for an agent to pick them up.</p>
+<h3 id="tasks-board-in-progress">In Progress</h3>
+<p>Tasks an agent is working on, or whose pull request is open or approved but not yet merged.</p>
+<h3 id="tasks-board-blocked-hitl">Blocked-HITL</h3>
+<p>Tasks that are stuck: blocked by another task, waiting on a human (HITL), or whose pull request is blocked.</p>
+<h3 id="tasks-board-ideas">Ideas</h3>
+<p>Rough ideas that have not been turned into initiatives yet. This column only shows when Show ideas is ticked.</p>
+<h3 id="tasks-filter-hitl">HITL</h3>
+<p>Human in the loop. Yes shows only tasks that need a person to act; No hides them.</p>
+<h3 id="tasks-filter-status">Status</h3>
+<p>The task’s stage: merged means its pull request landed on main, done means the work is finished, deployed means the change is live, and released means it shipped in a release.</p>
+<h3 id="tasks-filter-kind">Kind</h3>
+<p>The type of task: Dev (code work), PRD (a product spec), Initiative (a larger planned effort) or Idea (an unplanned suggestion).</p>
+<h3 id="tasks-filter-source">Source</h3>
+<p>Limits the list to tasks created from one source, such as a plan, a spec or a person.</p>
+<h3 id="tasks-filter-session">Session</h3>
+<p>Limits the list to tasks that belong to one planning session. Enter the session id.</p>
+<h3 id="tasks-col-assignee">Assignee</h3>
+<p>The agent working on the task, or the one it is assigned to. Not the same as Owner.</p>
+<h3 id="tasks-col-owner">Owner</h3>
+<p>The person responsible for the task. Agents do the work; the owner is who answers for it.</p>
+<h3 id="tasks-col-source">Source</h3>
+<p>Where the task came from, for example a plan or spec. A link opens the session’s documents.</p>
+<h3 id="tasks-col-origin">Origin</h3>
+<p>What prompted the task: the kind of thing it came from and a reference to it.</p>
+<h3 id="tasks-action-release">Release</h3>
+<p>Gives a task an agent has claimed back to the queue so another agent can pick it up.</p>
+<h3 id="tasks-action-promote">Promote to initiative</h3>
+<p>Turns an idea into an initiative so it can be planned into tasks.</p>
+<h3 id="tasks-quick-add-kind">Kind</h3>
+<p>Whether the new item is an Initiative (a larger effort to plan) or an Idea (a rough suggestion to revisit later).</p>
+<h3 id="tasks-quick-add-account">Account</h3>
+<p>Which account the new task belongs to. Auto (by repo) picks the account that owns the repo, and asks you to choose if it cannot tell.</p>
+<h2 id="sessions">Sessions</h2>
+<h3 id="sessions-overview">Sessions</h3>
+<p>Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where at least one open task needs a person.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The Sessions pages</div></figcaption><div class="mt-4"><a href="/reels/sessions-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="sessions-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/sessions-overview.sizzle.html" title="The Sessions pages" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> Two pages. The Sessions list (<code>/admin/sessions</code>) has, from the top, the <a href="#sessions-owner-view">Mine and All</a> switch, a filter form (Search, Agent, Org, Repo, Sort, and the <a href="#sessions-archived">Archived</a> button), then three tables: <a href="#sessions-section-waiting">Waiting on you</a>, <a href="#sessions-section-active">Active</a> and <a href="#sessions-section-closed">Closed</a>, each with its count, and the <a href="#sessions-pager">pager</a>. Every row shows Session, Owner, Agents, Repos, <a href="#sessions-open-total">Open/Total</a>, <a href="#sessions-waiting-since">Waiting since</a>, Last activity; platform admins also get an account selector and an Account column. Session detail (<code>/admin/sessions/:id</code>) has the <a href="#session-state">state</a> badge in the header, then the owner and repos, the actions, a Documents table when the session has planning documents, three stat cards (Total Tasks, <a href="#session-est-hours">Est. Hours</a>, <a href="#session-layers">Layers</a>), the <a href="#session-needs-you">Needs you</a> table while the session is waiting, the task table grouped into Ready, In Progress, Blocked and Closed, and the <a href="#session-dependency-graph">dependency graph</a>, which has one node for every task and appears whenever the session has at least one task.</p>
+<p><strong>What you can do here:</strong> Anyone who can see a session can open it, copy the <a href="#session-needs-you-command">command</a> for a waiting task, and use <a href="#session-assign-to-me">Assign to me</a> (offered when you are not already the owner). Sessions are archived automatically after a period of inactivity; there is no manual archive, rename or delete. An admin sees every session; an account’s owners see their account’s sessions; a member sees the sessions whose repos are all among their agents’ repos.</p>
+<p><strong>How to read it:</strong> A session’s <a href="#session-state">state</a> decides its table. It is Waiting when at least one open task needs a person; the <a href="#session-needs-you-kind">Kind</a> column on the detail page says which of the three reasons applies. A task that is only waiting for another task to finish does not make a session Waiting. <a href="#sessions-open-total">Open/Total</a> reaching zero open is what moves a session to Closed. <a href="#sessions-waiting-since">Waiting since</a> is the earliest update time among the waiting tasks, and the list sorts by it unless you pick another order. The pager’s total, and the count shown beside it, cover every session matching your filters. That includes archived and Empty sessions, which are in none of the three tables, so the total can be larger than the three tables added together across pages. An Empty session has no tasks and appears in none of the three tables. On the Documents table, read <a href="#session-documents-kind">Document kind</a> and <a href="#session-documents-pr-status">Document PR status</a>.</p>
+<p><strong>Where the data comes from:</strong> Sessions, their tasks and their planning documents are read from the task store each time a page loads; the state, counts and timestamps are computed from the session’s tasks at that moment, so reload to refresh. If the task store cannot be reached the page still renders, with a “Task store unavailable” banner. The task store archives a session by itself once every task has finished and nothing in it has changed for 30 days, checking hourly, and a new task written to an archived session brings it back.</p>
+<p><strong>Extending it:</strong></p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A narrower list</td>
+<td>The filter form, or the same values in the URL: <code>q</code>, <code>agent</code>, <code>org</code>, <code>repo</code>, <code>sort</code> (<code>waitingSince</code>, <code>lastActivityAt</code> or <code>createdAt</code>), <code>owner</code> (<code>all</code> or an owner id) and <code>archived=true</code>. A filtered URL can be bookmarked.</td>
+</tr>
+<tr>
+<td>More rows per page</td>
+<td><code>limit</code> in the URL; the default is 50. The pager, the Mine and All switch, the Archived button and the filter form do not keep <code>limit</code>, so add it again after using them.</td>
+</tr>
+<tr>
+<td>Sessions archived sooner, later or never</td>
+<td><code>SHIPWRIGHT_TASK_STORE_SESSION_ARCHIVE_AFTER_DAYS</code> on the task store (default 30; 0 turns automatic archiving off).</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="/docs/admin-console#session-detail--get-adminsessionsid">Session detail</a> in the admin console walkthrough.</p>
+<h3 id="sessions-pager">Sessions pager</h3>
+<p>The sessions list loads one page at a time. Use the pager to move between pages; totals and filters
+apply to the whole list, not just the page on screen.</p>
+<h3 id="sessions-section-waiting">Waiting on you</h3>
+<p>Sessions with at least one task that needs a person, such as a human-in-the-loop step or a blocked task or pull request. Work on these cannot move until someone acts.</p>
+<h3 id="sessions-section-active">Active</h3>
+<p>Sessions whose tasks are still moving, with work in progress or ready to be picked up and nothing waiting on a person.</p>
+<h3 id="sessions-section-closed">Closed</h3>
+<p>Sessions where every task has finished. They stay listed for reference.</p>
+<h3 id="sessions-open-total">Open/Total</h3>
+<p>How many of the session’s tasks are still open, out of all its tasks.</p>
+<h3 id="sessions-waiting-since">Waiting since</h3>
+<p>When the session first started waiting on a person. It is blank for sessions that are not waiting.</p>
+<h3 id="sessions-waiting-status">Status</h3>
+<p>Why the session is waiting. Blocked means a task or pull request is blocked, and wins when both apply; HITL means a task needs a human step.</p>
+<h3 id="sessions-owner-view">Mine and All</h3>
+<p>Mine lists only sessions you own. All lists every session you have access to.</p>
+<h3 id="sessions-archived">Archived</h3>
+<p>Sessions you have archived are hidden from the main list. Use this view to find them again.</p>
+<h3 id="session-state">Session state</h3>
+<p>Where the session stands: Waiting needs a person, Active has work moving, Closed has every task finished, and Empty has no tasks yet.</p>
+<h3 id="session-needs-you">Needs you</h3>
+<p>The tasks in this session that are waiting on a person before the agents can continue.</p>
+<h3 id="session-needs-you-kind">Kind</h3>
+<p>Why the task is waiting: HITL needs a human to do a step, Blocked is held by a blocker, and PR blocked means its pull request is stuck.</p>
+<h3 id="session-needs-you-command">Command</h3>
+<p>The command to run in your agent session to deal with the task. Use Copy to paste it.</p>
+<h3 id="session-est-hours">Est. Hours</h3>
+<p>The planner’s estimate of effort, added up across every task in the session.</p>
+<h3 id="session-layers">Layers</h3>
+<p>How many distinct parts of the system, such as Frontend or Backend, the session’s tasks touch.</p>
+<h3 id="session-dependency-graph">Dependency graph</h3>
+<p>Shows which tasks must finish before others can start, so you can see what is blocking what.</p>
+<h3 id="session-assign-to-me">Assign to me</h3>
+<p>Makes you the owner of this session, so it appears under Mine in the sessions list.</p>
+<h3 id="session-documents-kind">Document kind</h3>
+<p>The type of planning document attached to the session, such as a product spec or a plan.</p>
+<h3 id="session-documents-pr-status">Document PR status</h3>
+<p>Whether the pull request that adds or changes the document is open, merged, or closed. Blank means no pull request is tracked.</p>
+<h2 id="prs">PRs</h2>
+<h3 id="prs-overview">PRs</h3>
+<p>The pull requests your agents are tracking, with where each one stands in review and which agent is working on it. The pages are read-only: open a row for its full record, then follow its links to GitHub, the task or the agent to act.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 4 to 5 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The PRs pages</div></figcaption><div class="mt-4"><a href="/reels/prs-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="prs-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/prs-overview.sizzle.html" title="The PRs pages" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> two pages. The <strong>PRs</strong> list has, from the top: the <strong>Open</strong>, <strong>Merged</strong> and <strong>Blocked</strong> tabs; a filter card with <strong>Org</strong> and <strong>Repo</strong> and, under <strong>More filters</strong>, <strong>State</strong>, <strong>Review State</strong> and <strong>Task ID</strong>; then a table with one row per pull request and the columns PR#, Repo, Task, State, Review State, Review Cycles, Patch Cycles, Claimed By and Created. Below the table a pager shows how many rows are shown out of the total, 50 to a page, newest first. The <strong>PR detail</strong> page opens from a row: a header with the repo, the number and a state badge, a card of fields (ID, Repo, PR Number, Task, State, Review State, Review Cycles, Patch Cycles, Commit SHA, Staged, Claimed By, Agent ID, and Blocked, Skip Count and Blocked Reason when they apply), a <strong>Timeline</strong> card (Created, Claimed, Reviewed, Patched, Merged, Last Heartbeat, Last Skipped, Updated; only the dates that are set), and a <strong>Verification Checks</strong> card when checks were recorded for the pull request.</p>
+<p><strong>What you can do here:</strong> switch tabs, filter, page through the list, and open a row. From a row or the detail page, follow the links to the linked task, to the agent that holds the claim, and (on the detail page) to the pull request on GitHub. Neither page changes a pull request. Who sees what follows your role: an admin sees every account, with an account selector and an Account column; an account owner sees their account’s pull requests; a member sees only pull requests in the repos their agents work on.</p>
+<p><strong>How to read it:</strong> read a row from left to right. <a href="#pr-state">State</a> is where the pull request is on GitHub, and <a href="#pr-review-state">Review state</a> is where it stands with the reviewing agent. <a href="#review-cycles">Review Cycles</a> and <a href="#patch-cycles">Patch Cycles</a> count the rounds so far. In the list, <a href="#pr-claim-heartbeat">Claimed By</a> names the agent working on it now, with a dot for how recently it reported progress, measured against the default claim time limit of 65 minutes; a dash means no agent holds it. The tabs are <a href="#prs-tab-open">Open</a>, <a href="#prs-tab-merged">Merged</a> and <a href="#prs-tab-blocked">Blocked</a>; with no tab selected the list shows every state. A <strong>Waiting: Blocked</strong> badge beside the state marks a pull request that is itself blocked, and hovering over it shows the reason. The Blocked tab also lists open pull requests whose linked task is blocked, so a row there can appear without the badge. On the detail page, see <a href="#pr-staged">Staged</a>, <a href="#pr-skip-count">Skip Count</a>, <a href="#pr-claimed-by">Claimed By</a>, <a href="#pr-agent-id">Agent ID</a> and <a href="#pr-last-heartbeat">Last Heartbeat</a>, and the <a href="#verification-checks">verification statuses</a> for the checks card.</p>
+<p><strong>Where the data comes from:</strong> the pull request records in the task store, which the agents write as they claim, review, patch and merge. Each page is read when it loads and does not refresh itself, so reload to see the latest. The linked tasks are looked up at the same moment by repo and pull request number. If the task store cannot be reached, the list shows the banner “PR store unavailable — data shown may be stale or empty.”</p>
+<p><strong>Extending it:</strong> the list is driven by its URL, so any view can be bookmarked or linked.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One repo’s or one org’s pull requests</td>
+<td>Pick them under <strong>Org</strong> and <strong>Repo</strong>, or add <code>?repo=</code> or <code>?org=</code> to <code>/admin/prs</code>. Both can be repeated.</td>
+</tr>
+<tr>
+<td>Only pull requests at one review stage</td>
+<td><strong>More filters</strong>, then <strong>Review State</strong>, or <code>?reviewState=pending</code>, <code>in_progress</code>, <code>posted</code> or <code>approved</code>.</td>
+</tr>
+<tr>
+<td>The pull request for one task</td>
+<td><strong>More filters</strong>, then <strong>Task ID</strong>, or <code>?taskId=</code>.</td>
+</tr>
+<tr>
+<td>Everything the agents are holding back</td>
+<td>The <strong>Blocked</strong> tab, or <code>?state=open&amp;blocked=true</code>.</td>
+</tr>
+<tr>
+<td>The same records from a script</td>
+<td><code>GET /prs</code> on the task store, described in the <a href="/docs/prs-api">PRs API</a>.</td>
+</tr>
+<tr>
+<td>To clear a block</td>
+<td>Run <code>/shipwright:unblock</code>, or call <code>POST /prs/:id/unblock</code> on the task store when the pull request itself is blocked; it returns <code>409</code> when it is not.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="/docs/admin-console#prs">PRs section of the console walkthrough</a> and the <a href="/docs/prs-api">PRs API</a>.</p>
+<h3 id="pr-review-state">Review state</h3>
+<p>Where a pull request stands in review: pending (waiting for a review), in progress (a review is being written), posted (reviewed, findings posted), or approved.</p>
+<h3 id="prs-tab-open">Open</h3>
+<p>Pull requests that are still open on GitHub: not yet merged or closed.</p>
+<h3 id="prs-tab-merged">Merged</h3>
+<p>Pull requests that have been merged into their base branch.</p>
+<h3 id="prs-tab-blocked">Blocked</h3>
+<p>Open pull requests the agents are holding back, for example while waiting on a person or another change. The reason is shown on the pull request.</p>
+<h3 id="pr-state">State</h3>
+<p>Where the pull request is on GitHub: open while it is still under review or checks, merged once it has landed, closed if it was dropped.</p>
+<h3 id="pr-claim-heartbeat">Claimed By</h3>
+<p>The agent currently working on this pull request. The dot shows how recently it reported progress: fresh, aging after about half the claim time limit, or stale once the limit passes and the claim can be taken over.</p>
+<h3 id="pr-staged">Staged</h3>
+<p>Whether the agent’s review is staged: written and saved but not yet posted to GitHub, waiting for a person to post it.</p>
+<h3 id="pr-skip-count">Skip Count</h3>
+<p>How many times an agent looked at this pull request and passed on it. A rising count suggests it is stuck or cannot be worked as it stands.</p>
+<h3 id="pr-claimed-by">Claimed By</h3>
+<p>The agent holding the pull request right now. Other agents leave it alone until the claim is released or goes stale.</p>
+<h3 id="pr-agent-id">Agent ID</h3>
+<p>The agent that opened or last handled the pull request. Unlike Claimed By, it stays set after the claim is released.</p>
+<h3 id="pr-last-heartbeat">Last Heartbeat</h3>
+<p>When the agent holding the claim last reported progress. A claim with an old heartbeat may be stalled and can be taken over.</p>
+<h2 id="verification">Verification</h2>
+<h3 id="verification-checks">Verification checks</h3>
+<p>The outcome of each local check an agent ran on a task or pull request before pushing, such as install, lint, typecheck and tests. Passed and failed mean the check ran to a result; skipped and timed out mean it did not, and any reason recorded with it says why.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Reading the verification cards</div></figcaption><div class="mt-4"><a href="/reels/verification-checks.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="verification-checks" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/verification-checks.sizzle.html" title="Reading the verification cards" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> two cards, on three pages.</p>
+<ul>
+<li><strong>Verification Checks</strong>, the last card on a task’s detail page and on a pull request’s detail page. One row per check name: the name, the status badge of its most recent run with the recorded reason under it, and when that run completed. A task’s card holds the checks recorded while the task was built; a pull request’s card holds the checks recorded while it was patched. The card is left out when nothing is recorded, or when the console cannot read the records.</li>
+<li><strong>Recent Verification Activity</strong>, on the agent detail page. From top to bottom: a line such as “12 checks across 3 recent items”, a count per status, the same counts for each check name, a <strong>By repo</strong> breakdown when the activity spans more than one repository, and <strong>Environmental issues</strong>, which lists the reasons per repository or reads “No environmental issues in recent runs”. With nothing to count, the card reads “No recent verification checks recorded”.</li>
+</ul>
+<p><strong>What you can do here:</strong> read. Neither card has a button or a form; agents write the rows, and anyone who can open the page sees them. Each info icon opens the definition of the label next to it and links to its entry on this page. A status or reason gets its icon the first time it appears on a page; check names have none.</p>
+<p><strong>How to read it:</strong> every row and count carries one of four statuses: <a href="#verification-status-passed">Passed</a>, <a href="#verification-status-failed">Failed</a>, <a href="#verification-status-skipped">Skipped</a> or <a href="#verification-status-timed-out">Timed out</a>. Passed and failed mean the check ran to a result, and failed is the only one that reports a problem found in the code. Skipped and timed out mean the check did not reach a result, so they say nothing about the code. A skipped or timed out check can carry a reason, which is optional and is the agent’s own reading of the output, and those reasons are what <a href="#verification-environmental-issues">Environmental issues</a> counts: <a href="#verification-reason-missing-tool">Missing tool</a>, <a href="#verification-reason-missing-secret">Missing secret</a>, <a href="#verification-reason-missing-dependency">Missing dependency</a>, <a href="#verification-reason-not-configured">Not configured</a>, <a href="#verification-reason-check-timeout">Check timed out</a>, <a href="#verification-reason-install-timeout">Install timed out</a>, <a href="#verification-reason-resource-limit">Resource limit hit</a> and <a href="#verification-reason-learned-skip">Learned skip</a>. The task and pull request cards print the reason as it is stored, for example <code>missing_tool</code>. On the agent card, <a href="#verification-by-repo">By repo</a> splits the status counts by repository. Two things about its numbers: it counts every recorded run of a check, so a check that ran three times adds three, and “recent items” is the number of tasks and pull requests it looked at, whether or not each had checks. For the current state of one piece of work, read its own card. No local result holds a pull request back: a failed, skipped or timed out check never stops the push, and the pull request’s CI decides whether it can merge.</p>
+<p><strong>Where the data comes from:</strong> verification-check records in the task store. The dev-task phase records one for every pre-ship check it runs, against the task, and the patch phase does the same against the pull request, passes included. Both cards are computed when the page loads, with no timer. A detail page reads that task’s or pull request’s records in pages of 200, takes the newest page and keeps the latest run per check name. The agent card takes the agent’s 20 most recent cron runs, picks up to 10 distinct tasks and pull requests those runs worked on, and adds up the newest page of records for each, always within the agent’s own account.</p>
+<p><strong>Extending it:</strong> the cards show whatever is recorded, so the task store API is the extension point.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You use</th>
+<th>It changes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A check of your own on the cards</td>
+<td><code>POST /verification-checks</code> with <code>taskId</code> or <code>prId</code>, <code>repo</code>, <code>checkName</code> and <code>status</code></td>
+<td><code>checkName</code> is free-form, so a new name becomes a new row on that task’s or pull request’s card and in the agent card’s counts.</td>
+</tr>
+<tr>
+<td>A reason beside a skipped or timed out check</td>
+<td><code>reasonCategory</code> on the same request</td>
+<td>The reason appears under the status, and in <strong>Environmental issues</strong>. It is accepted only with <code>skipped</code> or <code>timed_out</code>, and only as one of the eight fixed values, such as <code>missing_tool</code>; any other value is rejected with a 400.</td>
+</tr>
+<tr>
+<td>The full history for one task or pull request</td>
+<td><code>GET /verification-checks?taskId=</code> or <code>?prId=</code>, paged with <code>limit</code> and <code>cursor</code></td>
+<td>Nothing on the cards; it returns every run, oldest first, where a card shows only the latest per check.</td>
+</tr>
+<tr>
+<td>One check’s history across a repository</td>
+<td><code>GET /verification-checks?repo=</code> with <code>checkName=</code></td>
+<td>Nothing on the cards; it returns that check’s outcomes newest first, the same history the agent reads before deciding on a learned skip.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="/docs/admin-console">Admin Console</a> for the task, pull request and agent detail pages these cards sit on, <a href="/docs/cron-jobs#shipwright-dev-task">Dev task</a> and <a href="/docs/cron-jobs#shipwright-patch">Patch</a> for the phases that record the checks, and <a href="/docs/task-store-api">Task Store API</a> for tokens and scoping.</p>
+<h3 id="verification-status-passed">Passed</h3>
+<p>The check ran and succeeded.</p>
+<h3 id="verification-status-failed">Failed</h3>
+<p>The check ran and found a problem, such as a failing test or a lint error.</p>
+<h3 id="verification-status-skipped">Skipped</h3>
+<p>The check did not run, usually because something it needs was missing. The reason is recorded with it.</p>
+<h3 id="verification-status-timed-out">Timed out</h3>
+<p>The check started but did not finish within its time limit, so there is no pass or fail result.</p>
+<h3 id="verification-environmental-issues">Environmental issues</h3>
+<p>Why checks were skipped or timed out because of the environment rather than the code. A check that ran and found a real problem is never counted here.</p>
+<h3 id="verification-reason-missing-tool">Missing tool</h3>
+<p>A program the check needs was not installed in the agent’s environment.</p>
+<h3 id="verification-reason-missing-secret">Missing secret</h3>
+<p>A credential or token the check needs was not available.</p>
+<h3 id="verification-reason-missing-dependency">Missing dependency</h3>
+<p>A package or service the check relies on was not installed or reachable.</p>
+<h3 id="verification-reason-not-configured">Not configured</h3>
+<p>The repository has no setup for this kind of check, so there was nothing to run.</p>
+<h3 id="verification-reason-check-timeout">Check timed out</h3>
+<p>The check itself ran past its time limit.</p>
+<h3 id="verification-reason-install-timeout">Install timed out</h3>
+<p>Installing what the check needs ran past its time limit, so the check never started.</p>
+<h3 id="verification-reason-resource-limit">Resource limit hit</h3>
+<p>The check ran out of memory, disk, or another resource in the agent’s environment.</p>
+<h3 id="verification-reason-learned-skip">Learned skip</h3>
+<p>The agent skipped the check on purpose because the same check kept hitting environment problems on earlier runs.</p>
+<h3 id="verification-by-repo">By repo</h3>
+<p>The same status counts split by repository, shown when recent activity spans more than one.</p>
+<h2 id="system-crons-settings">System crons settings</h2>
+<h3 id="system-crons">System crons</h3>
+<p>The settings page where an admin or account owner turns per-repo system crons on or off, adds custom ones, picks the repositories each covers, and checks what its recent runs did. The default crons start disabled, and each time one fires it queues one task per covered repository.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The System Crons settings page</div></figcaption><div class="mt-4"><a href="/reels/system-crons.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="system-crons" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/system-crons.sizzle.html" title="The System Crons settings page" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> the page is in the <strong>Account</strong> section of the Settings sidebar, at <code>/admin/settings/system-crons</code>. Account owners and platform admins see it; members do not. It shows one account at a time: platform admins pick it, and an account owner always sees their own. From the top:</p>
+<ol>
+<li>The <strong>Account</strong> selector, which picks the account whose crons are listed. Platform admins only; owners have no selector.</li>
+<li>The <strong>Field guide</strong> card, which holds the tooltips for the terms below.</li>
+<li>One card per system cron, closed until you open it. Every account lists all the built-in crons. The closed card shows the cron’s name, an info tooltip for the default crons, a <a href="#cron-built-in">Built-in</a> or <a href="#cron-custom">Custom</a> marker, and an <strong>Enabled</strong> or <strong>Disabled</strong> badge.</li>
+<li>Inside an open card: the <strong>Enable</strong> or <strong>Disable</strong> button, a line giving the Account, Schedule and Scope, the <strong>Title template</strong> and <strong>Description template</strong> fields, the <strong>Repositories</strong> choice, and <strong>Save</strong>.</li>
+<li>Under the form: <strong>Recent runs</strong>, the last five times the cron fired with the number of tasks each one created, then <strong>Run history by repository</strong>, a table of the latest run on each repository in scope.</li>
+</ol>
+<p><strong>What you can do here:</strong> the page and every action on it are for platform admins and account owners; account members who are not owners, and users with no account, get a not-found page.</p>
+<ul>
+<li><strong>Enable</strong> or <strong>Disable</strong> a cron. An enabled cron fires at its next scheduled time, never for times that passed before you enabled it. Disabling stops new fires; tasks it already queued stay in the queue.</li>
+<li><strong>Add a custom cron</strong> from the card at the top: an <a href="#cron-id">Id</a>, a <a href="#cron-name">Name</a>, a schedule, the two templates and the repositories. The cron is created disabled in the account the page shows, its schedule is read in UTC, and there is no timezone field. The id must be lowercase letters, digits and hyphens (at most 63 characters), must not match a built-in cron, and must not already be used in the account; another account can use the same id. A rejected form shows its errors and saves nothing.</li>
+<li>Edit a custom cron’s name, schedule and templates, then <strong>Save</strong>. All must be non-empty and the schedule a valid five-field cron expression; the id cannot change. Built-in crons show these as read-only text and only take the repository choice.</li>
+<li><strong>Delete</strong> a custom cron after the browser asks you to confirm (<a href="#cron-delete">Delete cron</a>). Its record of past fires goes with it; the tasks it already filed stay. Built-in crons have no delete control.</li>
+<li>Choose <strong>All repositories</strong> or <strong>Only select repositories</strong> and tick the ones you want, at least one and at most 500. The checklist has a search box.</li>
+<li>Filter, search and sort the run history table. It opens on <strong>Has run</strong>, newest first; <strong>Never run</strong> and <strong>All</strong> bring back the repositories it hides.</li>
+</ul>
+<p>A built-in cron’s schedule is shown on its card but not edited. The next run time is shown in your timezone.</p>
+<p><strong>How to read it:</strong> each term has its own entry below.</p>
+<ul>
+<li>The line under the button gives the <a href="#cron-schedule">Schedule</a> with its timezone and the <a href="#cron-scope">Scope</a>; the <a href="#cron-repositories">Repositories</a> choice is what sets the scope.</li>
+<li>The <a href="#cron-title-template">Title template</a> and <a href="#cron-description-template">Description template</a> become the title and body of every task the cron queues.</li>
+<li>In the checklist, the <a href="#cron-repo-archived">archived</a> and <a href="#cron-repo-not-listed">not in the current listing</a> badges mark repositories the cron will leave out when it fires.</li>
+<li><a href="#cron-recent-runs">Recent runs</a> answers “did it fire”: one line per fire, with the number of tasks it created. That number is the repositories the fire actually covered, so it is lower than the Scope count when a ticked repository is archived or not in the current listing. A scheduled time is only recorded when it queues tasks, so “This cron has not fired yet” on an enabled cron means one of these:
+<ul>
+<li>No scheduled time has come due since it was enabled.</li>
+<li>Its schedule is one the scheduler cannot parse, such as a value out of range. The task store only checks that a schedule has five fields.</li>
+<li>The scheduler could not list repositories for the account: the lookup App is configured but its listing has not finished its first sync, or the listing request failed. With no lookup App the scheduler uses the account’s agents’ repositories instead.</li>
+<li>The listing has no unarchived repositories.</li>
+<li>The cron is set to <strong>Only select repositories</strong> and none of the ticked ones is still listed and unarchived.</li>
+<li>The attempt to queue the tasks failed, which leaves nothing recorded.</li>
+</ul>
+</li>
+<li>The run history heading counts repositories as ran, failed and never run. Each row gives the last run’s time, its <a href="#cron-run-outcome">Outcome</a>, the <a href="#cron-run-commit">Commit</a> and its <a href="#cron-run-metrics">Metrics</a>. A row that says <strong>Unavailable</strong> means the history could not be loaded for that cron on this visit.</li>
+</ul>
+<p><strong>Where the data comes from:</strong> everything is read when the page loads; reload to refresh it.</p>
+<ul>
+<li>The cron definitions, their recent fires and the per-repository run records come from the task store. A run record is written by the cron’s own task when it finishes on a repository, so a fire appears under Recent runs before its repositories appear in the run history.</li>
+<li>The repository checklist comes from the platform’s cached listing of what the GitHub lookup App can see. With no lookup App it is filled from the repositories of this account’s loop-enabled agents, and the page says the list comes from this account’s agents; with no qualifying agent it says so in plain words. A ticked repository that no agent covers stays listed with a flag. The page says so when a lookup listing is still syncing, stale, or its last refresh failed.</li>
+<li>Fires are made by a background pass in the admin service that checks every 60 seconds for enabled crons with a scheduled time due. After the service was down, only the latest missed scheduled time fires; times that passed while a cron was disabled are not.</li>
+</ul>
+<p><strong>Extending it:</strong></p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A different title or body on the queued tasks</td>
+<td>The <strong>Title template</strong> and <strong>Description template</strong> on the card. <code>{repo}</code> is the only placeholder.</td>
+</tr>
+<tr>
+<td>A cron to cover only some repositories</td>
+<td><strong>Repositories</strong> set to <strong>Only select repositories</strong> on the card</td>
+</tr>
+<tr>
+<td>A different schedule</td>
+<td>The <strong>Schedule</strong> field on a custom cron’s card. Built-in schedules come from the platform.</td>
+</tr>
+<tr>
+<td>A system cron of your own</td>
+<td><strong>Add a custom cron</strong> on this page, or <code>POST /system-crons?accountId=</code> on the task store with an admin token. The cron belongs to that account and gets a card on this page, like the defaults, while that account is the one selected. The page creates it disabled; the API creates it enabled unless you send <code>enabled: false</code>.</td>
+</tr>
+<tr>
+<td>To remove a custom cron</td>
+<td><strong>Delete cron</strong> on its card, or <code>DELETE /system-crons/:id?accountId=</code> on the task store</td>
+</tr>
+<tr>
+<td>More than five fires of history</td>
+<td><code>GET /system-crons/:id/triggers?limit=</code> on the task store, up to 50 per call</td>
+</tr>
+<tr>
+<td>Every run record for a repository, not only the latest</td>
+<td><code>GET /cron-runs?cronId=&amp;repo=</code> on the task store</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="/docs/system-crons">System Crons</a> describes each default cron, with its own walkthrough; <a href="/docs/admin-console">Admin Console</a> covers the rest of the console.</p>
+<h3 id="cron-schedule">Schedule</h3>
+<p>When the job fires: a cron expression (minute, hour, day, month, weekday) read in the timezone shown next to it, so the same expression fires at different absolute times in different zones.</p>
+<h3 id="cron-scope">Scope</h3>
+<p>A one-line summary of which repositories the job covers: all of them, or the number of repositories picked.</p>
+<h3 id="cron-repositories">Repositories</h3>
+<p>Whether the job runs against every repository this account has, including ones added later, or only the repositories you tick. Without the GitHub lookup App, they come from this account’s agents; with it, archived ones are skipped.</p>
+<h3 id="cron-title-template">Title template</h3>
+<p>The title given to each task the job creates. The repo placeholder is replaced with the organisation and repository name; nothing else in the template is evaluated.</p>
+<h3 id="cron-description-template">Description template</h3>
+<p>The body given to each task the job creates. The repo placeholder is replaced with the organisation and repository name; nothing else in the template is evaluated.</p>
+<h3 id="cron-built-in">Built-in cron</h3>
+<p>A cron the platform ships and keeps current for every account. Its name, schedule and templates come from the platform and cannot be edited; the account only chooses whether it is enabled and which repositories it covers.</p>
+<h3 id="cron-custom">Custom cron</h3>
+<p>A cron created for this account alone, rather than shipped by the platform. It starts disabled, and you can edit its name, schedule and templates, or delete it.</p>
+<h3 id="cron-add">Add custom cron</h3>
+<p>Creates a custom cron for this account. It starts disabled, so nothing fires until you enable it, and its schedule is read in UTC.</p>
+<h3 id="cron-id">Cron id</h3>
+<p>The permanent identifier of a custom cron: lowercase letters, digits and hyphens, unique in the account. It becomes part of the ID of every task the cron files, so it cannot be changed later.</p>
+<h3 id="cron-name">Cron name</h3>
+<p>The name shown on the cron’s card. You can change it on a custom cron; built-in names come from the platform.</p>
+<h3 id="cron-delete">Delete cron</h3>
+<p>Removes a custom cron and its record of past fires after you confirm. Tasks it already filed stay in the queue; built-in crons cannot be deleted, only disabled.</p>
+<h3 id="cron-stranded">Crons enabled in the default account</h3>
+<p>These crons are switched on in the default account, which no agent can see, so the tasks they file go unseen. Moving them switches each one on in your account and off in the default account.</p>
+<p>Only platform admins see this banner, and only when the deployment has exactly one account and it is not the default account. Nothing changes until you confirm. A built-in keeps its repository selection; a custom cron is recreated in your account with the same fields. A cron your account already has enabled is skipped and listed; a disabled copy it already holds is switched on instead of being recreated. Run history and tasks already filed stay where they are.</p>
+<h3 id="cron-repo-archived">Archived repository badge</h3>
+<p>The repository is archived on GitHub, so it is read-only. Archived repositories are left out when a job covers all repositories.</p>
+<h3 id="cron-repo-not-listed">Not in the current listing badge</h3>
+<p>The repository is selected but missing from the latest repository listing, for example because it was renamed, deleted, or the App lost access. It stays selected so saving does not silently drop it.</p>
+<h3 id="cron-recent-runs">Recent runs</h3>
+<p>The latest times this job fired, with when each was scheduled. It is empty until the job has fired for the first time.</p>
+<h3 id="cron-run-outcome">Outcome</h3>
+<p>The result of the job’s last run on a repository: ran, no-op when there was nothing to do, or failed. Repositories that have never been run say so.</p>
+<h3 id="cron-run-commit">Commit</h3>
+<p>The short commit ID the job recorded for its last run on the repository.</p>
+<h3 id="cron-run-metrics">Metrics</h3>
+<p>Counts the job recorded on its last run for the repository, such as items scanned or tasks filed. Only the first few are shown, with the rest summarised as more.</p>
+<h2 id="notifications">Notifications</h2>
+<h3 id="notifications">Notifications</h3>
+<p>Alerts the console raises when a session or task needs a person, such as a blocked task waiting for a
+decision.</p>
+<h2 id="agents">Agents</h2>
+<h3 id="new-agent-overview">New agent form</h3>
+<p>The form that creates an agent: name it, pick its specialty and choose where it runs. The Slack and GitHub connections, repositories and allowlists are optional here and can be added later from the agent’s page.</p>
+<p>The form is grouped into three sections, <strong>Overview</strong>, <strong>Environment &amp; repos</strong> and <strong>Access &amp; identity</strong>, the same names as the tabs of the agent’s page.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The new agent form</div></figcaption><div class="mt-4"><a href="/reels/new-agent-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="new-agent-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/new-agent-overview.sizzle.html" title="The new agent form" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> the page titled <strong>New Agent</strong>, at <code>/admin/agents/new</code>. Platform admins and account owners open it from <strong>+ New agent</strong> on the Agents list. Platform admins always see the button; an owner sees it only while the account is below its agent limit, and at the limit sees the limit notice instead. Members never see it. From top to bottom, under the three section headings:</p>
+<ol>
+<li>A link back to the Agents list, and a red banner when the last submit was rejected.</li>
+<li>For an account owner, an <strong>Agent quota</strong> card: how many agents the account may still create, and what to have ready (a Slack App Configuration Token unless one is stored, a GitHub org with an App or a personal access token, and a Claude API key or OAuth token).</li>
+<li><strong>Overview</strong>: first the <strong>Agent template</strong>, a table of the template defaults the new agent will start with (Kind, Key, Default, Applies to) and <strong>Start without the template (opt out)</strong>. A platform admin sees the rows of every agent template, for every account and agent type; an account owner sees the rows of their own account’s templates only. <strong>Applies to</strong> shows whether a row covers one specialty or every specialty.</li>
+<li>Still under <strong>Overview</strong>: an <strong>Account</strong> picker for platform admins when more than one account exists, then <strong>Specialty</strong>, a picker of the agent types this deployment offers, including <strong>Coding Agent</strong>. Account owners do not see it: their agents are always the deployment’s default type.</li>
+<li><strong>Agent name</strong>, the only field you must type, and <strong>Runtime</strong>: <strong>Provisioned in-cluster</strong> or <strong>Self-hosted</strong>.</li>
+<li><strong>Environment &amp; repos</strong>: <strong>Repos</strong>, one entry per line.</li>
+<li>Also under <strong>Environment &amp; repos</strong>: <strong>Claude Code OAuth Token</strong> and <strong>Anthropic API Key</strong>, both optional here and not shown when the deployment uses Anthropic workload identity federation, then an <strong>Env overrides</strong> box for platform admins.</li>
+<li><strong>Access &amp; identity</strong>, for the in-cluster runtime only: a <strong>Slack</strong> box with <strong>Connect Slack</strong>, and a <strong>GitHub Authentication</strong> box with <strong>Skip</strong>, <strong>Personal Access Token</strong>, <strong>Create GitHub App</strong> and <strong>Use existing GitHub App</strong>.</li>
+<li>Also under <strong>Access &amp; identity</strong>: <strong>Author allowlist (review)</strong> and <strong>Patch author allowlist</strong>, one entry per line, then, for the in-cluster runtime, <strong>Restrict Slack to members</strong> with its <strong>Member emails</strong> box.</li>
+<li><strong>Create agent</strong> and <strong>Cancel</strong>.</li>
+</ol>
+<p><strong>What you can do here:</strong> create one agent. Only platform admins, and account owners while the account is below its agent limit, can create agents. Platform admins choose any specialty and, when several accounts exist, the account. Account owners create the default type in their own account, up to its quota. Account members cannot open the page; they configure the agents they belong to, but create and delete stay with owners and platform admins. On submit the admin service creates the agent, seeds its tools and plugins from the agent template (or from the specialty’s built-in defaults when you opt out), attaches the repositories, allowlists and members, stores the Claude credentials, creates the cluster resources for an in-cluster agent, and seeds the specialty’s built-in crons. You then land on the agent’s page. If you ticked <strong>Connect Slack</strong> you are sent to Slack first to authorize the app, and if you chose <strong>Create GitHub App</strong> you are sent to GitHub to create the App in your organization.</p>
+<p><strong>How to read it:</strong></p>
+<ul>
+<li>The two runtimes are explained under <a href="#runtime">Runtime</a>. When <strong>Provisioned in-cluster</strong> is greyed out, a note under it says in-cluster provisioning is not enabled on this admin service, and <strong>Self-hosted</strong> is preselected. Choosing <strong>Self-hosted</strong> hides the Slack and GitHub boxes: the admin service sets those connections up only for agents it provisions, and a self-hosted agent uses its machine’s local git configuration for GitHub.</li>
+<li><a href="#specialty">Specialty</a> decides which tools, plugins and built-in crons the agent starts with.</li>
+<li>The two allowlists are separate lists: see <a href="#review-author-allowlist">Review author allowlist</a> and <a href="#patch-author-allowlist">Patch author allowlist</a>.</li>
+<li><a href="#restrict-slack-to-members">Restrict Slack to members</a> reveals a <strong>Member emails</strong> box when ticked. The people you list become <a href="#agent-members">agent members</a>; with the box ticked and no members, no one can reach the agent over Slack.</li>
+<li>For the GitHub choices, see <a href="#github-pat-vs-app">Personal Access Token vs GitHub App</a>, <a href="#github-app-id">App ID</a> and <a href="#github-installation-id">Installation ID</a>.</li>
+<li>In the <strong>Agent template</strong> table, a secret value shows as <code>***</code>. Opting out creates the agent detached from the template: it starts with only its built-in defaults and ignores later template changes until you use <strong>Reattach to template</strong> on the agent’s page, which keeps the rows you added yourself.</li>
+<li>A rejected submit creates nothing: a missing name, a repository not written as <code>org/repo</code>, an allowlist entry that is not a GitHub login, a full quota, or a failed cluster provision all return you to the form with the reason in the banner. A Slack or GitHub connection that fails is different: the agent already exists, so you land on its page with the error and can connect again from there.</li>
+</ul>
+<p><strong>Where the data comes from:</strong> the admin service builds the page when it loads; nothing on it refreshes. The specialty list comes from the platform’s built-in type plus the types an extension declares, which is how <strong>Coding Agent</strong> appears. The quota is the account’s agent limit minus its current agent count at load, and it is checked again when you submit. The template table is read from the agent templates at load. The form posts to the same create routine as <code>POST /agents</code>.</p>
+<p><strong>Extending it:</strong> the form has no settings of its own; what it offers follows the deployment.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Provisioned in-cluster</strong> to be selectable</td>
+<td>Set <code>SHIPWRIGHT_K8S_PROVISIONING=enabled</code> on the admin service.</td>
+</tr>
+<tr>
+<td>A different type for account owners, also listed in the picker</td>
+<td>Set <code>SHIPWRIGHT_DEFAULT_AGENT_TYPE</code> on the admin service.</td>
+</tr>
+<tr>
+<td>Every new agent to start with the same defaults</td>
+<td>Edit the agent templates at <code>/admin/settings/templates</code>; see <a href="#settings-templates">Templates</a>.</td>
+</tr>
+<tr>
+<td>Slack connections without pasting a token each time</td>
+<td>Store a Slack App Configuration Token at <code>/admin/settings/slack-config-token</code>.</td>
+</tr>
+<tr>
+<td>More agents in an account</td>
+<td>A platform admin raises <strong>Max agents</strong> on the account, under <strong>All accounts</strong> in Settings.</td>
+</tr>
+<tr>
+<td>To create agents from a script</td>
+<td>Call <code>POST /agents</code> with an admin API key. It runs the same create routine and accepts the name, specialty, runtime, repositories, allowlists, members, Claude credentials, account, env values and template opt-out, under its own field names. It has no Slack or GitHub connection fields; make those connections separately.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="/docs/admin-console#agents">Agents section of the console walkthrough</a>, <a href="/docs/deploying-to-cloud">Deploying to cloud</a> for in-cluster provisioning, and <a href="/docs/slack-integration">Slack integration</a>.</p>
+<h3 id="agent-detail-overview">Agent detail</h3>
+<p>The page for one agent, split into six tabs: Overview, Automation, Environment &amp; repos, Integrations, Access &amp; identity and Policy. Platform admins, account owners and the agent’s members can configure it; creating and deleting agents stays with owners and admins.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The agent detail page</div></figcaption><div class="mt-4"><a href="/reels/agent-detail-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="agent-detail-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/agent-detail-overview.sizzle.html" title="The agent detail page" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> the agent’s name as the page title, a sidebar with the six tabs, and one tab at a time. Each tab has its own address: Overview is <code>/admin/agents/&lt;id&gt;</code>, the others add <code>/automation</code>, <code>/environment</code>, <code>/integrations</code>, <code>/access</code> or <code>/policy</code>. The old <code>/configuration</code> address redirects to Environment &amp; repos and <code>/extensions</code> to Integrations (the query string is kept), so saved links keep working.</p>
+<ul>
+<li><strong>Overview.</strong> A header with a link back to the agents list, the agent’s type and its Slack ID, and a <strong>Sync Manifest</strong> button for an agent that has a Slack ID. Then the <strong>Configured settings</strong> card, a checklist of each area of the agent with a mark (set up, needs attention, or information only) and a <strong>Fix</strong> or <strong>View</strong> button that opens the tab that edits it. Then the <strong>Agent template</strong> card, a strip of four counts (<strong>crons active</strong>, <strong>missing env vars</strong>, <strong>members</strong>, <strong>repos</strong>) and the <strong>Danger Zone</strong>. The <strong>Recent Verification Activity</strong> and <strong>GitHub Installations</strong> cards also sit here.</li>
+<li><strong>Automation.</strong> The <strong>Cron Jobs</strong> card: a <strong>System</strong> table and a <strong>Custom</strong> table with the same columns (Schedule, Prompt, Pre-check, Target, Status, Last run, Created). The phases of <code>shipwright-loop</code> are listed under it as <strong>Phases of shipwright-loop</strong>.</li>
+<li><strong>Environment &amp; repos.</strong> <strong>Env Vars</strong> (not shown for a self-hosted agent), <strong>Credential routes</strong>, <strong>Services</strong>, <strong>Repos</strong>, and any extension cards placed there.</li>
+<li><strong>Integrations.</strong> <strong>Tools</strong>, <strong>Plugins</strong>, <strong>Marketplaces</strong> and <strong>MCP Servers</strong>.</li>
+<li><strong>Access &amp; identity.</strong> <strong>Owner &amp; identities</strong>, <strong>Members</strong>, <strong>Author allowlist (review)</strong>, <strong>Author allowlist (patch)</strong>, <strong>Slack</strong>, <strong>GitHub</strong> and <strong>Task Store Tokens</strong>.</li>
+<li><strong>Policy.</strong> <strong>Agent Policy</strong>, which holds the policy fields and the <strong>Phase Methodology</strong> rows.</li>
+</ul>
+<p>Rows carry a <strong>Built-in</strong>, <strong>Template</strong> or <strong>Custom</strong> label: Built-in is a default of the agent’s specialty, Template is inherited from the agent’s template, and Custom is set on this agent (editing a Built-in or Template row makes it Custom). Several cards also show a role-aware button that links to the page governing the setting, such as the template for the agent’s type, Images, allowed services or the Slack config token. Only account owners and platform admins see those buttons.</p>
+<p><strong>What you can do here:</strong></p>
+<ul>
+<li><strong>Agent members</strong> open and configure the agents they belong to: crons, env vars, repos, the agent image and services, integrations, allowlists, policy and template sync. They also see the Members, Slack and GitHub cards, and can manage members, connect Slack and GitHub, and create and revoke task store tokens. A few GitHub controls are drawn for platform admins only (see below). <strong>Creating and deleting agents, and the Danger Zone, stay with owners and platform admins</strong>.</li>
+<li><strong>Account owners</strong> can do everything a member can on the agents of their own account, and also delete the agent. Their buttons that link to the page governing a setting are role-aware. A few GitHub controls are drawn for platform admins only: the GitHub username row under Owner &amp; identities, the sync and GitHub Apps parts of the GitHub card, and the preview of open work shown before a repo is removed.</li>
+<li><strong>Platform admins</strong> can change everything. They alone see the platform-managed credential routes (a collapsed section of the Credential routes card, never editable) and the identity ids on Owner &amp; identities.</li>
+</ul>
+<p>By tab:</p>
+<ul>
+<li><strong>Automation.</strong> Enable or disable any cron, including a single loop phase. Add, edit and delete custom crons. A system cron has no Edit or Delete. <strong>Logs</strong> on a row opens <a href="#queue-activity">Queue &amp; Activity</a> filtered to that cron.</li>
+<li><strong>Environment &amp; repos.</strong> Add and delete env vars (values are always shown masked), add, edit and delete custom credential routes, set the agent’s services, and add and remove repos.</li>
+<li><strong>Integrations.</strong> Add, enable, disable and delete tool patterns; add and delete plugins and marketplaces; manage MCP servers.</li>
+<li><strong>Access &amp; identity.</strong> Add and remove members and the usernames on the two author allowlists, restrict Slack to members, connect Slack or GitHub, and create or revoke task store tokens. A new token is shown once, in a banner, straight after you create it.</li>
+<li><strong>Policy.</strong> Save the Agent Policy and set a subagent type per phase.</li>
+<li><strong>Overview.</strong> Sync the Slack app manifest and delete the agent. Deleting asks for confirmation, removes the agent’s env vars, crons, tools, tokens, plugins and members, terminates its pod, and cannot be undone.</li>
+<li><strong>Agent template</strong> (Overview). <strong>Sync with template</strong> opens a preview first, listing per kind the rows to add, update, adopt and remove, the settings to apply or leave customized, and conflicts; nothing is written until you confirm, and it never changes Custom rows or rows you deleted on purpose. <strong>Stop following template</strong> detaches the agent, <strong>Follow template again</strong> reattaches it, and <strong>Reset to template</strong> drops local overrides after a confirmation.</li>
+</ul>
+<p><strong>How to read it:</strong></p>
+<ul>
+<li><strong>The four counts.</strong> <em>crons active</em> counts enabled top-level crons, so the loop counts once and its phases are not added. <em>missing env vars</em> counts the keys the agent’s type requires that have no enabled env var on this agent; the tile is highlighted when it is above zero. <em>repos</em> is the length of the Repos list. <em>members</em> is the number of <a href="#agent-members">agent members</a>.</li>
+<li><strong>Cron rows.</strong> Status is <strong>enabled</strong> or <strong>disabled</strong>. Last run shows how long ago the cron last started, the recorded outcome as a badge (such as <code>posted</code>, <code>dm</code>, <code>silent</code>, <code>skipped</code> or <code>error</code>, with <code>unknown</code> when the run has no outcome recorded) and the number of runs today, printed as a plain count such as <em>3 runs</em>; <strong>never</strong> means no run is recorded for that row. Today starts at midnight UTC, whatever timezone the console shows dates in. A phase row under the loop has no time and no run count. The loop records the runs of its phases on its own row, so a phase row reads <strong>never</strong> unless a run is recorded under the phase itself, when it shows only the outcome badge. A run is <code>skipped</code> when it did not go ahead, for example because its <a href="#cron-precheck">pre-check</a> had nothing to report. See <a href="#cron-system-vs-custom">System vs Custom crons</a> and <a href="#cron-target">Target</a> for the rest of the row.</li>
+<li><strong>Row badges.</strong> <strong>template</strong> and <strong>custom</strong> say where a row comes from: see <a href="#template-row-source">Row source</a> and <a href="#template-following-detached">Following / Detached</a>. A repo that the agent’s GitHub App does not cover is marked as described under <a href="#repo-uncovered">Repository not covered</a>.</li>
+<li><strong>Recent Verification Activity.</strong> Status counts for the agent’s recent work, then the same counts per check name, per repo when more than one repo is involved, and a list of environmental issues. The statuses and reasons are defined under <a href="#verification-checks">Verification checks</a> and <a href="#verification-environmental-issues">Environmental issues</a>.</li>
+<li><strong>GitHub Installations.</strong> One row per owner with a state badge: <a href="#github-installation-in-scope">in scope</a>, <a href="#github-installation-not-in-scope">discovered, not in scope</a>, <a href="#github-installation-broken">broken</a> or <a href="#github-installation-pinned">pinned</a>. A <strong>Stale</strong> warning means the agent last reported more than 90 minutes ago.</li>
+<li><strong>Phase Methodology.</strong> On the Policy tab, one row per <a href="#phase-methodology-phase">phase</a>; <strong>default</strong> in the <a href="#phase-methodology-subagent-type">Subagent Type</a> column means no override is set.</li>
+<li><strong>The remaining cards</strong> have their own entries: <a href="#agent-policy">Agent Policy</a>, <a href="#owner-identities">Owner &amp; identities</a>, <a href="#task-store-tokens">Task Store Tokens</a>, <a href="#restrict-slack-to-members">Restrict Slack to members</a>, <a href="#review-author-allowlist">Review author allowlist</a>, <a href="#patch-author-allowlist">Patch author allowlist</a>, <a href="#tools-pattern">Tools pattern</a>, <a href="#plugins">Plugins</a> and <a href="#marketplaces">Marketplaces</a>.</li>
+</ul>
+<p><strong>Where the data comes from:</strong> the page is built on each load and does not refresh itself, so reload it to see a change made elsewhere.</p>
+<ul>
+<li>The agent’s settings, env vars, crons, tools, tokens, plugins, marketplaces and members are read from the admin service’s own database. Each cron’s last run and run count come from its recorded runs.</li>
+<li><strong>Recent Verification Activity</strong> is computed on load. It looks at the agent’s 20 most recent cron runs, takes the first 10 distinct tasks and pull requests they were dispatched to, newest run first, and reads the verification checks of those from the task store, within the agent’s own account only.</li>
+<li><strong>GitHub Installations</strong> shows the snapshot the agent last reported, with its report time at the bottom of the card. The admin service does not call GitHub to draw it, and the card is absent until the agent has reported once.</li>
+</ul>
+<p><strong>Extending it:</strong> the layout is fixed; these change what the page shows.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>To open one tab directly</td>
+<td>The address: <code>/admin/agents/&lt;id&gt;</code> for Overview, or add <code>/automation</code>, <code>/environment</code>, <code>/integrations</code>, <code>/access</code> or <code>/policy</code>. The retired <code>/configuration</code> and <code>/extensions</code> addresses redirect to <code>/environment</code> and <code>/integrations</code>.</td>
+</tr>
+<tr>
+<td>The same rows on every agent a template covers</td>
+<td>The agent template under <strong>Settings &gt; Templates</strong> (see <a href="#settings-templates">Templates</a>). A template belongs to one account, and covers one specialty or every specialty; an agent detached from it no longer receives its changes. Inherited rows carry a <strong>template</strong> badge; a row you edit on the agent becomes <strong>custom</strong> and can be reset.</td>
+</tr>
+<tr>
+<td>The Recent Verification Activity card</td>
+<td><code>SHIPWRIGHT_TASK_STORE_URL</code> and <code>SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN</code> on the admin service. With either unset the card is not drawn.</td>
+</tr>
+<tr>
+<td>Your own card on the page</td>
+<td>The <code>agentDetailCards</code> hook of an admin extension. A card’s placement is <code>header</code> (above the four counts on Overview, the default), <code>environment</code>, <code>integrations</code>, <code>access</code> or <code>policy</code> (the end of that tab). <code>configuration</code> is deprecated: it still works as an alias for <code>environment</code>, and renders after cards placed in <code>environment</code>.</td>
+</tr>
+<tr>
+<td>A tooltip beside a system cron’s name</td>
+<td>The <code>help</code> entry (a summary and a docs link) on that cron in the agent type’s default crons. For the coding type the wording lives in <code>admin/src/coding/loop-cron-docs.ts</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="/docs/admin-console#agent-detail--get-adminagentsid">agent detail walkthrough</a> in the admin console guide, the <a href="/docs/cron-jobs">cron reference</a> for what each system cron does, and <a href="#queue-activity">Queue &amp; Activity</a> for what the agent is doing now.</p>
+<h3 id="agent-members">Agent members</h3>
+<p>People who can see a specific agent in the console without being full admins.</p>
+<h3 id="github-installation-in-scope">GitHub installation: in scope</h3>
+<p>The agent’s GitHub App is installed on this owner and the owner is within the agent’s scope, so its repositories can be worked on.</p>
+<h3 id="github-installation-not-in-scope">GitHub installation: discovered, not in scope</h3>
+<p>The agent found the App installed on this owner, but it is not part of the agent’s configured scope, so its repositories are not worked on.</p>
+<h3 id="github-installation-broken">GitHub installation: broken</h3>
+<p>The agent could not use this installation, for example because it could not get an access token. The last error column says why.</p>
+<h3 id="github-installation-pinned">GitHub installation: pinned</h3>
+<p>This installation is fixed in the agent’s configuration, so it is used as set instead of being discovered automatically.</p>
+<h3 id="phase-methodology-phase">Phase</h3>
+<p>One step of the agent’s delivery pipeline, such as planning, building, or review. Each phase can have its own subagent type.</p>
+<h3 id="phase-methodology-subagent-type">Subagent Type</h3>
+<p>The kind of helper agent that handles the phase; Default means the built-in choice. Use subagent_type, or subagent_type@model (haiku, sonnet, opus or a Codex slug such as gpt-5.5) on review, which also accepts up to five.</p>
+<h2 id="settings">Settings</h2>
+<h3 id="settings-overview">Settings and accounts</h3>
+<p>Settings groups your own preferences, your account’s members and invites, and platform-wide configuration in a sidebar of three sections: Personal, Account and Platform. It lists only the pages your role may open, so a member sees fewer than an owner or a platform admin.</p>
+<p>A member sees Personal only, an owner also sees the Account section, and a platform admin also sees Platform.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Settings and accounts</div></figcaption><div class="mt-4"><a href="/reels/settings-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="settings-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/settings-overview.sizzle.html" title="Settings and accounts" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> a sidebar on the left with up to three sections, and the selected page beside it. On a narrow screen the sidebar becomes a menu labelled with the current page. <strong>Settings</strong> in the top bar opens the first page you may see.</p>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Page</th>
+<th>What is on it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Personal</td>
+<td>Preferences</td>
+<td>The <strong>Display timezone</strong> card: the zone every date and time in the console is shown in.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td>Account</td>
+<td>Your own account: its agent count against its limit, <strong>Members</strong> with a role each, and <strong>Pending invites</strong>.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td><a href="#settings-templates">Templates</a></td>
+<td><strong>Agent templates</strong>: the default environment variables, tools, plugins, crons, marketplaces and agent settings for new agents in a scope.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td>Registries</td>
+<td>The container registries the account’s images are pulled from.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td>Images</td>
+<td>The agent images registered on the account, each pinned by digest.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td>Allowed services</td>
+<td>The service images the account’s agents may run beside them, each approved at a digest.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td>GitHub Enterprise</td>
+<td>The optional <strong>Installer app</strong> and <strong>Lookup app</strong>, and the <strong>Organizations</strong> they cover.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td>Slack config token</td>
+<td>The token used to create and update agent Slack apps: its <strong>Status</strong>, and a form to add or replace it.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td>System crons</td>
+<td>The per-repository scheduled jobs, each with a switch, a schedule and its recent runs.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td>Audit events</td>
+<td>A filterable list of recorded admin actions: Time, Actor, Action, Target, Outcome, IP and Request ID. Owners see their own account’s; platform admins see every account’s.</td>
+</tr>
+<tr>
+<td>Platform</td>
+<td>All accounts</td>
+<td>Every account in the deployment: Name, Owner, Members, Agents, Status, Trial expires and Created, with <strong>Manage</strong> opening one account. Platform admins only.</td>
+</tr>
+</tbody>
+</table>
+<p>A page is listed only when the deployment has its feature wired in, so a small installation can show fewer rows than this.</p>
+<p><strong>What you can do here:</strong> it depends on your role. A platform admin is anyone on the <a href="#admin-allowlist">admin allowlist</a>; everyone else is an owner or a member of one account.</p>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Pages</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Member</td>
+<td>Personal only (Preferences)</td>
+<td>Save a timezone or go back to the browser’s.</td>
+</tr>
+<tr>
+<td>Account owner</td>
+<td>The above, plus the Account section: Account, Templates, Registries, Images, Allowed services, GitHub Enterprise, Slack config token, System crons and Audit events</td>
+<td>Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Manage the account’s own registries, images, allowed services and GitHub Enterprise apps. Save, rotate or clear the account’s own Slack config token. Edit the account’s own templates and system crons. Read the account’s own audit events.</td>
+</tr>
+<tr>
+<td>Platform admin</td>
+<td>Every page, including <strong>All accounts</strong> (the Platform section); Account only for an admin who belongs to an account</td>
+<td>On <strong>All accounts</strong>: change an account’s name, agent limit, plan and trial date, add members, assign or unassign an agent, and suspend or reactivate the account. Edit the system crons. Pick an account, then edit that account’s Slack config token, templates and GitHub Enterprise Apps. The token and GitHub Enterprise Apps each belong to one account, with no deployment-wide one, and a save that names no account is refused. Templates also belong to one account; a template can cover one specialty or every specialty.</td>
+</tr>
+</tbody>
+</table>
+<p>The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access, push subscriptions and saved preferences. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.</p>
+<p><strong>How to read it:</strong></p>
+<ul>
+<li><strong>Agents: 2 / 3</strong> on an account is the number of agents it has against its limit. At the limit, creating another agent is refused with “This account has reached its agent limit. Delete an agent to free a slot.” An account whose limit is zero shows its owner the agent-limit notice instead of <strong>+ New agent</strong>, until a platform admin raises <strong>Max agents</strong>.</li>
+<li><strong>owner</strong> and <strong>member</strong> badges in a Members table are the person’s role in that account. They are separate from being a platform admin.</li>
+<li><strong>Status</strong> and <strong>Trial expires</strong> on the All accounts list: a suspended or trial-expired account has its agents’ crons disabled until it is reactivated, and nothing is deleted. Reactivating is refused while the account’s trial date is in the past, and it leaves off the crons of any agent whose own trial has lapsed.</li>
+<li><strong>from Helm values</strong> on a template item means the deployment sets it. An edit to such an item in the console is overwritten when the admin service next starts.</li>
+<li>On Preferences, <strong>Currently showing</strong> is the timezone in effect: your saved one, otherwise your browser’s, otherwise the deployment default.</li>
+<li>The System crons fields are defined under <a href="#system-crons">System crons</a>.</li>
+</ul>
+<p><strong>Where the data comes from:</strong> the admin service renders each page when you load it, and nothing refreshes on a timer, so reload to see a change someone else made. Accounts, members, invites, templates and preferences are records in the admin service’s database; the System crons page reads its definitions from the task store. Your role is worked out on every request, first from the admin allowlist and then from your account membership. Secrets are write-only: a stored Slack config token is never shown, only when it was last rotated and its last error, and a secret environment variable is shown as <code>***</code>.</p>
+<p><strong>Extending it:</strong> five settings and API routes, and one hook in the admin service’s code.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A different set of platform admins</td>
+<td><code>SHIPWRIGHT_ADMIN_ALLOWED_EMAILS</code> on the admin service, read when it starts. A removed address is refused the admin-only pages on its next request; the sidebar can go on listing them until that person’s session is next renewed, about hourly while they use the console.</td>
+</tr>
+<tr>
+<td>A different timezone for people with no saved or browser zone</td>
+<td><code>SHIPWRIGHT_ADMIN_TZ</code> on the admin service (default <code>America/Los_Angeles</code>).</td>
+</tr>
+<tr>
+<td>Marketplaces and plugins that every agent starts with</td>
+<td><code>admin.templateSeed</code> in the Helm values. The items appear on Templates with the <strong>from Helm values</strong> badge.</td>
+</tr>
+<tr>
+<td>To be able to save a Slack config token</td>
+<td><code>SHIPWRIGHT_ENCRYPTION_KEY</code> on the admin service. Without it the page says so and the save button is disabled.</td>
+</tr>
+<tr>
+<td>To manage accounts or templates from a script</td>
+<td><code>POST /accounts</code> and <code>PATCH /accounts/:id</code> for an account’s limit, plan, trial and status, and <code>PUT /templates</code> for template items, on the admin API. An account owner reaches the account API routes, such as an account’s registries, images and allowed services, by browser session only; a bearer key or token keeps the admin profile.</td>
+</tr>
+<tr>
+<td>Your own page in the sidebar</td>
+<td>The <code>settingsNavItems</code> hook of an admin extension. It names the section the page joins (System crons names Account), and can mark it admin-only or owner-only. System crons is added this way. This one is a code change: the extensions are listed in <code>admin/src/main.ts</code>, so you add yours there and build your own admin image.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="/docs/admin-console">Admin Console</a> for the console walkthrough, including the <a href="/docs/admin-console#slack-configuration-token-settings">Slack configuration token settings</a>, and <a href="/docs/system-crons">System Crons</a> for what each scheduled job does.</p>
+<h4 id="settings-templates">Templates</h4>
+<p>The page at <code>/admin/settings/templates</code> where an account owner or platform admin sets what new agents start with, and what <strong>Sync with template</strong> keeps in line afterwards. A template belongs to one account and covers one specialty or every specialty.</p>
+<p><strong>What it shows:</strong> the page is grouped under the same section names as the agent’s page: <strong>Automation</strong>, <strong>Environment &amp; repos</strong>, <strong>Integrations</strong>, <strong>Access &amp; identity</strong> and <strong>Policy</strong>. Each section folds open and closed, starts closed, and summarizes what it holds on its heading line, such as counts of env vars and repos, “image set”, or “empty”. A section opens by itself when you arrive from a link to it and again after you save in it; <strong>Expand all</strong> and <strong>Collapse all</strong> open or close every section. The specialist’s own defaults appear as read-only <strong>Built-in</strong> rows. <strong>Override</strong> opens the add form prefilled so you can set your account’s version, after which the default shows <strong>Overridden</strong>.</p>
+<p><strong>How templates work.</strong> An agent’s crons, tools, plugins, marketplaces and env rows come from two layers: the specialist’s defaults (Built-in) and the account’s templates (an all-specialties one and a per-specialty one). An account template item wins over a Built-in default of the same kind and name. On the agent’s page each row is labelled <strong>Built-in</strong>, <strong>Template</strong> or <strong>Custom</strong>; see <a href="#template-row-source">Row source</a>.</p>
+<p><strong>What a template can carry</strong>, by agent tab:</p>
+<table>
+<thead>
+<tr>
+<th>Tab</th>
+<th>A template can carry</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Automation</td>
+<td>Cron jobs.</td>
+</tr>
+<tr>
+<td>Environment &amp; repos</td>
+<td>Environment variables, repos, the agent image, services and custom credential routes.</td>
+</tr>
+<tr>
+<td>Integrations</td>
+<td>Tools, plugins, marketplaces and MCP servers, including the built-in Slack entry.</td>
+</tr>
+<tr>
+<td>Access &amp; identity</td>
+<td><strong>Restrict Slack to members</strong>, default members, and the review and patch author allowlists.</td>
+</tr>
+<tr>
+<td>Policy</td>
+<td>Auto-post reviews, allow self-review, cleanup merged worktrees, minimum confidence, max findings, cleanup after days, review retention days, review on request, and the phase methodology rows.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>What it cannot carry, and why.</strong> A template holds configuration an owner wants identical across agents, so these stay on the agent:</p>
+<table>
+<thead>
+<tr>
+<th>Left out</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Agent identity: name, Slack IDs, owner, GitHub username, provisioned Anthropic identities, the owning account</td>
+<td>They name one agent, or are chosen by the account rather than the agent.</td>
+</tr>
+<tr>
+<td>Credentials issued to one agent: the Anthropic API key, runtime credentials, the Slack bot token, task store tokens, GitHub Apps</td>
+<td>A credential shared across agents would defeat per-agent revocation.</td>
+</tr>
+<tr>
+<td>Platform-admin-only settings: specialty, self-hosted, service account names</td>
+<td>Only a platform admin may change them, and specialty is the template’s own scope.</td>
+</tr>
+<tr>
+<td>Lifecycle and billing state, such as trial dates</td>
+<td>The platform manages it per agent.</td>
+</tr>
+<tr>
+<td>Runtime state and derived values the agent reports</td>
+<td>It describes what the agent is doing, not how it is set up.</td>
+</tr>
+</tbody>
+</table>
+<p>The full list with each reason is in the platform reference, <a href="https://github.com/app-vitals/shipwright/blob/main/docs/platform/admin-service.md#template-coverage">admin-service.md</a>.</p>
+<p><strong>Shared credentials.</strong> The header credentials of an MCP server and the literal of a custom credential route are shared by every agent that follows the template. They are encrypted, write-only and never shown: they read as <code>***</code>, and <code>***</code> or a blank field keeps the saved value. A route literal must be a literal source; <code>agent-env:</code>, <code>github-app</code> and <code>platform:</code> sources are rejected. Saving a new value rotates it for every agent that still follows the template; a route an agent has edited is Custom and keeps its own credential. Audit records name the item, never the value.</p>
+<p><strong>MCP servers.</strong> An OAuth server arrives on each agent configured but not connected, so every agent signs in on its own. A provider that needs a pre-registered client still needs that client ID and secret entered per agent. The built-in Slack entry works once the agent has its own Slack connection.</p>
+<p><strong>How Sync with template decides.</strong> The agent remembers the template values it last applied. For each setting, Sync compares the template, the agent and that record: a setting you changed on the agent since the last apply is left alone and shown as customized, and only one still equal to the record follows the template. Repos and members are add-only: Sync adds a missing one, never removes one, and does not re-add a repo you removed on purpose. Rows (crons, env vars, tools, plugins, marketplaces, MCP servers, credential routes) follow the template live, except Custom rows and rows you deleted on purpose. A preview is shown first and nothing is written until you confirm.</p>
+<p><strong>Learn more:</strong> <a href="#template-row-source">Row source</a>, <a href="#template-following-detached">Following / Detached</a> and <a href="#template-managed-by">Managed by Helm values</a> for the labels, and <a href="#agent-detail-overview">Agent detail</a> for the template card.</p>
+<h4 id="template-following-detached">Following / Detached</h4>
+<p>Following means a cron still tracks its template, so template changes flow into it. Detached means you edited it locally and it no longer updates from the template.</p>
+<p>Resetting a detached cron to its template makes it follow again and discards your local edits.</p>
+<p>On the agent’s template card, <strong>Stop following template</strong> detaches the whole agent and <strong>Follow template again</strong> re-attaches it. Both are secondary to <strong>Sync with template</strong>, which works on a detached agent too and leaves it detached. <strong>Reset to template</strong> asks for confirmation first because it discards local edits.</p>
+<h4 id="template-row-source">Row source</h4>
+<p>Where a row on the agent page comes from. <strong>Built-in</strong>: a default of the agent’s specialist, such as the system crons. <strong>Template</strong>: inherited from an account template, which wins over the Built-in default of the same name. <strong>Custom</strong>: set on this agent and overrides the template. <strong>disabled</strong>: removed from this agent and not re-added by the template. <strong>from image</strong>: baked into the agent image.</p>
+<p>On Settings &gt; Templates, the page is grouped under the same section names as the agent page. The specialist’s Built-in defaults appear as read-only rows; <strong>Override</strong> opens the add form prefilled so you can set your own account version, after which the default shows <strong>Overridden</strong>.</p>
+<p><strong>Sync with template</strong> shows a preview first, per kind: rows to add, update, adopt and remove, settings to apply, adopt or leave customized, customized rows left alone, and conflicts. Nothing is written until you confirm. It never changes Custom rows or rows you deleted on purpose.</p>
+<p>Only an image update changes a from image row.</p>
+<h4 id="template-managed-by">Managed by Helm values</h4>
+<p>An item with the <strong>from Helm values</strong> badge is set by <code>admin.templateSeed</code> in the deployment’s Helm values. Edits made to it in the console are overwritten on the next admin restart.</p>
+<p>Items without the badge are not affected.</p>
+<h3 id="admin-allowlist">Admin allowlist</h3>
+<p>The list of email addresses allowed to sign in as full admins of the console.</p>
+<h2 id="platform">Platform</h2>
+<!-- GENERATED: platform docs snapshot. Do not edit. -->
+<!-- Source: https://github.com/app-vitals/agent/blob/v15.4.0/docs/admin-console-glossary.md -->
+<!-- Regenerated by .github/workflows/bump-agent.yml (scripts/platform-docs-snapshot.ts). -->
+<h1 id="admin-console-glossary-platform">Admin Console Glossary: Platform</h1>
+<blockquote>
+<p>The shipwright site renders this file as the Platform group of its admin console glossary. The
+anchors below are the targets of the help links defined in <code>admin/src/admin-ui-help-catalogue.ts</code>;
+<code>docs/admin-console-glossary.content.test.ts</code> checks that every catalogue anchor has a section here.
+Some sections (for example the <code>badge-*</code> terms and <code>marketplaces</code>) have no catalogue entry.</p>
+</blockquote>
+<h3 id="agent-overview">Agent Overview</h3>
+<p>The Configured card at the top of the Overview lists each area of the agent with a mark: ✅ set up, ⚠️ needs attention, • for information only. Fix or View on a row takes you to the tab that edits it. Rows: Template (following, with fields that differ, or detached), Slack and GitHub (connected or not), Repos, Environment variables (⚠️ when a required one is missing), Image and services, Crons (how many are active), Integrations (⚠️ when an enabled MCP server still needs authorizing) and Access (members and whether the review and patch allowlists are set).</p>
+<p>Some cards on the agent tabs also link to the page that governs the setting, such as the Slack config token, the template for the agent’s type, Images, or allowed services. Only account owners and platform admins see those links. Key controls (Restrict Slack to members, the author allowlists, Services and the policy fields) carry a one-sentence explanation under them.</p>
+<h3 id="new-agent-form">New-agent form</h3>
+<p>The form is grouped as Overview, Environment &amp; repos, and Access &amp; identity, matching the agent page sections.</p>
+<h4 id="specialty">Specialty</h4>
+<p>What the agent is meant to be good at, such as backend work, frontend work, or reviews. It is added to the agent’s instructions so it leans toward that kind of work.</p>
+<p>Pick the closest match; you can change it later on the agent page.</p>
+<h4 id="runtime">Runtime</h4>
+<p>Where the agent’s code actually runs, for example in the platform’s own cluster or on a machine you manage. It decides how the agent is started, updated, and stopped.</p>
+<p>Changing the runtime after creation usually means re-provisioning the agent.</p>
+<p>This is where the agent runs. Which coding CLI runs its turns, Claude or Codex, is a separate setting: the agent’s agent-runtime value (<code>SHIPWRIGHT_AGENT_RUNTIME</code>), shown on the Runtime card. Each choice needs its own provider key.</p>
+<h4 id="review-author-allowlist">Review author allowlist</h4>
+<p>The GitHub usernames whose pull requests the agent will review automatically. Once the list has entries, pull requests from anyone else are skipped unless someone requests this agent as reviewer (see Review on request under <a href="#agent-policy">Agent policy</a>).</p>
+<p>An empty list means every author is reviewed. Leave it empty only if you want every author reviewed. See also <a href="#patch-author-allowlist">Patch author allowlist</a>.</p>
+<h4 id="patch-author-allowlist">Patch author allowlist</h4>
+<p>The GitHub usernames whose pull requests the agent may push fixes to, on top of its own pull requests, which it always patches. With an empty list the agent patches only its own pull requests.</p>
+<p>Keep this list tighter than the review allowlist, since patching changes someone else’s branch.</p>
+<h4 id="github-pat-vs-app">Personal Access Token vs GitHub App</h4>
+<p>Two ways to let the agent act on GitHub. A Personal Access Token acts as one person; a GitHub App acts as its own identity with permissions scoped to the repositories it is installed on.</p>
+<p>Prefer a GitHub App for shared agents: access is scoped per installation and does not depend on one person’s account. A token is simpler for a quick trial.</p>
+<h4 id="github-app-id">App ID</h4>
+<p>The numeric ID GitHub assigns to a GitHub App. You find it on the App’s settings page under About.</p>
+<p>It identifies the App itself, not where it is installed. See <a href="#github-installation-id">Installation ID</a>.</p>
+<h4 id="github-installation-id">Installation ID</h4>
+<p>The numeric ID of one installation of a GitHub App on an organization or account. The agent needs it to act on that installation’s repositories.</p>
+<p>It appears in the URL of the installation’s settings page. The same App installed on two organizations has two installation IDs.</p>
+<h4 id="restrict-slack-to-members">Restrict Slack to members</h4>
+<p>Off by default. While off, anyone in the connected Slack workspace who can message or mention the bot can drive this agent.</p>
+<p>Turn it on to limit Slack access to the agent’s members. An agent with no members blocks every Slack sender.</p>
+<h3 id="agent-detail">Agent detail</h3>
+<h4 id="cron-system-vs-custom">System vs Custom crons</h4>
+<p>System crons are built-in scheduled jobs the platform manages for every agent. Custom crons are ones you add yourself for work specific to that agent.</p>
+<p>System crons can be enabled or disabled but not edited. Custom crons can be edited or deleted.</p>
+<h4 id="cron-schedule">Schedule</h4>
+<p>When a cron job runs, written as a cron expression such as every weekday at 9am. Times are interpreted in the timezone shown next to the field.</p>
+<p>Five fields: minute, hour, day of month, month, day of week.</p>
+<h4 id="cron-precheck">Pre-check</h4>
+<p>A quick script that runs before a cron job’s prompt. If it finds nothing to do, the run is skipped, so you do not pay for an agent session that would have done nothing.</p>
+<p>When it finds work, its output can become the prompt for the run.</p>
+<h4 id="cron-target">Target</h4>
+<p>The repository, channel, or item a cron job is aimed at. Leaving it empty means the job picks its own work.</p>
+<p>What counts as a target depends on the job type.</p>
+<h4 id="template-following-detached">Following / Detached</h4>
+<p>Following means a cron still tracks its template, so template changes flow into it. Detached means you edited it locally and it no longer updates from the template.</p>
+<p>Resetting a detached cron to its template makes it follow again and discards your local edits.</p>
+<p>On the agent’s template card, Stop following template detaches the whole agent and Follow template again re-attaches it. Both are secondary to Sync with template, which works on a detached agent too and leaves it detached. Reset to template asks for confirmation first because it discards local edits.</p>
+<h4 id="template-row-source">Row source</h4>
+<p>Where a row on the agent page comes from. Built-in: a default of the agent’s specialist, such as the system crons. Template: inherited from an account template, which wins over the Built-in default of the same name. Custom: set on this agent and overrides the template. disabled: removed from this agent and not re-added by the template. from image: baked into the agent image.</p>
+<p>On Settings &gt; Templates, the page is grouped under the same section names as the agent page. The specialist’s Built-in defaults appear as read-only rows; Override opens the add form prefilled so you can set your own account version, after which the default shows Overridden.</p>
+<p>Sync with template shows a preview first, per kind: rows to add, update, adopt and remove, settings to apply, adopt or leave customized, customized rows left alone, and conflicts. Nothing is written until you confirm. It never changes Custom rows or rows you deleted on purpose.</p>
+<p>Only an image update changes a from image row. See also <a href="#badge-template">Badges</a>.</p>
+<p><strong>Template page sections.</strong> Each section on Settings &gt; Templates folds open and closed and starts closed. Its heading line summarizes what it holds, such as counts of env vars and repos, “image set”, or “empty” when nothing is there. A section opens by itself when you arrive from a link to it, and again after you save in it. Expand all and Collapse all open or close every section at once.</p>
+<p><strong>Template coverage</strong></p>
+<p>What a template can carry, by agent tab. Overview: nothing (identity and sync state are never templated). Automation: cron jobs. Environment &amp; repos: env vars, repos, the agent image and services. Integrations: tools, plugins, marketplaces and MCP servers. Access &amp; identity: Restrict Slack to members, default members and the review and patch author allowlists. Policy: auto-post reviews, allow self-review, cleanup merged worktrees, minimum confidence, max findings, cleanup after days, review retention days, review on request and phase methodologies.</p>
+<p>The agent remembers the template values it last applied (the applied-values record). Sync with template compares three values per setting: the template, the agent and that record. A setting you changed on the agent since the last apply is left alone and shown as customized; only a setting still equal to the record follows the template. Repos sync is add-only: Sync adds a template repo the agent lacks, never removes one, and leaves a repo you removed on purpose.</p>
+<p>Not in templates (the reason each is left out):</p>
+<p>Agent identity (name, Slack IDs, owner, GitHub username, provisioned Anthropic identities), the owning account, credentials and secrets issued to one agent (the Anthropic API key, runtime credentials, the Slack bot token, task store tokens, GitHub Apps), platform-admin-only settings (specialty, self-hosted, service account names), per-agent lifecycle and billing state (trial dates), derived or read-only state, and runtime state the agent reports. The full list with each reason is in <a href="admin-service.md#template-coverage">admin-service.md</a>.</p>
+<p>MCP servers in a template are created on new agents and kept in sync like plugins: a server you edit on the agent becomes custom and is left alone, and one you delete is kept as a disabled entry so it does not come back. Header credentials are shared by every agent that uses the template: they are encrypted, always shown as <code>***</code>, and <code>***</code> (or a blank field in the editor) keeps the stored value. An OAuth server is created unconnected, so each agent signs in on its own; a provider that needs a pre-registered client still needs that client ID and secret entered per agent. The built-in Slack entry is a separate card and works once the agent has its own Slack connection. On Settings &gt; Templates, the MCP servers card warns that header credentials are shared and saved credentials show names only.</p>
+<p>Custom credential routes in a template are created on agents and kept in sync the same way: an edit on the agent makes the route custom, and the agent’s Credential routes card labels each custom row Template or Custom. On Settings &gt; Templates, the Credential routes card under Environment &amp; repos edits the name, kind, upstream, methods, paths and enabled flag. The literal is shared by every agent in the account, is write-only (never shown or prefilled, blank keeps the saved one), and must be a literal source: <code>agent-env:</code>, <code>github-app</code> and <code>platform:</code> sources are rejected. Saving a new literal is reported as a rotation by route name and reaches agents that still follow the template. Details are in <a href="admin-service.md#template-coverage">admin-service.md</a>.</p>
+<h4 id="template-managed-by">Managed by Helm values</h4>
+<p>An item with the from Helm values badge is set by <code>admin.templateSeed</code> in the deployment’s Helm values. Edits made to it in the console are overwritten on the next admin restart.</p>
+<p>Items without the badge are not affected. See <a href="#badge-from-helm-values">from Helm values</a>.</p>
+<h4 id="image-registries">Registries</h4>
+<p>The container registries an account pulls agent images from. A registry may carry a pull credential. The credential is write-only: it is stored encrypted and the console never shows it again.</p>
+<p>Account owners manage their own account’s registries; platform admins see and manage every account’s. Members have no access to this page.</p>
+<h4 id="account-images">Images</h4>
+<p>An image is registered by repository and tag. The console resolves the tag to a digest and shows the digest, the tag as entered, the platform base version read from the image, and the scan status (not scanned until a scan runs). Re-resolve picks up a moved tag. An image whose platform base version is behind the latest release shows a behind latest flag.</p>
+<p>Account owners manage their own account’s images; platform admins see every account’s. Members have no access to this page.</p>
+<h4 id="agent-image">Agent image</h4>
+<p>The registered image an agent runs, pinned by digest. Choose Platform default to run the deployment’s standard agent image. Agent members, the account owner and platform admins can change it; the image must belong to the agent’s account. It is on the agent page’s Environment &amp; repos section.</p>
+<h4 id="agent-policy">Agent Policy</h4>
+<p>The rules for what the agent may do on its own, such as whether it can post reviews, merge pull requests, or deploy. It is stored with the agent and applied on each run. It is edited in the agent page’s Policy section.</p>
+<p>Review on request: when on, anyone with write access can trigger a review of any pull request, including one by an author who is not on the allowlist, by requesting the agent as reviewer. Turn it off and the author allowlists and the self-review exclusion apply to requests too. A template can set it when an agent is created.</p>
+<p>Review retention days: how long review files are kept before cleanup. 0 keeps them forever. Review files for pull requests awaiting a human post are never deleted. It is a number, so a template cannot set it.</p>
+<p>Tighten the policy for new or untrusted agents and loosen it as trust grows.</p>
+<h4 id="task-store-tokens">Task Store Tokens</h4>
+<p>Credentials the agent uses to read and update the work queue. Each token has a capability, such as read-only or full tools access, and can be revoked without affecting the agent. Tokens are listed on the agent page’s Access &amp; identity section.</p>
+<p>Rotate a token if you think it leaked.</p>
+<h4 id="owner-identities">Owner & identities</h4>
+<p>The person responsible for the agent, plus the accounts the agent acts as, such as its Slack and GitHub identities. Account owners and platform admins can create and delete the agent; the agent’s members can configure it. The GitHub username, GitHub Sync, account assignment, self-hosted flag, agent type and pod service account are platform-admin-only. The Anthropic identity name, service account ID and federation rule ID rows are shown to platform admins only.</p>
+<p>Identities are what other people see when the agent posts or commits.</p>
+<h4 id="tools-pattern">Tools pattern</h4>
+<p>A rule that allows or blocks a tool the agent may call, written as a name with optional wildcards. Patterns are matched against the tool name on every call.</p>
+<p>Example: a pattern ending in a wildcard allows every tool with that prefix.</p>
+<p>An unscoped <code>Bash</code> rule and the web tools (<code>WebSearch</code>, <code>WebFetch</code>) are powerful: they let the agent run any command and reach arbitrary URLs. Operators in sensitive setups should scope them, for example <code>Bash(git:*)</code>, or remove the web tools; account agent templates can override the tool list. The seeded default tools are unchanged, because scoped Bash patterns are brittle for coding agents. The real boundaries are scoped tokens, the container, no admin credentials in the agent’s process, branch protection and network egress (a deployment concern).</p>
+<h4 id="plugins">Plugins</h4>
+<p>Bundles of commands, skills, and agents that extend what an agent can do. Installing a plugin makes its commands available to the agent’s runs.</p>
+<p>Plugins come from a marketplace. The same plugin rows install under whichever runtime the agent uses, Claude Code or Codex, so a Codex agent needs a Codex build of the plugin in its marketplace.</p>
+<h4 id="marketplaces">Marketplaces</h4>
+<p>Catalogues of plugins that an agent can install from. A marketplace is a Git repository listing the plugins it offers. A marketplace baked into the agent’s image is a local directory and is read in place.</p>
+<p>Add a marketplace before installing plugins from it.</p>
+<h4 id="marketplace-origin">Marketplace Origin</h4>
+<p>The Git repository that a marketplace is fetched from. Use any URL the agent can reach, including private repositories it has credentials for.</p>
+<p>Changing the origin points the agent at a different source of plugins.</p>
+<h4 id="marketplace-ref">Marketplace Ref</h4>
+<p>The tag or commit of the marketplace repository to use. Pin a tag or commit sha: reproducible installs, and plugin content only changes when you change the ref.</p>
+<p>A branch, or an empty ref (which uses the repository’s default branch), follows the branch tip, so changes reach the agent without review. Adding a marketplace with an empty or default-branch ref saves it and shows a warning.</p>
+<h4 id="sync-manifest">Sync Manifest</h4>
+<p>The list of files and settings the platform copies onto the agent so it matches what you configured. It shows what was synced and when.</p>
+<p>If something looks out of date on the agent, check the manifest for the last sync.</p>
+<h4 id="repo-user-push">Repository push access</h4>
+<p>Whether the GitHub user bound to this agent can push to a repository, shown as user can push or user cannot push.</p>
+<p>See <a href="#badge-user-can-push">user can push</a> and <a href="#badge-user-cannot-push">user cannot push</a>.</p>
+<h4 id="repo-uncovered">Repository not covered</h4>
+<p>The agent’s GitHub App installation does not cover this repository, shown as not on installation. Nothing is changed automatically.</p>
+<p>See <a href="#badge-not-on-installation">not on installation</a>.</p>
+<h3 id="badges">Badges</h3>
+<h4 id="badge-template">template</h4>
+<p>The item came from an account template rather than being created by hand on this agent. Rows that come from the specialist’s own defaults are labeled Built-in instead.</p>
+<p>It follows the template until you edit it (it then becomes Custom) or stop following the template.</p>
+<h4 id="badge-custom">custom</h4>
+<p>The item was created for this agent specifically and does not come from a template.</p>
+<p>You can edit or delete it freely.</p>
+<h4 id="badge-disabled">disabled</h4>
+<p>The item exists but is switched off, so it will not run until you enable it.</p>
+<p>Disabling is reversible and keeps its settings.</p>
+<h4 id="badge-from-image">from image</h4>
+<p>The value was baked into the agent’s container image rather than set in the console.</p>
+<p>Change it by building a new image.</p>
+<h4 id="badge-from-helm-values">from Helm values</h4>
+<p>The value comes from the deployment’s Helm chart values, not from the console.</p>
+<p>Change it in the chart values and redeploy.</p>
+<h4 id="badge-user-can-push">user can push</h4>
+<p>Your GitHub account has write access to this repository, so changes you push will be accepted.</p>
+<p>Shown next to repositories the agent works in.</p>
+<h4 id="badge-user-cannot-push">user cannot push</h4>
+<p>Your GitHub account lacks write access to this repository, so you cannot push changes to it.</p>
+<p>Ask a repository admin for access if you need it.</p>
+<h4 id="badge-not-on-installation">not on installation</h4>
+<p>The repository is not covered by the GitHub App installation, so the agent cannot reach it.</p>
+<p>Add the repository to the installation in GitHub’s settings.</p>
+<h3 id="settings-all-accounts">Settings: All accounts</h3>
+<p>The Platform section of the Settings sidebar, visible to platform admins only.</p>
+<h4 id="account-status">Status</h4>
+<p>Whether an account is active, in a trial, or suspended. It controls whether the account’s agents and users can keep working.</p>
+<p>Suspending an account stops its agents from running new work.</p>
+<h4 id="account-trial-expires">Trial expires</h4>
+<p>The date when an account’s trial ends. After it, the account needs to be upgraded or it will be suspended.</p>
+<p>Shown only for accounts in a trial.</p>
+<h3 id="settings-audit-events">Settings: audit events</h3>
+<h4 id="audit-event-outcome">Outcome</h4>
+<p>Whether the audited action succeeded, was denied by an access check, or failed with an error.</p>
+<p>Account owners read only their own account’s audit events; platform admins read every account’s. Members have no access to this page.</p>
+<h3 id="settings-allowed-services">Settings: allowed services</h3>
+<h4 id="allowed-services">Allowed services</h4>
+<p>The service images an account’s agents may run beside them, such as a database. Add one by pasting a reference like <code>postgres:16</code>; the digest it resolves to is shown for you to confirm, and nothing is approved until you do. Postgres-compatible images (<code>postgres</code>, <code>timescale/timescaledb</code>, <code>timescale/timescaledb-ha</code>, <code>pgvector/pgvector</code>, <code>postgis/postgis</code>) get a generated password, writable data directories under the read-only root, a default <code>PGDATA</code> and a <code>DATABASE_URL</code> for the agent; <code>timescaledb-ha</code> uses its own data path (<code>/home/postgres/pgdata/data</code>).</p>
+<p>Services always run the approved digest, even if the tag is later moved to a different image.</p>
+<p>Account owners manage their own account’s allowed services; platform admins manage any account’s. Members have no access to this page.</p>
+<h3 id="agent-services">Agent: services</h3>
+<h4 id="agent-services">Services</h4>
+<p>A compose-style block of services started with the agent. Every image must already be on the account’s allowed services; a block naming one that is not shows an Add to allowlist action that pre-fills the add form.</p>
+<p>Saved images are pinned to the approved digest, and a key the platform does not support is rejected by name with nothing saved.</p>
+<p>Any database image can run with configuration alone. Besides <code>image</code>, <code>environment</code>, <code>ports</code>, <code>command</code>, <code>healthcheck</code> and <code>volumes</code>, a service may set:</p>
+<ul>
+<li><code>user</code>: a non-root <code>"uid"</code> or <code>"uid:gid"</code> (1-65535) for images that expect their own user. Root is rejected on save; pods stay unprivileged with a read-only root, so mount writable paths as <code>volumes</code>.</li>
+<li><code>credential_env</code>: variable names that receive the generated credential (for example <code>MYSQL_ROOT_PASSWORD</code>).</li>
+<li><code>connection</code>: the variable the agent gets (<code>env</code>) and its <code>url</code> template. Placeholders: <code>{host}</code>, <code>{port}</code>, <code>{credential}</code> and <code>{env.NAME}</code> or <code>{env.NAME:-default}</code> (a value from the service’s <code>environment</code>), all URL-encoded. Declaring <code>connection</code> replaces the built-in URL for that service.</li>
+</ul>
+<p>Postgres-compatible image with no built-in profile:</p>
+<pre class="astro-code css-variables" style="background-color:var(--astro-code-background);color:var(--astro-code-foreground); overflow-x: auto;" tabindex="0" data-language="yaml"><code><span class="line"><span style="color:var(--astro-code-token-keyword)">services</span><span style="color:var(--astro-code-token-keyword)">:</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">  db</span><span style="color:var(--astro-code-token-keyword)">:</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    image</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-token-string-expression)"> example/pg-variant:16</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    user</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-token-string-expression)"> "1001"</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    environment</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-foreground)"> { </span><span style="color:var(--astro-code-token-keyword)">PGDATA</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-token-string)"> /data/pg</span><span style="color:var(--astro-code-foreground)"> }</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    ports</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-foreground)"> [</span><span style="color:var(--astro-code-token-string-expression)">"5432"</span><span style="color:var(--astro-code-foreground)">]</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    volumes</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-foreground)"> [</span><span style="color:var(--astro-code-token-string-expression)">"pgdata:/data"</span><span style="color:var(--astro-code-token-punctuation)">,</span><span style="color:var(--astro-code-token-string-expression)"> "pgrun:/var/run/postgresql"</span><span style="color:var(--astro-code-foreground)">]</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    credential_env</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-foreground)"> [</span><span style="color:var(--astro-code-token-string)">POSTGRES_PASSWORD</span><span style="color:var(--astro-code-foreground)">]</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    connection</span><span style="color:var(--astro-code-token-keyword)">:</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">      env</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-token-string-expression)"> DATABASE_URL</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">      url</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-token-string-expression)"> "postgresql://postgres:{credential}@{host}:{port}/postgres"</span></span></code></pre>
+<p>MySQL (neither Postgres nor Redis):</p>
+<pre class="astro-code css-variables" style="background-color:var(--astro-code-background);color:var(--astro-code-foreground); overflow-x: auto;" tabindex="0" data-language="yaml"><code><span class="line"><span style="color:var(--astro-code-token-keyword)">services</span><span style="color:var(--astro-code-token-keyword)">:</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">  mysql</span><span style="color:var(--astro-code-token-keyword)">:</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    image</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-token-string-expression)"> mysql:8</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    user</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-token-string-expression)"> "999"</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    environment</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-foreground)"> { </span><span style="color:var(--astro-code-token-keyword)">MYSQL_DATABASE</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-token-string)"> app</span><span style="color:var(--astro-code-foreground)"> }</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    ports</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-foreground)"> [</span><span style="color:var(--astro-code-token-string-expression)">"3306"</span><span style="color:var(--astro-code-foreground)">]</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    volumes</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-foreground)"> [</span><span style="color:var(--astro-code-token-string-expression)">"data:/var/lib/mysql"</span><span style="color:var(--astro-code-token-punctuation)">,</span><span style="color:var(--astro-code-token-string-expression)"> "run:/var/run/mysqld"</span><span style="color:var(--astro-code-foreground)">]</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    credential_env</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-foreground)"> [</span><span style="color:var(--astro-code-token-string)">MYSQL_ROOT_PASSWORD</span><span style="color:var(--astro-code-foreground)">]</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">    connection</span><span style="color:var(--astro-code-token-keyword)">:</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">      env</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-token-string-expression)"> DATABASE_URL</span></span>
+<span class="line"><span style="color:var(--astro-code-token-keyword)">      url</span><span style="color:var(--astro-code-token-keyword)">:</span><span style="color:var(--astro-code-token-string-expression)"> "mysql://root:{credential}@{host}:{port}/{env.MYSQL_DATABASE}"</span></span></code></pre>
+<p><code>postgres</code> and <code>redis</code> images keep their built-in defaults with no configuration.</p>
+<!-- Prev/next navigation --><!-- Star CTA (STAR-1.1) — desktop-visible star ask. The sidebar's
+               GitHub link above only renders in the mobile-only nav, so
+               desktop docs readers otherwise never see a GitHub/star link. --><div class="docs-star-cta" style="margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><p data-astro-cid-ccykbmgk>Finding Shipwright useful? <a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs" class="sw-btn sw-btn-secondary" data-astro-cid-ccykbmgk>Star us on GitHub ↗</a></p></div></main><!-- TOC (on-page, static) --><aside style="min-width: 0;" data-astro-cid-ccykbmgk><nav aria-label="On this page" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.75rem;" data-astro-cid-ccykbmgk>On this page</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="#queue--activity" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Queue &amp; activity</a></li><li data-astro-cid-ccykbmgk><a href="#tasks" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Tasks</a></li><li data-astro-cid-ccykbmgk><a href="#sessions" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Sessions</a></li><li data-astro-cid-ccykbmgk><a href="#prs" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>PRs</a></li><li data-astro-cid-ccykbmgk><a href="#verification" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Verification</a></li><li data-astro-cid-ccykbmgk><a href="#system-crons-settings" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>System crons settings</a></li><li data-astro-cid-ccykbmgk><a href="#notifications" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Notifications</a></li><li data-astro-cid-ccykbmgk><a href="#agents" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Agents</a></li><li data-astro-cid-ccykbmgk><a href="#settings" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Settings</a></li><li data-astro-cid-ccykbmgk><a href="#platform" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Platform</a></li></ul></nav></aside></div></div><!-- Footer --><footer class="sw-container relative z-10 py-12"><div class="flex flex-col gap-6 pt-8 sm:flex-row sm:items-center sm:justify-between" style="border-top: 1px solid var(--sw-color-border-subtle);"><p class="sw-label flex items-center gap-2"><img src="/shipwright-icon.svg" alt="" width="20" height="20" class="rounded">Shipwright Harness by <a href="https://app-vitals.com/">App Vitals</a> · MIT-licensed · © 2026</p><nav class="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Footer"><a href="/story">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_footer">GitHub</a><a href="https://github.com/app-vitals/shipwright/blob/main/LICENSE">MIT License</a><a href="https://claude.com/claude-code">Claude Code</a><a href="https://github.com/app-vitals/shipwright/discussions">GitHub Discussions</a><a href="/crew/">Crew</a><a href="/vs/devin">vs Devin</a><a href="https://vitals-os.com/cal/book/discovery">Book a call</a></nav></div></footer></body></html>
