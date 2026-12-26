@@ -1,5 +1,8 @@
 # Suppressions Schema (`.shipwright/suppressions.yml`)
 
+The file holds two lists: `suppressions` (scanner findings, this page down to "Validation") and
+`patternExemptions` ([Pattern exemptions](#pattern-exemptions)).
+
 Shared reference for recording scanner findings a human has judged to be false positives
 or accepted risks, so scans stop re-reporting them. The file lives in the **scanned
 repo** at `.shipwright/suppressions.yml`. Parsing, matching and expiry are implemented in
@@ -106,3 +109,37 @@ its entry index, e.g. `suppressions[0]: expires is required for accepted_risk`. 
 unknown `rule`/`status`, missing or blank `reason`/`addedBy`, bad dates, incomplete or
 line-number match keys, `accepted_risk` without `expires`, `false_positive` with `expires`,
 and `expires` before `date`. Validate a file with `bun scripts/suppressions.ts <path>`.
+The CLI validates both lists.
+
+## Pattern exemptions
+
+`patternExemptions` records single `pattern-check` occurrences that a person has reviewed: a false
+alarm or an intended grant, which a baseline (debt) should not hold. It is a separate top-level key
+because older parsers read only `suppressions` and ignore it.
+
+```yaml
+patternExemptions:
+  - pattern: no-raw-sql            # pattern id
+    file: src/reports/export.ts    # repo-relative, forward slashes
+    snippet: "db.$queryRaw(sql)"   # line text as pattern-check reports it
+    status: accepted_risk          # false_positive | accepted_risk
+    reason: The statement is a constant built at compile time
+    addedBy: dave
+    date: 2026-01-01
+    expires: 2026-04-01            # required for accepted_risk
+```
+
+`pattern`, `file`, `snippet`, `status`, `reason`, `addedBy` and `date` are required. `status`,
+`date` and `expires` follow the same rules as above. Any other key, including `line` and `column`,
+is rejected. There is no inline comment form.
+
+Matching, stale and expired entries, and what `snippet` holds per detector:
+[patterns-schema.md](patterns-schema.md#exemptions).
+
+`parsePatternExemptions` validates this list; errors read `patternExemptions[0]: ...`.
+`parseSuppressions` does not read it, so a bad exemption cannot break a suppression consumer.
+`pattern-check` validates only this list (plus YAML syntax) and exits 2 on a problem.
+
+A person approves an entry at review: a PR that adds or widens one is raised as self-exemption
+([pattern-lens.md](review/pattern-lens.md)).
+

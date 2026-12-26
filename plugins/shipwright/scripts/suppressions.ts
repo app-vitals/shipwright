@@ -1,7 +1,9 @@
 /**
  * plugins/shipwright/scripts/suppressions.ts
  *
- * Parse, match and expiry evaluation for `.shipwright/suppressions.yml`.
+ * Parse, match and expiry evaluation for `.shipwright/suppressions.yml`: the
+ * `suppressions` list (scanner findings) and the `patternExemptions` list
+ * (pattern-check occurrences, matched by pattern-check.ts).
  * Schema and semantics: references/suppressions-schema.md.
  *
  * Self-contained (imports only js-yaml and ./clock.ts) so it runs from the
@@ -35,9 +37,8 @@ export const MATCH_KEYS: Record<SuppressionRule, readonly string[]> = {
   contract: ["class", "path"],
 };
 
-export interface Suppression {
-  rule: SuppressionRule;
-  match: Record<string, string>;
+/** Who decided to tolerate something, why, and until when. */
+export interface Decision {
   status: SuppressionStatus;
   reason: string;
   addedBy: string;
@@ -45,6 +46,20 @@ export interface Suppression {
   date: string;
   /** YYYY-MM-DD; present for accepted_risk only. Active through the end of this day (UTC). */
   expires?: string;
+}
+
+export interface Suppression extends Decision {
+  rule: SuppressionRule;
+  match: Record<string, string>;
+}
+
+/** One reviewed pattern-check occurrence. Its key lives apart from `suppressions`. */
+export interface PatternExemption extends Decision {
+  pattern: string;
+  /** Repo-relative, forward-slash path. */
+  file: string;
+  /** The violation's `snippet` exactly as pattern-check reports it. */
+  snippet: string;
 }
 
 /** A scanner finding. Extra fields (e.g. `line`) are ignored for matching. */
@@ -111,11 +126,11 @@ export function defaultExpiry(
 const isNonBlank = (v: unknown): v is string =>
   typeof v === "string" && v.trim() !== "";
 
-/**
- * Parse and validate suppressions YAML. Throws SuppressionsError listing every
- * problem found. Empty input yields no entries.
- */
-export function parseSuppressions(text: string): Suppression[] {
+const isMapping = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The list under top-level `key`; empty when the file or the key is absent. */
+function loadList(text: string, key: string): unknown[] {
   if (text.trim() === "") return [];
   let doc: unknown;
   try {
@@ -124,22 +139,93 @@ export function parseSuppressions(text: string): Suppression[] {
     throw new SuppressionsError([`YAML parse error: ${(e as Error).message}`]);
   }
   if (doc === undefined || doc === null) return [];
-  const list = (doc as { suppressions?: unknown }).suppressions;
+  const list = (doc as Record<string, unknown>)[key];
   if (list === undefined || list === null) return [];
   if (!Array.isArray(list))
-    throw new SuppressionsError(["`suppressions` must be a list"]);
+    throw new SuppressionsError([`\`${key}\` must be a list`]);
+  return list;
+}
 
+/**
+ * Validate the decision fields every entry carries, pushing each problem onto
+ * `errors`. The result is complete only when nothing was pushed.
+ */
+function readDecision(
+  e: Record<string, unknown>,
+  at: string,
+  errors: string[],
+): Decision {
+  const status = e.status as SuppressionStatus;
+  if (status !== "false_positive" && status !== "accepted_risk") {
+    errors.push(`${at}: status must be false_positive or accepted_risk`);
+  }
+  if (!isNonBlank(e.reason))
+    errors.push(`${at}: reason is required and must be non-empty`);
+  if (!isNonBlank(e.addedBy))
+    errors.push(`${at}: addedBy is required and must be non-empty`);
+
+  const date = toDateString(e.date);
+  if (date === null)
+    errors.push(`${at}: date is required and must be YYYY-MM-DD`);
+
+  let expires: string | undefined;
+  if (e.expires !== undefined && e.expires !== null) {
+    const x = toDateString(e.expires);
+    if (x === null) errors.push(`${at}: expires must be YYYY-MM-DD`);
+    else expires = x;
+  }
+  if (status === "accepted_risk" && e.expires == null) {
+    errors.push(
+      `${at}: expires is required for accepted_risk (suggested: ${date ? defaultExpiry(date) : "date + 90 days"})`,
+    );
+  }
+  if (status === "false_positive" && e.expires != null) {
+    errors.push(`${at}: false_positive entries never expire; remove expires`);
+  }
+  if (date && expires && expires < date)
+    errors.push(`${at}: expires (${expires}) is before date (${date})`);
+
+  return {
+    status,
+    reason: isNonBlank(e.reason) ? e.reason.trim() : "",
+    addedBy: isNonBlank(e.addedBy) ? e.addedBy.trim() : "",
+    date: date ?? "",
+    ...(expires ? { expires } : {}),
+  };
+}
+
+/**
+ * Validate every entry of the list under `key`. Throws SuppressionsError listing
+ * every problem found; `read` returns the entry, used only when it pushed none.
+ */
+function parseList<T>(
+  text: string,
+  key: string,
+  read: (e: Record<string, unknown>, at: string, errors: string[]) => T,
+): T[] {
   const errors: string[] = [];
-  const out: Suppression[] = [];
-  list.forEach((raw, i) => {
-    const at = `suppressions[${i}]`;
-    const before = errors.length;
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+  const out: T[] = [];
+  loadList(text, key).forEach((raw, i) => {
+    const at = `${key}[${i}]`;
+    if (!isMapping(raw)) {
       errors.push(`${at}: entry must be a mapping`);
       return;
     }
-    const e = raw as Record<string, unknown>;
+    const before = errors.length;
+    const entry = read(raw, at, errors);
+    if (errors.length === before) out.push(entry);
+  });
+  if (errors.length > 0) throw new SuppressionsError(errors);
+  return out;
+}
 
+/**
+ * Parse and validate the `suppressions` list. Throws SuppressionsError listing
+ * every problem found. Empty input yields no entries. `patternExemptions` is not
+ * read here, so a bad exemption cannot break a suppression consumer.
+ */
+export function parseSuppressions(text: string): Suppression[] {
+  return parseList(text, "suppressions", (e, at, errors) => {
     const rule = e.rule as SuppressionRule;
     const ruleOk = typeof rule === "string" && Object.hasOwn(MATCH_KEYS, rule);
     if (!ruleOk) {
@@ -149,14 +235,10 @@ export function parseSuppressions(text: string): Suppression[] {
     }
 
     const match: Record<string, string> = {};
-    if (
-      typeof e.match !== "object" ||
-      e.match === null ||
-      Array.isArray(e.match)
-    ) {
+    if (!isMapping(e.match)) {
       errors.push(`${at}: match is required and must be a mapping`);
     } else if (ruleOk) {
-      const m = e.match as Record<string, unknown>;
+      const m = e.match;
       for (const key of MATCH_KEYS[rule]) {
         if (!isNonBlank(m[key]))
           errors.push(`${at}: match.${key} is required for rule "${rule}"`);
@@ -173,58 +255,51 @@ export function parseSuppressions(text: string): Suppression[] {
       }
     }
 
-    const status = e.status as SuppressionStatus;
-    if (status !== "false_positive" && status !== "accepted_risk") {
-      errors.push(`${at}: status must be false_positive or accepted_risk`);
-    }
-    if (!isNonBlank(e.reason))
-      errors.push(`${at}: reason is required and must be non-empty`);
-    if (!isNonBlank(e.addedBy))
-      errors.push(`${at}: addedBy is required and must be non-empty`);
-
-    const date = toDateString(e.date);
-    if (date === null)
-      errors.push(`${at}: date is required and must be YYYY-MM-DD`);
-
-    let expires: string | undefined;
-    if (e.expires !== undefined && e.expires !== null) {
-      const x = toDateString(e.expires);
-      if (x === null) errors.push(`${at}: expires must be YYYY-MM-DD`);
-      else expires = x;
-    }
-    if (status === "accepted_risk" && e.expires == null) {
-      errors.push(
-        `${at}: expires is required for accepted_risk (suggested: ${date ? defaultExpiry(date) : "date + 90 days"})`,
-      );
-    }
+    const decision = readDecision(e, at, errors);
     // A contract key ({class, path}) is file-wide across subtypes, so it must
     // be time-bound: false_positive (never expires) is not allowed.
-    if (rule === "contract" && status === "false_positive") {
+    if (rule === "contract" && decision.status === "false_positive") {
       errors.push(
         `${at}: rule "contract" entries must be accepted_risk with expires; the class + path key covers every finding of that class in the file`,
       );
     }
-    if (status === "false_positive" && e.expires != null) {
-      errors.push(`${at}: false_positive entries never expire; remove expires`);
-    }
-    if (date && expires && expires < date)
-      errors.push(`${at}: expires (${expires}) is before date (${date})`);
-
-    if (errors.length === before && ruleOk && date) {
-      out.push({
-        rule,
-        match,
-        status,
-        reason: (e.reason as string).trim(),
-        addedBy: (e.addedBy as string).trim(),
-        date,
-        ...(expires ? { expires } : {}),
-      });
-    }
+    return { rule, match, ...decision };
   });
+}
 
-  if (errors.length > 0) throw new SuppressionsError(errors);
-  return out;
+const EXEMPTION_TARGET = ["pattern", "file", "snippet"] as const;
+const EXEMPTION_KEYS = new Set<string>([
+  ...EXEMPTION_TARGET,
+  "status",
+  "reason",
+  "addedBy",
+  "date",
+  "expires",
+]);
+
+/**
+ * Parse and validate the `patternExemptions` list. Same error and empty-input
+ * behaviour as parseSuppressions, and the same status/date/expires rules.
+ */
+export function parsePatternExemptions(text: string): PatternExemption[] {
+  return parseList(text, "patternExemptions", (e, at, errors) => {
+    const target = { pattern: "", file: "", snippet: "" };
+    for (const key of EXEMPTION_TARGET) {
+      const v = e[key];
+      if (!isNonBlank(v))
+        errors.push(`${at}: ${key} is required and must be non-empty`);
+      else target[key] = v;
+    }
+    for (const key of Object.keys(e)) {
+      if (EXEMPTION_KEYS.has(key)) continue;
+      errors.push(
+        key === "line" || key === "column"
+          ? `${at}: ${key} is not allowed; entries match on line text, not position`
+          : `${at}: unknown key "${key}"`,
+      );
+    }
+    return { ...target, ...readDecision(e, at, errors) };
+  });
 }
 
 // ─── Expiry ───────────────────────────────────────────────────────────────────
@@ -234,7 +309,7 @@ export function parseSuppressions(text: string): Suppression[] {
  * expired from 00:00:00Z the following day. false_positive never expires.
  */
 export function evaluateExpiry(
-  entry: Suppression,
+  entry: Pick<Decision, "status" | "expires">,
   clock: Clock = SystemClock(),
 ): ExpiryResult {
   if (entry.status === "false_positive" || !entry.expires)
@@ -313,8 +388,26 @@ export function filterFindings<F extends Finding>(
 
 // ─── CLI ──────────────────────────────────────────────────────────────────────
 
+/** Both lists of a suppressions file, with the problems of both in one error. */
+function parseFile(text: string) {
+  const errors = new Set<string>();
+  const collect = <T>(parse: (t: string) => T[]): T[] => {
+    try {
+      return parse(text);
+    } catch (e) {
+      if (!(e instanceof SuppressionsError)) throw e;
+      for (const message of e.errors) errors.add(message);
+      return [];
+    }
+  };
+  const entries = collect(parseSuppressions);
+  const exemptions = collect(parsePatternExemptions);
+  if (errors.size > 0) throw new SuppressionsError([...errors]);
+  return { entries, exemptions };
+}
+
 /**
- * `bun suppressions.ts <suppressions.yml>` — validate and print a summary.
+ * `bun suppressions.ts <suppressions.yml>` — validate both lists and print a summary.
  * `bun suppressions.ts --filter <suppressions.yml> <findings.json>` — print
  * `{kept, suppressed, expired}` for a JSON array of findings.
  */
@@ -342,14 +435,21 @@ if (import.meta.main && process.argv[2] === "--filter") {
 } else if (import.meta.main) {
   const file = process.argv[2] ?? ".shipwright/suppressions.yml";
   const f = Bun.file(file);
-  if (!(await f.exists())) {
-    console.log(JSON.stringify({ file, entries: 0, expired: 0 }));
-    process.exit(0);
-  }
   try {
-    const entries = parseSuppressions(await f.text());
-    const expired = entries.filter((e) => evaluateExpiry(e).expired).length;
-    console.log(JSON.stringify({ file, entries: entries.length, expired }));
+    const { entries, exemptions } = parseFile(
+      (await f.exists()) ? await f.text() : "",
+    );
+    const expired = (list: Decision[]) =>
+      list.filter((e) => evaluateExpiry(e).expired).length;
+    console.log(
+      JSON.stringify({
+        file,
+        entries: entries.length,
+        expired: expired(entries),
+        patternExemptions: exemptions.length,
+        expiredPatternExemptions: expired(exemptions),
+      }),
+    );
   } catch (e) {
     console.error((e as Error).message);
     process.exit(1);

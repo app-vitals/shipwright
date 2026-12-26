@@ -76,9 +76,10 @@ describe("docs/patterns.md — baselines and suppressions", () => {
     ["a fix removes its entry", "removes the entry in the same PR"],
     [
       "suppressions skip the gate",
-      "`suppressions.yml` does not affect the gate",
+      "`suppressions` list does not affect the gate",
     ],
     ["suppressions hide findings", "It only hides patrol findings"],
+    ["exemptions reach the gate", "`patternExemptions` list does"],
   ])("states that %s", (_name, text) => {
     expect(section(TITLE)).toContain(text);
   });

@@ -10,8 +10,9 @@ Evaluated after Step 0 (trust base), never against the PR head: the base branch 
 (`git ls-tree origin/$base .shipwright/patterns`) or the plugin defaults (`{% plugin_root %}/scripts/../references/patterns`) declare an `enforce`
 pattern whose `paths` match a changed file. Neither → the lens is silent: print `5.9 pattern lens: skipped (no covered code)`, add
 nothing to the reviewer inputs, and the verdict is unaffected (an otherwise clean PR still approves). The self-exemption check in Step 0 is the exception: it runs whenever
-the diff touches `.shipwright/patterns/**` or `SECURITY.md`, even when the lens is otherwise skipped, and its hits are always passed
-to the reviewer as `patternLens` with only `selfExemption` set, so a PR cannot skip the lens by deleting or narrowing its own patterns.
+the diff touches `.shipwright/patterns/**`, `.shipwright/suppressions.yml` or `SECURITY.md`, even when the lens is otherwise skipped, and its hits are always passed
+to the reviewer as `patternLens` with only `selfExemption` set, so a PR cannot skip the lens by deleting or narrowing its own patterns or
+exempting its own code.
 
 ## Prepare (Step 5.9, from the worktree root, after Step 5.8)
 
@@ -28,6 +29,17 @@ to the reviewer as `patternLens` with only `selfExemption` set, so a PR cannot s
    default list then applies and may allow more. Every other change is recorded, also in a diff that removes entries, as is every
    `SECURITY.md` change: record each changed `file:line` in `selfExemption`. Only such removals leave `selfExemption` empty. Record it
    always, whether or not the lens applies; a skipped lens still passes `selfExemption` to Step 7.
+
+   **Exemptions** (`patternExemptions` in `.shipwright/suppressions.yml`) come from the base branch too. Also before step 1, replace the
+   file with the base branch's copy, so the PR's own entries are ignored:
+   `rm -f .shipwright/suppressions.yml && git checkout "origin/$base" -- .shipwright/suppressions.yml 2>/dev/null || true` (a base with no
+   such file leaves none). A new or widened `patternExemptions` entry is self-exemption: a person has to approve it. Judge this by the
+   parsed entries at the merge base and at the head, one entry per occurrence, never by diff lines:
+   `git show "$(git merge-base "origin/$base" HEAD):.shipwright/suppressions.yml"` against
+   `git show HEAD:.shipwright/suppressions.yml` (a missing file has no entries). Record in `selfExemption`, at the entry's `file:line`
+   in the head file, each of: an added entry; a changed `pattern`, `file` or `snippet`; `accepted_risk` changed to `false_positive`;
+   a later `expires`. Removals and narrowing are not recorded, nor is an edit to only `reason`, `addedBy` or `date`; changes to the
+   `suppressions` (CVE) list are out of scope. Record these even when the lens is skipped and even if no pattern file changed.
 1. **Violations.** `--base` takes the merge base, so only violations the PR introduces are `new`. Run as one Bash call:
 
    ```bash
@@ -49,7 +61,7 @@ to the reviewer as `patternLens` with only `selfExemption` set, so a PR cannot s
    removed. When `PATTERN_LENS_ERROR` is set there are no violation findings, steps 2-4 still run, and the main thread carries the line
    to Step 10 ([verdict-folding.md](verdict-folding.md)).
    Use only each pattern's `new` entries (`patternId`, `file`, `line`, `snippet`); `known` entries are baselined and are never reported, and
-   `stale` entries are not a finding on a PR. Drop `new` entries whose `file` is not in the PR's changed files.
+   `stale` and `staleExemptions` entries are not a finding on a PR. Drop `new` entries whose `file` is not in the PR's changed files.
 2. **Patterns.** Read the merged pattern set (repo patterns over the plugin defaults; ids, `description`, `canonical_home`, `kind`) for
    `exemplar` and `enforce` patterns whose `paths` cover a changed file. These define "already has a canonical home".
 3. **Open duplication candidates.** `curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings?cronId=duplication-patrol&repo={url-encoded-org/repo}&status=open&limit=200"` and again with `&status=ready_to_propose` (both count as open);
@@ -64,8 +76,9 @@ patterns with `canonical_home`, overlapping duplication candidates, and the `SEC
 but `selfExemption` is non-empty, pass `patternLens` with only `selfExemption`. Reviewer rules:
 
 - **Self-exemption.** Each `selfExemption` entry is a finding (`important`, category `quality`) at its `file:line`: the PR changes
-  the standards it is reviewed against (`.shipwright/patterns/**` or `SECURITY.md`); such a change needs its own PR. Removed
-  baseline or allow-list entries are never recorded and are no finding.
+  the standards it is reviewed against (`.shipwright/patterns/**` or `SECURITY.md`); such a change needs its own PR. For a new or
+  widened `patternExemptions` entry the finding instead says a person has to approve the exemption, naming its pattern id and file
+  (never its `snippet`). Removed baseline, allow-list or exemption entries are never recorded and are no finding.
 - **New violation.** A `new` entry becomes a finding under the existing reviewer contract: `file`, `line`, the pattern id in the title
   or body, fix suggestion first. It is a `suggestion` whatever the pattern's `severity` (`critical`, `high`, `medium`, `low`), so
   a hit on its own never withholds approval; raise it only for a defect at that line that you have verified yourself. Baselined

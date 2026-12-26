@@ -58,6 +58,35 @@ describe("pattern-check-ci CLI", () => {
     expect(out).toContain("::error file=src/a.ts,title=no-seed::Stale");
   });
 
+  it("exits 1 and annotates a stale pattern exemption", () => {
+    const { code, out } = run({
+      "src/a.ts": "export const a = 1;\n",
+      ".shipwright/suppressions.yml": `patternExemptions:
+  - pattern: no-seed
+    file: src/a.ts
+    snippet: seeded();
+    status: false_positive
+    reason: Reviewed
+    addedBy: dave
+    date: 2026-01-01
+`,
+    });
+    expect(code).toBe(1);
+    expect(out).toContain(
+      "::error file=.shipwright/suppressions.yml,title=no-seed::Stale pattern exemption",
+    );
+  });
+
+  it("exits 2 and annotates an invalid pattern exemption", () => {
+    const { code, out } = run({
+      ".shipwright/suppressions.yml": "patternExemptions:\n  - {}\n",
+    });
+    expect(code).toBe(2);
+    expect(out).toContain(
+      "::error title=pattern-check::.shipwright/suppressions.yml: patternExemptions[0]",
+    );
+  });
+
   it("exits 2 and annotates a pattern load error", () => {
     const { code, out } = run({
       ".shipwright/patterns/no-seed.yml": "id: no-seed\n",

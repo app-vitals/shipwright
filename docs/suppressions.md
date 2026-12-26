@@ -19,6 +19,28 @@ suppressions:
 
 A missing file, an empty file and an empty `suppressions` list are all valid and mean "nothing suppressed".
 
+## Pattern exemptions
+
+The same file holds `patternExemptions`: single `pattern-check` occurrences a person has reviewed (a false alarm or an intended grant). Unlike `suppressions`, it does affect the [pattern gate](./patterns.md#the-pr-gate).
+
+```yaml
+patternExemptions:
+  - pattern: no-raw-sql
+    file: src/reports/export.ts
+    snippet: "db.$queryRaw(sql)"
+    status: false_positive
+    reason: The statement is a constant
+    addedBy: dave
+    date: 2026-01-01
+```
+
+- One entry covers one occurrence, matched on pattern id, file and line text. There is no inline comment form.
+- `status`, `expires` and `reason` work as for `suppressions`. An expired entry stops exempting.
+- An entry that matches nothing fails the check until it is removed.
+- A person approves each entry: review reads exemptions from the base branch and raises a new or widened one as self-exemption.
+
+Fields and the `snippet` of each detector: [patterns schema](../plugins/shipwright/references/patterns-schema.md#exemptions).
+
 ## Rules and match keys
 
 An entry matches a finding when the `rule` is equal and every match-key field is equal. Match keys are stable identifiers and never contain line numbers (`line`/`column` under `match` is rejected), so entries survive unrelated edits.
@@ -92,4 +114,4 @@ To renew a risk, edit the entry's `expires` (and `reason` if it changed) in a PR
 bun plugins/shipwright/scripts/suppressions.ts .shipwright/suppressions.yml
 ```
 
-Prints `{file, entries, expired}`, or every problem (each prefixed with its entry index, e.g. `suppressions[0]: expires is required for accepted_risk`) and exits non-zero. Parsing, matching and expiry live in `plugins/shipwright/scripts/suppressions.ts` (`parseSuppressions`, `findSuppression`, `evaluateExpiry`, `filterFindings`).
+Prints `{file, entries, expired, patternExemptions, expiredPatternExemptions}`, or every problem of both lists (each prefixed with its entry index, e.g. `suppressions[0]: expires is required for accepted_risk`) and exits non-zero. Parsing, matching and expiry live in `plugins/shipwright/scripts/suppressions.ts` (`parseSuppressions`, `findSuppression`, `evaluateExpiry`, `filterFindings`).

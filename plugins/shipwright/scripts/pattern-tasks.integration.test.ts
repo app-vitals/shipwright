@@ -225,7 +225,13 @@ describe("pattern tasks — a stale baseline entry fails the gate", () => {
 
     const stale = check(repo);
     expect(stale.code).toBe(1);
-    expect(stale.out.totals).toEqual({ new: 0, known: 0, stale: 1 });
+    expect(stale.out.totals).toEqual({
+      new: 0,
+      known: 0,
+      stale: 1,
+      exempted: 0,
+      staleExemptions: 0,
+    });
     // still queued work: the task names the stale entry
     expect(plan(repo)[0].description).toContain("- src/b.ts — stale");
 
@@ -241,7 +247,13 @@ describe("pattern tasks — a stale baseline entry fails the gate", () => {
   it("--update-baseline never absorbs an unfixed new violation", () => {
     const repo = fixture(violating("route: auto\n"));
     expect(check(repo, "--update-baseline").code).toBe(1);
-    expect(check(repo).out.totals).toEqual({ new: 1, known: 1, stale: 0 });
+    expect(check(repo).out.totals).toEqual({
+      new: 1,
+      known: 1,
+      stale: 0,
+      exempted: 0,
+      staleExemptions: 0,
+    });
   });
 });
 
