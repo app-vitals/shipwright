@@ -2,21 +2,16 @@
  * Smoke coverage for sending one inline file with chat_send, against the
  * stateful fake admin chat API: the file is stored on the message on both the
  * new-thread and existing-thread paths, a file over the configured size is
- * refused before any upstream request, and large files get through the real
- * Streamable HTTP transport.
+ * refused before any upstream request. The HTTP transport's body limit for a
+ * large file is covered in http-transport.smoke.test.ts.
  */
 
 import { describe, expect, it } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import {
-  CHAT_MAX_FILE_CEILING_BYTES,
-  DEFAULT_CHAT_MAX_FILE_BYTES,
-} from "../../config.ts";
-import { createApp } from "../../index.ts";
+import { DEFAULT_CHAT_MAX_FILE_BYTES } from "../../config.ts";
 import { createMcpServer } from "../../mcp-server.ts";
-import { deriveSigningKey, signAccessToken } from "../../oauth/index.ts";
-import { fakeChatAdmin, rpc } from "../../testing.ts";
+import { fakeChatAdmin } from "../../testing.ts";
 import { chatRegistry } from "./chat-registry.ts";
 
 const USER = { kind: "user", email: "a@example.com", chat: true } as const;
@@ -172,92 +167,6 @@ describe("chat_send with an inline file", () => {
     expect(r.isError).toBe(true);
     expect(r.text).toContain("1048577 bytes received");
     expect(r.text).toContain("the limit is 1048576 bytes");
-    expect(admin.calls).toEqual([]);
-  });
-});
-
-describe("chat_send with a large file over HTTP", () => {
-  const PUBLIC = "https://mcp.example.com";
-  const TOKEN = "inbound-token";
-  const KEY = deriveSigningKey({
-    SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: "k".repeat(40),
-  });
-
-  function build(maxFileBytes?: number) {
-    const admin = fakeChatAdmin({
-      now: Date.now,
-      replyAfterMs: null,
-      client: maxFileBytes === undefined ? {} : { maxFileBytes },
-    });
-    const app = createApp({
-      token: TOKEN,
-      oauth: { publicUrl: PUBLIC, signingKey: KEY },
-      tools: [],
-      chat: admin.chat,
-      chatTools: chatRegistry,
-    });
-    const send = (bearer: string, file: Record<string, string>) =>
-      rpc(
-        app,
-        1,
-        "tools/call",
-        { name: "chat_send", arguments: { ...NEW_THREAD, file } },
-        { authorization: `Bearer ${bearer}` },
-      );
-    return { admin, send };
-  }
-
-  const userToken = () =>
-    signAccessToken(KEY, {
-      sub: "user-1",
-      email: "a@example.com",
-      admin: true,
-      chat: true,
-      aud: `${PUBLIC}/mcp`,
-    });
-
-  const cases: [string, number | undefined, Record<string, string>][] = [
-    [
-      "base64 at the default limit",
-      undefined,
-      {
-        contentBase64: base64("x".repeat(DEFAULT_CHAT_MAX_FILE_BYTES)),
-      },
-    ],
-    [
-      "text at the default limit that JSON escapes to six times its size",
-      undefined,
-      { text: "\u0001".repeat(DEFAULT_CHAT_MAX_FILE_BYTES) },
-    ],
-    [
-      "base64 at the platform limit, when configured",
-      CHAT_MAX_FILE_CEILING_BYTES,
-      { contentBase64: base64("x".repeat(CHAT_MAX_FILE_CEILING_BYTES)) },
-    ],
-  ];
-  for (const [label, max, content] of cases) {
-    it(`gets through the transport: ${label}`, async () => {
-      const { admin, send } = build(max);
-      const res = await send(await userToken(), {
-        name: "a.txt",
-        ...content,
-      });
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as { result: { isError?: boolean } };
-      expect(body.result.isError).toBeUndefined();
-      expect([...admin.attachments.values()].map((b) => b.byteLength)).toEqual([
-        max ?? DEFAULT_CHAT_MAX_FILE_BYTES,
-      ]);
-    });
-  }
-
-  it("keeps the transport's own body limit for a caller who cannot chat", async () => {
-    const { admin, send } = build(CHAT_MAX_FILE_CEILING_BYTES);
-    const res = await send(TOKEN, {
-      name: "a.txt",
-      text: "x".repeat(5 * 1024 * 1024),
-    });
-    expect(res.status).toBe(413);
     expect(admin.calls).toEqual([]);
   });
 });
