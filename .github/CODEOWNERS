@@ -1,1 +1,7 @@
 * @dodizzle @dmcaulay @daveodell-vgs
+
+# These files gate the patrols: they are listed explicitly so they keep
+# their owners even if the catch-all above is later narrowed.
+/.shipwright/patterns/** @dodizzle @dmcaulay @daveodell-vgs
+/.shipwright/suppressions.yml @dodizzle @dmcaulay @daveodell-vgs
+/SECURITY.md @dodizzle @dmcaulay @daveodell-vgs
