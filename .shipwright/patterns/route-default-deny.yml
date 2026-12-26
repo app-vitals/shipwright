@@ -10,11 +10,7 @@ description: >-
   tests in task-store, mcp-server and metrics check the live route tables.
   Routes registered through registerWithAuthz (metrics) carry a policy argument
   and are not seen by this detector.
-  Reasons for the baselined registrations, whose path is a variable:
-  metrics/src/api.ts serves the /dashboard assets, behind the session
-  middleware, and the /public/dashboard assets, public by design;
-  metrics/src/lib/api-utils.ts is the registerWithAuthz wrapper itself, whose
-  routes sit behind the /metrics/* auth middleware or are public by design.
+  Reviewed exemptions and their reasons are in .shipwright/suppressions.yml.
 detector:
   public:
     # Default health probes.

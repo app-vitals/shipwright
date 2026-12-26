@@ -43,3 +43,87 @@ suppressions:
       Shipwright's plugin, agent and services couple directly to Claude Code's APIs and conventions (command/skill definitions, session-driving logic, config surfaces) instead of going through a shared internal abstraction, so the scattered Claude-Code-specific glue is not duplication to converge. Decision - do not build an abstraction layer over Claude Code; Shipwright is built directly on it by design. Rationale - direct coupling keeps upgrading to new Claude Code features easy, and an abstraction with exactly one implementation behind it adds indirection without flexibility. Revisit when Shipwright must support a second agent harness or LLM provider, since a real second implementation would then justify a shared interface.
     addedBy: dmcaulay
     date: 2026-12-25
+
+# Reviewed pattern-check occurrences: false alarms and intended grants. One entry per occurrence.
+patternExemptions:
+  - pattern: secret-compare-constant-time
+    file: mcp-server/src/start-check.ts
+    snippet: '(r) => r?.token === hash,'
+    status: false_positive
+    reason: >-
+      Finds the server's own token hash in the token list, once at startup. No caller supplies either side or can time it.
+    addedBy: maverick
+    date: 2026-12-26
+  - pattern: secret-compare-constant-time
+    file: mirror/images.ts
+    snippet: 'if (got !== entry.digest) throw new Error(`digest mismatch: expected ${entry.digest}, got ${got}`);'
+    status: false_positive
+    reason: >-
+      Compares public image digests: the digest read back after a copy against the one pinned in the mirror manifest. Neither is a secret.
+    addedBy: maverick
+    date: 2026-12-26
+  - pattern: secret-compare-constant-time
+    file: mirror/images.ts
+    snippet: 'return head.filter((e) => baseDigests.get(destinationFor(e)) !== e.digest);'
+    status: false_positive
+    reason: >-
+      Compares public image digests from the base and head mirror manifests to pick the changed entries. Neither is a secret.
+    addedBy: maverick
+    date: 2026-12-26
+  - pattern: secret-compare-constant-time
+    file: task-store/src/main.ts
+    snippet: '} else if (webhookSigningSecret === webhookToken) {'
+    status: false_positive
+    reason: >-
+      Compares two operator-set secrets once at startup, to warn when they match. No caller supplies either side or can time it.
+    addedBy: maverick
+    date: 2026-12-26
+  # The two metrics/src/api.ts lines are identical; entries are in file order.
+  - pattern: route-default-deny
+    file: metrics/src/api.ts
+    snippet: 'app.get(path, async (c) => {'
+    status: false_positive
+    reason: >-
+      Serves the fixed /dashboard static assets. They are behind the session middleware except in offline and dev-auth modes, and the server refuses dev auth in production.
+    addedBy: maverick
+    date: 2026-12-26
+  - pattern: route-default-deny
+    file: metrics/src/api.ts
+    snippet: 'app.get(path, async (c) => {'
+    status: false_positive
+    reason: >-
+      Serves the fixed /public/dashboard static assets, public by design so the read-only public dashboard can load its own client files.
+    addedBy: maverick
+    date: 2026-12-26
+  - pattern: route-default-deny
+    file: metrics/src/lib/api-utils.ts
+    snippet: 'app.openapi(route, wrapped as any);'
+    status: false_positive
+    reason: >-
+      This is the registerWithAuthz wrapper itself, which takes a required policy. Its routes sit behind the /metrics/* auth middleware or are public by design under /public/metrics/*.
+    addedBy: maverick
+    date: 2026-12-26
+  - pattern: least-privilege-tokens
+    file: metrics/src/api.ts
+    snippet: 'c.set("caller", { name: "dev-auth", scope: "*" });'
+    status: false_positive
+    reason: >-
+      Intended grant for local development: dev auth bypasses sign-in only when METRICS_DASHBOARD_DEV_AUTH is set, and the server refuses to start with it in production.
+    addedBy: maverick
+    date: 2026-12-26
+  - pattern: least-privilege-tokens
+    file: metrics/src/api.ts
+    snippet: 'c.set("caller", { name: email, scope: "*" });'
+    status: false_positive
+    reason: >-
+      Intended grant: a signed-in session passes the scope check, while non-admins stay limited to their own account by the /metrics/* account middleware.
+    addedBy: maverick
+    date: 2026-12-26
+  - pattern: least-privilege-tokens
+    file: task-store/src/auth.ts
+    snippet: '? { name: "admin", scope: "*" }'
+    status: false_positive
+    reason: >-
+      Intended grant: an admin token (one with no agent id) is unrestricted by definition.
+    addedBy: maverick
+    date: 2026-12-26
