@@ -4,10 +4,10 @@ Mechanics for `skills/dev-task/SKILL.md`.
 
 ## Push and PR
 Pre-push: `GET /verification-checks?taskId={id}&limit=1`; empty → record outcomes now (never blocks).
-Existing open PR for the branch (bundled task) → push adds commits; skip creation. If there is a **Pattern check** note, save
-the current body (`gh pr view N --json body --jq .body`) to the body file below, append the note, and run
-`gh pr edit N --body-file ...`. Keep the existing body; the post-check covers the whole branch, so replace an earlier
-**Pattern check** bullet instead of adding a second. A failed edit never blocks.
+Existing open PR for the branch (bundled task) → push adds commits; skip creation. If there is a **Pattern check** note, or
+the body carries an earlier one, save the current body (`gh pr view N --json body --jq .body`) to the body file below and run
+`gh pr edit N --body-file ...`. Keep the existing body. The post-check covers the whole branch, so replace an earlier
+**Pattern check** bullet with the new note, or remove it when there is nothing to report. A failed edit never blocks.
 Otherwise write the body to `/tmp/shipwright-pr-body-{task-id}.txt` (task id
 in the path; `/tmp` is shared across worktrees), run `gh pr create --title ... --body-file ...`, then remove the file.
 Do not create or pass any label: the agent PR reconciler applies the `shipwright` label from the task record and is the only cron (`cron:<id>`) labeler. No heredocs in

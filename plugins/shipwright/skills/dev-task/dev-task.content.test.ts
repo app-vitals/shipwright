@@ -1228,8 +1228,7 @@ describe("dev-task — pattern pre-flight and post-check (patrol-standards-enfor
   });
 
   it("no dev-task path blocks a task for pattern violations", () => {
-    expect(skill()).not.toContain("blockedReason: pattern_violations");
-    expect(reference()).not.toContain("blockedReason: pattern_violations");
+    // the corpus is SKILL.md plus every dev-task reference
     expect(content).not.toContain("pattern_violations");
     expect(postCheck()).toContain("never set the task to blocked");
     expect(postCheck()).not.toContain("do not push");
