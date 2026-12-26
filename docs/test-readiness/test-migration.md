@@ -84,7 +84,7 @@ structural sibling for overlap:
   wire contract and token scoping.
 - `pattern-detectors` / `pattern-structural-detectors` / `pattern-security-detectors` unit tests own
   each detector's verdicts; `pattern-check.integration.test.ts` owns the run-and-classify path over a
-  real repo tree, and `shipwright-patterns.content.test.ts` checks this repo's own pattern files
+  real repo tree, and `shipwright-patterns.integration.test.ts` checks this repo's own pattern files
   (that each applies and flags a planted violation), with no re-asserted detector rules.
 - `view-scope.unit.test.ts` vs `owner-display.unit.test.ts`: role-scope resolution vs. owner-id to
   email display, no shared assertion.
