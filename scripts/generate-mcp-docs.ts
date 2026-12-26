@@ -5,7 +5,9 @@
  * Reads `registry` from `mcp-server/src/tools/registry.ts` and the chat tools
  * from `mcp-server/src/tools/chat/chat-registry.ts`, and renders one Markdown
  * section per tool: name, description, inputs, returned row fields and an
- * example question (chat tools also state their read/write hints). Each list
+ * example question. Read tools and chat tools are listed under separate
+ * headings; chat tools state their read/write hints and the ones that write
+ * are named. Each list
  * is sorted by name and the file is only written when the content changed, so
  * a clean checkout produces no diff.
  *
@@ -82,10 +84,10 @@ export function renderMcpToolsDoc(
 
 # MCP Server Tool Reference
 
-Read-only tools served by \`@shipwright/mcp-server\`, taken from the tool registry
-(\`mcp-server/src/tools/registry.ts\`), followed by the chat tools
-(\`mcp-server/src/tools/chat/chat-registry.ts\`). See [architecture.md](./architecture.md#mcp-server)
-for how the server is wired.
+Tools served by \`@shipwright/mcp-server\`, in two separate lists: the read tools
+(\`mcp-server/src/tools/registry.ts\`), none of which can write, and the chat tools
+(\`mcp-server/src/tools/chat/chat-registry.ts\`), some of which write. See
+[architecture.md](./architecture.md#mcp-server) for how the server is wired.
 
 ## Questions you can ask
 
@@ -142,12 +144,23 @@ ${hints ? `- **Hints:** ${hints}\n` : ""}- **Inputs:** ${renderInputs(tool)}
   };
 
   const sections = sorted.map((tool) => section(tool));
+  if (sorted.length > 0) sections.unshift("# Read tools\n");
   if (sortedChat.length === 0) return `${header}${sections.join("\n")}`;
+
+  const names = (writes: boolean) =>
+    sortedChat
+      .filter((tool) => !tool.readOnlyHint === writes)
+      .map((tool) => `\`${tool.name}\``)
+      .join(", ") || "none";
 
   const chatIntro = `# Chat tools
 
+Chat tools that write: ${names(true)}.
+Chat tools that only read: ${names(false)}.
+
 Served only when chat is configured (\`SHIPWRIGHT_MCP_SERVER_ADMIN_URL\` and
-\`SHIPWRIGHT_MCP_SERVER_CHAT_KEY\`) and only to a signed-in person whose connection holds the
+\`SHIPWRIGHT_MCP_SERVER_CHAT_KEY\`; with the Helm chart,
+[\`mcpServer.chat.enabled\`](./deploy-kubernetes-networking.md#mcp-chat-tools-opt-in)) and only to a signed-in person whose connection holds the
 chat grant: the service token, the stdio transport and a token without the grant are refused and
 list no chat tools. The grant is issued at sign-in only when the consent page said the connection
 can send messages to agents as the person and they allowed it, and only to a client whose redirect

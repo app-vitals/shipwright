@@ -604,3 +604,243 @@ tests:
     asserts:
       - notExists:
           path: spec.template.spec.containers[0].env[?(@.name == "SHIPWRIGHT_ADMIN_ALLOWED_EMAILS")]
+
+  # --- chat tools (MCP chat) -----------------------------------------------
+  - it: renders no chat env when the chat switch is off, even with an admin URL set
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: false
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_ADMIN_URL
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES
+          any: true
+
+  - it: renders the admin URL and a secret-referenced chat key when chat is on
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_ADMIN_URL
+            value: http://rel-shipwright-admin:3001
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+            valueFrom:
+              secretKeyRef:
+                name: shipwright-secrets
+                key: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES
+          any: true
+
+  - it: reads the chat key from mcpServer.auth.existingSecret unless the chat key names its own Secret
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      mcpServer.auth.existingSecret: mcp-secrets
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+            valueFrom:
+              secretKeyRef:
+                name: mcp-secrets
+                key: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+
+  - it: honours a separate chat key Secret and key name
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      mcpServer.chat.chatKey.existingSecret: chat-key-secret
+      mcpServer.chat.chatKey.key: THE_KEY
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+            valueFrom:
+              secretKeyRef:
+                name: chat-key-secret
+                key: THE_KEY
+
+  - it: renders the maximum wait and inline file size as plain integers
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      mcpServer.chat.maxWaitSeconds: 90
+      mcpServer.chat.maxFileBytes: 10485760
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS
+            value: "90"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES
+            value: "10485760"
+
+  - it: fails the render with the chat service off, naming the missing setting
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: false
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - failedTemplate:
+          errorPattern: "mcpServer\\.chat\\.enabled=true requires chat\\.enabled=true"
+
+  - it: fails the render with the admin off, naming the missing setting
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      admin.enabled: false
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - failedTemplate:
+          errorPattern: "mcpServer\\.chat\\.enabled=true requires admin\\.enabled=true"
+
+  - it: fails the render with no admin URL, naming the missing setting
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      chat.enabled: true
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - failedTemplate:
+          errorPattern: "mcpServer\\.chat\\.enabled=true requires mcpServer\\.chat\\.adminUrl"
+
+  - it: fails the render with no admin API key registry, naming the missing setting
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "requires an admin\\.extraEnv entry named SHIPWRIGHT_ADMIN_API_KEYS"
+
+  - it: fails the render with chat on and no secret name for the chat key
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      mcpServer.auth.existingSecret: ""
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - failedTemplate:
+          errorPattern: "requires mcpServer\\.chat\\.chatKey\\.existingSecret"

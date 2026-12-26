@@ -7,19 +7,21 @@ const VALID: Record<string, string> = {
   PREVIEW_TASK_STORE_URL: "http://localhost:13002",
   PREVIEW_CHAT_URL: "http://127.0.0.1:13003",
   PREVIEW_MCP_URL: "http://127.0.0.1:13004",
+  PREVIEW_MCP_CHATOFF_URL: "http://127.0.0.1:13005",
   PREVIEW_TASK_STORE_TOKEN: "ts-token",
   PREVIEW_MCP_TOKEN: "mcp-token",
   PREVIEW_ACCOUNT_ID: "acct-1",
 };
 
 describe("readTargets", () => {
-  it("returns all eight fields when set", () => {
+  it("returns all nine fields when set", () => {
     expect(readTargets(VALID)).toEqual({
       adminUrl: "http://127.0.0.1:13001",
       metricsUrl: "http://127.0.0.1:13460",
       taskStoreUrl: "http://localhost:13002",
       chatUrl: "http://127.0.0.1:13003",
       mcpUrl: "http://127.0.0.1:13004",
+      mcpChatOffUrl: "http://127.0.0.1:13005",
       taskStoreToken: "ts-token",
       mcpToken: "mcp-token",
       accountId: "acct-1",
@@ -58,7 +60,7 @@ describe("readTargets", () => {
     );
   });
 
-  it("names all eight variables for an empty environment", () => {
+  it("names all nine variables for an empty environment", () => {
     let message = "";
     try {
       readTargets({});

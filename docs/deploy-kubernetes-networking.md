@@ -135,7 +135,7 @@ for the full list of chat service env vars and their defaults.
 ### MCP server (opt-in)
 
 The optional MCP server (`@shipwright/mcp-server`) serves a hand-written registry of
-read-only tools over the [Model Context Protocol](https://modelcontextprotocol.io/) (a
+read-only tools, plus the opt-in [chat tools](#mcp-chat-tools-opt-in), over the [Model Context Protocol](https://modelcontextprotocol.io/) (a
 stateless HTTP transport), for remote MCP clients such as Claude Desktop custom
 connectors. The registry currently exposes identity tools (`whoami`, `accounts_list`),
 session, task, pull-request, metrics, adherence, Perfect PR and review-finding tools; see the
@@ -182,6 +182,55 @@ connector and the questions it answers: [mcp-tools.md](./mcp-tools.md).
 
 See [configuration-agent.md](./configuration-agent.md#metrics--admin--chat--task-store-services)
 for the full list of MCP server env vars and their defaults.
+
+#### MCP chat tools (opt-in)
+
+With chat on, a person signed in through the connector can list the agents they may
+chat with, send them messages and read the replies. Some of these tools write; see the
+chat tools in [mcp-tools.md](./mcp-tools.md). Chat is **off** by default
+(`mcpServer.chat.enabled=false`).
+
+Create the chat key and register it with the admin under the `chat` scope. The
+commands below replace `SHIPWRIGHT_ADMIN_API_KEYS`: if it already has entries, keep
+them and add the new one after a comma.
+
+```bash
+CHAT_KEY=$(openssl rand -hex 32)
+kubectl -n shipwright patch secret shipwright-secrets --type merge \
+  -p "{\"stringData\":{\"SHIPWRIGHT_MCP_SERVER_CHAT_KEY\":\"$CHAT_KEY\",\"SHIPWRIGHT_ADMIN_API_KEYS\":\"mcp-chat:$CHAT_KEY:chat\"}}"
+```
+
+```yaml
+chat:
+  enabled: true
+admin:
+  extraEnv:
+    - name: SHIPWRIGHT_ADMIN_API_KEYS
+      valueFrom:
+        secretKeyRef:
+          name: shipwright-secrets
+          key: SHIPWRIGHT_ADMIN_API_KEYS
+mcpServer:
+  chat:
+    enabled: true
+    adminUrl: http://shipwright-admin:3001 # http://<release fullname>-admin:<admin.service.port>
+    # chatKey:            # defaults shown
+    #   existingSecret: "" # empty = mcpServer.auth.existingSecret
+    #   key: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+    # maxWaitSeconds: 45
+    # maxFileBytes: 1048576
+```
+
+The render fails, naming the setting, unless `admin.enabled`, `chat.enabled`, an
+`admin.extraEnv` entry named `SHIPWRIGHT_ADMIN_API_KEYS` and
+`mcpServer.chat.adminUrl` are all set. The chart checks that the entry exists, not
+what the Secret holds. The key is always a Secret reference; it can act as any
+person on the chat API, so treat it as a high-value secret. Restart the admin and
+MCP server pods after changing it.
+
+With `networkPolicy.services.enabled`, the admin policy also admits the MCP server
+pods on the admin port. Chat tools need OAuth sign-in (`mcpServer.oauth.enabled`):
+the static service token is always refused.
 
 ### Tenant agent NetworkPolicy (self-serve, opt-in)
 
@@ -240,7 +289,8 @@ The chart ships opt-in building blocks. Wider cluster policy is yours to add.
   gateway's source CIDR, an extension caller) with
   `networkPolicy.services.extraIngress`. Default `false` renders nothing.
   The admin policy also admits the in-release callers of admin: metrics pods
-  (when `metrics.enabled` and `metrics.provider.adminUrl` is set) and the
+  (when `metrics.enabled` and `metrics.provider.adminUrl` is set), mcp-server
+  pods (when `mcpServer.enabled` and `mcpServer.chat.enabled`) and the
   `helm test` pod. The `helm test` pod
   is also admitted to the chat, task-store and metrics policies, because
   `test-connection` probes those services directly; it is not admitted to

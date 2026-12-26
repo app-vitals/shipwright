@@ -23,7 +23,11 @@ import {
 } from "./access-policy.ts";
 import type { AccountLookup } from "./account-lookup.ts";
 import { isAccountScoped, resolveCreateAccount } from "./account-scope.ts";
-import { type BlockedByEntry, computeBlockedBy } from "./blocked-by.ts";
+import {
+  type BlockedByEntry,
+  blockedByResolver,
+  computeBlockedBy,
+} from "./blocked-by.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import {
   CLOSING_MESSAGE_EVENT_FIELD,
@@ -596,11 +600,6 @@ export const UNBLOCK_TARGETS = [
 ] as const;
 export type UnblockTarget = (typeof UNBLOCK_TARGETS)[number];
 
-/** Keeps only the rows in `accountId` — dependencies never cross accounts. */
-function sameAccount(tasks: Task[], accountId: string): Task[] {
-  return tasks.filter((t) => t.accountId === accountId);
-}
-
 /**
  * Partitions tasks by accountId, preserving each partition's input order, so
  * an unrestricted (admin) whole-table load still resolves every dependency
@@ -614,6 +613,23 @@ function groupByAccount(tasks: Task[]): Map<string, Task[]> {
     else groups.set(t.accountId, [t]);
   }
   return groups;
+}
+
+/**
+ * computeBlockedBy over a pool that may span accounts. Each task resolves only
+ * within its own account (SSP-6.5); each account's id lookup is built once.
+ */
+function accountBlockedByResolver(
+  pool: Task[],
+): (task: Task) => BlockedByEntry[] {
+  const resolvers = new Map(
+    [...groupByAccount(pool)].map(([accountId, rows]) => [
+      accountId,
+      blockedByResolver(rows),
+    ]),
+  );
+  const nothingToResolve = blockedByResolver([]);
+  return (task) => (resolvers.get(task.accountId) ?? nothingToResolve)(task);
 }
 
 /** P2002 = Prisma unique-constraint violation (here: Task.id already exists). */
@@ -656,9 +672,9 @@ function withBlockedByAndState<T extends Task>(
  * applied as an in-memory post-filter over the already-resolved
  * ready/blocked array (see listReady()/listBlocked() below) — never folded
  * into the initial findMany(), since both dependency resolution and
- * computeBlockedBy need the complete task graph (a filtered-out task may
- * still be a dependency of an in-scope task, and must still contribute a
- * blockedBy entry for it).
+ * computeBlockedBy need the unfiltered open tasks and their dependencies (a
+ * filtered-out task may still be a dependency of an in-scope task, and must
+ * still contribute a blockedBy entry for it).
  *
  * Deliberately excludes status/state/limit/sort/updatedSince/
  * agentScope: the ready/blocked sets' status semantics are structural (see
@@ -1494,11 +1510,9 @@ export class TaskService implements TaskServiceLike {
               where: { id: { in: projDepIds } },
             })
           : [];
+        const blockedByOf = accountBlockedByResolver(projDeps);
         rows = rows.map((t) =>
-          withBlockedByAndState(
-            t,
-            computeBlockedBy(t, sameAccount(projDeps, t.accountId)),
-          ),
+          withBlockedByAndState(t, blockedByOf(t)),
         ) as typeof rows;
       }
       return {
@@ -1522,11 +1536,9 @@ export class TaskService implements TaskServiceLike {
     // describe) the dependency (SSP-6.5).
     // ACM-8.6: owners come from the sessions, resolved in one batched query.
     const pageWithOwners = await withSessionOwners(this.prisma, pageTasks);
+    const blockedByOf = accountBlockedByResolver(allTasks);
     const tasks: TaskWithBlockedBy[] = pageWithOwners.map((t) =>
-      withBlockedByAndState(
-        t,
-        computeBlockedBy(t, sameAccount(allTasks, t.accountId)),
-      ),
+      withBlockedByAndState(t, blockedByOf(t)),
     );
 
     return { tasks, total, limit, nextCursor, ...ownerStatus };
@@ -1570,12 +1582,9 @@ export class TaskService implements TaskServiceLike {
     const depRows = depIds.length
       ? await this.prisma.task.findMany({ where: { id: { in: depIds } } })
       : [];
+    const blockedByOf = accountBlockedByResolver(depRows);
     const depBlockedIds = withDeps
-      .filter((t: Task) =>
-        computeBlockedBy(t, sameAccount(depRows, t.accountId)).some(
-          (b) => b.type === "dependency",
-        ),
-      )
+      .filter((t: Task) => blockedByOf(t).some((b) => b.type === "dependency"))
       .map((t: Task) => t.id);
 
     const blockedPrs = await this.prisma.pullRequest.findMany({
@@ -1668,19 +1677,18 @@ export class TaskService implements TaskServiceLike {
     const filters = rawFilters
       ? await resolveOwnerFilter(rawFilters, this.lookupPrincipal)
       : undefined;
-    // Load the caller's whole account graph (or every account, for an
-    // unrestricted admin caller) so dependency resolution sees every task it
-    // could depend on, then filter the result set to the caller's agent if
-    // one is specified. The accountId filter is applied BEFORE resolution
-    // (SSP-6.5) — and an unrestricted load is still resolved per account —
-    // so one tenant's task ids can never satisfy another tenant's
-    // dependencies or same-branch exclusivity check.
-    const tasks = await this.prisma.task.findMany({
-      where: isAccountScoped(accountId) ? { accountId } : {},
-      orderBy: { createdAt: "asc" },
-    });
+    // Load the open tasks of the caller's account (or of every account, for
+    // an unrestricted admin caller) plus the tasks they depend on, then filter
+    // the result set to the caller's agent if one is specified. The accountId
+    // filter is applied BEFORE resolution (SSP-6.5) — and an unrestricted load
+    // is still resolved per account — so one tenant's task ids can never
+    // satisfy another tenant's dependencies or same-branch exclusivity check.
+    const tasks = await this.findOpenTasks(accountId, "asc");
+    const dependencies = await this.findDependencies(tasks, accountId);
     const readyState = new Map<string, TaskState>();
-    for (const accountTasks of groupByAccount(tasks).values()) {
+    const pool = [...tasks, ...dependencies];
+    for (const accountTasks of groupByAccount(pool).values()) {
+      const blockedByOf = blockedByResolver(accountTasks);
       const accountReady = await resolveReadyTasks(
         accountTasks,
         async () => false,
@@ -1691,10 +1699,7 @@ export class TaskService implements TaskServiceLike {
         // never disagree with GET /tasks or GET /tasks/:id.
         readyState.set(
           t.id,
-          classifyTaskState({
-            ...t,
-            blockedBy: computeBlockedBy(t, accountTasks),
-          }),
+          classifyTaskState({ ...t, blockedBy: blockedByOf(t) }),
         );
       }
     }
@@ -1732,12 +1737,13 @@ export class TaskService implements TaskServiceLike {
    * signal at any open status too, not silently drop it. Terminal statuses
    * (CLOSED_STATUSES) are always excluded even if blockedBy is non-empty.
    *
-   * Loads the full task graph so computeBlockedBy can resolve all dependency IDs.
+   * Loads the open tasks plus the tasks they depend on, so computeBlockedBy can
+   * resolve all dependency IDs; closed history nothing depends on is not read.
    *
    * Agent tokens are scoped to their own tasks: pass agentId to filter by assignee.
    *
    * `filters` (session/source/repo/org/claimedBy/pr/branch/assignee) is
-   * applied as an additional AND condition, strictly *after* the full task
+   * applied as an additional AND condition, strictly *after* the dependency
    * graph is loaded and computeBlockedBy has resolved it — see
    * TaskListPostFilters' doc comment for why this can't be folded into the
    * initial findMany(). repo/org matching mirrors buildRepoOrgWhere's
@@ -1757,29 +1763,20 @@ export class TaskService implements TaskServiceLike {
       : undefined;
     // accountId narrows the graph BEFORE computeBlockedBy (SSP-6.5); an
     // unrestricted load still resolves each task within its own account.
-    // `select` narrows the columns read (the whole graph is loaded, so a
+    // `select` narrows the columns read (every open task is loaded, so a
     // caller that needs a few columns should not pay for every text column).
     // It must name everything the dependency graph, the post-filters and the
     // caller read: id, accountId, status, session, repo, branch, pr, kind,
     // hitl, dependencies, claimedBy, assignee, source, originKind/Ref, title,
     // blockedReason, blockedReasonCode, releasedAt, deployedAt, createdAt.
-    const allTasks = (await this.prisma.task.findMany({
-      where: isAccountScoped(accountId) ? { accountId } : {},
-      orderBy: { createdAt: sort ?? "asc" },
-      ...(select ? { select } : {}),
-    })) as Task[];
-    const byAccount = groupByAccount(allTasks);
+    const tasks = await this.findOpenTasks(accountId, sort ?? "asc", select);
+    const dependencies = await this.findDependencies(tasks, accountId, select);
+    const blockedByOf = accountBlockedByResolver([...tasks, ...dependencies]);
     const useRepoScope =
       agentId !== undefined && repos !== undefined && repos.length > 0;
-    const closedStatuses = new Set<string>(CLOSED_STATUSES);
     const effective = effectiveFilters(agentId, repos, filters);
-    const blocked = allTasks
-      .map((t: Task) =>
-        withBlockedByAndState(
-          t,
-          computeBlockedBy(t, byAccount.get(t.accountId) ?? []),
-        ),
-      )
+    const blocked = tasks
+      .map((t: Task) => withBlockedByAndState(t, blockedByOf(t)))
       .filter((t: TaskWithBlockedBy) => {
         if (agentId) {
           const ownedByAssignee = t.assignee === agentId;
@@ -1788,11 +1785,49 @@ export class TaskService implements TaskServiceLike {
           if (!ownedByAssignee && !inRepoScope) return false;
         }
         if (effective && !matchesTaskFilters(t, effective)) return false;
-        if (t.status === "blocked") return true;
-        if (closedStatuses.has(t.status)) return false;
+        // status "blocked" always carries its own blockedBy entry.
         return t.blockedBy.length > 0;
       });
     return this.withOwnersFiltered(blocked, filters);
+  }
+
+  /** Every non-closed task the account scope can see, in createdAt order. */
+  private async findOpenTasks(
+    accountId: string | null | undefined,
+    order: "asc" | "desc",
+    select?: Prisma.TaskSelect,
+  ): Promise<Task[]> {
+    return (await this.prisma.task.findMany({
+      where: {
+        ...(isAccountScoped(accountId) ? { accountId } : {}),
+        status: { notIn: [...CLOSED_STATUSES] },
+      },
+      orderBy: { createdAt: order },
+      ...(select ? { select } : {}),
+    })) as Task[];
+  }
+
+  /**
+   * The tasks `tasks` depend on that are not among them (closed ones, when
+   * `tasks` is the open set). For dependency lookup only, never for results.
+   */
+  private async findDependencies(
+    tasks: Task[],
+    accountId: string | null | undefined,
+    select?: Prisma.TaskSelect,
+  ): Promise<Task[]> {
+    const loaded = new Set(tasks.map((t) => t.id));
+    const missing = [
+      ...new Set(tasks.flatMap((t) => dependencyIds(t.dependencies))),
+    ].filter((id) => !loaded.has(id));
+    if (missing.length === 0) return [];
+    return (await this.prisma.task.findMany({
+      where: {
+        id: { in: missing },
+        ...(isAccountScoped(accountId) ? { accountId } : {}),
+      },
+      ...(select ? { select } : {}),
+    })) as Task[];
   }
 
   /**
