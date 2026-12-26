@@ -7,8 +7,10 @@ NetworkPolicy.
 Caller matrix (pod/container port: admitted callers):
   admin       3001  agent pods; ingress/gateway namespace when exposed   (library);
                     plus in-release callers: metrics pods (when metrics.enabled
-                    and metrics.provider.adminUrl is set), the helm test pod
-                    (test-connection). Admin policy only.
+                    and metrics.provider.adminUrl is set), mcp-server pods
+                    (when mcpServer.enabled and mcpServer.chat.enabled; they
+                    call the chat API), the helm test pod (test-connection).
+                    Admin policy only.
   chat        3000  admin pods; agent pods                               (library);
                     plus the helm test pod (test-connection probes /health)
   whisper     9000  agent pods                                           (library)
@@ -34,6 +36,10 @@ admin policy only (not via extraIngress, which fans out to every policy). */}}
 {{- $ns := dict "kubernetes.io/metadata.name" .Release.Namespace }}
 {{- if and .Values.metrics.enabled .Values.metrics.provider.adminUrl }}
 {{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (include "shipwright.metrics.selectorLabels" . | fromYaml))) }}
+{{- end }}
+{{- /* mcp-server's chat tools call the admin chat API. */}}
+{{- if and .Values.mcpServer.enabled (.Values.mcpServer.chat | default dict).enabled }}
+{{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (include "shipwright.mcpServer.selectorLabels" . | fromYaml))) }}
 {{- end }}
 {{- $callerBase := dict "app.kubernetes.io/name" (include "shipwright.name" .) "app.kubernetes.io/instance" .Release.Name }}
 {{- $testPeer := dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (merge (dict "app.kubernetes.io/component" "test-connection") $callerBase)) }}

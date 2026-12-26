@@ -1201,6 +1201,36 @@ mcpServer:
   # -- Optional metrics service base URL (sets SHIPWRIGHT_METRICS_URL). When set,
   # the API key is read from auth.existingSecret / auth.metricsApiKeyKey.
   metricsUrl: ""
+  # -- MCP chat tools: a signed-in person talks to agents through the admin's
+  # chat API (/chat-api). Off by default. With enabled=true the render fails
+  # unless ALL of these are set:
+  #   - admin.enabled=true and chat.enabled=true
+  #   - admin.extraEnv has SHIPWRIGHT_ADMIN_API_KEYS (from a Secret) holding a
+  #     `name:<chat key>:chat` entry for the same key this block references
+  #   - mcpServer.chat.adminUrl
+  # With networkPolicy.services.enabled it also admits this server to the admin
+  # pods on the admin port. Chat tools also need OAuth sign-in (oauth.enabled):
+  # the service token is always refused.
+  chat:
+    # -- Turn the MCP chat tools on.
+    enabled: false
+    # -- In-cluster base URL of the admin service (sets
+    # SHIPWRIGHT_MCP_SERVER_ADMIN_URL), e.g. http://<release>-admin:3001.
+    adminUrl: ""
+    # -- Secret reference for the chat key (sets
+    # SHIPWRIGHT_MCP_SERVER_CHAT_KEY). The key is never a plain value; the
+    # chart does not generate or store it.
+    chatKey:
+      # -- Name of the Secret holding the chat key. Empty = auth.existingSecret.
+      existingSecret: ""
+      # -- Key within that Secret.
+      key: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+    # -- Longest reply wait of chat_send / chat_wait, in seconds, 1 to 180
+    # (SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS). null = app default (45).
+    maxWaitSeconds: null
+    # -- Largest inline file chat_send accepts, in decoded bytes, 1 to 10485760
+    # (SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES). null = app default (1048576).
+    maxFileBytes: null
   # -- Public https origin of this server (sets SHIPWRIGHT_MCP_SERVER_PUBLIC_URL).
   # Required when oauth.enabled=true.
   publicUrl: ""

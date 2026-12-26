@@ -6,13 +6,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { chatRegistry } from "../mcp-server/src/tools/chat/chat-registry.ts";
+import { chatSend, chatWait } from "../mcp-server/src/tools/chat/chat-tools.ts";
 import {
   echoTool,
   noopTool,
   richTool,
 } from "../mcp-server/src/tools/fixture-tool.ts";
-import { chatRegistry } from "../mcp-server/src/tools/chat/chat-registry.ts";
-import { chatSend, chatWait } from "../mcp-server/src/tools/chat/chat-tools.ts";
 import { registry } from "../mcp-server/src/tools/registry.ts";
 import { renderMcpToolsDoc } from "./generate-mcp-docs.ts";
 
@@ -76,6 +76,37 @@ describe("renderMcpToolsDoc", () => {
 });
 
 describe("docs/mcp-tools.md", () => {
+  const doc = renderMcpToolsDoc(registry, chatRegistry);
+
+  test("never says every tool is read-only", () => {
+    const flat = doc.replace(/\s+/g, " ");
+    expect(flat).not.toMatch(/\b(all|every)( MCP)? tools?\b[^.]*read-only/i);
+    // The old opening line, which described the whole server as read-only.
+    expect(flat).not.toContain("Read-only tools served by");
+  });
+
+  test("lists read and chat tools separately and names the chat tools that write", () => {
+    const readAt = doc.indexOf("\n# Read tools\n");
+    const chatAt = doc.indexOf("\n# Chat tools\n");
+    expect(readAt).toBeGreaterThan(0);
+    expect(chatAt).toBeGreaterThan(readAt);
+    for (const tool of registry) {
+      const at = doc.indexOf(`## \`${tool.name}\``);
+      expect(at > readAt && at < chatAt).toBe(true);
+    }
+    for (const tool of chatRegistry)
+      expect(doc.indexOf(`## \`${tool.name}\``)).toBeGreaterThan(chatAt);
+
+    const names = (writes: boolean) =>
+      chatRegistry
+        .filter((t) => !t.readOnlyHint === writes)
+        .map((t) => `\`${t.name}\``)
+        .sort()
+        .join(", ");
+    expect(doc).toContain(`Chat tools that write: ${names(true)}.`);
+    expect(doc).toContain(`Chat tools that only read: ${names(false)}.`);
+  });
+
   test("is current with the registries and lists every read and chat tool and no other", () => {
     const file = readFileSync(
       join(import.meta.dir, "..", "docs", "mcp-tools.md"),

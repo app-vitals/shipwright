@@ -212,6 +212,21 @@ In `perAgent` mode run `POST /agents/reconcile` after each upgrade. See
 | `awsSecurityGroupPolicy.nameOverride` | `""` | Name for the rendered `SecurityGroupPolicy` (empty = chart fullname). |
 | `awsSecurityGroupPolicy.extraLabels` | `{}` | Extra labels merged into the resource metadata on top of the chart's common labels. |
 
+### MCP server chat tools
+
+Settings of the opt-in MCP server (`mcpServer.enabled`) that let a signed-in person
+chat with agents. Setup, including the chat key Secret:
+[MCP chat tools](../../docs/deploy-kubernetes-networking.md#mcp-chat-tools-opt-in).
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `mcpServer.chat.enabled` | `false` | Turn the chat tools on. The render fails, naming the setting, unless `admin.enabled`, `chat.enabled`, an `admin.extraEnv` entry named `SHIPWRIGHT_ADMIN_API_KEYS` and `mcpServer.chat.adminUrl` are set. With `networkPolicy.services.enabled` the admin policy admits the MCP server. |
+| `mcpServer.chat.adminUrl` | `""` | In-cluster base URL of the admin service, e.g. `http://<release fullname>-admin:3001`. |
+| `mcpServer.chat.chatKey.existingSecret` | `""` | Secret holding the chat key; empty uses `mcpServer.auth.existingSecret`. The key is never a plain value. |
+| `mcpServer.chat.chatKey.key` | `SHIPWRIGHT_MCP_SERVER_CHAT_KEY` | Key within that Secret. |
+| `mcpServer.chat.maxWaitSeconds` | `null` | Longest reply wait, 1 to 180 seconds; `null` keeps the app default (45). |
+| `mcpServer.chat.maxFileBytes` | `null` | Largest inline file, 1 to 10485760 bytes; `null` keeps the app default (1048576). |
+
 The full values surface is validated by `values.schema.json` (enums for
 `networking.type`, `auth.mode`, and image pull policies; required service shapes).
 

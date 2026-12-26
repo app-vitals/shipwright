@@ -5,7 +5,10 @@
 # Never install this profile anywhere that outlives a CI job.
 #
 # What this profile sets beyond turning every service on:
-#   - mcpServer is enabled (needs the pre-created Secret below).
+#   - mcpServer is enabled (needs the pre-created Secret below). Its chat tools
+#     are wired here but left off; the bring-up script switches them on with
+#     --set mcpServer.chat.enabled=true, and installs a second, chat-off
+#     mcp-server release, so the canary sees both states.
 #   - The five CI-built images (admin, metrics, task-store, mcp-server, agent)
 #     use local repositories, tag 0.1.0 and pullPolicy Never: the bring-up script
 #     builds them from source and side-loads them into the cluster. chat and
@@ -20,6 +23,10 @@
 #   shipwright-preview-metrics          METRICS_TASK_STORE_TOKEN
 #   shipwright-preview-admin-keys       SHIPWRIGHT_SESSION_SECRET,
 #                                       SHIPWRIGHT_ENCRYPTION_KEY
+#   shipwright-preview-chat             SHIPWRIGHT_MCP_SERVER_CHAT_KEY,
+#                                       SHIPWRIGHT_ADMIN_API_KEYS
+# The admin's reference to shipwright-preview-chat is optional, so the profile
+# also installs without that Secret (chat left off).
 # admin and metrics both read SHIPWRIGHT_SESSION_SECRET from shipwright-preview-admin-keys:
 # the canary's admin_session cookie is signed by admin and verified by metrics, so
 # the two must share one secret or metrics answers 401.
@@ -70,6 +77,14 @@ admin:
   encryptionKeys:
     existingSecret: shipwright-preview-admin-keys
   appBaseUrl: http://preview.localhost
+  extraEnv:
+    # Registers the MCP server's chat key with scope `chat`.
+    - name: SHIPWRIGHT_ADMIN_API_KEYS
+      valueFrom:
+        secretKeyRef:
+          name: shipwright-preview-chat
+          key: SHIPWRIGHT_ADMIN_API_KEYS
+          optional: true
   image:
     repository: shipwright-admin
     tag: 0.1.0
@@ -152,6 +167,13 @@ mcpServer:
   taskStoreUrl: http://shipwright-task-store:3000
   auth:
     existingSecret: shipwright-preview-mcp
+  chat:
+    # Off here: see the header. In-cluster admin Service of release "shipwright".
+    enabled: false
+    adminUrl: http://shipwright-admin:3001
+    chatKey:
+      existingSecret: shipwright-preview-chat
+      key: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
   resources:
     requests:
       cpu: 50m

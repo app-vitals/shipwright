@@ -21,6 +21,8 @@ After the rollout the bring-up script upserts an `active` account with id `defau
 | Runs | `helm test`, the deployed-target canary suite, the browser e2e specs | the same three, then verifies the password gate, posts a comment, and holds the stack up |
 | Output | pass/fail, diagnostics artifact on failure | a PR comment with the URL |
 
+The main release has MCP chat on. A second release, `shipwright-chatoff`, holds only an mcp-server with chat off. The canary checks both: no chat tool where chat is off, and the service token refused where it is on. Neither path signs a person in, so no preview run sends a chat message through the MCP server.
+
 Both jobs share one composite action (`.github/actions/preview-env`) and one bring-up script (`scripts/preview-env.ts`; locally `task preview:up`).
 
 ## One-time setup

@@ -454,3 +454,113 @@ tests:
             namespaceSelector:
               matchLabels:
                 kubernetes.io/metadata.name: gateway-system
+
+  - it: admin admits mcp-server pods on the admin port when MCP chat is on
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      networkPolicy.services.enabled: true
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            from:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: ns1
+                podSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: mcp-server
+                    app.kubernetes.io/instance: rel
+                    app.kubernetes.io/name: shipwright
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: ns1
+                podSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: test-connection
+                    app.kubernetes.io/instance: rel
+                    app.kubernetes.io/name: shipwright
+            ports:
+              - port: 3001
+                protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rel-shipwright-admin-ingress
+
+  - it: admin does not admit mcp-server pods when MCP chat is off
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: false
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      networkPolicy.services.enabled: true
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            from:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: ns1
+                podSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: test-connection
+                    app.kubernetes.io/instance: rel
+                    app.kubernetes.io/name: shipwright
+            ports:
+              - port: 3001
+                protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rel-shipwright-admin-ingress
+
+  - it: admin does not admit mcp-server pods when the server itself is disabled
+    set:
+      mcpServer.enabled: false
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      networkPolicy.services.enabled: true
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            from:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: ns1
+                podSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: test-connection
+                    app.kubernetes.io/instance: rel
+                    app.kubernetes.io/name: shipwright
+            ports:
+              - port: 3001
+                protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rel-shipwright-admin-ingress

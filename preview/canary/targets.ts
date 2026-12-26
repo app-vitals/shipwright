@@ -4,6 +4,8 @@ export type Targets = {
   taskStoreUrl: string;
   chatUrl: string;
   mcpUrl: string;
+  /** A second mcp-server with MCP chat off; takes the same token. */
+  mcpChatOffUrl: string;
   taskStoreToken: string;
   mcpToken: string;
   /** Account the canary's admin-token task writes name via ?accountId=. */
@@ -18,6 +20,7 @@ const URL_VARS = {
   taskStoreUrl: "PREVIEW_TASK_STORE_URL",
   chatUrl: "PREVIEW_CHAT_URL",
   mcpUrl: "PREVIEW_MCP_URL",
+  mcpChatOffUrl: "PREVIEW_MCP_CHATOFF_URL",
 } as const;
 
 const TOKEN_VARS = {
@@ -77,6 +80,7 @@ export function readTargets(env: Env): Targets {
     taskStoreUrl: url(URL_VARS.taskStoreUrl),
     chatUrl: url(URL_VARS.chatUrl),
     mcpUrl: url(URL_VARS.mcpUrl),
+    mcpChatOffUrl: url(URL_VARS.mcpChatOffUrl),
     taskStoreToken: value(TOKEN_VARS.taskStoreToken),
     mcpToken: value(TOKEN_VARS.mcpToken),
     accountId: value(ACCOUNT_VAR),
