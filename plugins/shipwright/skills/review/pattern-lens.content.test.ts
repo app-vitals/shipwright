@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SKILL = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
@@ -78,6 +78,38 @@ describe("review pattern lens", () => {
   it("asks pattern-check for introduced violations only, from the merge base", () => {
     expect(LENS).toContain('BASE_SHA=$(git merge-base "origin/$base" HEAD)');
     expect(LENS).toContain('--base "$BASE_SHA"');
+  });
+
+  it("leaves the default patterns to the runner", () => {
+    expect(LENS).not.toContain("--defaults");
+    expect(LENS).not.toContain("DEFAULTS");
+    expect(LENS).not.toMatch(/PLUGIN_ROOT\}\/patterns/);
+    expect(norm(LENS)).not.toContain("when shipped");
+    expect(LENS).toContain("references/patterns");
+  });
+
+  it("points at a directory that holds the default patterns in every rendering", () => {
+    // The codex tree has no references/patterns of its own.
+    for (const rel of [
+      "references/review/pattern-lens.md",
+      "references/dev-task/pattern-enforcement.md",
+    ]) {
+      for (const tree of ["", "codex"]) {
+        const text = read(join(tree, rel));
+        const m =
+          /[`(](?:\$\{CLAUDE_PLUGIN_ROOT\}|\.\.\/\.\.\/\.\.)(\/[^`*)]*references\/patterns)/.exec(
+            text,
+          );
+        expect(m).not.toBeNull();
+        // Both roots render relative to the plugin root for Claude and to
+        // codex/skills/<name> for Codex.
+        const root = tree ? join(PLUGIN, "codex", "skills", "review") : PLUGIN;
+        const up = tree ? "../../.." : "";
+        const dir = join(root, up, (m as RegExpExecArray)[1] as string);
+        expect(existsSync(dir)).toBe(true);
+        expect(readdirSync(dir).some((f) => f.endsWith(".yml"))).toBe(true);
+      }
+    }
   });
 
   it("puts a lens load error in the posted body without changing the verdict", () => {

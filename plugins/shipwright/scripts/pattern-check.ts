@@ -5,11 +5,16 @@
  * Run every enabled `enforce` pattern against a repo and classify the result
  * against each pattern's shrink-only baseline. `exemplar` patterns are skipped.
  *
- *   bun pattern-check.ts [--repo <dir>] [--defaults <dir>] [--base <ref>]
- *                        [--metrics] [--update-baseline] [--init-baseline]
+ *   bun pattern-check.ts [--repo <dir>] [--defaults <dir> | --no-defaults]
+ *                        [--base <ref>] [--metrics] [--update-baseline]
+ *                        [--init-baseline]
  *
  *   --repo <dir>        repo root (default: cwd)
- *   --defaults <dir>    plugin default pattern files (default: none)
+ *   --defaults <dir>    default pattern files (default: the plugin's own
+ *                       references/patterns)
+ *   --no-defaults       load no default patterns; a repo pattern that extends
+ *                       or disables a default then fails to load. Exclusive
+ *                       with --defaults
  *   --base <ref>        report as new only violations introduced since <ref>
  *                       (see below)
  *   --metrics           add a `metrics` key to the JSON (see below)
@@ -61,7 +66,7 @@
  * is in neither new nor known, and the baseline flags never see it. The same
  * entries apply to the --base tree. An expired accepted_risk entry stops
  * exempting. An entry that matches no occurrence is stale and fails the run;
- * without --defaults, `shipwright/` entries cannot be evaluated and are skipped.
+ * with --no-defaults, `shipwright/` entries cannot be evaluated and are skipped.
  *
  * Exit codes:
  *   0  no new or stale violations in any pattern and no stale exemption
@@ -104,6 +109,7 @@ import {
   loadPatterns,
   type Pattern,
   PatternError,
+  PLUGIN_DEFAULTS_DIR,
 } from "./patterns.ts";
 import {
   evaluateExpiry,
@@ -130,6 +136,7 @@ export function parseArgs(argv: string[]): Options {
     update: false,
     init: false,
   };
+  let noDefaults = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
     if (a === "--repo" || a === "--defaults" || a === "--base") {
@@ -139,13 +146,17 @@ export function parseArgs(argv: string[]): Options {
       if (a === "--repo") o.repo = resolve(v);
       else if (a === "--defaults") o.defaults = resolve(v);
       else o.base = v;
-    } else if (a === "--metrics") o.metrics = true;
+    } else if (a === "--no-defaults") noDefaults = true;
+    else if (a === "--metrics") o.metrics = true;
     else if (a === "--update-baseline") o.update = true;
     else if (a === "--init-baseline") o.init = true;
     else throw new UsageError(`unknown argument: ${a}`);
   }
   if (o.update && o.init)
     throw new UsageError("--update-baseline and --init-baseline are exclusive");
+  if (noDefaults && o.defaults)
+    throw new UsageError("--defaults and --no-defaults are exclusive");
+  if (!noDefaults) o.defaults ??= PLUGIN_DEFAULTS_DIR;
   return o;
 }
 
@@ -299,7 +310,7 @@ export function check(o: Options, clock: Clock = SystemClock()) {
 
   const exemptions = readExemptions(o.repo);
   const entriesFor = (id: string) => exemptions.filter((e) => e.pattern === id);
-  // Without --defaults no default ran, so its entries cannot be judged stale.
+  // With --no-defaults no default ran, so its entries cannot be judged stale.
   const unjudged = (id: string) =>
     o.defaults === undefined && id.startsWith(`${DEFAULT_NAMESPACE}/`);
   const enforcedIds = new Set(enforced.map((p) => p.id));

@@ -10,7 +10,7 @@ markdown frontmatter convention.
 
 ## Locations
 
-- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples in `references/patterns/*.yml` (pass that directory as `--defaults`). Each carries `applies_when` so it is inert on a repo without that layout. Shipped: `layering`, `authz-in-service`, `client-factory`, `no-client-side-filtering`, `required-scope-argument`, `config-format`, and the [security defaults](#security-defaults). Override with `extends` or disable with a reason.
+- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples in `references/patterns/*.yml` (the CLI loads that directory unless `--no-defaults` is passed). Each carries `applies_when` so it is inert on a repo without that layout. Shipped: `layering`, `authz-in-service`, `client-factory`, `no-client-side-filtering`, `required-scope-argument`, `config-format`, and the [security defaults](#security-defaults). Override with `extends` or disable with a reason.
 - Repo patterns: `.shipwright/patterns/*.yml`, one pattern per file, un-namespaced ids.
 - Baselines: `.shipwright/patterns/baselines/<id>.json`, using the full id, so a default lands at `baselines/shipwright/<id>.json` and never shares a file with a same-named repo pattern.
 
@@ -168,7 +168,7 @@ same way. A pattern id that extends a default is the repo pattern's own id.
 
 - **Stale:** an entry, expired or not, that matches no occurrence (including an unknown, disabled or
   not-applicable pattern). It is listed in `staleExemptions` and fails the run until removed;
-  `--update-baseline` does not touch it. Without `--defaults`, `shipwright/` entries cannot be
+  `--update-baseline` does not touch it. With `--no-defaults`, `shipwright/` entries cannot be
   evaluated and are skipped.
 - **Expired:** an `accepted_risk` entry past `expires` stops exempting; the occurrence returns.
 
@@ -187,7 +187,7 @@ Copy `snippet` from `pattern-check` output (a violation's `snippet`, the same te
 
 ## CLI
 
-`bun scripts/pattern-check.ts [--repo <dir>] [--defaults <dir>] [--base <ref>] [--metrics] [--update-baseline] [--init-baseline]`
+`bun scripts/pattern-check.ts [--repo <dir>] [--defaults <dir> | --no-defaults] [--base <ref>] [--metrics] [--update-baseline] [--init-baseline]`
 runs every enabled `enforce` pattern (exemplars are skipped) and prints one JSON document:
 `patternsDeclared` (0 with an empty `patterns` list when none are declared), per-pattern
 `new` / `known` / `stale` / `counts` / `exempted`, `totals` (with `exempted` and `staleExemptions`), the
@@ -196,6 +196,12 @@ per-pattern baseline sizes (known + stale entries in the baseline file) and tota
 Exit codes: `0` no new or stale violations and no stale exemption, `1` otherwise, `2` usage error,
 pattern load error, invalid `patternExemptions` or unresolvable `--base` (stdout is `{error, errors}`). Header of
 `scripts/pattern-check.ts` has the full shape.
+
+When `--defaults` is omitted the CLI loads the plugin's own `references/patterns`, found next to the
+script; `--defaults <dir>` loads another directory instead. `--no-defaults` loads none, so a repo
+pattern that `extends` or disables a default then fails to load. The two flags are exclusive. The
+lookup is CLI behaviour: a programmatic `loadPatterns` or `check()` caller loads only the directory it
+passes.
 
 `--base <ref>` reports as **new** only what was introduced since `<ref>`: occurrences in excess of
 both the baseline and the tree at `<ref>`, counted per file plus snippet, so a violation that was

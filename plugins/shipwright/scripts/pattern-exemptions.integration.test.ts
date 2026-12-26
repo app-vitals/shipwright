@@ -77,9 +77,11 @@ function exemptions(...entries: Entry[]): string {
 
 const clockAt = (iso: string): Clock => ({ now: () => new Date(iso) });
 
+/** Checks a fixture's own patterns; the plugin defaults only when `args` passes `--defaults`. */
 function run(repo: string, args: string[] = [], now = "2026-02-01T00:00:00Z") {
+  const defaults = args.includes("--defaults") ? [] : ["--no-defaults"];
   const { out, failed } = check(
-    parseArgs(["--repo", repo, ...args]),
+    parseArgs(["--repo", repo, ...defaults, ...args]),
     clockAt(now),
   );
   return { json: JSON.parse(JSON.stringify(out)), failed };
@@ -229,7 +231,7 @@ describe("pattern-check exemptions: stale and expired", () => {
     ]);
   });
 
-  it("skips a shipwright/ entry it cannot evaluate without --defaults", () => {
+  it("skips a shipwright/ entry it cannot evaluate with --no-defaults", () => {
     const repo = fixture({
       [SUPPRESSIONS]: exemptions({ pattern: "shipwright/layering" }),
     });

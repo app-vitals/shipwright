@@ -99,7 +99,7 @@ Run the check in a required CI job:
 bun <plugin-root>/scripts/pattern-check.ts --repo . --defaults <plugin-root>/references/patterns
 ```
 
-Exit `0` is clean, `1` means new or stale violations or a stale exemption, `2` means a usage, pattern, exemption or baseline error, or a `--base` ref that does not resolve to a commit. **Without `--defaults` no default is loaded**, and a repo file that `extends` or disables one then fails to load.
+Exit `0` is clean, `1` means new or stale violations or a stale exemption, `2` means a usage, pattern, exemption or baseline error, or a `--base` ref that does not resolve to a commit. The plugin's default patterns are loaded even when `--defaults` is omitted. **With `--no-defaults` none is loaded**, and a repo file that `extends` or disables one then fails to load.
 
 To adopt it, run once with `--init-baseline`, commit the baselines, then add the CI step.
 
@@ -107,8 +107,8 @@ To adopt it, run once with `--init-baseline`, commit the baselines, then add the
 |---|---|---|
 | CI step (this repo: `scripts/pattern-check-ci.ts`) | Yes | New or stale violations, stale exemptions and load errors fail the job |
 | `entropy-scan` | Yes | Each pattern with entries is one finding, baselined entries included |
-| `review` [pattern lens](../plugins/shipwright/references/review/pattern-lens.md) | No | Violations the PR introduces in changed files become advisory `suggestion` findings. Also reads covered patterns, open duplication candidates and the security model from the base branch |
-| `dev-task` [pre-flight and post-check](../plugins/shipwright/references/dev-task/pattern-enforcement.md) | No | Shows matching repo patterns to the builder; new violations it cannot fix are listed in the PR body and do not block |
+| `review` [pattern lens](../plugins/shipwright/references/review/pattern-lens.md) | Yes | Violations the PR introduces in changed files become advisory `suggestion` findings. Also reads covered patterns, open duplication candidates and the security model from the base branch |
+| `dev-task` [pre-flight and post-check](../plugins/shipwright/references/dev-task/pattern-enforcement.md) | Yes | Shows matching patterns to the builder; new violations it cannot fix are listed in the PR body and do not block |
 
 CI is the gate to rely on. See [Known gaps](#known-gaps).
 
@@ -157,6 +157,5 @@ The security default patterns run in `entropy-patrol`, not `security-patrol`.
 
 ## Known gaps
 
-- The review lens looks for defaults in `<plugin-root>/patterns`, which does not exist, and the `dev-task` post-check passes no `--defaults`. In a repo whose patterns `extends` or disable a default, both hit a load error: the lens drops its violation findings and the review body says it could not load, and `dev-task` notes the error in the PR body and continues.
-- `duplication-fix` tasks say to run `--init-baseline` without `--defaults`, which hits the same load error in such a repo.
+- `duplication-fix`'s pattern task runs `--init-baseline` with `--no-defaults`, so that no baseline is created for a default. In a repo whose patterns `extends` or disable a default, that run fails to load.
 - The principles the security defaults name have no `detection` text, so linking them skips nothing today. `shipwright/layering` names no principle, so `architecture_layering` is still scanned alongside it.

@@ -63,7 +63,7 @@ reports `STATUS: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED`. Handle st
 model escalation per [implementation-dispatch.md](../../references/dev-task/implementation-dispatch.md).
 Heartbeat again afterwards.
 
-**Pattern pre-flight (before dispatch):** load the repo's patterns, keep those whose `paths` match the files the task will
+**Pattern pre-flight (before dispatch):** load the repo and plugin default patterns, keep those whose `paths` match the files the task will
 touch, and state each one's `id` and canonical home in the working notes and the brief. Mechanics:
 [pattern-enforcement.md](../../references/dev-task/pattern-enforcement.md).
 
