@@ -21,7 +21,10 @@ export const READINESS_CATALOGUE_VERSION = 5;
 
 /** docs-fresh: the last docs-freshness run must have finished within this. */
 export const DOCS_FRESH_DAYS = 30;
-/** no-stale-duplication-pattern: a pattern ready_to_propose for longer fails. */
+/**
+ * no-stale-duplication-pattern: a pattern ready_to_propose for longer fails, as
+ * does incomplete coverage (the patrol-coverage rule).
+ */
 export const STALE_DUPLICATION_DAYS = 30;
 /** no-high-security-finding-stale: an open high finding older than this fails. */
 export const SECURITY_HIGH_FINDING_DAYS = 30;
@@ -299,7 +302,7 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
   check(
     5,
     "no-stale-duplication-pattern",
-    `No duplication pattern ready for over ${STALE_DUPLICATION_DAYS} days`,
+    `Every duplication partition covered within ${PATROL_COVERAGE_DAYS} days and no pattern ready for over ${STALE_DUPLICATION_DAYS} days`,
     "duplication-patrol",
   ),
   check(
