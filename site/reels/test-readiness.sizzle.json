@@ -154,13 +154,13 @@
       "detail": {
         "title": "The decisions file",
         "html": [
-          "<pre><code><span class=\"comment\"># .claude/shipwright/test-readiness-decisions.md</span>",
-          "### &lt;short name&gt;",
-          "",
-          "**Item:** what this entry covers",
-          "**Decision:** the call that was made",
-          "**Rationale:** why",
-          "**Revisit:** when to reconsider it</code></pre>",
+          "<pre><code><span class=\"comment\"># .shipwright/test-readiness-decisions.yml</span>",
+          "decisions:",
+          "  - name: &lt;short name&gt;",
+          "    item: what this entry covers",
+          "    decision: the call that was made",
+          "    rationale: why",
+          "    revisit: when to reconsider it</code></pre>",
           "<div class=\"callout blue\"><div class=\"callout-title\">Written by people only</div>The cron reads this file and never edits it.</div>"
         ],
         "narration": "Here is the decisions file. Each entry names an item, the decision you made, the reason, and the condition for revisiting it. People write this file. The cron only reads it. On every run, each row is compared with the entries, and a row that matches is left out of the queue and counted as suppressed. Once the revisit condition is met, the row is filed again as normal."

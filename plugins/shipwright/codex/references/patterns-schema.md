@@ -74,8 +74,8 @@ disable targets are rejected.
 ## Example
 
 ```yaml
-id: strict-sql
-extends: shipwright/no-raw-sql
+id: strict-layering
+extends: shipwright/layering
 severity: critical
 paths: ["src/**", "scripts/**"]
 ```
