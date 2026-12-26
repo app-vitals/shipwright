@@ -169,7 +169,8 @@ pattern load error or unresolvable `--base` (stdout is `{error, errors}`). Heade
 both the baseline and the tree at `<ref>`, counted per file plus snippet, so a violation that was
 already there is not reported even without a baseline entry, while an added identical copy is. The
 base tree is checked with the working tree's patterns; the working tree (uncommitted and untracked
-files included) is the head. `known`, `stale`, the baseline flags and the exit codes are unaffected.
+files included) is the head; nothing in a git-ignored file is reported as new. `known`, `stale`, the
+baseline flags and the exit codes are unaffected.
 The ref is compared as given, with no implicit merge base: to report what a branch introduced, pass
 `git merge-base <target> HEAD`. Submodule contents are not in the base tree, so violations in them
 count as new.

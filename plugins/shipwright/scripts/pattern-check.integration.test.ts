@@ -326,6 +326,19 @@ describe("pattern-check --base", () => {
     expect(code).toBe(1);
   });
 
+  it("does not report a violation in a git-ignored file", () => {
+    const repo = gitFixture({
+      "src/a.ts": "x\n",
+      ".gitignore": "src/out/\nsrc/local.ts\n",
+    });
+    write(repo, "src/out/built.ts", "eval(1);\n");
+    write(repo, "src/local.ts", "eval(2);\n");
+    write(repo, "src/b.ts", "eval(3);\n");
+    const { json } = run(["--repo", repo, "--base", "HEAD"]);
+    expect(places(json.patterns[0].new)).toEqual(["src/b.ts:1"]);
+    expect(run(["--repo", repo]).json.totals.new).toBe(3);
+  });
+
   it("leaves known, stale and --update-baseline unchanged", () => {
     const repo = gitFixture({
       "src/a.ts": "eval(1);\n",

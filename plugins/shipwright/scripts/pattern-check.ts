@@ -22,10 +22,11 @@
  * With --base, a violation is new only in excess of both the baseline and the
  * tree at <ref>, counted per file plus snippet. The base tree is checked with
  * the working tree's patterns, and the working tree (uncommitted and untracked
- * files included) is the head. known, stale, the baseline flags and the exit
- * codes are unaffected. <ref> is compared as given: to report what a branch
- * introduced, pass its merge base (`git merge-base <target> HEAD`). Submodule
- * contents are not in the base tree, so violations in them count as new.
+ * files included, git-ignored files excluded) is the head. known, stale, the
+ * baseline flags and the exit codes are unaffected. <ref> is compared as
+ * given: to report what a branch introduced, pass its merge base
+ * (`git merge-base <target> HEAD`). Submodule contents are not in the base
+ * tree, so violations in them count as new.
  *
  * Stdout is always one JSON document:
  *   {
@@ -155,7 +156,11 @@ function git(repo: string, args: string[], indexFile?: string): string {
   const env = { ...process.env };
   for (const name of GIT_REDIRECTS) delete env[name];
   if (indexFile) env.GIT_INDEX_FILE = indexFile;
-  const r = spawnSync("git", ["-C", repo, ...args], { env, encoding: "utf8" });
+  const r = spawnSync("git", ["-C", repo, ...args], {
+    env,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
   if (r.status !== 0)
     throw new Error(
       `git ${args[0]} failed: ${r.error?.message ?? r.stderr.trim()}`,
@@ -204,6 +209,18 @@ function detectAtCommit(
   }
 }
 
+/** Git-ignored files cannot be part of a change, so nothing in them is new. */
+function ignoredMatcher(repo: string): (file: string) => boolean {
+  const args = ["--others", "--ignored", "--exclude-standard", "--directory"];
+  const list = git(repo, ["ls-files", "-z", ...args])
+    .split("\0")
+    .filter(Boolean);
+  const files = new Set(list);
+  // --directory collapses a wholly ignored directory to `dir/`.
+  const dirs = list.filter((e) => e.endsWith("/"));
+  return (file) => files.has(file) || dirs.some((d) => file.startsWith(d));
+}
+
 export function check(o: Options) {
   const commit =
     o.base === undefined ? undefined : resolveCommit(o.repo, o.base);
@@ -225,6 +242,7 @@ export function check(o: Options) {
   const found = new Map<string, Found[]>();
   for (const p of enforced) found.set(p.id, detect(o.repo, p));
   const atBase = commit ? detectAtCommit(o.repo, commit, enforced) : undefined;
+  const ignored = commit ? ignoredMatcher(o.repo) : undefined;
 
   const init: { created: string[]; skipped: string[] } = {
     created: [],
@@ -249,7 +267,10 @@ export function check(o: Options) {
     // Base copies the baseline already accounts for must not also absorb an
     // added duplicate, so only the base's surplus over `known` is subtracted.
     const added = atBase
-      ? classify(c.new, classify(atBase.get(p.id) ?? [], c.known).new).new
+      ? classify(
+          c.new.filter((v) => !ignored?.(v.file)),
+          classify(atBase.get(p.id) ?? [], c.known).new,
+        ).new
       : c.new;
     let stale = c.stale;
     let removed: BaselineViolation[] | undefined;
