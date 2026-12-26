@@ -34,14 +34,14 @@ to the reviewer as `patternLens` with only `selfExemption` set, so a PR cannot s
    DEFAULTS=""; [ -d "../../../patterns" ] && DEFAULTS="--defaults ../../../patterns"
    BASE_SHA=$(git merge-base "origin/$base" HEAD)
    PATTERN_CHECK=$(bun run "../../../scripts/pattern-check.ts" --repo . --base "$BASE_SHA" $DEFAULTS 2>/dev/null); PATTERN_EXIT=$?
-   PATTERN_LENS_ERROR=$(jq -rn --arg out "$PATTERN_CHECK" --arg code "$PATTERN_EXIT" --arg real "$(pwd -P)" --arg wt "$PWD" --arg plugin "$(cd "../../.." && pwd)" --arg home "$HOME" '
-     ([$out | fromjson?][0] // {}) as $j
+   PATTERN_LENS_ERROR=$(jq -Rrs --arg code "$PATTERN_EXIT" --arg real "$(pwd -P)" --arg wt "$PWD" --arg plugin "$(cd "../../.." && pwd)" --arg home "$HOME" '
+     ([fromjson?][0] // {}) as $j
      | if ($code == "0" or $code == "1") and $j.patterns then ""
        else ($j.errors // [] | join("; ")) as $e
        | if $e == "" then "pattern-check exited \($code) without a JSON error" else $e end
        | reduce ($real, $wt, $plugin, $home | select(. != "" and . != "/")) as $p (.; split($p + "/") | join("") | split($p) | join("."))
        | gsub("\\s+"; " ") | .[:300]
-       end')
+       end' <<< "$PATTERN_CHECK")
    echo "PATTERN_LENS_ERROR=$PATTERN_LENS_ERROR"
    [ -n "$PATTERN_LENS_ERROR" ] || jq -c '[.patterns[].new[]]' <<< "$PATTERN_CHECK"
    ```
