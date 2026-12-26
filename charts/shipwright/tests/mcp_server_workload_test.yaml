@@ -844,3 +844,92 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "requires mcpServer\\.chat\\.chatKey\\.existingSecret"
+
+  - it: omits SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN by default (member sign-in off)
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN
+          any: true
+
+  - it: renders SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN=true only with memberSignIn on
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.memberSignIn: true
+      mcpServer.metricsUrl: http://rel-shipwright-metrics:3460
+      mcpServer.oauth.enabled: true
+      auth.mode: google
+      auth.google.existingSecret: admin-google
+      mcpServer.publicUrl: https://mcp.example.com
+      mcpServer.auth.signingKeySecret: mcp-signing
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN
+            value: "true"
+
+  - it: fails the render with memberSignIn on and OAuth off
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.memberSignIn: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "mcpServer\\.memberSignIn=true requires mcpServer\\.oauth\\.enabled=true"
+
+  - it: fails the render with memberSignIn on and chat off
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.memberSignIn: true
+      mcpServer.oauth.enabled: true
+      auth.mode: google
+      auth.google.existingSecret: admin-google
+      mcpServer.publicUrl: https://mcp.example.com
+      mcpServer.auth.signingKeySecret: mcp-signing
+    asserts:
+      - failedTemplate:
+          errorPattern: "mcpServer\\.memberSignIn=true requires mcpServer\\.chat\\.enabled=true"
+
+  - it: fails the render with memberSignIn on and no metrics URL
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+      mcpServer.memberSignIn: true
+      mcpServer.oauth.enabled: true
+      auth.mode: google
+      auth.google.existingSecret: admin-google
+      mcpServer.publicUrl: https://mcp.example.com
+      mcpServer.auth.signingKeySecret: mcp-signing
+      mcpServer.chat.enabled: true
+      mcpServer.chat.adminUrl: http://rel-shipwright-admin:3001
+      chat.enabled: true
+      admin.extraEnv:
+        - name: SHIPWRIGHT_ADMIN_API_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: shipwright-secrets
+              key: SHIPWRIGHT_ADMIN_API_KEYS
+    asserts:
+      - failedTemplate:
+          errorPattern: "mcpServer\\.memberSignIn=true requires mcpServer\\.metricsUrl"
