@@ -286,6 +286,23 @@ This is likely **HITL** — see the conditional judgment step in Step 5.5.
 
 Flag only what [breaking-changes.md](../../references/breaking-changes.md) defines as breaking; additions are safe.
 
+### Repo Patterns
+
+Once the files the plan touches are mapped (paths the plan will create count too), and before the Step 4 design, read the merged patterns for each target repo that has such files, from its checkout (Step 0.3). The merged set is the plugin defaults plus the repo's `.shipwright/patterns/*.yml` ([patterns-schema.md](../../references/patterns-schema.md)):
+
+```bash
+bun -e 'const { loadPatterns, PLUGIN_DEFAULTS_DIR } = await import(process.argv[1]); console.log(JSON.stringify(loadPatterns({ repoRoot: process.argv[2], defaultsDir: PLUGIN_DEFAULTS_DIR })))' "{% plugin_root %}/scripts/patterns.ts" "{repo-checkout}"
+```
+
+A pattern **applies** when its `paths` globs match a touched file and its `applies_when`, if set, matches a repo file. Note each applicable one (`id`, `description`, `canonical_home`) and design to conform. Existing violations are debt: they need no exemption and no new task.
+
+Patterns inform the plan and never block planning:
+
+- **Load error** (non-zero exit): print one line naming the error (under `--autonomous`, also add it to the `## Decision Log`) and continue without pattern rules for that repo.
+- **No pattern applies** (including a repo that declares none; the defaults still load there): say so in one line and continue.
+
+Neither is a hard contradiction; never block the originating task or stop the run for them.
+
 ---
 
 ## Step 3: Research (if needed)
@@ -318,6 +335,8 @@ If the spec is ambiguous or silent on a decision that affects the design, state 
 
 Iterate on feedback. Do not move to task breakdown until the design is approved.
 
+**Pattern exemptions.** The design needs one when it would introduce a violation of an applicable pattern (Step 2, Repo Patterns) on purpose: a false alarm or an intended grant. Raise each as its own design decision while the human is present: name the pattern id, file and reason, and offer conforming first as the recommended option (recommend the exemption only when conforming is not workable). An approved exemption becomes an acceptance criterion on the task that adds the code: `Add a patternExemptions entry to .shipwright/suppressions.yml for {pattern id} in {file} with a reason, approved by a person at review.` plan-session itself never writes `suppressions.yml` or a baseline, and a baseline is never the route for an exemption (baselines hold existing debt and only shrink).
+
 **Interactive staging (CSM-2.3).** In interactive mode, do not paste the full design. Stage it:
 
 1. **Open with a 3-line approach summary** — what changes, where it lives, how it fits existing patterns — and nothing else. Then move straight to the decisions.
@@ -342,6 +361,8 @@ Apply a loose ambiguity bar with exactly two cases:
 
 **Decision Log:** every default applied under the loose ambiguity bar above is recorded as a bullet under a `## Decision Log` section appended to the design writeup, in the form `- {decision point}: defaulted to {choice} — {one-line reason}`. This log carries through into `planning/{session}/PLAN.md` when Step 6a writes the plan to disk — this is what satisfies "every auto-approval decision recorded in the PLAN.md artifact."
 
+**Pattern exemptions:** no human is there to decide, so default to conforming. When the design cannot conform, record the pattern id, file and reason as a `## Decision Log` bullet and put the exemption criterion above on the task; a person still approves it at review. This is not a hard contradiction.
+
 ---
 
 ## Step 5: Task Breakdown
@@ -361,7 +382,7 @@ For each task:
 - **Repo**: one of the session's target repos (Step 0.2), full `org/repo`; `{home}` when the task has no other target
 - **Title**: a Conventional-Commit subject, `type: verb-first summary` (e.g., "feat: add billing schema migration"). dev-task uses the title verbatim as the PR title, which the repo's pr-title-lint checks. `type` must be one of `feat`, `fix`, `perf`, `revert`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, chosen by the nature of the work: docs-only → `docs`; tests only → `test`; CI/workflow → `ci`; build/dependency → `build`; behavior change → `feat` or `fix`; refactor → `refactor`; otherwise `chore`
 - **Description**: what to build, not how
-- **Acceptance Criteria**: 2-5 bullet points — specific, testable. Every task **must** include at least one test decision bullet that names: (a) which test layers are affected, (b) what tests are added (layer + scenario, e.g., "add integration test for X"), and (c) what existing tests are retired and why (be specific — "remove mocked unit test Y because real integration test now covers this path", not just "update tests"). If no test change is needed, state that explicitly and justify it. A task whose output asserts sufficiency, equivalence or safe removal must also carry an acceptance criterion naming the verification (the Step 2 call-set enumeration or equivalent check) and the evidence to record in the PR.
+- **Acceptance Criteria**: 2-5 bullet points — specific, testable (pattern rule criteria, below, are extra). Every task **must** include at least one test decision bullet that names: (a) which test layers are affected, (b) what tests are added (layer + scenario, e.g., "add integration test for X"), and (c) what existing tests are retired and why (be specific — "remove mocked unit test Y because real integration test now covers this path", not just "update tests"). If no test change is needed, state that explicitly and justify it. A task whose output asserts sufficiency, equivalence or safe removal must also carry an acceptance criterion naming the verification (the Step 2 call-set enumeration or equivalent check) and the evidence to record in the PR.
 - **Dependencies**: which tasks must complete before this task is ready — task IDs from this session or from prior open sessions (listed in Step 1.4); empty if none. A docs task that makes a sufficiency, equivalence or safe-removal claim must depend on the task that widens or verifies it
 - **Branch**: `feat/{id-lowered-dashes}-{first-3-words-kebab}` — or a shared branch name for bundled tasks (see below)
 - **Layer**: API | Frontend | Database | Shared | Background | CLI
@@ -370,6 +391,8 @@ For each task:
 - **Complexity**: integer 1–5 — use the scoring table below
 - **Model**: `haiku` | `sonnet` | `opus` — derived from complexity score (see table)
 - **Priority**: `low` | `medium` | `high` — `medium` on every task unless the human explicitly asks for `high` in this session, either per task ("make X high priority") or as a session-wide default ("everything high") stamped on each task it covers; a per-task request overrides the session-wide default. Never choose `low` or `high` on your own judgment — `low` is valid in the contract but is never picked unprompted
+
+**Pattern rules in acceptance criteria.** For each task whose files match an applicable pattern (Step 2, Repo Patterns), add one criterion per pattern stating the rule in plain words (from its `description`): `Pattern {id}: {rule}. Canonical home: {canonical_home}.` For an `exemplar` pattern, end with `Copy {canonical_home}.` instead; leave that sentence out when the pattern has no `canonical_home`. Add only the rules that apply to that task's files. These criteria do not count toward the 2-5. A path first named during breakdown is checked the same way, including for exemptions (Step 4).
 
 ### Complexity and Model Scoring
 
@@ -780,6 +803,16 @@ tasks — failed: {check}
 
 Either way, **never proceed to Step 6 on validation failure.**
 
+#### Pattern Rules
+
+The dispatched breakdown skipped Steps 2 through 5.5, so this command applies the repo patterns itself; the methodology contract's inputs and output shape are unchanged. After Schema Validation passes, and before the Interactive Approval presentation or Step 6:
+
+1. Load and filter the patterns as in Step 2's Repo Patterns, using the files the returned `tasks[]` touch (their descriptions and acceptance criteria, plus `planMarkdown`). Its never-block notes apply.
+2. Append Step 5's pattern rule criteria to each matching task's `acceptanceCriteria`.
+3. For a task that needs an exemption (Step 4, Pattern exemptions): interactively, raise it as its own decision before the approval ask. Under `--autonomous`, the rule criterion stands (conform); if the task cannot conform, add the pattern id, file and reason to `planMarkdown`'s existing `## Decision Log` section (create it only if absent). An approved or logged exemption adds the exemption criterion to that task.
+
+Run this again on every new response, including each re-dispatch for feedback.
+
 #### Interactive Approval
 
 The built-in path's two approval gates — Step 4's "do not move to task breakdown until the
@@ -809,6 +842,8 @@ as the built-in path would. Step 6 consumes this section's `tasks[]` as the task
 separate handling in Step 6: per the contract its bullets are already embedded inside
 `planMarkdown`'s `## Decision Log` section, so writing `planMarkdown` verbatim already carries
 the decision log — do not append a second Decision Log section to the plan from the array.
+Everything in `planMarkdown` is written as returned, except the bullets Pattern Rules added
+inside that section.
 
 ---
 
@@ -843,7 +878,7 @@ Write the full plan markdown — session name, technical design, task table, Dep
 
 **Append-only passes.** A session keeps exactly one `PLAN.md`. The first pass (`PASS_NUMBER` = 1, no existing plan) writes the plan exactly as above. Every later pass starts from the existing `$DOCS_WT/planning/{session}/PLAN.md` read in Step 1.6, keeps that content **unchanged** (the docs worktree is the only copy; Step 6c stages it from there), and appends one new section headed `## Pass {PASS_NUMBER} — {YYYY-MM-DD} — specs {spec numbers planned}` containing this pass's design, task table, Dependency Map, Breaking Change Safety notes and Decision Log. A later pass **never rewrites, reorders, reformats or deletes** an earlier section — not to fix a typo, not to mark tasks done. A legacy `PLAN.md` (no pass headings) is plan 1 and stays as it is above the first appended section.
 
-Source-neutral, and verbatim either way: on the built-in path this markdown is what Steps 4–5 produced; on the Configured Methodology Dispatch path it is the returned `planMarkdown`, which the PSM-1.1 contract requires the caller to write through unchanged. **Do not re-synthesize the plan from the task list** — a re-synthesized plan silently drops the design rationale, the Breaking Change Safety notes, and the embedded Decision Log that the `source` link on every queued task points at.
+Source-neutral, and verbatim either way: on the built-in path this markdown is what Steps 4–5 produced; on the Configured Methodology Dispatch path it is the returned `planMarkdown`, which the PSM-1.1 contract requires the caller to write through unchanged (except the bullets Pattern Rules added to its `## Decision Log`). **Do not re-synthesize the plan from the task list** — a re-synthesized plan silently drops the design rationale, the Breaking Change Safety notes, and the embedded Decision Log that the `source` link on every queued task points at.
 
 This mirrors the PRD pattern (`planning/{session}/PRODUCT-SPEC.md`) and keeps the plan co-located with the spec that produced it.
 
