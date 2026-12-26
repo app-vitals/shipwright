@@ -156,10 +156,20 @@ patterns already baselined (reported as `init.created` / `init.skipped`). Logic:
 
 ## CLI
 
-`bun scripts/pattern-check.ts [--repo <dir>] [--defaults <dir>] [--metrics] [--update-baseline] [--init-baseline]`
+`bun scripts/pattern-check.ts [--repo <dir>] [--defaults <dir>] [--base <ref>] [--metrics] [--update-baseline] [--init-baseline]`
 runs every enabled `enforce` pattern (exemplars are skipped) and prints one JSON document:
 `patternsDeclared` (0 with an empty `patterns` list when none are declared), per-pattern
 `new` / `known` / `stale` / `counts`, `totals` and `disabled`. `--metrics` adds a `metrics` key with
 per-pattern baseline sizes (known + stale entries in the baseline file) and totals.
-Exit codes: `0` no new or stale violations, `1` any pattern has new or stale, `2` usage or pattern
-load error (stdout is `{error, errors}`). Header of `scripts/pattern-check.ts` has the full shape.
+Exit codes: `0` no new or stale violations, `1` any pattern has new or stale, `2` usage error,
+pattern load error or unresolvable `--base` (stdout is `{error, errors}`). Header of
+`scripts/pattern-check.ts` has the full shape.
+
+`--base <ref>` reports as **new** only what was introduced since `<ref>`: occurrences in excess of
+both the baseline and the tree at `<ref>`, counted per file plus snippet, so a violation that was
+already there is not reported even without a baseline entry, while an added identical copy is. The
+base tree is checked with the working tree's patterns; the working tree (uncommitted and untracked
+files included) is the head. `known`, `stale`, the baseline flags and the exit codes are unaffected.
+The ref is compared as given, with no implicit merge base: to report what a branch introduced, pass
+`git merge-base <target> HEAD`. Submodule contents are not in the base tree, so violations in them
+count as new.
