@@ -144,3 +144,44 @@ tests:
               secretKeyRef:
                 name: shipwright-preview-admin-keys
                 key: SHIPWRIGHT_SESSION_SECRET
+
+  - it: gives the admin an optional chat key registry so the stack installs with or without the Secret
+    template: templates/admin-deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_ADMIN_API_KEYS
+            valueFrom:
+              secretKeyRef:
+                name: shipwright-preview-chat
+                key: SHIPWRIGHT_ADMIN_API_KEYS
+                optional: true
+
+  - it: leaves MCP chat off in the values file (the bring-up script switches it on)
+    template: templates/mcp-server-deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+          any: true
+
+  - it: wires MCP chat to the in-cluster admin when the bring-up script switches it on
+    template: templates/mcp-server-deployment.yaml
+    set:
+      mcpServer.chat.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_ADMIN_URL
+            value: http://shipwright-admin:3001
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+            valueFrom:
+              secretKeyRef:
+                name: shipwright-preview-chat
+                key: SHIPWRIGHT_MCP_SERVER_CHAT_KEY

@@ -30,7 +30,11 @@ import {
  * caller owns the cluster and its images (the five preview images are built
  * and side-loaded before this runs). The ordering constraints are:
  *
- *   1. The three Secrets referenced by examples/values-preview.yaml must exist
+ * MCP chat is switched on in the main release, and a second release holding
+ * only an mcp-server with chat off is installed beside it, so the canary can
+ * check both states.
+ *
+ *   1. The Secrets referenced by examples/values-preview.yaml must exist
  *      BEFORE the install, or the pods hang in CreateContainerConfigError.
  *   2. The ingress controller must be Ready BEFORE the install, or its
  *      admission webhook refuses the chart's Ingress.
@@ -65,6 +69,21 @@ const PG_PASSWORD = "shipwright-preview";
 const PG_DATABASE = "shipwright_admin";
 
 const RELEASE = "shipwright";
+/** Second release: only an mcp-server, with MCP chat off. */
+export const CHAT_OFF_RELEASE = "shipwright-chatoff";
+/** Everything the chat-off release turns off in the preview profile. */
+const CHAT_OFF_SETS: readonly string[] = [
+  `fullnameOverride=${CHAT_OFF_RELEASE}`,
+  "mcpServer.chat.enabled=false",
+  "admin.enabled=false",
+  "metrics.enabled=false",
+  "taskStore.enabled=false",
+  "chat.enabled=false",
+  "postgresql.enabled=false",
+  "agent.enabled=false",
+  "agent.provisioning.enabled=false",
+  "networking.type=ClusterIP",
+];
 const NAMESPACE = "shipwright";
 const DEFAULT_TIMEOUT = "600s";
 const VALUES_FILE = "examples/values-preview.yaml";
@@ -96,6 +115,8 @@ export type PreviewSecrets = {
   sessionSecret: string;
   /** 64 hex chars: admin's SHIPWRIGHT_ENCRYPTION_KEY, in the same Secret as the session secret. */
   encryptionKey: string;
+  /** The MCP server's chat key; the admin registers it with scope `chat`. */
+  chatKey: string;
 };
 
 /** File holding the htpasswd content for the ingress basic-auth gate. */
@@ -121,7 +142,14 @@ export type PreviewOpts = {
 };
 
 export type PortForward = {
-  name: "admin" | "metrics" | "taskStore" | "chat" | "mcp" | "ingress";
+  name:
+    | "admin"
+    | "metrics"
+    | "taskStore"
+    | "chat"
+    | "mcp"
+    | "mcpChatOff"
+    | "ingress";
   namespace: string;
   service: string;
   local: number;
@@ -166,6 +194,13 @@ export const PORT_FORWARDS: readonly PortForward[] = [
     remote: 3010,
   },
   {
+    name: "mcpChatOff",
+    namespace: NAMESPACE,
+    service: `${CHAT_OFF_RELEASE}-mcp-server`,
+    local: 13005,
+    remote: 3010,
+  },
+  {
     name: "ingress",
     namespace: INGRESS_NAMESPACE,
     service: INGRESS_DEPLOYMENT,
@@ -186,6 +221,7 @@ export function generatePreviewSecrets(
     taskStoreToken: randomHex(24),
     sessionSecret: randomHex(32),
     encryptionKey: randomHex(32),
+    chatKey: randomHex(32),
   };
 }
 
@@ -229,6 +265,16 @@ export function previewSecretFiles(
       secret: "shipwright-preview-admin-keys",
       key: "SHIPWRIGHT_ENCRYPTION_KEY",
       value: secrets.encryptionKey,
+    },
+    {
+      secret: "shipwright-preview-chat",
+      key: "SHIPWRIGHT_MCP_SERVER_CHAT_KEY",
+      value: secrets.chatKey,
+    },
+    {
+      secret: "shipwright-preview-chat",
+      key: "SHIPWRIGHT_ADMIN_API_KEYS",
+      value: `preview-chat:${secrets.chatKey}:chat`,
     },
   ];
   return Object.fromEntries(entries.map((e) => [`${e.secret}.${e.key}`, e]));
@@ -409,6 +455,26 @@ export function buildPreviewCommands(
       `${chartPath}/${VALUES_FILE}`,
       ...hostSets,
       ...gateSets,
+      "--set",
+      "mcpServer.chat.enabled=true",
+      "--wait",
+      "--timeout",
+      timeout,
+    ),
+  });
+  cmds.push({
+    kind: "helm",
+    label: `install/upgrade release "${CHAT_OFF_RELEASE}"`,
+    argv: helm(
+      "upgrade",
+      "--install",
+      CHAT_OFF_RELEASE,
+      chartPath,
+      "--namespace",
+      NAMESPACE,
+      "--values",
+      `${chartPath}/${VALUES_FILE}`,
+      ...CHAT_OFF_SETS.flatMap((set) => ["--set", set]),
       "--wait",
       "--timeout",
       timeout,
@@ -416,7 +482,10 @@ export function buildPreviewCommands(
   });
 
   // 5. Per-Deployment rollout status, so a failure names the broken service.
-  for (const deployment of PREVIEW_DEPLOYMENTS) {
+  for (const deployment of [
+    `${CHAT_OFF_RELEASE}-mcp-server`,
+    ...PREVIEW_DEPLOYMENTS,
+  ]) {
     cmds.push({
       kind: "kubectl",
       label: `wait for ${deployment}`,
@@ -511,6 +580,7 @@ export function buildTargetsEnv(
     PREVIEW_TASK_STORE_URL: url("taskStore"),
     PREVIEW_CHAT_URL: url("chat"),
     PREVIEW_MCP_URL: url("mcp"),
+    PREVIEW_MCP_CHATOFF_URL: url("mcpChatOff"),
     PREVIEW_TASK_STORE_TOKEN: secrets.taskStoreToken,
     PREVIEW_MCP_TOKEN: secrets.mcpServerToken,
     // Must match metrics.provider.taskStoreAccountId in values-preview.yaml.

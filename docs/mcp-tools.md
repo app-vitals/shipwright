@@ -4,10 +4,10 @@
 
 # MCP Server Tool Reference
 
-Read-only tools served by `@shipwright/mcp-server`, taken from the tool registry
-(`mcp-server/src/tools/registry.ts`), followed by the chat tools
-(`mcp-server/src/tools/chat/chat-registry.ts`). See [architecture.md](./architecture.md#mcp-server)
-for how the server is wired.
+Tools served by `@shipwright/mcp-server`, in two separate lists: the read tools
+(`mcp-server/src/tools/registry.ts`), none of which can write, and the chat tools
+(`mcp-server/src/tools/chat/chat-registry.ts`), some of which write. See
+[architecture.md](./architecture.md#mcp-server) for how the server is wired.
 
 ## Questions you can ask
 
@@ -43,6 +43,8 @@ stripping the prefix (the server does its own bearer and OAuth checks):
 - `/mcp/oauth/*`
 - `/.well-known/oauth-authorization-server`
 - `/.well-known/oauth-protected-resource` (and its `/mcp` suffixed form)
+
+# Read tools
 
 ## `accounts_list`
 
@@ -281,8 +283,12 @@ Say who you are signed in as (email, admin flag), which accounts can be read, th
 
 # Chat tools
 
+Chat tools that write: `chat_cancel`, `chat_send`, `chat_thread_rename`.
+Chat tools that only read: `chat_agents_list`, `chat_attachment_get`, `chat_thread_get`, `chat_threads_list`, `chat_wait`.
+
 Served only when chat is configured (`SHIPWRIGHT_MCP_SERVER_ADMIN_URL` and
-`SHIPWRIGHT_MCP_SERVER_CHAT_KEY`) and only to a signed-in person whose connection holds the
+`SHIPWRIGHT_MCP_SERVER_CHAT_KEY`; with the Helm chart,
+[`mcpServer.chat.enabled`](./deploy-kubernetes-networking.md#mcp-chat-tools-opt-in)) and only to a signed-in person whose connection holds the
 chat grant: the service token, the stdio transport and a token without the grant are refused and
 list no chat tools. The grant is issued at sign-in only when the consent page said the connection
 can send messages to agents as the person and they allowed it, and only to a client whose redirect

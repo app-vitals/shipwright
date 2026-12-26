@@ -12,9 +12,10 @@ import { join } from "node:path";
 import type { Command } from "./command-runner.ts";
 import {
   buildPortForwardArgv,
-  buildSeedAccountSql,
   buildPreviewCommands,
+  buildSeedAccountSql,
   buildTargetsEnv,
+  CHAT_OFF_RELEASE,
   generatePreviewSecrets,
   PORT_FORWARDS,
   PREVIEW_ACCOUNT_ID,
@@ -75,7 +76,7 @@ describe("buildPreviewCommands", () => {
     }
   });
 
-  it("creates all four Secrets before the helm install", () => {
+  it("creates all five Secrets before the helm install", () => {
     const cmds = buildPreviewCommands(OPTS, secrets());
     const install = indexOf(cmds, /helm .*upgrade --install/);
     for (const name of [
@@ -83,6 +84,7 @@ describe("buildPreviewCommands", () => {
       "shipwright-preview-task-store-seed",
       "shipwright-preview-metrics",
       "shipwright-preview-admin-keys",
+      "shipwright-preview-chat",
     ]) {
       const i = indexOf(cmds, new RegExp(`create secret generic ${name}\\b`));
       expect(i).toBeGreaterThanOrEqual(0);
@@ -205,6 +207,7 @@ describe("buildPreviewCommands", () => {
         s.taskStoreToken,
         s.sessionSecret,
         s.encryptionKey,
+        s.chatKey,
       ]) {
         expect(cmd.label).not.toContain(value);
         expect(cmd.argv.join(" ")).not.toContain(value);
@@ -220,7 +223,7 @@ describe("buildPreviewCommands", () => {
     const create = lines(cmds).filter((l) =>
       l.includes("create secret generic"),
     );
-    expect(create).toHaveLength(4);
+    expect(create).toHaveLength(5);
     for (const l of create) expect(l).toContain("--from-file=");
     expect(create.join("\n")).toContain("/run/preview/");
   });
@@ -254,6 +257,65 @@ describe("seeding the preview account", () => {
   });
 });
 
+describe("MCP chat on and off", () => {
+  const installs = (): string[] =>
+    lines(buildPreviewCommands(OPTS, secrets())).filter((l) =>
+      /helm .*upgrade --install/.test(l),
+    );
+
+  it("switches chat on in the main release", () => {
+    const [main] = installs();
+    expect(main).toContain("upgrade --install shipwright ");
+    expect(main).toContain("--set mcpServer.chat.enabled=true");
+  });
+
+  it("installs a second release with only an mcp-server and chat off", () => {
+    const all = installs();
+    expect(all).toHaveLength(2);
+    const off = all[1] as string;
+    expect(off).toContain(`upgrade --install ${CHAT_OFF_RELEASE} `);
+    for (const set of [
+      `fullnameOverride=${CHAT_OFF_RELEASE}`,
+      "mcpServer.chat.enabled=false",
+      "admin.enabled=false",
+      "metrics.enabled=false",
+      "taskStore.enabled=false",
+      "chat.enabled=false",
+      "postgresql.enabled=false",
+      "agent.enabled=false",
+      "agent.provisioning.enabled=false",
+      "networking.type=ClusterIP",
+    ]) {
+      expect(off).toContain(`--set ${set}`);
+    }
+    expect(off).toContain("--wait");
+    expect(off).toContain("--namespace shipwright");
+  });
+
+  it("waits for the chat-off deployment to roll out", () => {
+    expect(
+      indexOf(
+        buildPreviewCommands(OPTS, secrets()),
+        new RegExp(`status deployment/${CHAT_OFF_RELEASE}-mcp-server\\b`),
+      ),
+    ).toBeGreaterThan(0);
+  });
+
+  it("registers the generated chat key with the admin under the chat scope only", () => {
+    const s = secrets();
+    const files = Object.values(previewSecretFiles(s)).filter(
+      (f) => f.secret === "shipwright-preview-chat",
+    );
+    const byKey = Object.fromEntries(files.map((f) => [f.key, f.value]));
+    expect(byKey).toEqual({
+      SHIPWRIGHT_MCP_SERVER_CHAT_KEY: s.chatKey,
+      SHIPWRIGHT_ADMIN_API_KEYS: `preview-chat:${s.chatKey}:chat`,
+    });
+    expect(s.chatKey).toMatch(/^[0-9a-f]{32,}$/);
+    expect([s.mcpServerToken, s.taskStoreToken]).not.toContain(s.chatKey);
+  });
+});
+
 describe("generatePreviewSecrets", () => {
   it("returns two different tokens of at least 32 hex characters", () => {
     const s = secrets();
@@ -272,6 +334,7 @@ describe("buildTargetsEnv", () => {
       PREVIEW_TASK_STORE_URL: "http://127.0.0.1:13002",
       PREVIEW_CHAT_URL: "http://127.0.0.1:13003",
       PREVIEW_MCP_URL: "http://127.0.0.1:13004",
+      PREVIEW_MCP_CHATOFF_URL: "http://127.0.0.1:13005",
       PREVIEW_TASK_STORE_TOKEN: s.taskStoreToken,
       PREVIEW_MCP_TOKEN: s.mcpServerToken,
       PREVIEW_ACCOUNT_ID: "default",
@@ -342,6 +405,7 @@ describe("PORT_FORWARDS", () => {
       taskStore: 13002,
       chat: 13003,
       mcp: 13004,
+      mcpChatOff: 13005,
       ingress: 18080,
     });
   });

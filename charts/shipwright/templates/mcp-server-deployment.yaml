@@ -23,6 +23,36 @@
 {{- fail "mcpServer.oauth.enabled=true requires an admin allow-list source: set auth.mode=google with auth.google.existingSecret (or auth.mode=okta with auth.okta.existingSecret) so the MCP server can read SHIPWRIGHT_ADMIN_ALLOWED_EMAILS from the same Secret as the admin. Inline auth.*.allowedEmails is not supported here." }}
 {{- end }}
 {{- end }}
+{{- /* MCP chat: fail early, naming the missing setting. The admin serves the
+       chat API, needs the chat service behind it, and learns the chat key from
+       SHIPWRIGHT_ADMIN_API_KEYS, which only admin.extraEnv can set. */}}
+{{- $chat := .Values.mcpServer.chat | default dict }}
+{{- $chatKeySecret := "" }}
+{{- $chatKeyName := "" }}
+{{- if $chat.enabled }}
+{{- if not .Values.admin.enabled }}
+{{- fail "mcpServer.chat.enabled=true requires admin.enabled=true (the admin serves the chat API and its network policy admits the MCP server)." }}
+{{- end }}
+{{- if not .Values.chat.enabled }}
+{{- fail "mcpServer.chat.enabled=true requires chat.enabled=true (without the chat service the admin chat API answers 503)." }}
+{{- end }}
+{{- $hasAdminKeys := false }}
+{{- range .Values.admin.extraEnv }}
+{{- if eq .name "SHIPWRIGHT_ADMIN_API_KEYS" }}{{- $hasAdminKeys = true }}{{- end }}
+{{- end }}
+{{- if not $hasAdminKeys }}
+{{- fail "mcpServer.chat.enabled=true requires an admin.extraEnv entry named SHIPWRIGHT_ADMIN_API_KEYS (from a Secret) that registers the chat key as name:<key>:chat." }}
+{{- end }}
+{{- if not $chat.adminUrl }}
+{{- fail "mcpServer.chat.enabled=true requires mcpServer.chat.adminUrl (the admin service's in-cluster URL)." }}
+{{- end }}
+{{- $ref := $chat.chatKey | default dict }}
+{{- $chatKeySecret = $ref.existingSecret | default .Values.mcpServer.auth.existingSecret }}
+{{- $chatKeyName = $ref.key | default "SHIPWRIGHT_MCP_SERVER_CHAT_KEY" }}
+{{- if not $chatKeySecret }}
+{{- fail "mcpServer.chat.enabled=true requires mcpServer.chat.chatKey.existingSecret (or mcpServer.auth.existingSecret): the chat key is always a secret reference." }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -112,6 +142,24 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.mcpServer.auth.existingSecret }}
                   key: {{ .Values.mcpServer.auth.metricsApiKeyKey | default "SHIPWRIGHT_METRICS_API_KEY" }}
+            {{- end }}
+            {{- if $chat.enabled }}
+            # Chat tools: admin URL and chat key are set together.
+            - name: SHIPWRIGHT_MCP_SERVER_ADMIN_URL
+              value: {{ $chat.adminUrl | quote }}
+            - name: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $chatKeySecret }}
+                  key: {{ $chatKeyName }}
+            {{- with $chat.maxWaitSeconds }}
+            - name: SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS
+              value: {{ int64 . | quote }}
+            {{- end }}
+            {{- with $chat.maxFileBytes }}
+            - name: SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES
+              value: {{ int64 . | quote }}
+            {{- end }}
             {{- end }}
             {{- if $oauth }}
             # OAuth: on in the server when the public URL and signing key are both set.

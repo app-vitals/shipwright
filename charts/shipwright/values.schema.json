@@ -638,6 +638,24 @@
           "properties": {
             "taskStoreUrl": { "type": "string" },
             "metricsUrl": { "type": "string" },
+            "chat": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "adminUrl": { "type": "string" },
+                "chatKey": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "existingSecret": { "type": "string" },
+                    "key": { "type": "string" }
+                  }
+                },
+                "maxWaitSeconds": { "type": ["integer", "null"], "minimum": 1, "maximum": 180 },
+                "maxFileBytes": { "type": ["integer", "null"], "minimum": 1, "maximum": 10485760 }
+              }
+            },
             "publicUrl": { "type": "string" },
             "expose": {
               "type": "object",
