@@ -14,10 +14,17 @@ import {
   createAgentConfigFetcher,
   createGateRecorder,
 } from "./dispatch-gate-recorder.ts";
+import type { ClosingMessageRecorder } from "./closing-message-recorder.ts";
 import type { CronJobLike } from "./loop-cron-classifier.ts";
 import { createLoopOrchestrator } from "./loop-orchestrator.ts";
 
 const jobs: CronJobLike[] = [
+  {
+    id: "shipwright-dev-task",
+    name: "shipwright-dev-task",
+    enabled: true,
+    parentCronId: "shipwright-loop",
+  },
   {
     id: "shipwright-review",
     name: "shipwright-review",
@@ -59,7 +66,11 @@ async function runLoop(opts: {
   mode: string;
   configOk: boolean;
   message?: string;
+  phase?: "dev-task" | "review";
+  closingMessageRecorder?: ClosingMessageRecorder;
+  onRun?: () => void;
 }) {
+  const phase = opts.phase ?? "review";
   const requests: { method: string; url: string; body?: unknown }[] = [];
   const fetchFn = (async (url: string, init?: RequestInit) => {
     requests.push({
@@ -91,9 +102,17 @@ async function runLoop(opts: {
 
   let consumed = false;
   const loop = createLoopOrchestrator({
-    getDevTaskCandidates: async () => [],
+    getDevTaskCandidates: async () =>
+      consumed || phase !== "dev-task"
+        ? []
+        : [
+            {
+              id: "task-dev-9",
+              createdAt: "2026-01-01T00:00:00Z",
+            },
+          ],
     getReviewCandidates: async () =>
-      consumed
+      consumed || phase !== "review"
         ? []
         : [
             {
@@ -111,6 +130,7 @@ async function runLoop(opts: {
     getTaskState: async () => null,
     runner: async (): Promise<ClaudeRunResult> => {
       consumed = true;
+      opts.onRun?.();
       // Reviewer was never dispatched: empty telemetry.
       return {
         result: opts.message ?? "done",
@@ -120,6 +140,7 @@ async function runLoop(opts: {
     cronRunReporter: reporter,
     workQueueReporter: { async reportSnapshot() {} },
     gateRecorder,
+    closingMessageRecorder: opts.closingMessageRecorder,
     loopCronId: "shipwright-loop",
     clock: FixedClock(new Date("2026-07-18T00:00:00Z")),
   });
@@ -128,6 +149,57 @@ async function runLoop(opts: {
 }
 
 describe("loop gate recording (injected clients)", () => {
+  test("dev-task report mode: a miss POSTs one gate outcome, no PATCH/PUT, no retry", async () => {
+    let runs = 0;
+    const requests = await runLoop({
+      mode: "report",
+      configOk: true,
+      phase: "dev-task",
+      onRun: () => runs++,
+    });
+    const writes = requests.filter((r) => r.method !== "GET");
+    expect(writes).toEqual([
+      {
+        method: "POST",
+        url: "http://task-store.test/tasks/task-dev-9/gate",
+        body: expect.objectContaining({
+          phase: "dev-task",
+          outcome: "miss",
+          mode: "report",
+          runId: "run-1",
+        }),
+      },
+    ]);
+    expect(
+      requests.some((r) => r.method === "PATCH" || r.method === "PUT"),
+    ).toBe(false);
+    expect(runs).toBe(1);
+  });
+
+  test("a throwing closing-message recorder leaves the gate record and dispatch unchanged", async () => {
+    const warn = console.warn;
+    const warned: string[] = [];
+    console.warn = (m: string) => warned.push(String(m));
+    try {
+      const requests = await runLoop({
+        mode: "report",
+        configOk: true,
+        closingMessageRecorder: async () => {
+          throw new Error("recorder down");
+        },
+      });
+      const gate = requests.filter((r) => r.url.endsWith("/gate"));
+      expect(gate).toHaveLength(1);
+      expect(gate[0]?.body).toMatchObject({ outcome: "miss", mode: "report" });
+      expect(
+        requests.some((r) => r.method === "PATCH" || r.method === "PUT"),
+      ).toBe(false);
+    } finally {
+      console.warn = warn;
+    }
+    expect(warned.some((w) => w.includes("[closing-message]"))).toBe(true);
+  });
+
   test("report mode: a miss POSTs one gate outcome and writes nothing else", async () => {
     const requests = await runLoop({ mode: "report", configOk: true });
     const writes = requests.filter((r) => r.method !== "GET");
