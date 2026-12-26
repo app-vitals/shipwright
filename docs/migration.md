@@ -4,6 +4,21 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: the metrics service no longer accepts `METRICS_DASHBOARD_TOKEN`
+
+**Version**: next
+
+**Who this affects**: installs that set `METRICS_DASHBOARD_TOKEN` on the metrics service and have
+a caller sending it as a bearer token. That caller now gets `401`; there is no deprecation period.
+
+- The metrics service logs a startup warning while the variable is still set, and otherwise ignores
+  it.
+- **Upgrade step**: before upgrading, give each caller its own entry in `METRICS_API_KEYS`
+  (`name:token:*`, comma-separated), switch the caller to that token, then remove
+  `METRICS_DASHBOARD_TOKEN`.
+
+---
+
 ## Breaking: `pattern-check.ts` loads the default patterns without `--defaults` _(pattern-exemptions-followups-2.4)_
 
 **Version**: next (pattern-exemptions-followups-2.4)

@@ -54,7 +54,7 @@ Require a bearer token (scope `"*"`) or session cookie (with `OWNER` role if req
 
 | Caller | Allowed accounts | Naming an account |
 |---|---|---|
-| Bearer API key / dashboard token | all | any known account |
+| Bearer API key | all | any known account |
 | Platform-admin session (`isAdmin` claim) | all | any known account |
 | Owner or member session | own account only | own account only |
 
@@ -458,7 +458,6 @@ The `/public/*` endpoints require **no authentication**. Access is controlled by
 | `METRICS_REQUIRE_OWNER_ROLE` | | `false` | When `true`, gate dashboard/API on the `owner` role, resolved via `POST /principals/lookup` on the accounts client. |
 | `METRICS_ADMIN_URL` | ✅ (taskstore mode) | `http://localhost:3000` | Shipwright admin service base URL (agent name lookups + cron-run stats). With `METRICS_TASK_STORE_URL` also set to http(s), selects taskstore mode. |
 | `METRICS_INTERNAL_API_KEY` | | — | Platform key for the accounts and admin-stats clients. `*` works; `platform.read` is sufficient from platform 1.207.0. See the service key scope note under taskstore mode. |
-| `METRICS_DASHBOARD_TOKEN` | | — | Optional dashboard access token. |
 | `METRICS_DASHBOARD_DEV_AUTH` | | `false` | Bypasses `/dashboard` and `/metrics/*` auth for local dev (no login flow in `task stack`). Must not be enabled in production. |
 | `SENTRY_DSN` | | — | Optional Sentry error reporting DSN. When set, the metrics service initializes Sentry and mounts error-capture middleware that reports 5xx and unhandled exceptions. When unset, Sentry is disabled (zero telemetry overhead). Env-var-only (secret). |
 | `SENTRY_ENVIRONMENT` | | — | Sentry environment tag (e.g., `production`, `staging`). Defaults to `NODE_ENV` if unset, then `production`. Passed as the `environment` field in Sentry init options. Optional alongside `SENTRY_DSN`. |
