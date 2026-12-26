@@ -1,0 +1,162 @@
+# Patterns and patrols
+
+A **pattern** is one repo rule written as config, so a script can check it. An `enforce` pattern is checked. An `exemplar` pattern names the implementation to copy and is never checked.
+
+Field-by-field detail, detector options and the CLI are in the [patterns schema](../plugins/shipwright/references/patterns-schema.md).
+
+## Where config lives
+
+Repo-side Shipwright config lives in `.shipwright/`. **Structured config is `.json` or `.yml`. Prose is markdown.**
+
+| Path | Holds |
+|---|---|
+| `.shipwright/patterns/<id>.yml` | Repo patterns, one per file. Only `.yml` files are read. |
+| `.shipwright/patterns/baselines/<id>.json` | Known violations of each pattern |
+| `.shipwright/principles.yml` | Principle overrides, merged by id ([principles pattern](../plugins/shipwright/references/principles-pattern.md)) |
+| `.shipwright/security-principles.yml` | The same, for `security-scan` |
+| `.shipwright/suppressions.yml` | False positives and accepted risks ([suppressions](./suppressions.md)) |
+| `.shipwright/security.yml` | The [security contract](../plugins/shipwright/references/security-contract-schema.md) |
+| `.shipwright/test-readiness-decisions.yml` | Recorded test-coverage decisions |
+| `SECURITY.md` (repo root) | The security model, as prose: `## Security model` and `## Not vulnerabilities` |
+
+The older markdown files under `.claude/shipwright/` are a deprecated fallback. Do not add new ones.
+
+## Schema in brief
+
+```yaml
+# .shipwright/patterns/task-state-single-home.yml
+id: task-state-single-home
+kind: enforce
+description: Task state is classified in one place.
+canonical_home: src/task-state.ts
+detector:
+  type: single-home
+  symbol: classifyTaskState
+paths: ["src/**/*.ts"]
+severity: high        # low | medium (default) | high | critical
+route: review         # fix route: auto | review (default) | hitl
+```
+
+Other fields: `applies_when` (the pattern is inert unless some file matches), `principle` (the principle it implements) and `baseline` (path override).
+
+Detector types: `import-boundary`, `forbidden-pattern`, `forbidden-path`, `single-home`, `required-parameter`, `route-auth`, `secret-comparison`, `secret-logging`. All are built in and need no new dependency.
+
+## Default patterns
+
+The plugin ships these in the `shipwright/` namespace. Each is an opinionated example with an `applies_when` guard, so it stays quiet on a repo without that layout.
+
+| Default | Rule |
+|---|---|
+| [`shipwright/layering`](../plugins/shipwright/references/patterns/layering.yml) | Routes and handlers do not import the data layer |
+| [`shipwright/authz-in-service`](../plugins/shipwright/references/patterns/authz-in-service.yml) | Access checks live in services |
+| [`shipwright/client-factory`](../plugins/shipwright/references/patterns/client-factory.yml) | No inline client or auth-header construction |
+| [`shipwright/no-client-side-filtering`](../plugins/shipwright/references/patterns/no-client-side-filtering.yml) | Tools and clients do not re-filter API rows |
+| [`shipwright/required-scope-argument`](../plugins/shipwright/references/patterns/required-scope-argument.yml) | Read methods require a `scope` argument |
+| [`shipwright/config-format`](../plugins/shipwright/references/patterns/config-format.yml) | No markdown under `.shipwright/` (the format rule above) |
+| [`shipwright/default-deny-routes`](../plugins/shipwright/references/patterns/default-deny-routes.yml) | Every route is guarded or declared public |
+| [`shipwright/constant-time-secrets`](../plugins/shipwright/references/patterns/constant-time-secrets.yml) | Secrets are compared in constant time |
+| [`shipwright/no-secrets-in-logs`](../plugins/shipwright/references/patterns/no-secrets-in-logs.yml) | Log calls never receive secrets |
+| [`shipwright/least-privilege-tokens`](../plugins/shipwright/references/patterns/least-privilege-tokens.yml) | No wildcard or owner-level grants |
+
+To change a default, add a repo pattern that `extends` it. It replaces the default; a list you set replaces the default list.
+
+```yaml
+id: route-default-deny
+extends: shipwright/default-deny-routes
+detector:
+  public: ["GET /health", "POST /webhooks/*"]
+```
+
+To turn one off, give its id and a reason, and nothing else:
+
+```yaml
+id: shipwright/layering
+disabled: This repo has no service layer yet.
+```
+
+## Baselines only shrink
+
+A baseline lists the violations that already existed. Entries match on file plus snippet, never line number.
+
+| Violation | Meaning | Result |
+|---|---|---|
+| new | Not in the baseline | Fail |
+| known | In the baseline | Pass |
+| stale | Baseline entry whose violation is gone | Fail until removed |
+
+- `--init-baseline` creates a baseline only for an enforced pattern that has none.
+- `--update-baseline` removes stale entries. It never adds one.
+- A PR that fixes a baselined violation removes the entry in the same PR.
+- The runner cannot stop a hand edit that adds an entry. Put `.shipwright/patterns/**`, `.shipwright/suppressions.yml` and `SECURITY.md` under CODEOWNERS.
+- `suppressions.yml` does not affect the gate. It only hides patrol findings.
+
+## The PR gate
+
+Run the check in a required CI job:
+
+```bash
+bun <plugin-root>/scripts/pattern-check.ts --repo . --defaults <plugin-root>/references/patterns
+```
+
+Exit `0` is clean, `1` means new or stale violations, `2` means a usage, pattern or baseline error. **Without `--defaults` no default is loaded**, and a repo file that `extends` or disables one then fails to load.
+
+To adopt it, run once with `--init-baseline`, commit the baselines, then add the CI step.
+
+| Where | Defaults loaded | What happens |
+|---|---|---|
+| CI step (this repo: `scripts/pattern-check-ci.ts`) | Yes | New or stale violations and load errors fail the job |
+| `entropy-scan` | Yes | Each pattern with entries is one finding, baselined entries included |
+| `review` [pattern lens](../plugins/shipwright/references/review/pattern-lens.md) | No | New violations in changed files become findings. Also reads covered patterns, open duplication candidates and the security model from the base branch |
+| `dev-task` [pre-flight and post-check](../plugins/shipwright/references/dev-task/pattern-enforcement.md) | No | Shows matching repo patterns to the builder; new violations block the push |
+
+CI is the gate to rely on. See [Known gaps](#known-gaps).
+
+## Scan and fix flow
+
+1. [`entropy-scan`](../plugins/shipwright/skills/entropy-scan/SKILL.md) runs the patterns. A principle named by an applicable pattern's `principle` field is not also scanned from its `detection` text.
+2. [`entropy-fix`](../plugins/shipwright/skills/entropy-fix/SKILL.md) queues one task per pattern, routed by `route` (`auto`, `review`, or `hitl` for a planning task). Its acceptance criteria require the baseline to shrink.
+3. [`duplication-scan`](../plugins/shipwright/skills/duplication-scan/SKILL.md) finds rules implemented more than once and drafts a `proposed_pattern` for each one it promotes.
+4. [`duplication-fix`](../plugins/shipwright/skills/duplication-fix/SKILL.md) queues the add-pattern task first, then the migration until the baseline is empty. See [duplication](./duplication.md).
+
+## The patrol contract
+
+Every patrol and system cron should have these five parts:
+
+1. **A specific goal.** One thing it keeps true.
+2. **Scan.** Finds where it is not true. Changes no code.
+3. **Fix.** Queues routed tasks that make it true.
+4. **A ratchet metric.** A number that may only move one way, so backsliding shows.
+5. **A readiness check.** A pass/fail line in the [readiness catalogue](./readiness.md) that the cron owns.
+
+This says what a patrol is for. How a cron runs (one task per repo, one run record, finding routing) is the [system-cron contract](./task-store.md#system-cron-contract).
+
+### Where the shipped crons stand
+
+Not every cron meets all five. "None" means the part does not exist today.
+
+| Cron and goal | Scan | Fix | Ratchet metric | Readiness checks (examples) |
+|---|---|---|---|---|
+| `entropy-patrol`: code follows the repo's principles and patterns | `entropy-scan` | `entropy-fix` | `patternBaselineTotal` | `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings` |
+| `duplication-patrol`: each rule has one home | `duplication-scan` | `duplication-fix` | None | `patrol-coverage`, `no-stale-duplication-pattern` |
+| `security-patrol`: no open secrets, vulnerabilities or posture gaps | `security-scan` | `security-fix` | None | `no-critical-security-findings`, `no-high-security-finding-stale` |
+| `docs-freshness`: docs match the code | `research-docs --auto` | Same command | None | `docs-fresh`, `readme-present` |
+| `test-readiness`: code is tested at the right layer | `test-readiness` phases 1 to 4 | Phase 5 (`test-fix`) | None | `coverage-at-gate-target`, `test-suite-speed-budget` |
+| `environments`: agents can build, run and observe the repo | `environments-scan` | `environments-fix` | None | `dependencies-pinned`, `preview-environment` |
+| `error-patrol`: new and regressed errors are triaged | `error-scan` | `error-fix`, `error-resolve` | None | `no-untriaged-error-7d`, `no-untriaged-error-2d` |
+| `agent-readiness`: score the repo (a scorer, not a patrol) | `agent-readiness` | None | None | None of its own; it evaluates the others' |
+| `leak-patrol` ([agent cron](./leak-patrol.md)): no agent secret left in transcripts | `leak-scan` | Files human rotation tasks | None | None |
+
+The seven patrols above `agent-readiness` also own a `<cron>-self-maintaining` check (for example `entropy-patrol-self-maintaining`).
+
+Several crons record counts in their run metrics. Only `patternBaselineTotal` is compared with earlier runs. Checks such as `coverage-at-gate-target` compare with a fixed target, not with the last run.
+
+`pattern-baselines-shrinking` fails when the newest total is above the lowest of the last five recorded runs. Adding a pattern with existing violations raises the total, so the check can fail for a few runs after adoption.
+
+The security default patterns run in `entropy-patrol`, not `security-patrol`.
+
+## Known gaps
+
+- The review lens looks for defaults in `<plugin-root>/patterns`, which does not exist, and the `dev-task` post-check passes no `--defaults`. In a repo whose patterns `extends` or disable a default, both hit a load error: the lens drops its violation findings, and `dev-task` notes the error in the PR body and continues.
+- `duplication-fix` tasks say to run `--init-baseline` without `--defaults`, which hits the same load error in such a repo.
+- The review lens reports any edit under `.shipwright/patterns/**` as an `important` finding, including the baseline shrink the gate requires.
+- The principles the security defaults name have no `detection` text, so linking them skips nothing today. `shipwright/layering` names no principle, so `architecture_layering` is still scanned alongside it.

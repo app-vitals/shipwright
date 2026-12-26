@@ -1,7 +1,7 @@
 # The Principles-File Pattern
 
 This is the canonical, skill-agnostic description of Shipwright's principles-file
-customization pattern: the markdown schema principles entries follow, the
+customization pattern: the schema principles entries follow, the
 default/override semantics that let a project customize them without touching the
 plugin, and the `--init` flow that seeds a project's override file. Any
 principles-consuming skill's own docs should cite this file rather than
@@ -19,6 +19,20 @@ shared source-of-truth content file. Different consumers keep separate override
 *paths* so a project can customize entropy-scan's judgment/detection entries
 independently of security-scan's checks; the override *format* (below) is identical
 for both.
+
+---
+
+## Principles and patterns
+
+A principle is prose an agent applies with judgment. A [pattern](patterns-schema.md) is a rule a script
+checks against a shrink-only baseline. A pattern names the principle it implements in its `principle`
+field.
+
+- `entropy-scan` does not run a linked principle's `detection`: the pattern runner is then its only
+  source of findings, even if the pattern covers less than the instruction did. The link counts only
+  when the pattern applies to the repo (enabled, `enforce`, and `applies_when` matches).
+- A principle with no linked pattern keeps its `detection`.
+- `review`, `plan-session`, `dev-task` and `security-scan` read principles as before.
 
 ---
 
@@ -169,7 +183,7 @@ three-step shape:
 1. Pick an override name under `.shipwright/` (`<name>.yml`) — reuse
    `principles.yml` to share the existing architecture/testing/security judgment
    entries with `entropy-scan`/`dev-task`/`plan-session`/`review`, or pick a
-   distinct name (as `security-scan` does with `security-principles.md`) when the
+   distinct name (as `security-scan` does with `security-principles.yml`) when the
    new skill's customization needs diverge from those consumers'.
 2. Implement the three-step `--init` flow above.
 3. Implement a load step per Resolution above by running the loader CLI, and treat a missing default as the

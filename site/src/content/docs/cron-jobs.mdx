@@ -188,7 +188,7 @@ Builds the next ready task the loop selects and opens a pull request for it: cod
 | You change | Where | It affects |
 |---|---|---|
 | Repo instructions | `CLAUDE.md` in the target repo | How the implementation subagent writes code; the file is passed to it in the brief. |
-| Cleanup principles | `.claude/shipwright/principles.md` in the target repo | What the simplify pass looks for; replaces the plugin's default principles. |
+| Cleanup principles | `.shipwright/principles.yml` in the target repo | What the simplify pass looks for; merged by `id` over the plugin's default principles. |
 | Model per task | The task's `model` field | Which model builds the task (default `sonnet`). A blocked build is retried one model up: haiku, sonnet, opus. |
 | Phase methodology | The agent's **Phase Methodology** card, phase `dev-task` | Which subagent runs the implementation step. Only that step is swappable; every check after it always runs, and a failed override falls back to the built-in subagent. |
 
@@ -217,7 +217,7 @@ Reviews the open pull request the loop selects: reads the change in context, kee
 | Fewer or stricter findings | `minConfidence` (default 75) and `maxFindings` (default 5) in the agent's policy. |
 | To approve reviews before they are posted | `autoPostReviews` off; reviews are staged and posted with `/shipwright:review-staged`. |
 | To limit whose pull requests are reviewed | The review author allowlist on the agent. |
-| Your own review standards | `CLAUDE.md` in the target repo, which the reviewer never contradicts, and `.claude/shipwright/principles.md` for the test, architecture and security rules. |
+| Your own review standards | `CLAUDE.md` in the target repo, which the reviewer never contradicts, and `.shipwright/principles.yml` for the test, architecture and security rules. |
 | A different reviewer, or several | The agent's **Phase Methodology** card, phase `review`. It accepts up to five subagent types; their findings are merged, then checked by a built-in verifier before the thresholds apply. |
 
 **Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for staged reviews and the policy settings, and the [review methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/review.md) for writing a replacement reviewer.
@@ -319,7 +319,7 @@ Turns the spec task the loop selects into a plan and a queue of tasks with no on
 
 | You want | You change |
 |---|---|
-| Plans that follow your architecture | `.claude/shipwright/principles.md` in the target repo; its architecture, testing and security entries shape task scope and acceptance criteria. |
+| Plans that follow your architecture | `.shipwright/principles.yml` in the target repo; its architecture, testing and security entries shape task scope and acceptance criteria. |
 | Plans that know your conventions | `CLAUDE.md` and the project docs, which the planner reads first. |
 | Fewer defaults and fewer blocked specs | A more complete spec, for example one written with `/shipwright:prd`. |
 | A different planner | The agent's **Phase Methodology** card, phase `plan-session`. It replaces exploration, design and breakdown; finding the spec, checking the result and writing the plan, queue and docs pull request stay with the phase. |

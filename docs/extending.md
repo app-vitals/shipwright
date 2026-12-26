@@ -77,7 +77,7 @@ The page is a thin layer over `POST /system-crons`, `PATCH /system-crons/:id` an
 
 ## Lightweight customization without a companion plugin
 
-If all you need is to tweak config or data — not add a new command or skill — a full companion plugin is overkill. The `entropy-scan` skill, the `review` command, the `plan-session` command, and the `dev-task` command all support a local override file under `.claude/shipwright/` in the target repo, checked before falling back to the plugin's shipped default — the reference pattern for this kind of lightweight customization:
+If all you need is to tweak config or data — not add a new command or skill — a full companion plugin is overkill. The `entropy-scan` skill, the `review` command, the `plan-session` command, and the `dev-task` command all support a local override file, `.shipwright/principles.yml` in the target repo, merged over the plugin's shipped default — the reference pattern for this kind of lightweight customization:
 
 - Default: `<plugin-dir>/references/principles.yml`
 - Override: `.shipwright/principles.yml` (project-local, merged by id over the default; disable a principle with `disabled: <reason>`). The legacy `.claude/shipwright/principles.md` is a deprecated fallback used in its entirety
@@ -100,4 +100,5 @@ Reach for this first if you just need different data or thresholds; reach for a 
 - **[agent-api-ops.md](./platform/agent-api-ops.md)** — full request/response schemas for the Cron jobs endpoints.
 - **[agent-api.md](./platform/agent-api.md)** — the core admin CRUD API: agents, authentication, env vars, and runtime config.
 - **[architecture.md](./architecture.md)** — the four-artifact design and where the plugin fits.
-- **[`references/principles-pattern.md`](../plugins/shipwright/references/principles-pattern.md)** — the `.claude/shipwright/` principles override pattern in full.
+- **[`references/principles-pattern.md`](../plugins/shipwright/references/principles-pattern.md)** — the principles override pattern in full.
+- **[patterns.md](./patterns.md)** — enforced repo rules: defaults, overrides, baselines and the PR gate.

@@ -27,6 +27,10 @@ Only entries containing a detection (`detection:` in YAML, `**Detection:**` in t
 entropy-scannable — everything else is judgment-only (read by `review`/`plan-session`/`dev-task`,
 never mechanically scanned). See `references/schema.md` for the full field reference.
 
+A principle named by an applicable pattern's `principle` field is not scanned from its `detection`
+either: the pattern runner reports it. To change what is checked there, override or disable the
+pattern in `.shipwright/patterns/` (`references/patterns-schema.md`).
+
 ---
 
 ## Common customizations

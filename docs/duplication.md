@@ -2,6 +2,8 @@
 
 > Automated discovery and tracking of emerging code duplication patterns. The `duplication-scan` skill identifies semantic duplicates (retries, caching layers, error handling patterns); the `duplication-fix` skill proposes extraction and refactoring via task-store tasks; and the `duplication-patrol` system cron runs them once per repo on a weekly schedule, keeping the ledger of observed patterns in the task store.
 
+The duplication patrol is how new [patterns](./patterns.md) are found: a confirmed duplicate becomes an enforced pattern with a baseline that only shrinks.
+
 ## Overview
 
 Code duplication is normal — patterns emerge independently across a large codebase as the team solves similar problems in different contexts. Some duplication is justified (a pattern genuinely fits two different use cases better than one abstraction), but some is accidental and worth converging. The **duplication-patrol** subsystem helps surface candidates for that latter category through a three-layer system:
@@ -14,14 +16,19 @@ The system is driven by the `duplication-patrol` system cron (a built-in, disabl
 
 ## What `duplication-scan` does
 
-`duplication-scan` runs a judgment-driven survey of the codebase, looking for emerging, unnamed duplicate/near-duplicate logic. It requires `--repo org/repo` (one repo per run). It loads the decisions registry as a suppression list (missing file is a graceful no-op) and the repo's prior findings from the task store to track what's been observed across runs. For each new or continued candidate, it:
+`duplication-scan` runs a judgment-driven survey of the codebase, looking for emerging, unnamed duplicate/near-duplicate logic. It requires `--repo org/repo` (one repo per run). It loads the decisions registry as a suppression list (missing file is a graceful no-op) and the repo's prior findings from the task store to track what's been observed across runs.
+
+Each run surveys **one partition** (a service or package): one never covered, else the one covered longest ago. The run records `partition_coverage`, which the `patrol-coverage` [readiness check](./readiness.md) reads. A **canonical-home lens** covers rule-like logic (authorization and scope, validation, classification, filtering and paging, client and auth construction): the scan names the one module that should own the rule and counts every other implementation as an occurrence.
+
+For each new or continued candidate, it:
 
 1. Computes a fingerprint: `sha256(normalize(responsibility) + "|" + normalize(canonical_home))`, truncated to a short hex prefix. The fingerprint is stable across runs while the responsibility and its canonical home stay the same; the file list is not part of the key.
 2. Increments `occurrence_count` if the fingerprint was seen before, or creates a new ledger entry.
 3. Increments `consecutive_stable_runs` if the shape is judged consistent with prior observations, or resets it to `0` if it diverges.
 4. Applies the class-based promotion logic (see below: 2 occurrences and 1 stable run for rules, the Rule of Three for utilities) to decide whether the candidate is "ready to propose" for merging.
-5. Upserts the observed candidates as `PatrolFinding` rows and records exactly one run (with metrics) through `plugins/shipwright/scripts/cron-run-recorder.ts`.
-6. Writes `docs/patrols/duplication.md`, listing only open (`ready_to_propose`) patterns — tracking candidates never appear, no matter how high their `occurrence_count`. The file is validated by `check-patrol-docs.ts` (150-line cap, no count tables, no run history) and committed through a docs PR only on material change; an unchanged file opens no PR.
+5. Drafts a `proposed_pattern` for each promoted candidate and validates it with the pattern loader. It is stored on the finding, never written to the repo; an invalid draft is dropped and the candidate stays promoted.
+6. Upserts the observed candidates as `PatrolFinding` rows and records exactly one run (with metrics) through `plugins/shipwright/scripts/cron-run-recorder.ts`.
+7. Writes `docs/patrols/duplication.md`, listing only open (`ready_to_propose`) patterns — tracking candidates never appear, no matter how high their `occurrence_count`. The file is validated by `check-patrol-docs.ts` (150-line cap, no count tables, no run history) and committed through a docs PR only on material change; an unchanged file opens no PR.
 
 Supports `--summary` (skip the docs file) and `--dry-run` (write nothing, print to stdout).
 
