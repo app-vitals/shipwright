@@ -10,7 +10,10 @@ import type { ClaudeRunResult } from "@app-vitals/agent-runtime/claude";
 import { FixedClock } from "@app-vitals/agent-runtime/clock";
 import type { CronRunReporter } from "@app-vitals/agent-runtime/cron-run-reporter";
 import { createTaskStoreClient } from "./check-helpers.ts";
-import type { ClosingMessageRecorder } from "./closing-message-recorder.ts";
+import {
+  type ClosingMessageRecorder,
+  createClosingMessageRecorder,
+} from "./closing-message-recorder.ts";
 import {
   type GateReaction,
   createGateReaction,
@@ -212,6 +215,37 @@ describe("loop gate recording (injected clients)", () => {
     }
     expect(warned.some((w) => w.includes("[closing-message]"))).toBe(true);
   });
+
+  test.each([
+    { outcome: "miss", tail: "" },
+    {
+      outcome: "exempt",
+      tail: "\n[skip-reason:dev-task:deferred:x]\n[silent]",
+    },
+  ])(
+    "dev-task $outcome: tagged lines still reach the closing-message event",
+    async ({ outcome, tail }) => {
+      const events: unknown[] = [];
+      const requests = await runLoop({
+        mode: "report",
+        configOk: true,
+        phase: "dev-task",
+        message: `done\n[missed-step:6.5] why\n[step-ran:7] met=1${tail}`,
+        closingMessageRecorder: createClosingMessageRecorder({
+          postClosingMessage: async (_target, body) => {
+            events.push(body);
+          },
+        }),
+      });
+      const gate = requests.filter((r) => r.url.endsWith("/gate"));
+      expect(gate[0]?.body).toMatchObject({ outcome });
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        statedReasons: [{ step: "6.5", reason: "why" }],
+        stepsRan: [{ step: "7", result: "met=1" }],
+      });
+    },
+  );
 
   test("report mode: a miss POSTs one gate outcome and writes nothing else", async () => {
     const requests = await runLoop({ mode: "report", configOk: true });
