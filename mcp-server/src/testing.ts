@@ -97,10 +97,42 @@ interface FakeMessage {
   cancelled?: boolean;
 }
 
+/** The admin chat API's file shape; unknown fields are ignored, as it does. */
+interface FakeInlineFile {
+  name: string;
+  text?: string;
+  contentBase64?: string;
+}
+
+/** A send or start body, with the admin's refusals for a bad file or no text. */
+function readSendBody(body: { text?: string; file?: FakeInlineFile }) {
+  const refuse = (error: string) => ({
+    refusal: Response.json({ error }, { status: 400 }),
+  });
+  const { file, text = "" } = body;
+  if (!file) {
+    return text.trim()
+      ? { attachment: null, bytes: undefined }
+      : refuse("text is required unless a file is sent");
+  }
+  const name = file.name.trim();
+  if (!name) return refuse("file.name is required");
+  if ((file.text === undefined) === (file.contentBase64 === undefined)) {
+    return refuse("file needs exactly one of text or contentBase64");
+  }
+  const bytes = new Uint8Array(
+    file.text !== undefined
+      ? Buffer.from(file.text, "utf-8")
+      : Buffer.from(file.contentBase64 ?? "", "base64"),
+  );
+  return { attachment: { filename: name, size: bytes.byteLength }, bytes };
+}
+
 /**
  * A stateful fake admin chat API (http://admin.test) for smoke tests: starts
- * threads, stores messages (idempotent by clientRequestId per person), answers
- * message state from an injected clock, and records every request.
+ * threads, stores messages (idempotent by clientRequestId per person) and their
+ * inline file, answers message state from an injected clock, and records every
+ * request.
  */
 export function fakeChatAdmin(options: FakeChatAdminOptions) {
   const calls: RecordedChatCall[] = [];
@@ -188,7 +220,9 @@ export function fakeChatAdmin(options: FakeChatAdminOptions) {
       });
     }
     const email = call.headers["x-chat-person-email"] ?? null;
-    const body = (call.body ?? {}) as Record<string, string>;
+    const body = (call.body ?? {}) as Record<string, string> & {
+      file?: FakeInlineFile;
+    };
     const parts = new URL(call.url).pathname.split("/").slice(2);
     const [, agentId, , threadId, , messageId, tail] = parts;
     const key = `${email}\0${body.clientRequestId}`;
@@ -226,6 +260,8 @@ export function fakeChatAdmin(options: FakeChatAdminOptions) {
             );
           }
         }
+        const read = readSendBody(body);
+        if ("refusal" in read) return read.refusal;
         const t = {
           id: `thread-${++seq}`,
           agentId: agentId as string,
@@ -238,8 +274,9 @@ export function fakeChatAdmin(options: FakeChatAdminOptions) {
           text: body.text ?? "",
           authorEmail: email,
           createdAtMs: options.now(),
-          attachment: null,
+          attachment: read.attachment,
         });
+        if (read.bytes) attachments.set(m.id, read.bytes);
         byRequestId.set(key, { threadId: t.id, messageId: m.id });
         return Response.json(
           { thread: threadBody(t), message: project(m) },
@@ -271,14 +308,17 @@ export function fakeChatAdmin(options: FakeChatAdminOptions) {
         const seen = byRequestId.get(key);
         const old = seen && messages.get(seen.messageId);
         if (old) return Response.json(messageBody(old, agentId as string));
+        const read = readSendBody(body);
+        if ("refusal" in read) return read.refusal;
         const m = store({
           threadId: threadId as string,
           role: "user",
           text: body.text ?? "",
           authorEmail: email,
           createdAtMs: options.now(),
-          attachment: null,
+          attachment: read.attachment,
         });
+        if (read.bytes) attachments.set(m.id, read.bytes);
         byRequestId.set(key, { threadId: m.threadId, messageId: m.id });
         const { reply: _none, ...sent } = messageBody(m, agentId as string);
         return Response.json(sent, { status: 201 });
@@ -320,6 +360,8 @@ export function fakeChatAdmin(options: FakeChatAdminOptions) {
     }),
     calls,
     messages,
+    /** Stored attachment bytes by message id. */
+    attachments,
     /** Add a message with an attachment (user or assistant) to a new thread. */
     seedAttachment(
       role: "user" | "assistant",

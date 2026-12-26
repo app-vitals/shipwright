@@ -239,3 +239,26 @@ export function loadAdminAllowedEmails(
   }
   return emails;
 }
+
+export const CHAT_MAX_FILE_VAR = "SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES";
+export const DEFAULT_CHAT_MAX_FILE_BYTES = 1_048_576;
+/** Highest allowed maximum: the platform's own attachment limit (10 MB). */
+export const CHAT_MAX_FILE_CEILING_BYTES = 10_485_760;
+
+/**
+ * Largest inline file chat_send accepts, in decoded bytes: default 1 MB, 1 to
+ * 10 MB. Anything else is a ConfigError naming the variable.
+ */
+export function loadChatMaxFileBytes(
+  env: Record<string, string | undefined>,
+): number {
+  const raw = env[CHAT_MAX_FILE_VAR]?.trim();
+  if (!raw) return DEFAULT_CHAT_MAX_FILE_BYTES;
+  const n = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(n) || n < 1 || n > CHAT_MAX_FILE_CEILING_BYTES) {
+    throw new ConfigError(
+      `${CHAT_MAX_FILE_VAR} must be a whole number of bytes from 1 to ${CHAT_MAX_FILE_CEILING_BYTES}.`,
+    );
+  }
+  return n;
+}
