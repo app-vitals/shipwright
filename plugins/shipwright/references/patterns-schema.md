@@ -10,7 +10,7 @@ markdown frontmatter convention.
 
 ## Locations
 
-- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples in `references/patterns/*.yml` (pass that directory as `--defaults`). Each carries `applies_when` so it is inert on a repo without that layout. Shipped: `layering`, `authz-in-service`, `client-factory`, `no-client-side-filtering`, `required-scope-argument`, `config-format`, and the [security defaults](#security-defaults). Override with `extends` or disable with a reason.
+- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples in `references/patterns/*.yml` (the CLI loads that directory unless `--no-defaults` is passed). Each carries `applies_when` so it is inert on a repo without that layout. Shipped: `layering`, `authz-in-service`, `client-factory`, `no-client-side-filtering`, `required-scope-argument`, `config-format`, and the [security defaults](#security-defaults). Override with `extends` or disable with a reason.
 - Repo patterns: `.shipwright/patterns/*.yml`, one pattern per file, un-namespaced ids.
 - Baselines: `.shipwright/patterns/baselines/<id>.json`, using the full id, so a default lands at `baselines/shipwright/<id>.json` and never shares a file with a same-named repo pattern.
 
@@ -156,10 +156,27 @@ patterns already baselined (reported as `init.created` / `init.skipped`). Logic:
 
 ## CLI
 
-`bun scripts/pattern-check.ts [--repo <dir>] [--defaults <dir>] [--metrics] [--update-baseline] [--init-baseline]`
+`bun scripts/pattern-check.ts [--repo <dir>] [--defaults <dir> | --no-defaults] [--base <ref>] [--metrics] [--update-baseline] [--init-baseline]`
 runs every enabled `enforce` pattern (exemplars are skipped) and prints one JSON document:
 `patternsDeclared` (0 with an empty `patterns` list when none are declared), per-pattern
 `new` / `known` / `stale` / `counts`, `totals` and `disabled`. `--metrics` adds a `metrics` key with
 per-pattern baseline sizes (known + stale entries in the baseline file) and totals.
-Exit codes: `0` no new or stale violations, `1` any pattern has new or stale, `2` usage or pattern
-load error (stdout is `{error, errors}`). Header of `scripts/pattern-check.ts` has the full shape.
+Exit codes: `0` no new or stale violations, `1` any pattern has new or stale, `2` usage error,
+pattern load error or unresolvable `--base` (stdout is `{error, errors}`). Header of
+`scripts/pattern-check.ts` has the full shape.
+
+When `--defaults` is omitted the CLI loads the plugin's own `references/patterns`, found next to the
+script; `--defaults <dir>` loads another directory instead. `--no-defaults` loads none, so a repo
+pattern that `extends` or disables a default then fails to load. The two flags are exclusive. The
+lookup is CLI behaviour: a programmatic `loadPatterns` or `check()` caller loads only the directory it
+passes.
+
+`--base <ref>` reports as **new** only what was introduced since `<ref>`: occurrences in excess of
+both the baseline and the tree at `<ref>`, counted per file plus snippet, so a violation that was
+already there is not reported even without a baseline entry, while an added identical copy is. The
+base tree is checked with the working tree's patterns; the working tree (uncommitted and untracked
+files included) is the head; nothing in a git-ignored file is reported as new. `known`, `stale`, the
+baseline flags and the exit codes are unaffected.
+The ref is compared as given, with no implicit merge base: to report what a branch introduced, pass
+`git merge-base <target> HEAD`. Submodule contents are not in the base tree, so violations in them
+count as new.

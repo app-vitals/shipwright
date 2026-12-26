@@ -35,6 +35,11 @@ When Step 5.8 triggered and `DEPENDENCY_RISK_ANALYSIS` is set, append a short, c
 {DEPENDENCY_RISK_ANALYSIS.recommendation} — {DEPENDENCY_RISK_ANALYSIS.reasoning}"`. It is additive: the dependency-risk
 `recommendation` (`merge`/`review`/`hold`) never feeds the verdict. When Step 5.8 did not trigger, omit the clause.
 
+## Pattern lens load error
+
+When Step 5.9 set `PATTERN_LENS_ERROR`, append `Pattern lens could not load: {PATTERN_LENS_ERROR}` to the posted `body` after the
+`Verdict:` label, for posted and staged reviews. It never changes the verdict.
+
 ## Risk line (RSK-2.1)
 
 Only when `verdictLabel` is `APPROVE` (including self-authored PRs whose `event` is forced to `COMMENT`) and `RISK_RATING`

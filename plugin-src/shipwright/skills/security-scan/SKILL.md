@@ -38,6 +38,15 @@ The three tiers are:
 > never Trivy. Do not reintroduce Trivy here without an explicit
 > security review.
 
+## Patrol contract
+
+- **Goal:** `security-patrol`: no open secrets, vulnerabilities or posture gaps.
+- **Scan:** `security-scan`. Changes no code.
+- **Fix:** `security-fix` queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `no-critical-security-findings`, `no-high-security-finding-stale`.
+- **Suppressions:** Step 5.5 drops findings matched in `.shipwright/suppressions.yml`.
+
 ---
 
 ## Setup: Parse Arguments

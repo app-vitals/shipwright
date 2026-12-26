@@ -28,7 +28,7 @@ subagent response is malformed or fails.
 - **`siblingReposPath`** (optional) and **`repoVisibility`** — see [siblings.md](siblings.md). `siblingReposPath` is the
   absolute path of `pr_{pr}_siblings.txt`, omitted when there are no siblings; `repoVisibility` is always passed. Both go to
   every reviewer and to the finding verifier.
-- **`patternLens`** (optional) — Step 5.9's lens, with its reviewer rules (self-exemption, pattern-severity mapping, second
+- **`patternLens`** (optional) — Step 5.9's lens, with its reviewer rules (self-exemption, pattern-hit severity, second
   implementation, Security model, silence) in [pattern-lens.md](pattern-lens.md) "Reviewer inputs". Passed to every reviewer when
   the lens applied or `selfExemption` is non-empty; omitted otherwise.
 

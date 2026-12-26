@@ -194,7 +194,7 @@ subagent's own detail) after a fixed prefix.
 | **dev-task** | `requirements_not_met` | task: `blockedReason` |
 | **dev-task** | `pr_creation_failed` | task: `blockedReason` |
 | **dev-task** | `ci_max_retries_exhausted` | task: `blockedReason` |
-| **dev-task** | `pattern_violations` | task: `blockedReason` |
+| **dev-task** | `pattern_violations` (historic; dev-task no longer writes it) | task: `blockedReason` |
 | **patch** | `merge-conflict` (resolution blocked) | task: `blockedReason` |
 | **patch** | `second-round disagreement` (reviewer vs. automated fix, blocked) | task: `blockedReason` |
 | **patch** | `structurally unfixable` (finding requires a write under `.codex/**`, which the Codex sandbox keeps read-only — blocked on the first round) | task: `blockedReason` |

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
   copyFileSync,
   mkdirSync,
@@ -12,8 +12,9 @@ import { dirname, join } from "node:path";
 
 const ROOT = import.meta.dir;
 const CLI = join(ROOT, "plugins/shipwright/scripts/pattern-check.ts");
-const DEFAULTS = join(ROOT, "plugins/shipwright/references/patterns");
 const PATTERNS = join(ROOT, ".shipwright/patterns");
+/** The integration layer's hard cap; the real-tree scan outgrows bun's 5 s. */
+const SCAN_TIMEOUT_MS = 10_000;
 
 /** A Prisma value import plus an inline role check: breaks both handler rules. */
 const HANDLER_VIOLATION =
@@ -27,11 +28,13 @@ const REPO_IDS = readdirSync(PATTERNS)
   .map((f) => f.slice(0, -".yml".length))
   .sort();
 
+/** No --defaults: the runner finds the bundled default patterns itself. */
 function run(repo: string) {
-  const r = Bun.spawnSync(
-    ["bun", CLI, "--repo", repo, "--defaults", DEFAULTS],
-    { stdout: "pipe", stderr: "pipe" },
-  );
+  const r = Bun.spawnSync(["bun", CLI, "--repo", repo], {
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: SCAN_TIMEOUT_MS,
+  });
   return { code: r.exitCode, out: JSON.parse(r.stdout.toString()) };
 }
 
@@ -58,23 +61,32 @@ function fixture(files: Record<string, string>): string {
 }
 
 describe("shipwright's own patterns", () => {
-  it("pattern-check passes: no new and no stale violations", () => {
-    const { code, out } = run(ROOT);
-    const bad = (out.patterns ?? []).flatMap((p: Result) =>
-      [...p.new, ...p.stale].map((v) => ({ id: p.id, v })),
-    );
-    expect(bad).toEqual([]);
-    expect(code).toBe(0);
-  });
+  describe("on the real tree", () => {
+    // One scan shared by both tests; skipped when `-t` filters them both out.
+    let scan: ReturnType<typeof run>;
+    beforeAll(() => {
+      scan = run(ROOT);
+    }, SCAN_TIMEOUT_MS);
 
-  it("every repo pattern applies to this repo (none is inert)", () => {
-    const { out } = run(ROOT);
-    const ran = (out.patterns as Result[]).map((p) => p.id);
-    expect(REPO_IDS.length).toBeGreaterThan(0);
-    expect(
-      out.notApplicable.filter((id: string) => REPO_IDS.includes(id)),
-    ).toEqual([]);
-    expect(REPO_IDS.filter((id) => !ran.includes(id))).toEqual([]);
+    it("pattern-check passes: no new and no stale violations", () => {
+      const { code, out } = scan;
+      const bad = (out.patterns ?? []).flatMap((p: Result) =>
+        [...p.new, ...p.stale].map((v) => ({ id: p.id, v })),
+      );
+      expect(out.errors).toBeUndefined();
+      expect(bad).toEqual([]);
+      expect(code).toBe(0);
+    });
+
+    it("every repo pattern applies to this repo (none is inert)", () => {
+      const { out } = scan;
+      const ran = (out.patterns as Result[]).map((p) => p.id);
+      expect(REPO_IDS.length).toBeGreaterThan(0);
+      expect(
+        out.notApplicable.filter((id: string) => REPO_IDS.includes(id)),
+      ).toEqual([]);
+      expect(REPO_IDS.filter((id) => !ran.includes(id))).toEqual([]);
+    });
   });
 
   it("every repo pattern flags a planted violation and spares its home", () => {

@@ -26,6 +26,16 @@ queue-only contract. The two patrols remain fully decoupled (see Constraints).
 > `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
 > `/shipwright:task-store` for setup instructions.
 
+## Patrol contract
+
+- **Goal:** `duplication-patrol`: each rule has one home.
+- **Scan:** `duplication-scan`. Changes no code.
+- **Fix:** `duplication-fix` queues routed task chains.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `patrol-coverage`, `no-stale-duplication-pattern`.
+- **Pattern flow:** the first task adds the pattern to `.shipwright/patterns/` with its baseline; migration tasks shrink the baseline until it is empty.
+- **Suppressions:** Step 3 skips accepted debt listed in `.shipwright/suppressions.yml`.
+
 ---
 
 ## Setup: Parse Arguments
@@ -344,9 +354,9 @@ runs serially and baseline edits never conflict. Each has its own branch, becaus
 dependency on the same branch is already satisfied at `pr_open`.
 
 - **Pattern task:** commits `.shipwright/patterns/{pattern-id}.yml` from
-  `proposed_pattern` and its baseline, using `pattern-check.ts --repo . --init-baseline`
-  without `--defaults`. The baseline must list every non-canonical occurrence named in
-  the finding, or an empty baseline later would prove nothing.
+  `proposed_pattern` and its baseline, using `pattern-check.ts --repo . --init-baseline --no-defaults`,
+  so no baseline is created for a plugin default. The baseline must list every non-canonical
+  occurrence named in the finding, or an empty baseline later would prove nothing.
 - **Later tasks:** Build and Coexist shrink the baseline with `--update-baseline` in
   the same PR when they remove a baselined violation; Eliminate is complete only when
   the baseline is empty (`"entries": []`, file kept).

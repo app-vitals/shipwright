@@ -62,7 +62,7 @@ reports `STATUS: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED`. Handle st
 model escalation per [implementation-dispatch.md](../../references/dev-task/implementation-dispatch.md).
 Heartbeat again afterwards.
 
-**Pattern pre-flight (before dispatch):** load the repo's patterns, keep those whose `paths` match the files the task will
+**Pattern pre-flight (before dispatch):** load the repo and plugin default patterns, keep those whose `paths` match the files the task will
 touch, and state each one's `id` and canonical home in the working notes and the brief. Mechanics:
 [pattern-enforcement.md](../../references/dev-task/pattern-enforcement.md).
 
@@ -99,9 +99,9 @@ synchronously with a 600000 ms Bash timeout — never via a scheduled wakeup. Re
 `/verification-checks`. Failures, timeouts, and skips never block Step 9; CI is the arbiter.
 Mechanics: [pre-ship-checks.md](../../references/dev-task/pre-ship-checks.md).
 When the agent has injected services, also run the `environment-integration` check against a task-scoped database (see the reference).
-Also run the **pattern post-check** (`pattern-check.ts`): fix and re-run until it reports no new violations. The PR is blocked on new
-violations: still failing after the fixes → PATCH `status: blocked`, `blockedReason: pattern_violations`, stop before Step 9
-([pattern-enforcement.md](../../references/dev-task/pattern-enforcement.md)).
+Also run the **pattern post-check** (`pattern-check.ts --base` the merge base with `origin/main`): fix what you can within this
+task's change and re-run. Pattern results never set the task to blocked: note leftovers (pattern id and file) or a load error
+for the PR body and carry on ([pattern-enforcement.md](../../references/dev-task/pattern-enforcement.md)).
 
 **Proof:** lint/test commands run; print the `PRE-SHIP CHECKS` block.
 
@@ -118,7 +118,8 @@ record `agent_error` and continue. Do not push from here.
 Confirm verification outcomes were recorded (record them if not; never block the push), push, then reuse
 the branch's open PR or create one via `gh pr create --body-file ...` (task id in the temp path; the `shipwright` label is applied by the agent PR reconciler from the task record). Failure
 cleanup: [push-and-ci.md](../../references/dev-task/push-and-ci.md). The PR body is bottom-line-first with
-reviewer-relevant bullets and no narrative of your process (layout in push-and-ci.md).
+reviewer-relevant bullets and no narrative of your process (layout in push-and-ci.md). When the Step 8 post-check left something
+to report, the body carries a **Pattern check** bullet, on a reused PR too.
 
 **Proof:** PR number and URL printed.
 

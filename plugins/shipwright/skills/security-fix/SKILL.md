@@ -15,6 +15,15 @@ this skill reads no report file and writes no finding to any repo path.
 > **Task store setup:** If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is
 > missing, invoke `/shipwright:task-store` for setup instructions.
 
+## Patrol contract
+
+- **Goal:** `security-patrol`: no open secrets, vulnerabilities or posture gaps.
+- **Scan:** `security-scan`. Changes no code.
+- **Fix:** `security-fix` queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `no-critical-security-findings`, `no-high-security-finding-stale`.
+- **Suppressions:** Step 3.5 re-checks `.shipwright/suppressions.yml` before queueing.
+
 ---
 
 ## Setup: Parse Arguments
