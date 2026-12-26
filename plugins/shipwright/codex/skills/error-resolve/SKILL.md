@@ -12,6 +12,14 @@ each linked task's **current** status in the task store, and call the provider's
 resolve, the finding's status in the store. It reads and writes no repo path and no local state
 file.
 
+## Patrol contract
+
+- **Goal:** `error-patrol`: new and regressed errors are triaged.
+- **Scan:** `error-scan`. Changes no code.
+- **Fix:** `error-fix`, `error-resolve`: the first queues routed tasks, the second resolves each issue once its task is deployed or done.
+- **Ratchet metric:** None.
+- **Readiness check:** `no-untriaged-error-7d`, `no-untriaged-error-2d`.
+
 ---
 
 ## Setup: Parse Arguments

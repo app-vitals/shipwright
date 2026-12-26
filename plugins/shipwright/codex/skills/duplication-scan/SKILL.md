@@ -26,6 +26,16 @@ are explicitly not used here — they only catch textual/token clones; this skil
 job is to catch *semantic* duplication that shares no lines at all (e.g. three
 independently-written retry-with-backoff implementations).
 
+## Patrol contract
+
+- **Goal:** `duplication-patrol`: each rule has one home.
+- **Scan:** `duplication-scan`. Changes no code.
+- **Fix:** `duplication-fix` queues routed task chains.
+- **Ratchet metric:** None.
+- **Readiness check:** `patrol-coverage`, `no-stale-duplication-pattern`.
+- **Pattern flow:** Step 7b drafts a `proposed_pattern` for `.shipwright/patterns/` (not written here); `duplication-fix` adds it with its baseline.
+- **Suppressions:** accepted debt (`rule: duplication`) in `.shipwright/suppressions.yml` is not promoted.
+
 ---
 
 ## Setup: Parse Arguments

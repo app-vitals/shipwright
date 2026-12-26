@@ -11,6 +11,14 @@ If `the arguments the user gave` contains `--auto`, run in **auto mode** — una
 
 If `the arguments the user gave` is provided without `--auto`, focus on just that module or topic. Otherwise, audit the entire project.
 
+## Patrol contract
+
+- **Goal:** `docs-freshness`: docs match the code.
+- **Scan:** `research-docs --auto` (Steps A1 to A4). Changes no code.
+- **Fix:** Same command (Steps A5 to A7) updates stale docs and queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** `docs-fresh`, `readme-present`.
+
 ---
 
 ## Auto Mode (`--auto`)

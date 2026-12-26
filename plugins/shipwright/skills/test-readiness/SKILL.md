@@ -12,6 +12,14 @@ argument-hint: "--repo org/repo [--full] [--publish] [--dry-run]"
 
 # test-readiness skill
 
+## Patrol contract
+
+- **Goal:** `test-readiness`: code is tested at the right layer.
+- **Scan:** `test-readiness` phases 1 to 4. Changes no code.
+- **Fix:** Phase 5 (`test-fix`) queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** `coverage-at-gate-target`, `test-suite-speed-budget`.
+
 ## Purpose
 
 Drive the complete test-readiness pipeline from the first stale phase to

@@ -26,6 +26,16 @@ queue-only contract. The two patrols remain fully decoupled (see Constraints).
 > `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
 > `{% cmd shipwright:task-store %}` for setup instructions.
 
+## Patrol contract
+
+- **Goal:** `duplication-patrol`: each rule has one home.
+- **Scan:** `duplication-scan`. Changes no code.
+- **Fix:** `duplication-fix` queues routed task chains.
+- **Ratchet metric:** None.
+- **Readiness check:** `patrol-coverage`, `no-stale-duplication-pattern`.
+- **Pattern flow:** the first task adds the pattern to `.shipwright/patterns/` with its baseline; migration tasks shrink the baseline until it is empty.
+- **Suppressions:** Step 3 skips accepted debt listed in `.shipwright/suppressions.yml`.
+
 ---
 
 ## Setup: Parse Arguments

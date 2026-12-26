@@ -14,6 +14,14 @@ contract"). Records exactly one `environments` run for the task. Findings never 
 > If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
 > `/shipwright:task-store` for setup.
 
+## Patrol contract
+
+- **Goal:** `environments`: agents can build, run and observe the repo.
+- **Scan:** `environments-scan`. Changes no code.
+- **Fix:** `environments-fix` queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** `dependencies-pinned`, `preview-environment`.
+
 ## Setup: Parse Arguments
 
 `--repo org/repo` is **required**. If missing, print this and stop without touching the task store:

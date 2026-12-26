@@ -15,6 +15,14 @@ Run by the `environments` system cron, one task per repo, as
 `/shipwright:environments-scan --repo {repo}` then `/shipwright:environments-fix --repo {repo}`
 (the system-cron contract: [docs/task-store.md](../../../../docs/task-store.md), "System-cron contract").
 
+## Patrol contract
+
+- **Goal:** `environments`: agents can build, run and observe the repo.
+- **Scan:** `environments-scan`. Changes no code.
+- **Fix:** `environments-fix` queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** `dependencies-pinned`, `preview-environment`.
+
 ## Setup: Parse Arguments
 
 `--repo org/repo` is **required**. If it is missing, print the following and stop without

@@ -21,6 +21,14 @@ before recording), so there is no unmapped group here and no guessed repo.
 > **Task store setup:** If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is
 > missing, invoke `{% cmd shipwright:task-store %}` for setup instructions.
 
+## Patrol contract
+
+- **Goal:** `error-patrol`: new and regressed errors are triaged.
+- **Scan:** `error-scan`. Changes no code.
+- **Fix:** `error-fix`, `error-resolve`: the first queues routed tasks, the second resolves each issue once its task is deployed or done.
+- **Ratchet metric:** None.
+- **Readiness check:** `no-untriaged-error-7d`, `no-untriaged-error-2d`.
+
 ---
 
 ## Setup: Parse Arguments
