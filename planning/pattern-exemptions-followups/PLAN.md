@@ -48,7 +48,7 @@ Google's static analysis guidance (block only near-zero false positives; review-
 | 2.4 | fix: pattern-check loads the bundled default patterns without being told | 3 | 3 | 2.2, 2.3 |
 | 3.1 | feat: reviewed pattern exemptions with reasons in suppressions.yml | 8 | 4 | 2.1, 2.3 |
 | 3.2 | chore: move false alarms and intended grants out of pattern baselines | 2 | 2 | 1.1, 3.1 |
-| 4.1 | feat: plan-session writes pattern rules into acceptance criteria | 3 | 3 | 2.4 |
+| 4.1 | feat: plan-session writes pattern rules into acceptance criteria | 3 | 3 | 2.4, 3.1 |
 
 All tasks are model `sonnet`, priority `medium`, no human-only steps. `standards-10.2` is `patrol-standards-enforcement-10.2`.
 
@@ -65,7 +65,7 @@ All tasks are model `sonnet`, priority `medium`, no human-only steps. `standards
   2.4: fix: pattern-check loads the bundled default patterns without being told (needs 2.2, 2.3)
   3.1: feat: reviewed pattern exemptions with reasons in suppressions.yml (needs 2.1, 2.3)
   3.2: chore: move false alarms and intended grants out of pattern baselines (needs 1.1, 3.1)
-  4.1: feat: plan-session writes pattern rules into acceptance criteria (needs 2.4)
+  4.1: feat: plan-session writes pattern rules into acceptance criteria (needs 2.4, 3.1)
 ```
 
 ## Breaking change safety
