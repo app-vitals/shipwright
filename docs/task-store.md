@@ -344,6 +344,8 @@ A review task is created directly in `blocked` (see "Create-as-blocked" above), 
 
 `duplication-fix` routes a pattern, not a single task: `auto` and `review` queue a dependency chain of single-PR tasks, and `plan` is for a migration whose tasks cannot be written up front ([`duplication.md`](./duplication.md#what-duplication-fix-does)).
 
+**Pattern findings.** `entropy-fix` takes the route from the pattern's `route` field: `auto` → auto, `review` (the default) → review, `hitl` → plan. Each task's acceptance criteria require removing the fixed entries from the pattern's baseline in the same PR.
+
 ### System-cron contract
 
 Every system cron (docs-freshness, test-readiness, entropy, environments, security, duplication, error, agent-readiness) meets these seven points, and any future cron is held to them. Plan-session treats them as acceptance criteria for a new cron task. Patrol and cron skills link here rather than restating them.

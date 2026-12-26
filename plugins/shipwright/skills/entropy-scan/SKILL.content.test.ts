@@ -282,6 +282,15 @@ describe("SKILL.md — patterns run, linked principles skip LLM detection", () =
     expect(content).toContain("`pattern:{id}`");
   });
 
+  it("copies each pattern finding's extra fields into the handoff unchanged", () => {
+    const handoff = content.slice(
+      content.indexOf("## Step 4: Write docs/patrols/entropy.md"),
+      content.indexOf("**4.2 The docs file.**"),
+    );
+    expect(handoff).toMatch(/`route`, `baseline` and\s+`locations`/);
+    expect(handoff).toMatch(/unchanged/);
+  });
+
   it("hands flat numeric per-pattern baseline sizes to the run record", () => {
     expect(content).toContain("`patternBaseline.{id}`");
     expect(content).toContain('"patternBaseline.no-raw-sql": 4');

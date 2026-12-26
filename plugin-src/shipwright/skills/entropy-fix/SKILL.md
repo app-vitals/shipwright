@@ -159,6 +159,9 @@ No tasks written to task store. No run recorded.
 Re-run without --dry-run to queue tasks.
 ```
 
+For `pattern:*` groups, take each task's id and route from `pattern-tasks.ts` (6.4), run without
+`--active` since a dry run does not query the task store.
+
 Stop after printing.
 
 ---
@@ -246,8 +249,12 @@ pattern. In task ids and branches write the rule id as `pattern-{id}` with every
 also replaced by `-` (git branch names cannot contain `:`, and the task store's
 `/tasks/:id/claim` route cannot match an id containing `/`), so `pattern:shipwright/layering`
 becomes `pattern-shipwright-layering`. In the 6.2 dedup set, map each rule group's id the same
-way before comparing it with the ids parsed from active tasks. Fix guidance is the finding's
-`description` plus the pattern file.
+way before comparing it with the ids parsed from active tasks. A stale entry is itself an open
+item (the gate fails on it), so pre-filing verification does not drop it as already fixed.
+
+Pattern task objects are built by `"{% plugin_root %}/scripts/pattern-tasks.ts"`, not by hand
+(6.4). It applies the route, the ids and dedup above, and sets `acceptanceCriteria` that require
+removing the fixed entries from the baseline in the same PR: a stale entry fails the gate.
 
 Use judgment for `per-finding` groups (you are the {% include claude-name %} agent running this skill), grounded
 in the principle's prose; no default lean — judge each group on its own facts, at runtime.
@@ -316,6 +323,17 @@ skip the whole group and note it as deferred in the summary. Rules other than th
 deletion rules are not cross-checked — they pass through unchanged.
 
 ### 6.4 Build Task JSON
+
+**Pattern groups:** write the findings of the `pattern:*` groups still queued (after the Step 5
+cap and 6.2) to a temp JSON array, unchanged, plus the active task ids from 6.2, then run (and
+delete both temp files afterwards):
+
+```bash
+bun "{% plugin_root %}/scripts/pattern-tasks.ts" /tmp/entropy-pattern-findings-{unix-timestamp}.json \
+  --repo {org/repo} --active /tmp/entropy-active-ids-{unix-timestamp}.json
+```
+
+Add the printed tasks to the 6.5 array as they are. Build every other group by hand.
 
 For each remaining rule group, build a task object using the shape for its route. Reuse the
 `repo` and `repo-slug` values from 6.2. Every task — all three routes — carries

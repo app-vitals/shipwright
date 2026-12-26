@@ -106,4 +106,27 @@ describe("pattern-findings mapping", () => {
       expect(Number.isFinite(v)).toBe(true);
     }
   });
+
+  it("carries the baseline path and every location, without matched content", () => {
+    const repo = fixture({
+      ".shipwright/patterns/no-eval.yml": pattern("no-eval"),
+      "src/a.ts": "const x = 1;\neval(alpha);\n",
+      "src/b.ts": "eval(beta);\n",
+      ".shipwright/patterns/baselines/no-eval.json": JSON.stringify({
+        version: 1,
+        entries: [
+          { file: "src/b.ts", snippet: "eval(beta);" },
+          { file: "src/c.ts", snippet: "eval(gamma);" },
+        ],
+      }),
+    });
+    const [f] = mapPatternFindings(check(repo)).findings;
+    expect(f.baseline).toBe(".shipwright/patterns/baselines/no-eval.json");
+    expect(f.locations).toEqual([
+      { file: "src/a.ts", line: 2, state: "new" },
+      { file: "src/b.ts", line: 1, state: "known" },
+      { file: "src/c.ts", state: "stale" },
+    ]);
+    expect(JSON.stringify(f)).not.toContain("eval(");
+  });
 });
