@@ -58,7 +58,7 @@ The plugin ships these in the `shipwright/` namespace. Each is an opinionated ex
 | [`shipwright/no-secrets-in-logs`](../plugins/shipwright/references/patterns/no-secrets-in-logs.yml) | Log calls never receive secrets |
 | [`shipwright/least-privilege-tokens`](../plugins/shipwright/references/patterns/least-privilege-tokens.yml) | No wildcard or owner-level grants |
 
-To change a default, add a repo pattern that `extends` it. It replaces the default; a list you set replaces the default list.
+To change a default, add a repo pattern that `extends` it. It takes the default's fields, changes only what you set, and replaces the default. A list you set replaces the default list.
 
 ```yaml
 id: route-default-deny
