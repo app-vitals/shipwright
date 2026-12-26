@@ -6,6 +6,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { freePort, waitHealthy } from "./lib/test-helpers.ts";
 
 const SERVER = new URL("./server.ts", import.meta.url).pathname;
 const KEY = "smoke-key";
@@ -28,23 +29,6 @@ function startFake() {
     seen,
     stop: () => srv.stop(true),
   };
-}
-
-function freePort(): number {
-  const s = Bun.serve({ port: 0, fetch: () => new Response("") });
-  const p = s.port as number;
-  s.stop(true);
-  return p;
-}
-
-async function waitHealthy(port: number): Promise<void> {
-  for (let i = 0; i < 100; i++) {
-    try {
-      if ((await fetch(`http://localhost:${port}/health`)).ok) return;
-    } catch {}
-    await Bun.sleep(100);
-  }
-  throw new Error("server did not become healthy");
 }
 
 const cleanup: Array<() => void> = [];
