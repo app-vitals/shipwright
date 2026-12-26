@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import { dirReader } from "./agent-readiness-scorer.ts";
 import { scanBaseline } from "./entropy-baseline.ts";
 import { dirIO, scanRepo } from "./environments-scan.ts";
+import { check as patternCheck } from "./pattern-check.ts";
+import { PatternError, PLUGIN_DEFAULTS_DIR } from "./patterns.ts";
 import { runDetectors } from "./readiness-detectors.ts";
 import { detectSastInCi } from "./sast-detect.ts";
 import { assessContract, RULE_MISSING } from "./security-contract-gaps.ts";
@@ -38,7 +40,41 @@ const SARIF_UPLOAD =
   "      - uses: actions/upload-artifact@v4\n        with:\n          name: sast-report\n          path: results.sarif\n";
 const SAST_PREFIX = "jobs:\n  a:\n    steps:\n";
 
+const patternFile = (id: string, extra = "kind: enforce") =>
+  `id: ${id}\n${extra}\ndescription: d\ndetector: {type: forbidden-path}\npaths: ["tmp/**"]\n`;
+const gate = (cmd: string) => `jobs:\n  a:\n    steps:\n      - run: ${cmd}\n`;
+
 const FIXTURES: Record<string, Record<string, string>> = {
+  "patterns-own-rule-gated": {
+    ...PINNED,
+    ".shipwright/patterns/no-tmp.yml": patternFile("no-tmp"),
+    ".github/workflows/ci.yml": gate("bun run gate"),
+    "package.json": JSON.stringify({
+      name: "x",
+      scripts: { gate: "bun scripts/pattern-check.ts --repo ." },
+    }),
+  },
+  "patterns-extended-default-ungated": {
+    ...PINNED,
+    ".shipwright/patterns/routes.yml":
+      "id: routes\nextends: shipwright/layering\n",
+    ".github/workflows/ci.yml": gate("bun test"),
+  },
+  "patterns-only-a-disable": {
+    ...PINNED,
+    "src/routes/a.ts": "",
+    ".shipwright/patterns/off.yml":
+      "id: shipwright/layering\ndisabled: no data layer\n",
+  },
+  "patterns-only-an-exemplar": {
+    ...PINNED,
+    ".shipwright/patterns/copy.yml": patternFile("copy", "kind: exemplar"),
+  },
+  "patterns-invalid": {
+    ...PINNED,
+    ".shipwright/patterns/bad.yml": "id: bad\n",
+  },
+
   "contract-valid": { ...PINNED, ".shipwright/security.yml": "version: 1\n" },
   "contract-invalid": {
     ...PINNED,
@@ -235,13 +271,28 @@ const FIXTURES: Record<string, Record<string, string>> = {
 
 /** Fixtures whose scorer result for a check is pinned, so a fixture cannot drift off its intent. */
 const EXPECTED: Record<string, Record<string, "pass" | "fail" | "n/a">> = {
+  "patterns-own-rule-gated": {
+    "patterns-declared": "pass",
+    "pattern-gate-in-ci": "pass",
+  },
+  "patterns-extended-default-ungated": {
+    "patterns-declared": "pass",
+    "pattern-gate-in-ci": "fail",
+  },
+  "patterns-only-a-disable": { "patterns-declared": "fail" },
+  "patterns-only-an-exemplar": { "patterns-declared": "fail" },
+  "patterns-invalid": { "patterns-declared": "fail" },
+  "sast-none": {
+    "sast-scan-ci": "fail",
+    "patterns-declared": "fail",
+    "pattern-gate-in-ci": "fail",
+  },
   "contract-valid": { "security-contract-present": "pass" },
   "contract-invalid": { "security-contract-present": "fail" },
   "contract-absent-prose-only": { "security-contract-present": "fail" },
   "sast-tool-and-named-sarif": { "sast-scan-ci": "pass" },
   "sast-tool-without-sarif-artifact": { "sast-scan-ci": "fail" },
   "sast-tool-in-one-file-sarif-in-another": { "sast-scan-ci": "fail" },
-  "sast-none": { "sast-scan-ci": "fail" },
   "go-vet-canary-build-tag": { "staged-canary-deploy": "fail" },
   "compose-with-generic-test-step": { "preview-environment": "fail" },
   "compose-with-smoke-step": { "preview-environment": "pass" },
@@ -364,6 +415,33 @@ const EXPECTED: Record<string, Record<string, "pass" | "fail" | "n/a">> = {
   },
 };
 
+/**
+ * Whether the entropy patrol's pattern run (pattern-check with the plugin
+ * defaults) finds an enforce pattern the repo declared itself. A load error
+ * (exit 2) finds none.
+ */
+function patrolSeesRepoPattern(repo: string): boolean {
+  try {
+    const { out } = patternCheck({
+      repo,
+      defaults: PLUGIN_DEFAULTS_DIR,
+      metrics: false,
+      update: false,
+      init: false,
+    });
+    const { patterns, notApplicable } = out as {
+      patterns: { id: string }[];
+      notApplicable: string[];
+    };
+    return [...patterns.map((p) => p.id), ...notApplicable].some(
+      (id) => !id.startsWith("shipwright/"),
+    );
+  } catch (e) {
+    if (e instanceof PatternError) return false;
+    throw e;
+  }
+}
+
 describe("scorer and patrols agree on shared checks", () => {
   for (const [name, files] of Object.entries(FIXTURES)) {
     it(name, () => {
@@ -408,6 +486,10 @@ describe("scorer and patrols agree on shared checks", () => {
         .filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f))
         .map((f) => dirReader(dir).read(f) ?? "");
       expect(detectSastInCi(workflows)).toBe(scored["sast-scan-ci"] === "pass");
+      // patterns-declared reads patterns with the patrol's own loader.
+      expect(patrolSeesRepoPattern(dir)).toBe(
+        scored["patterns-declared"] === "pass",
+      );
       // Entropy flags CI only when lint or type check is absent; the scorer's
       // combined check fails in exactly those cases.
       expect(entropy.includes("tooling_ci_lint_typecheck")).toBe(

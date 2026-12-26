@@ -24,16 +24,16 @@ const firstAt = (level: number): ReadinessCheck => {
 };
 
 describe("READINESS_CATALOGUE shape", () => {
-  test("is catalogue version 3", () => {
-    expect(READINESS_CATALOGUE_VERSION).toBe(3);
+  test("is catalogue version 4", () => {
+    expect(READINESS_CATALOGUE_VERSION).toBe(4);
   });
 
-  test("has 44 checks, with per-level counts 5/9/14/8/8", () => {
-    expect(READINESS_CATALOGUE).toHaveLength(44);
+  test("has 46 checks, with per-level counts 5/9/14/10/8", () => {
+    expect(READINESS_CATALOGUE).toHaveLength(46);
     const counts = [1, 2, 3, 4, 5].map(
       (n) => READINESS_CATALOGUE.filter((c) => c.level === n).length,
     );
-    expect(counts).toEqual([5, 9, 14, 8, 8]);
+    expect(counts).toEqual([5, 9, 14, 10, 8]);
   });
 
   test("each cron joins the ladder at its published level", () => {

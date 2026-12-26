@@ -109,7 +109,7 @@ const LEVEL_TEXT: Readonly<
     1: "Checks that a linter, a type checker (where the language has one) and a formatter are configured.",
     2: "Checks that pre-commit hooks meet the standard.",
     3: "Checks that CI runs the linter and the type checker.",
-    4: "Checks that no high-severity entropy finding is open and that few source files exceed the size limit.",
+    4: "Checks that the repo declares a pattern and CI runs the pattern check, that no high-severity entropy finding is open and that few source files exceed the size limit.",
     5: "Checks that the entropy-patrol cron is switched on for the repo and keeps running, so code quality maintains itself.",
   },
   "security-patrol": {

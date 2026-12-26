@@ -260,7 +260,38 @@ describe("loadPatterns", () => {
     expect(loadPatterns({ repoRoot: root })).toEqual({
       patterns: [],
       disabled: [],
+      extended: [],
     });
+  });
+
+  test("reports each extended default once", () => {
+    const ext = (id: string) => `id: ${id}\nextends: shipwright/no-raw-sql\n`;
+    const set = loadPatterns(
+      setup({ "a.yml": BASE }, { "a.yml": ext("one"), "b.yml": ext("two") }),
+    );
+    expect(set.extended).toEqual(["shipwright/no-raw-sql"]);
+  });
+
+  test("reads the repo's patterns through an injected source", () => {
+    const { defaultsDir } = setup({ "a.yml": BASE }, {});
+    const files: Record<string, string> = {
+      "mine.yml": "id: mine\nextends: shipwright/no-raw-sql\n",
+      "notes.md": "not a pattern",
+    };
+    const listed: string[] = [];
+    const set = loadPatterns({
+      repoRoot: "",
+      defaultsDir,
+      source: {
+        list: (dir) => {
+          listed.push(dir);
+          return Object.keys(files);
+        },
+        read: (p) => files[p.slice(p.lastIndexOf("/") + 1)] as string,
+      },
+    });
+    expect(listed).toEqual([".shipwright/patterns"]);
+    expect(set.patterns.map((p) => p.id)).toEqual(["mine"]);
   });
 });
 
