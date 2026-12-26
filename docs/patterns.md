@@ -14,7 +14,7 @@ Repo-side Shipwright config lives in `.shipwright/`. **Structured config is `.js
 | `.shipwright/patterns/baselines/<id>.json` | Known violations of each pattern |
 | `.shipwright/principles.yml` | Principle overrides, merged by id ([principles pattern](../plugins/shipwright/references/principles-pattern.md)) |
 | `.shipwright/security-principles.yml` | The same, for `security-scan` |
-| `.shipwright/suppressions.yml` | False positives and accepted risks ([suppressions](./suppressions.md)) |
+| `.shipwright/suppressions.yml` | False positives, accepted risks and pattern exemptions ([suppressions](./suppressions.md)) |
 | `.shipwright/security.yml` | The [security contract](../plugins/shipwright/references/security-contract-schema.md) |
 | `.shipwright/test-readiness-decisions.yml` | Recorded test-coverage decisions |
 | `SECURITY.md` (repo root) | The security model, as prose: `## Security model` and `## Not vulnerabilities` |
@@ -88,7 +88,8 @@ A baseline lists the violations that already existed. Entries match on file plus
 - `--update-baseline` removes stale entries. It never adds one.
 - A PR that fixes a baselined violation removes the entry in the same PR.
 - The runner cannot stop a hand edit that adds an entry. Put `.shipwright/patterns/**`, `.shipwright/suppressions.yml` and `SECURITY.md` under CODEOWNERS.
-- `suppressions.yml` does not affect the gate. It only hides patrol findings.
+- The `suppressions` list does not affect the gate. It only hides patrol findings.
+- The `patternExemptions` list does: it leaves out single reviewed occurrences (false alarms and intended grants), each with a reason ([pattern exemptions](./suppressions.md#pattern-exemptions)). An entry that matches nothing fails.
 
 ## The PR gate
 
@@ -98,13 +99,13 @@ Run the check in a required CI job:
 bun <plugin-root>/scripts/pattern-check.ts --repo . --defaults <plugin-root>/references/patterns
 ```
 
-Exit `0` is clean, `1` means new or stale violations, `2` means a usage, pattern or baseline error, or a `--base` ref that does not resolve to a commit. **Without `--defaults` no default is loaded**, and a repo file that `extends` or disables one then fails to load.
+Exit `0` is clean, `1` means new or stale violations or a stale exemption, `2` means a usage, pattern, exemption or baseline error, or a `--base` ref that does not resolve to a commit. **Without `--defaults` no default is loaded**, and a repo file that `extends` or disables one then fails to load.
 
 To adopt it, run once with `--init-baseline`, commit the baselines, then add the CI step.
 
 | Where | Defaults loaded | What happens |
 |---|---|---|
-| CI step (this repo: `scripts/pattern-check-ci.ts`) | Yes | New or stale violations and load errors fail the job |
+| CI step (this repo: `scripts/pattern-check-ci.ts`) | Yes | New or stale violations, stale exemptions and load errors fail the job |
 | `entropy-scan` | Yes | Each pattern with entries is one finding, baselined entries included |
 | `review` [pattern lens](../plugins/shipwright/references/review/pattern-lens.md) | No | Violations the PR introduces in changed files become advisory `suggestion` findings. Also reads covered patterns, open duplication candidates and the security model from the base branch |
 | `dev-task` [pre-flight and post-check](../plugins/shipwright/references/dev-task/pattern-enforcement.md) | No | Shows matching repo patterns to the builder; new violations it cannot fix are listed in the PR body and do not block |

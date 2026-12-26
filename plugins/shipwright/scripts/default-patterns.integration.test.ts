@@ -51,7 +51,13 @@ describe("default patterns on fixtures", () => {
     expect(json.patternsDeclared).toBe(10);
     expect([...json.notApplicable].sort()).toEqual(ALL);
     expect(json.patterns).toEqual([]);
-    expect(json.totals).toEqual({ new: 0, known: 0, stale: 0 });
+    expect(json.totals).toEqual({
+      new: 0,
+      known: 0,
+      stale: 0,
+      exempted: 0,
+      staleExemptions: 0,
+    });
   });
 
   it("flag violations on a repo with the layout", () => {

@@ -7,7 +7,9 @@
  *
  *   - each new violation becomes a GitHub error annotation with file and line
  *   - each stale baseline entry becomes an error annotation (file, no line)
- *   - load or baseline errors become one error annotation each
+ *   - each stale pattern exemption becomes an error annotation on
+ *     .shipwright/suppressions.yml
+ *   - load, exemption or baseline errors become one error annotation each
  *
  * Violation snippets come from the pull request's code, so every value that
  * reaches the log is escaped as a workflow command argument. Only lines that
@@ -16,8 +18,8 @@
  *
  *   bun scripts/pattern-check-ci.ts --repo . --defaults plugins/shipwright/references/patterns
  *
- * Exit codes: 0 no new or stale violations; 1 new or stale violations;
- * 2 usage, pattern load or baseline error.
+ * Exit codes: 0 no new or stale violations and no stale exemption; 1 otherwise;
+ * 2 usage, pattern load, invalid patternExemptions or baseline error.
  */
 
 import {
@@ -25,6 +27,7 @@ import {
   parseArgs,
 } from "../plugins/shipwright/scripts/pattern-check.ts";
 import { PatternError } from "../plugins/shipwright/scripts/patterns.ts";
+import { SuppressionsError } from "../plugins/shipwright/scripts/suppressions.ts";
 
 interface CheckedViolation {
   file: string;
@@ -43,7 +46,8 @@ interface PatternResult {
 export interface CheckOutput {
   patternsDeclared: number;
   patterns: PatternResult[];
-  totals: { new: number; known: number; stale: number };
+  totals: { new: number; known: number; stale: number; exempted: number };
+  staleExemptions: { pattern: string; file: string; snippet: string }[];
 }
 
 const MAX_SNIPPET = 200;
@@ -68,7 +72,7 @@ function clip(s: string): string {
   return s.length > MAX_SNIPPET ? `${s.slice(0, MAX_SNIPPET - 3)}...` : s;
 }
 
-/** Annotations for new violations and stale baseline entries. */
+/** Annotations for new violations, stale baseline entries and stale exemptions. */
 export function reportLines(out: CheckOutput): string[] {
   const lines: string[] = [];
   for (const p of out.patterns) {
@@ -96,6 +100,17 @@ export function reportLines(out: CheckOutput): string[] {
       );
     }
   }
+  for (const e of out.staleExemptions) {
+    lines.push(
+      errorCommand(
+        [
+          ["file", ".shipwright/suppressions.yml"],
+          ["title", e.pattern],
+        ],
+        `Stale pattern exemption for ${e.pattern} in ${e.file}: ${clip(e.snippet)}. It matches no violation; remove the entry from .shipwright/suppressions.yml.`,
+      ),
+    );
+  }
   return lines;
 }
 
@@ -106,7 +121,7 @@ export function errorLines(errors: string[]): string[] {
 
 export function totalsLine(out: CheckOutput): string {
   const t = out.totals;
-  return `pattern-check: ${out.patternsDeclared} pattern(s), ${t.new} new, ${t.known} known, ${t.stale} stale`;
+  return `pattern-check: ${out.patternsDeclared} pattern(s), ${t.new} new, ${t.known} known, ${t.stale} stale, ${t.exempted} exempted`;
 }
 
 function main(argv: string[]): number {
@@ -118,7 +133,9 @@ function main(argv: string[]): number {
     return r.failed ? 1 : 0;
   } catch (e) {
     const errors =
-      e instanceof PatternError ? e.errors : [(e as Error).message];
+      e instanceof PatternError || e instanceof SuppressionsError
+        ? e.errors
+        : [(e as Error).message];
     for (const l of errorLines(errors)) console.log(l);
     return 2;
   }

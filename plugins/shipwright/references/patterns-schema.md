@@ -154,15 +154,47 @@ violation: fail until removed). Baselines only shrink: `--update-baseline` remov
 never adds one; the separate `--init-baseline` creates a baseline for each enforced pattern that has none and skips
 patterns already baselined (reported as `init.created` / `init.skipped`). Logic: `scripts/baselines.ts`.
 
+## Exemptions
+
+A reviewed false alarm or intended grant goes in `patternExemptions` in
+`.shipwright/suppressions.yml`, with a reason ([fields](suppressions-schema.md#pattern-exemptions)).
+Baselines are for debt. There is no inline comment form.
+
+An entry matches on pattern id, `file` and `snippet`, never a line number, and covers **one**
+occurrence: two identical lines need two entries. An exempted occurrence is in neither `new` nor
+`known`; it is counted in `exempted`. Exemptions apply before baselines, so a baseline entry for an
+exempted line goes stale, the baseline flags never add it, and the `--base` tree is exempted the
+same way. A pattern id that extends a default is the repo pattern's own id.
+
+- **Stale:** an entry, expired or not, that matches no occurrence (including an unknown, disabled or
+  not-applicable pattern). It is listed in `staleExemptions` and fails the run until removed;
+  `--update-baseline` does not touch it. Without `--defaults`, `shipwright/` entries cannot be
+  evaluated and are skipped.
+- **Expired:** an `accepted_risk` entry past `expires` stops exempting; the occurrence returns.
+
+Copy `snippet` from `pattern-check` output (a violation's `snippet`, the same text a baseline holds):
+
+| `detector.type` | `snippet` |
+|---|---|
+| `forbidden-pattern` | The trimmed source line of the match, comments included |
+| `import-boundary` | The trimmed line carrying the module string (two flagged imports on one line need two entries) |
+| `forbidden-path` | The file path |
+| `single-home` | The trimmed line of the definition |
+| `required-parameter` | The trimmed line of the parameter; for a missing one (`require_present`), the line where the reported match starts |
+| `secret-comparison` | The trimmed line of the operator |
+| `secret-logging` | The trimmed line of the secret-named value |
+| `route-auth` | The trimmed line of the route call when it holds the path argument, else `METHOD /path` |
+
 ## CLI
 
 `bun scripts/pattern-check.ts [--repo <dir>] [--defaults <dir>] [--base <ref>] [--metrics] [--update-baseline] [--init-baseline]`
 runs every enabled `enforce` pattern (exemplars are skipped) and prints one JSON document:
 `patternsDeclared` (0 with an empty `patterns` list when none are declared), per-pattern
-`new` / `known` / `stale` / `counts`, `totals` and `disabled`. `--metrics` adds a `metrics` key with
+`new` / `known` / `stale` / `counts` / `exempted`, `totals` (with `exempted` and `staleExemptions`), the
+`staleExemptions` list and `disabled`. `--metrics` adds a `metrics` key with
 per-pattern baseline sizes (known + stale entries in the baseline file) and totals.
-Exit codes: `0` no new or stale violations, `1` any pattern has new or stale, `2` usage error,
-pattern load error or unresolvable `--base` (stdout is `{error, errors}`). Header of
+Exit codes: `0` no new or stale violations and no stale exemption, `1` otherwise, `2` usage error,
+pattern load error, invalid `patternExemptions` or unresolvable `--base` (stdout is `{error, errors}`). Header of
 `scripts/pattern-check.ts` has the full shape.
 
 `--base <ref>` reports as **new** only what was introduced since `<ref>`: occurrences in excess of

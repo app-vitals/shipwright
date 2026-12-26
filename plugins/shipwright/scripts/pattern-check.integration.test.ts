@@ -71,7 +71,13 @@ describe("pattern-check CLI", () => {
     expect(p.new.map((v: { file: string }) => v.file)).toEqual(["src/b.ts"]);
     expect(p.known.map((v: { file: string }) => v.file)).toEqual(["src/a.ts"]);
     expect(p.stale).toEqual([{ file: "src/gone.ts", snippet: "eval(9);" }]);
-    expect(json.totals).toEqual({ new: 1, known: 1, stale: 1 });
+    expect(json.totals).toEqual({
+      new: 1,
+      known: 1,
+      stale: 1,
+      exempted: 0,
+      staleExemptions: 0,
+    });
     expect(json.metrics).toBeUndefined();
   });
 
@@ -83,7 +89,13 @@ describe("pattern-check CLI", () => {
     });
     const { code, json } = run(["--repo", repo]);
     expect(code).toBe(0);
-    expect(json.totals).toEqual({ new: 0, known: 1, stale: 0 });
+    expect(json.totals).toEqual({
+      new: 0,
+      known: 1,
+      stale: 0,
+      exempted: 0,
+      staleExemptions: 0,
+    });
   });
 
   it("states patternsDeclared 0 when no patterns exist", () => {
@@ -194,7 +206,13 @@ paths: ["src/**/*.ts"]
     const { code, json } = run(["--repo", repo, "--update-baseline"]);
     expect(code).toBe(0);
     expect(json.patterns[0].stale).toEqual([]);
-    expect(json.totals).toEqual({ new: 0, known: 1, stale: 0 });
+    expect(json.totals).toEqual({
+      new: 0,
+      known: 1,
+      stale: 0,
+      exempted: 0,
+      staleExemptions: 0,
+    });
   });
 
   it("--init-baseline creates missing baselines and skips existing ones", () => {
@@ -204,7 +222,13 @@ paths: ["src/**/*.ts"]
     });
     const first = run(["--repo", repo, "--init-baseline"]);
     expect(first.code).toBe(0);
-    expect(first.json.totals).toEqual({ new: 0, known: 1, stale: 0 });
+    expect(first.json.totals).toEqual({
+      new: 0,
+      known: 1,
+      stale: 0,
+      exempted: 0,
+      staleExemptions: 0,
+    });
     expect(first.json.init).toEqual({ created: ["no-eval"], skipped: [] });
     const second = run(["--repo", repo, "--init-baseline"]);
     expect(second.code).toBe(0);
@@ -284,7 +308,13 @@ describe("pattern-check --base", () => {
     write(repo, "src/a.ts", "const moved = 1;\neval(1);\n");
     const { code, json } = run(["--repo", repo, "--base", "HEAD"]);
     expect(json.patterns[0].new).toEqual([]);
-    expect(json.totals).toEqual({ new: 0, known: 0, stale: 0 });
+    expect(json.totals).toEqual({
+      new: 0,
+      known: 0,
+      stale: 0,
+      exempted: 0,
+      staleExemptions: 0,
+    });
     expect(code).toBe(0);
   });
 
@@ -350,7 +380,13 @@ describe("pattern-check --base", () => {
     });
     const args = ["--repo", repo, "--base", "HEAD"];
     const before = run(args);
-    expect(before.json.totals).toEqual({ new: 0, known: 1, stale: 1 });
+    expect(before.json.totals).toEqual({
+      new: 0,
+      known: 1,
+      stale: 1,
+      exempted: 0,
+      staleExemptions: 0,
+    });
     expect(before.code).toBe(1);
     const updated = run([...args, "--update-baseline"]);
     expect(updated.code).toBe(0);

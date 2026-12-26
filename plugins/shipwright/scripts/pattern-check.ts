@@ -37,10 +37,12 @@
  *       known: [{patternId, file, line, snippet}],
  *       stale: [{file, snippet}],      // baseline entries with no violation
  *       removed?: [{file, snippet}],   // only with --update-baseline
- *       counts: {new, known, stale}
+ *       counts: {new, known, stale},
+ *       exempted: number               // occurrences covered by patternExemptions
  *     }],
  *     notApplicable: string[],         // ids skipped: no file matches `applies_when`
- *     totals: {new, known, stale},
+ *     totals: {new, known, stale, exempted, staleExemptions},
+ *     staleExemptions: [{pattern, file, snippet}],  // exemptions matching nothing
  *     init?: {                         // only with --init-baseline
  *       created: string[],             // ids of patterns given a new baseline
  *       skipped: string[]              // ids of patterns that already had one
@@ -53,16 +55,25 @@
  *   }
  * baselineSize = entries in the baseline file (known + stale) at read time.
  *
+ * Reviewed exemptions are read from `patternExemptions` in
+ * <repo>/.shipwright/suppressions.yml (schema: references/patterns-schema.md).
+ * One entry covers one occurrence with the same pattern id, file and snippet; it
+ * is in neither new nor known, and the baseline flags never see it. The same
+ * entries apply to the --base tree. An expired accepted_risk entry stops
+ * exempting. An entry that matches no occurrence is stale and fails the run;
+ * without --defaults, `shipwright/` entries cannot be evaluated and are skipped.
+ *
  * Exit codes:
- *   0  no new or stale violations in any pattern
- *   1  at least one pattern has new or stale violations
- *   2  usage error, pattern load error, baseline error, or a --base that does
- *      not resolve to a commit; stdout is {error: string, errors: string[]}
- *      (PatternError lists every problem)
+ *   0  no new or stale violations in any pattern and no stale exemption
+ *   1  at least one new or stale violation, or a stale exemption
+ *   2  usage error, pattern load error, invalid patternExemptions, baseline
+ *      error, or a --base that does not resolve to a commit; stdout is
+ *      {error: string, errors: string[]} (PatternError and SuppressionsError
+ *      list every problem)
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import {
@@ -72,6 +83,7 @@ import {
   readBaseline,
   updateBaseline,
 } from "./baselines.ts";
+import { type Clock, SystemClock } from "./clock.ts";
 import {
   DETECTOR_TYPES,
   listFiles,
@@ -88,10 +100,17 @@ import {
 } from "./pattern-structural-detectors.ts";
 import {
   applicable,
+  DEFAULT_NAMESPACE,
   loadPatterns,
   type Pattern,
   PatternError,
 } from "./patterns.ts";
+import {
+  evaluateExpiry,
+  type PatternExemption,
+  parsePatternExemptions,
+  SuppressionsError,
+} from "./suppressions.ts";
 
 interface Options {
   repo: string;
@@ -142,6 +161,45 @@ function detect(root: string, p: Pattern): Found[] {
   if ((SECURITY_DETECTOR_TYPES as readonly string[]).includes(type))
     return runSecurityDetector(p, files);
   throw new Error(`${p.id}: unknown detector type ${type}`);
+}
+
+const SUPPRESSIONS_FILE = ".shipwright/suppressions.yml";
+
+/** The repo's `patternExemptions`; errors name the file. */
+function readExemptions(repo: string): PatternExemption[] {
+  const path = join(repo, SUPPRESSIONS_FILE);
+  if (!existsSync(path)) return [];
+  try {
+    return parsePatternExemptions(readFileSync(path, "utf8"));
+  } catch (e) {
+    if (!(e instanceof SuppressionsError)) throw e;
+    throw new SuppressionsError(
+      e.errors.map((m) => `${SUPPRESSIONS_FILE}: ${m}`),
+    );
+  }
+}
+
+/**
+ * Take exempted occurrences out of one pattern's violations. One entry covers
+ * one occurrence (a multiset, as for baselines). Expired entries exempt nothing;
+ * `stale` holds the entries, expired or not, that no occurrence is left for.
+ */
+function exempt(
+  violations: Found[],
+  entries: PatternExemption[],
+  clock: Clock,
+) {
+  const expired = (e: PatternExemption) => evaluateExpiry(e, clock).expired;
+  const live = classify(
+    violations,
+    entries.filter((e) => !expired(e)),
+  );
+  const lapsed = classify(live.new, entries.filter(expired));
+  return {
+    kept: live.new,
+    exempted: live.known.length,
+    stale: [...live.stale, ...lapsed.stale],
+  };
 }
 
 /** Inherited from e.g. a git hook, these would redirect `git -C <repo>`. */
@@ -221,7 +279,7 @@ function ignoredMatcher(repo: string): (file: string) => boolean {
   return (file) => files.has(file) || dirs.some((d) => file.startsWith(d));
 }
 
-export function check(o: Options) {
+export function check(o: Options, clock: Clock = SystemClock()) {
   const commit =
     o.base === undefined ? undefined : resolveCommit(o.repo, o.base);
   const { patterns, disabled } = loadPatterns({
@@ -239,8 +297,27 @@ export function check(o: Options) {
   const basePath = (p: Pattern) =>
     isAbsolute(p.baseline) ? p.baseline : join(o.repo, p.baseline);
 
+  const exemptions = readExemptions(o.repo);
+  const entriesFor = (id: string) => exemptions.filter((e) => e.pattern === id);
+  // Without --defaults no default ran, so its entries cannot be judged stale.
+  const unjudged = (id: string) =>
+    o.defaults === undefined && id.startsWith(`${DEFAULT_NAMESPACE}/`);
+  const enforcedIds = new Set(enforced.map((p) => p.id));
+  // Entries for an unknown, disabled or inapplicable pattern match nothing.
+  const staleExemptions = exemptions
+    .filter((e) => !enforcedIds.has(e.pattern) && !unjudged(e.pattern))
+    .map(({ pattern, file, snippet }) => ({ pattern, file, snippet }));
+
+  // `found` holds what is left after exemptions; everything below, the baseline
+  // flags included, sees only that.
   const found = new Map<string, Found[]>();
-  for (const p of enforced) found.set(p.id, detect(o.repo, p));
+  const exempted = new Map<string, number>();
+  for (const p of enforced) {
+    const r = exempt(detect(o.repo, p), entriesFor(p.id), clock);
+    found.set(p.id, r.kept);
+    exempted.set(p.id, r.exempted);
+    staleExemptions.push(...r.stale.map((s) => ({ pattern: p.id, ...s })));
+  }
   const atBase = commit ? detectAtCommit(o.repo, commit, enforced) : undefined;
   const ignored = commit ? ignoredMatcher(o.repo) : undefined;
 
@@ -266,10 +343,15 @@ export function check(o: Options) {
     const c = classify(violations, baseline);
     // Base copies the baseline already accounts for must not also absorb an
     // added duplicate, so only the base's surplus over `known` is subtracted.
+    // The base is exempted like the head, or an exempted base copy would absorb
+    // an added one.
     const added = atBase
       ? classify(
           c.new.filter((v) => !ignored?.(v.file)),
-          classify(atBase.get(p.id) ?? [], c.known).new,
+          classify(
+            exempt(atBase.get(p.id) ?? [], entriesFor(p.id), clock).kept,
+            c.known,
+          ).new,
         ).new
       : c.new;
     let stale = c.stale;
@@ -289,6 +371,7 @@ export function check(o: Options) {
       stale,
       ...(removed ? { removed } : {}),
       counts: { new: added.length, known: c.known.length, stale: stale.length },
+      exempted: exempted.get(p.id) ?? 0,
       baselineSize,
     };
   });
@@ -300,11 +383,19 @@ export function check(o: Options) {
     known: sum((r) => r.counts.known),
     stale: sum((r) => r.counts.stale),
   };
+  const key = (e: (typeof staleExemptions)[number]) =>
+    JSON.stringify([e.pattern, e.file, e.snippet]);
+  staleExemptions.sort((a, b) => key(a).localeCompare(key(b)));
   const out: Record<string, unknown> = {
     patternsDeclared: declared.length,
     notApplicable,
     patterns: results.map(({ baselineSize: _b, ...r }) => r),
-    totals,
+    totals: {
+      ...totals,
+      exempted: sum((r) => r.exempted),
+      staleExemptions: staleExemptions.length,
+    },
+    staleExemptions,
     disabled,
     ...(o.init ? { init } : {}),
   };
@@ -317,7 +408,9 @@ export function check(o: Options) {
       })),
       totals: { baselineSize: sum((r) => r.baselineSize), ...totals },
     };
-  return { out, failed: totals.new > 0 || totals.stale > 0 };
+  const failed =
+    totals.new > 0 || totals.stale > 0 || staleExemptions.length > 0;
+  return { out, failed };
 }
 
 if (import.meta.main) {
@@ -326,12 +419,20 @@ if (import.meta.main) {
     console.log(JSON.stringify(out, null, 2));
     process.exit(failed ? 1 : 0);
   } catch (e) {
+    const invalid =
+      e instanceof PatternError
+        ? "invalid patterns"
+        : e instanceof SuppressionsError
+          ? "invalid suppressions"
+          : undefined;
     const errors =
-      e instanceof PatternError ? e.errors : [(e as Error).message];
+      e instanceof PatternError || e instanceof SuppressionsError
+        ? e.errors
+        : [(e as Error).message];
     console.log(
       JSON.stringify(
         {
-          error: e instanceof PatternError ? "invalid patterns" : errors[0],
+          error: invalid ?? errors[0],
           errors,
         },
         null,

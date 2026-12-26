@@ -1262,6 +1262,15 @@ describe("dev-task — pattern pre-flight and post-check (patrol-standards-enfor
     expect(push).toMatch(/[Kk]eep the existing body/);
   });
 
+  it("reference removes a stale exemption and never adds one on its own", () => {
+    const r = postCheck().replace(/\s+/g, " ");
+    expect(r).toContain("totals.staleExemptions");
+    expect(r).toContain("remove that entry");
+    expect(r).toContain(
+      "Never add or widen an exemption to silence a new violation on your own authority",
+    );
+  });
+
   it("reference runs pattern-check and never baselines away new violations", () => {
     const r = reference();
     expect(r).toContain("pattern-check.ts");

@@ -140,4 +140,40 @@ describe("review pattern lens", () => {
       expect(t).toContain("pattern-lens.md");
     }
   });
+
+  it("reads exemptions from the base branch's suppressions file", () => {
+    const t = norm(LENS);
+    expect(t).toContain("rm -f .shipwright/suppressions.yml");
+    expect(t).toContain(
+      'git checkout "origin/$base" -- .shipwright/suppressions.yml',
+    );
+  });
+
+  it("records a new or widened exemption as self-exemption", () => {
+    const t = norm(LENS);
+    expect(t).toContain("new or widened `patternExemptions` entry");
+    expect(t).toContain("parsed entries at the merge base and at the head");
+    for (const widening of [
+      "an added entry",
+      "a changed `pattern`, `file` or `snippet`",
+      "`accepted_risk` changed to `false_positive`",
+      "a later `expires`",
+    ]) {
+      expect(t).toContain(widening);
+    }
+    expect(t).toContain("Removals and narrowing are not recorded");
+    expect(t).toContain("`suppressions` (CVE) list are out of scope");
+    expect(t).toContain("even if no pattern file changed");
+    expect(t).toContain("a person has to approve");
+  });
+
+  it("names exemptions wherever the self-exemption rule is stated", () => {
+    for (const rel of [
+      "skills/review/SKILL.md",
+      "agents/code-reviewer.md",
+      "references/methodology-contracts/review.md",
+    ]) {
+      expect(norm(read(rel))).toContain("`patternExemptions`");
+    }
+  });
 });

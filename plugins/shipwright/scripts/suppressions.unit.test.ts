@@ -13,6 +13,7 @@ import {
   evaluateExpiry,
   filterFindings,
   findSuppression,
+  parsePatternExemptions,
   parseSuppressions,
   type Suppression,
   SuppressionsError,
@@ -612,5 +613,147 @@ suppressions:
     expires: 2026-04-01
 `),
     ).toThrow(/match\.path is required/);
+  });
+});
+
+// ─── patternExemptions ───────────────────────────────────────────────────────
+
+const EXEMPTION: Record<string, string> = {
+  pattern: "no-eval",
+  file: "src/a.ts",
+  snippet: "'eval(input);'",
+  status: "accepted_risk",
+  reason: "Sandboxed input",
+  addedBy: "dave",
+  date: "2026-01-01",
+  expires: "2026-04-01",
+};
+
+/** One-entry exemptions file; a field set to undefined is omitted. */
+const exemptions = (over: Record<string, string | undefined> = {}) => {
+  const fields = Object.entries({ ...EXEMPTION, ...over })
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `    ${k}: ${v}`);
+  return `patternExemptions:\n  -\n${fields.join("\n")}\n`;
+};
+
+const exemptionErrors = (text: string): string[] => {
+  try {
+    parsePatternExemptions(text);
+  } catch (e) {
+    expect(e).toBeInstanceOf(SuppressionsError);
+    return (e as SuppressionsError).errors;
+  }
+  throw new Error("expected a SuppressionsError");
+};
+
+describe("parsePatternExemptions", () => {
+  test("parses an entry", () => {
+    expect(parsePatternExemptions(exemptions())).toEqual([
+      {
+        pattern: "no-eval",
+        file: "src/a.ts",
+        snippet: "eval(input);",
+        status: "accepted_risk",
+        reason: "Sandboxed input",
+        addedBy: "dave",
+        date: "2026-01-01",
+        expires: "2026-04-01",
+      },
+    ]);
+  });
+
+  test.each([
+    ["an empty file", ""],
+    ["a file without the key", VALID],
+    ["an empty list", "patternExemptions: []\n"],
+  ])("yields no entries for %s", (_name, text) => {
+    expect(parsePatternExemptions(text)).toEqual([]);
+  });
+
+  test.each(["pattern", "file", "snippet", "reason", "addedBy", "date"])(
+    "rejects a missing %s",
+    (field) => {
+      const errors = exemptionErrors(exemptions({ [field]: undefined }));
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toStartWith(`patternExemptions[0]: ${field} `);
+    },
+  );
+
+  test("rejects a blank reason", () => {
+    expect(exemptionErrors(exemptions({ reason: '"  "' }))).toEqual([
+      "patternExemptions[0]: reason is required and must be non-empty",
+    ]);
+  });
+
+  test.each(["line", "column"])("rejects a %s key", (key) => {
+    expect(exemptionErrors(exemptions({ [key]: "3" }))).toEqual([
+      `patternExemptions[0]: ${key} is not allowed; entries match on line text, not position`,
+    ]);
+  });
+
+  test("rejects an unknown key", () => {
+    expect(exemptionErrors(exemptions({ glob: "src/**" }))).toEqual([
+      'patternExemptions[0]: unknown key "glob"',
+    ]);
+  });
+
+  test("applies the CVE status, date and expiry rules", () => {
+    expect(exemptionErrors(exemptions({ status: "ignored" }))[0]).toContain(
+      "status must be false_positive or accepted_risk",
+    );
+    expect(exemptionErrors(exemptions({ expires: undefined }))[0]).toContain(
+      "expires is required for accepted_risk (suggested: 2026-04-01)",
+    );
+    expect(
+      exemptionErrors(exemptions({ status: "false_positive" }))[0],
+    ).toContain("false_positive entries never expire");
+    expect(exemptionErrors(exemptions({ expires: "2025-12-31" }))[0]).toContain(
+      "is before date",
+    );
+    expect(exemptionErrors(exemptions({ date: "soon" }))[0]).toContain(
+      "date is required and must be YYYY-MM-DD",
+    );
+  });
+
+  test("lists every problem across entries", () => {
+    const errors = exemptionErrors(
+      "patternExemptions:\n  - nope\n  - pattern: no-eval\n",
+    );
+    expect(errors[0]).toBe("patternExemptions[0]: entry must be a mapping");
+    expect(errors.length).toBeGreaterThan(3);
+  });
+
+  test("rejects a key that is not a list", () => {
+    expect(exemptionErrors("patternExemptions: {}\n")).toEqual([
+      "`patternExemptions` must be a list",
+    ]);
+  });
+
+  test("reports a YAML syntax error", () => {
+    expect(exemptionErrors("patternExemptions: [\n")[0]).toStartWith(
+      "YAML parse error",
+    );
+  });
+
+  test("expires at the end of the expires day", () => {
+    const [entry] = parsePatternExemptions(exemptions());
+    if (!entry) throw new Error("no entry");
+    const at = (iso: string) => evaluateExpiry(entry, clockAt(iso)).expired;
+    expect(at("2026-04-01T23:59:59Z")).toBe(false);
+    expect(at("2026-04-02T00:00:00Z")).toBe(true);
+  });
+});
+
+describe("parseSuppressions beside patternExemptions", () => {
+  test("parses CVE entries the same with and without the key", () => {
+    expect(parseSuppressions(VALID + exemptions())).toEqual(
+      parseSuppressions(VALID),
+    );
+  });
+
+  test("is not broken by an invalid exemption", () => {
+    const text = VALID + exemptions({ reason: undefined });
+    expect(parseSuppressions(text)).toEqual(parseSuppressions(VALID));
   });
 });

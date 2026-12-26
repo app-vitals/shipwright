@@ -23,7 +23,7 @@ Run by the admin's `entropy-patrol` system cron, one task per repo, as
 - **Ratchet metric:** `patternBaselineTotal` (may only shrink).
 - **Readiness check:** e.g. `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings`.
 - **Pattern flow:** Step 2.5 runs `pattern-check` over `.shipwright/patterns/` and the plugin defaults; each pattern with new, stale or baseline entries is one finding.
-- **Suppressions:** Step 3.5 drops findings listed in `.shipwright/suppressions.yml`; the pattern gate ignores that file.
+- **Suppressions:** Step 3.5 drops findings listed in `.shipwright/suppressions.yml`; the pattern gate reads only its `patternExemptions` list.
 
 ---
 
@@ -189,9 +189,9 @@ bun "${CLAUDE_PLUGIN_ROOT}/scripts/pattern-check.ts" --repo . --defaults "${CLAU
 bun "${CLAUDE_PLUGIN_ROOT}/scripts/pattern-findings.ts" /tmp/pattern-check.json
 ```
 
-`pattern-check` exits 1 when a pattern has new or stale violations; that is a result, not a
-failure. Exit 2 (load error) prints `errors`: note it in the summary and carry on with no
-pattern findings. `pattern-findings` prints `{findings, linkedPrinciples, metrics}`:
+`pattern-check` exits 1 when a pattern has new or stale violations or an exemption is stale; that is
+a result, not a failure. Exit 2 (load error) prints `errors`: note it in the summary and carry on with no
+pattern findings. `pattern-findings` prints `{findings, linkedPrinciples, metrics, exempted, staleExemptions}`:
 
 - **One finding per pattern** with new, known or stale entries: new plus known baseline entries
   count, `severity` comes from the pattern (`critical` reports as `high`), `ruleId` is
@@ -204,6 +204,10 @@ pattern findings. `pattern-findings` prints `{findings, linkedPrinciples, metric
 - **Metrics.** Keep `metrics`: flat numbers only, one `patternBaseline.{id}` key (baseline size)
   per pattern plus `patternBaselineTotal`. Step 4.1 writes them to the handoff so the run record
   can trend them.
+- **Exemptions.** `exempted` counts the occurrences that `patternExemptions` entries in
+  `.shipwright/suppressions.yml` leave out of the findings. Each `staleExemptions` item
+  (`pattern`, `file`) matches nothing and fails the pattern gate until removed. It is an open item:
+  never drop it. List it in `docs/patrols/entropy.md`, the handoff and the summary.
 
 The defaults path goes through `scripts/..` on purpose: the `.yml` defaults live only in the
 plugin's top-level `references/patterns/`, so every rendering must resolve to that directory.
@@ -305,6 +309,8 @@ never committed:
   "generatedAt": "<UTC ISO-8601>",
   "suppressed": 0,
   "patternMetrics": {"patternBaseline.no-raw-sql": 4, "patternBaselineTotal": 4},
+  "exempted": 0,
+  "staleExemptions": [{"pattern": "no-raw-sql", "file": "src/x.ts"}],
   "expired": [{"file": "...", "symbol": "...", "expires": "YYYY-MM-DD"}],
   "findings": [
     {"ruleId": "dead_exports", "severity": "high|medium|low", "category": "dead_code",
@@ -315,7 +321,8 @@ never committed:
 ```
 
 `patternMetrics` is Step 2.5's `metrics` object (omit it when no pattern ran); `/entropy-fix`
-copies it into the run record's `metrics`.
+copies it into the run record's `metrics`. `exempted` and `staleExemptions` are Step 2.5's values
+(0 and `[]` when no pattern ran).
 
 A pattern finding also carries `route`, `baseline` and `locations`: copy them from Step 2.5's
 output into the handoff unchanged, because `/entropy-fix` builds the fix task from them.
@@ -333,6 +340,9 @@ Open items, highest priority first.
 
 - **{rule.id}: {rule.description}** — {why it matters, one line} (`{path}`, `{path}`)
 ```
+
+Each stale exemption is also an open item:
+`- **Stale exemption: {pattern}** — matches nothing; remove it from the suppressions file (`{file}`)`.
 
 Group a rule's findings into one bullet listing up to 5 paths. Hard rules, enforced by the
 checker: at most 150 lines; no count or summary-number tables; no run-history section; no
@@ -383,10 +393,10 @@ this to a channel where nobody can reply in the moment, so **cap the final respo
 suppressions) stays in `docs/patrols/entropy.md` and the handoff file — never repeat it here.
 
 ```
-ENTROPY SCAN COMPLETE — {org/repo}: {N} findings across {N} rules (suppressed: {N})
+ENTROPY SCAN COMPLETE — {org/repo}: {N} findings across {N} rules (suppressed: {N}) (exempted: {N})
 HIGH {N} · MEDIUM {N} · LOW {N}
 {If high-severity findings: "Next: /entropy-fix --repo {org/repo} to queue tasks."}  {If zero: "✓ No violations."}
-{If expired suppressions: "Expired suppressions: {N} — see handoff."}
+{If expired suppressions: "Expired suppressions: {N} — see handoff."}  {If stale exemptions: "Stale pattern exemptions: {N} — remove them from .shipwright/suppressions.yml."}
 {--summary: "Summary only — nothing written."} {--dry-run: "Dry run — no PR, no run recorded."} {else: "Docs: docs/patrols/entropy.md ({PR url | unchanged})"}
 ```
 

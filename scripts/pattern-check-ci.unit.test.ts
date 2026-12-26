@@ -19,7 +19,8 @@ const clean: CheckOutput = {
     },
     { id: "beta", new: [], known: [], stale: [] },
   ],
-  totals: { new: 0, known: 1, stale: 0 },
+  totals: { new: 0, known: 1, stale: 0, exempted: 0 },
+  staleExemptions: [],
 };
 
 const withNew: CheckOutput = {
@@ -38,7 +39,8 @@ const withNew: CheckOutput = {
       stale: [],
     },
   ],
-  totals: { new: 1, known: 0, stale: 0 },
+  totals: { new: 1, known: 0, stale: 0, exempted: 0 },
+  staleExemptions: [],
 };
 
 const withStale: CheckOutput = {
@@ -51,7 +53,8 @@ const withStale: CheckOutput = {
       stale: [{ file: "agent/src/old.ts", snippet: "gone" }],
     },
   ],
-  totals: { new: 0, known: 0, stale: 1 },
+  totals: { new: 0, known: 0, stale: 1, exempted: 0 },
+  staleExemptions: [],
 };
 
 describe("escapeData", () => {
@@ -114,7 +117,8 @@ describe("reportLines", () => {
           stale: [],
         },
       ],
-      totals: { new: 1, known: 0, stale: 0 },
+      totals: { new: 1, known: 0, stale: 0, exempted: 0 },
+      staleExemptions: [],
     };
     const lines = reportLines(hostile);
     expect(lines).toHaveLength(1);
@@ -134,7 +138,8 @@ describe("reportLines", () => {
           stale: [],
         },
       ],
-      totals: { new: 1, known: 0, stale: 0 },
+      totals: { new: 1, known: 0, stale: 0, exempted: 0 },
+      staleExemptions: [],
     };
     expect(reportLines(odd)[0]).toStartWith(
       "::error file=a%2Cb%3Ac.ts,line=2,title=p::",
@@ -159,7 +164,32 @@ describe("errorLines", () => {
 describe("totalsLine", () => {
   it("prints one line of counts", () => {
     expect(totalsLine(clean)).toBe(
-      "pattern-check: 2 pattern(s), 0 new, 1 known, 0 stale",
+      "pattern-check: 2 pattern(s), 0 new, 1 known, 0 stale, 0 exempted",
     );
+  });
+});
+
+describe("stale pattern exemptions", () => {
+  const stale: CheckOutput = {
+    ...clean,
+    totals: { new: 0, known: 1, stale: 0, exempted: 3 },
+    staleExemptions: [
+      { pattern: "p", file: "a.ts", snippet: "bad\n::add-mask::x%y" },
+    ],
+  };
+
+  it("annotates each one on suppressions.yml with every value escaped", () => {
+    const lines = reportLines(stale);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith(
+      "::error file=.shipwright/suppressions.yml,title=p::Stale pattern exemption",
+    );
+    expect(lines[0]).toContain("bad%0A::add-mask::x%25y");
+    expect(lines[0]).not.toContain("\n");
+    expect(lines[0]).not.toContain("--update-baseline");
+  });
+
+  it("includes the exempted count in the totals line", () => {
+    expect(totalsLine(stale)).toContain("3 exempted");
   });
 });

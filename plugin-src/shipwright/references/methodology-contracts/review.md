@@ -51,7 +51,7 @@ wire shape, not review policy or grading logic.
   be named and cited) or `public` (a `public` sibling may be cited; a `private` sibling may be read but described only in
   general terms, with no name, path, commit or quoted code). Treat an absent value as `public`.
 - **`patternLens`** (optional) — the repo's declared standards for this PR, prepared in review Step 5.9: `selfExemption` (PR changes
-  to `.shipwright/patterns/**` or `SECURITY.md`, other than removed baseline or allow-list entries), new pattern violations, covered patterns with `canonical_home`, overlapping open
+  to `.shipwright/patterns/**` or `SECURITY.md`, other than removed baseline or allow-list entries, and new or widened `patternExemptions` entries), new pattern violations, covered patterns with `canonical_home`, overlapping open
   duplication candidates and the base branch's `SECURITY.md` Security model excerpt. Omitted entirely when the lens has nothing to
   pass. The rules for turning it into findings (including a pattern hit's severity) are in
   [pattern-lens.md](../review/pattern-lens.md) "Reviewer inputs"; a compliant subagent applies them.

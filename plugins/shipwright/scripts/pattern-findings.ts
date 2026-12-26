@@ -7,7 +7,7 @@
  *   bun pattern-findings.ts <pattern-check.json>
  *   bun pattern-check.ts --metrics | bun pattern-findings.ts -
  *
- * Prints {findings, linkedPrinciples, metrics}:
+ * Prints {findings, linkedPrinciples, metrics, exempted, staleExemptions}:
  *   findings         one per pattern with new, known or stale entries; severity comes from
  *                    the pattern (critical maps to high), `file` is the first affected file
  *                    and `symbol` is the pattern id (the suppression match key);
@@ -18,6 +18,8 @@
  *   metrics          flat numeric run-record metrics: `patternBaseline.<id>` (baseline size
  *                    per pattern) and `patternBaselineTotal`; run-record metrics must all be
  *                    numbers, so no nested objects
+ *   exempted         occurrences left out of the findings by `patternExemptions`
+ *   staleExemptions  exemptions matching nothing, as {pattern, file} with no matched content
  */
 
 import { readFileSync } from "node:fs";
@@ -39,6 +41,8 @@ interface PatternResult {
 }
 interface CheckOutput {
   patterns?: PatternResult[];
+  totals?: { exempted?: number };
+  staleExemptions?: { pattern: string; file: string; snippet?: string }[];
   metrics?: {
     patterns: { id: string; baselineSize: number }[];
     totals: { baselineSize: number };
@@ -124,6 +128,12 @@ export function mapPatternFindings(out: CheckOutput) {
     findings,
     linkedPrinciples: [...linked].sort(),
     metrics: patternMetrics(out),
+    exempted: out.totals?.exempted ?? 0,
+    // pattern and file only: matched content must not reach docs or task text
+    staleExemptions: (out.staleExemptions ?? []).map(({ pattern, file }) => ({
+      pattern,
+      file,
+    })),
   };
 }
 
