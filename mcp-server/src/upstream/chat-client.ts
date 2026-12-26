@@ -28,7 +28,10 @@
  * host are masked out of it, so it is safe to show.
  */
 
-import { DEFAULT_CHAT_MAX_WAIT_SECONDS } from "../config.ts";
+import {
+  DEFAULT_CHAT_MAX_FILE_BYTES,
+  DEFAULT_CHAT_MAX_WAIT_SECONDS,
+} from "../config.ts";
 import {
   buildUpstreamUrl,
   createSlots,
@@ -57,6 +60,8 @@ export interface ChatClientConfig {
   maxInFlight?: number;
   /** Longest wait for a reply, in seconds (default 45). */
   maxWaitSeconds?: number;
+  /** Largest inline file chat tools may send, in bytes (default 1 MB). */
+  maxFileBytes?: number;
   /** Gap between polls while waiting, in ms (default 1000). */
   pollIntervalMs?: number;
   /** Injected clock (epoch ms) for waiting; defaults to Date.now. */
@@ -165,11 +170,12 @@ export interface ChatThreadPageQuery {
   limit?: number;
 }
 
-/** An inline file sent with a message (name plus text or base64 content). */
+/** An inline file sent with a message: name plus exactly one of the contents. */
 export interface ChatInlineFile {
   name: string;
   text?: string;
-  base64?: string;
+  contentBase64?: string;
+  mimeType?: string;
 }
 
 export interface ChatStartBody {
@@ -209,6 +215,8 @@ export class ChatClient {
   readonly #timeoutMs: number;
   readonly #slots: Slots;
   readonly #maxWaitSeconds: number;
+  /** Largest inline file in decoded bytes; chat_send refuses a larger one. */
+  readonly maxFileBytes: number;
 
   constructor(config: ChatClientConfig) {
     this.#config = config;
@@ -222,6 +230,7 @@ export class ChatClient {
       max !== undefined && Number.isFinite(max) && max >= 0
         ? max
         : DEFAULT_CHAT_MAX_WAIT_SECONDS;
+    this.maxFileBytes = config.maxFileBytes ?? DEFAULT_CHAT_MAX_FILE_BYTES;
   }
 
   /**

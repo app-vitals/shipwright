@@ -9,10 +9,12 @@
  * waiting call holds no upstream slot while it sleeps. A result over the size
  * cap keeps the newest content, says `truncated` and keeps the console link.
  *
- * The one check made here is the one the admin cannot make without harm:
- * chat_attachment_get reads the message first and never calls the attachment
- * route for a person's attachment, because the chat service deletes those
- * bytes once they are read and the agent would lose the file.
+ * Two checks are made here. chat_attachment_get reads the message first and
+ * never calls the attachment route for a person's attachment, because the chat
+ * service deletes those bytes once they are read and the agent would lose the
+ * file (the admin cannot make this check without harm). chat_send refuses an
+ * inline file over this server's configured size, which the admin does not
+ * know, before anything is sent. File content is never logged.
  */
 
 import { z } from "zod";
@@ -63,6 +65,41 @@ const wait = z
   .describe(
     "Seconds to wait for the reply (default 20; the server caps it at its configured maximum, 45 by default). 0 returns at once.",
   );
+
+const inlineFile = z
+  .object({
+    name: z
+      .string()
+      .min(1)
+      .describe("File name with its extension, for example spec.md."),
+    text: z
+      .string()
+      .optional()
+      .describe("File content as text. Give this or contentBase64."),
+    contentBase64: z
+      .string()
+      .optional()
+      .describe("File content as base64, for binary files. Give this or text."),
+  })
+  .optional()
+  .describe(
+    "One file to attach to the message: name, plus text or contentBase64 (not both). The server has a size limit; a larger file is refused and nothing is sent.",
+  );
+
+/** Refuse a file whose decoded content is over `max` bytes. */
+function assertFileSize(file: z.output<typeof inlineFile>, max: number): void {
+  if (!file) return;
+  // Decoded the way the admin chat API decodes it.
+  const size = Math.max(
+    Buffer.byteLength(file.text ?? "", "utf-8"),
+    Buffer.from(file.contentBase64 ?? "", "base64").byteLength,
+  );
+  if (size > max) {
+    throw new ToolInputError(
+      `The file is too large: ${size} bytes received, the limit is ${max} bytes. Nothing was sent.`,
+    );
+  }
+}
 
 const MESSAGE_RESULT_FIELDS = [
   "agentId",
@@ -194,7 +231,7 @@ export const chatThreadGet = defineChatTool({
 
 export const chatSend = defineChatTool({
   name: "chat_send",
-  description: `Send a message to an agent as the signed-in person. Give agentId plus a title to start a new thread, or agentId plus threadId to continue one. clientRequestId is required: repeat it on a retry and the same message is returned instead of a second one being sent. Waits up to \`wait\` seconds (default 20, capped by the server) and returns the reply if it arrived; otherwise the state is queued or working and chat_wait picks the reply up later. Returns the message and thread ids, state, reply and console link. ${AGENT_TEXT_NOTE} ${THREAD_CONTEXT_NOTE}`,
+  description: `Send a message to an agent as the signed-in person. Give agentId plus a title to start a new thread, or agentId plus threadId to continue one. clientRequestId is required: repeat it on a retry and the same message is returned instead of a second one being sent. Waits up to \`wait\` seconds (default 20, capped by the server) and returns the reply if it arrived; otherwise the state is queued or working and chat_wait picks the reply up later. Returns the message and thread ids, state, reply and console link. You may attach one file (\`file\`); it is stored on the message for the agent to read. A file over the server's size limit is refused, with the limit in the error, and nothing is sent. ${AGENT_TEXT_NOTE} ${THREAD_CONTEXT_NOTE}`,
   inputSchema: z.object({
     agentId,
     title: z
@@ -209,6 +246,7 @@ export const chatSend = defineChatTool({
       .optional()
       .describe("Existing thread to continue. Give this or title."),
     text: z.string().describe("The message."),
+    file: inlineFile,
     clientRequestId: z
       .string()
       .min(1)
@@ -236,7 +274,12 @@ export const chatSend = defineChatTool({
         "Give either title (to start a new thread) or threadId (to continue one), not both or neither.",
       );
     }
-    const body = { text: args.text, clientRequestId: args.clientRequestId };
+    assertFileSize(args.file, ctx.chat.maxFileBytes);
+    const body = {
+      text: args.text,
+      clientRequestId: args.clientRequestId,
+      ...(args.file ? { file: args.file } : {}),
+    };
     let thread: string;
     let sent: unknown;
     let link: unknown;

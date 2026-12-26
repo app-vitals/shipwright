@@ -1,8 +1,9 @@
 /**
  * tools/chat/chat-context.ts
  * The process-wide admin chat client, built from the chat config (see
- * config.ts loadChatConfig and loadChatMaxWaitSeconds). Shared per admin
- * URL + key + maximum wait so its concurrency slots hold across requests.
+ * config.ts loadChatConfig, loadChatMaxWaitSeconds and loadChatMaxFileBytes).
+ * Shared per admin URL + key + maximums so its concurrency slots hold across
+ * requests.
  */
 
 import type { UpstreamEndpoint } from "../../config.ts";
@@ -16,6 +17,8 @@ const clients = new Map<string, ChatClient>();
 export interface ChatClientOptions {
   /** Longest reply wait in seconds (SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS). */
   maxWaitSeconds?: number;
+  /** Largest inline file in bytes (SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES). */
+  maxFileBytes?: number;
 }
 
 /**
@@ -30,7 +33,12 @@ export function chatClientFor(
     new ChatClient(config),
 ): ChatClient | undefined {
   if (!endpoint) return undefined;
-  const key = `${endpoint.baseUrl}\0${endpoint.token}\0${options.maxWaitSeconds ?? ""}`;
+  const key = [
+    endpoint.baseUrl,
+    endpoint.token,
+    options.maxWaitSeconds ?? "",
+    options.maxFileBytes ?? "",
+  ].join("\0");
   let client = clients.get(key);
   if (!client) {
     client = create({
@@ -38,6 +46,9 @@ export function chatClientFor(
       key: endpoint.token,
       ...(options.maxWaitSeconds !== undefined
         ? { maxWaitSeconds: options.maxWaitSeconds }
+        : {}),
+      ...(options.maxFileBytes !== undefined
+        ? { maxFileBytes: options.maxFileBytes }
         : {}),
     });
     clients.set(key, client);

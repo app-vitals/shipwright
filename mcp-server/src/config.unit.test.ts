@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CHAT_MAX_FILE_VAR,
   CHAT_MAX_WAIT_VAR,
   CHAT_UPSTREAM_VARS,
   ConfigError,
+  DEFAULT_CHAT_MAX_FILE_BYTES,
   DEFAULT_CHAT_MAX_WAIT_SECONDS,
   idleTimeoutSeconds,
   loadAdminAllowedEmails,
   loadChatConfig,
+  loadChatMaxFileBytes,
   loadChatMaxWaitSeconds,
   loadChatRedirectUris,
   loadConfig,
@@ -259,6 +262,32 @@ describe("loadChatMaxWaitSeconds", () => {
         expect(e).toBeInstanceOf(ConfigError);
         expect((e as Error).message).toContain(CHAT_MAX_WAIT_VAR);
       }
+    }
+  });
+});
+
+describe("loadChatMaxFileBytes", () => {
+  test("defaults to 1 MB when unset or blank", () => {
+    expect(CHAT_MAX_FILE_VAR).toBe("SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES");
+    expect(DEFAULT_CHAT_MAX_FILE_BYTES).toBe(1_048_576);
+    expect(loadChatMaxFileBytes({})).toBe(1_048_576);
+    expect(loadChatMaxFileBytes({ [CHAT_MAX_FILE_VAR]: " " })).toBe(1_048_576);
+  });
+
+  test("reads a whole number of bytes from 1 to the platform's 10 MB", () => {
+    for (const n of [1, 2048, 10_485_760]) {
+      expect(loadChatMaxFileBytes({ [CHAT_MAX_FILE_VAR]: String(n) })).toBe(n);
+    }
+  });
+
+  test("anything else is a ConfigError naming the variable only", () => {
+    for (const bad of ["0", "-5", "10485761", "1.5", "1e6", "1MB"]) {
+      expect(() => loadChatMaxFileBytes({ [CHAT_MAX_FILE_VAR]: bad })).toThrow(
+        ConfigError,
+      );
+      expect(() => loadChatMaxFileBytes({ [CHAT_MAX_FILE_VAR]: bad })).toThrow(
+        CHAT_MAX_FILE_VAR,
+      );
     }
   });
 });

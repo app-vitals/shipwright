@@ -52,6 +52,15 @@ describe("chatClientFor", () => {
     expect(slept.reduce((a, b) => a + b, 0)).toBe(5000);
   });
 
+  it("the configured maximum file size reaches the client, one client per value", () => {
+    const ep = endpoint();
+    const a = chatClientFor(ep, { maxFileBytes: 5 });
+    expect(a?.maxFileBytes).toBe(5);
+    const b = chatClientFor(ep, { maxFileBytes: 6 });
+    expect(b?.maxFileBytes).toBe(6);
+    expect(chatClientFor(ep, {})?.maxFileBytes).toBe(1_048_576);
+  });
+
   it("shares one client per endpoint and maximum wait", () => {
     const ep = endpoint();
     const made: ChatClientConfig[] = [];

@@ -287,6 +287,40 @@ describe("real chat tools", () => {
     }
   });
 
+  it("chat_send takes one optional file: a name plus text or contentBase64", () => {
+    const base = {
+      agentId: "a1",
+      title: "T",
+      text: "hi",
+      clientRequestId: "r",
+    };
+    const parse = (file: unknown) =>
+      chatSend.inputSchema.safeParse({ ...base, file });
+    for (const file of [
+      { name: "a.md", text: "# A" },
+      { name: "a.bin", contentBase64: "AAE=" },
+    ]) {
+      expect(parse(file).data?.file).toEqual(file);
+    }
+    for (const bad of [
+      { text: "no name" },
+      { name: "", text: "x" },
+      { name: "a.md", text: 1 },
+      [{ name: "a.md", text: "x" }],
+      "a.md",
+    ]) {
+      expect(parse(bad).success).toBe(false);
+    }
+  });
+
+  it("chat_send's description states a file size limit without fixing a number", () => {
+    expect(chatSend.description).toContain("size limit");
+    const file = chatSend.inputSchema.shape.file.description ?? "";
+    for (const words of [chatSend.description, file]) {
+      expect(words).not.toMatch(/\d+\s*([KMG]i?B\b|bytes)/i);
+    }
+  });
+
   it("chat_threads_list pages with at most 50 rows and needs an agent", () => {
     expect(chatThreadsList.inputSchema.safeParse({}).success).toBe(false);
     expect(

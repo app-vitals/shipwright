@@ -155,7 +155,8 @@ address is chat-approved (Claude's hosted callback, loopback, or
 \`SHIPWRIGHT_MCP_SERVER_CHAT_REDIRECT_URIS\`). Connections made before the grant existed have none:
 reconnect once to gain it. They call the admin chat API as that person; access, state, search
 and ordering all come from it. Waits are capped by
-\`SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS\` (default 45).
+\`SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS\` (default 45). A file sent with \`chat_send\` is
+capped by \`SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES\` (default 1048576 bytes).
 
 `;
   const chatSections = sortedChat.map((tool) =>

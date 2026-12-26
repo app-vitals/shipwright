@@ -27,6 +27,7 @@ import { type AuthConfig, loadAuthConfig } from "./auth-config.ts";
 import {
   ConfigError,
   loadAdminAllowedEmails,
+  loadChatMaxFileBytes,
   loadChatMaxWaitSeconds,
   loadChatRedirectUris,
   loadConfig,
@@ -59,12 +60,16 @@ try {
 // + SHIPWRIGHT_MCP_SERVER_CHAT_KEY) is both-or-neither: only one set exits 78.
 // Values are never logged (see config.ts / start-check.ts). The chat wait
 // maximum (SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS, default 45) must be a
-// whole number from 1 to 180, else exit 78.
+// whole number from 1 to 180, else exit 78. The inline file maximum
+// (SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES, default 1048576) must be a whole
+// number from 1 to 10485760, else exit 78.
 let upstreams: ReturnType<typeof loadConfig>;
 let maxWaitSeconds: number;
+let maxFileBytes: number;
 try {
   upstreams = loadConfig(process.env);
   maxWaitSeconds = loadChatMaxWaitSeconds(process.env);
+  maxFileBytes = loadChatMaxFileBytes(process.env);
   await runStartCheck(upstreams, {
     info: (m) => console.log(`[mcp-server] ${m}`),
     warn: (m) => console.warn(`[mcp-server] WARNING: ${m}`),
@@ -109,7 +114,7 @@ const app = createApp({
     metricsUrl: upstreams.metrics?.baseUrl,
   },
   // Chat tools are served only when chat is configured.
-  chat: chatClientFor(upstreams.chat, { maxWaitSeconds }),
+  chat: chatClientFor(upstreams.chat, { maxWaitSeconds, maxFileBytes }),
 });
 // The idle timeout sits above the longest chat wait so waits are not cut.
 const server = startHttpServer({ port, fetch: app.fetch, maxWaitSeconds });
