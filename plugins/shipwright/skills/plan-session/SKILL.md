@@ -103,21 +103,56 @@ Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authoriza
 DOCS_WT="${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}"
 DOCS_BRANCH="docs/plan-{session}"
 git -C "{home-repo}" fetch origin
+git -C "{home-repo}" worktree prune
+# branch: skip docs PRs that are done, like open-docs-pr.ts (a closed one is kept until the next has a PR)
+pr_state() { (cd "{home-repo}" && gh pr list --head "$1" --state all --json state --jq '.[0].state // empty') 2>/dev/null; }
+n=2
+while [ "$n" -le 50 ]; do
+  NEXT="docs/plan-{session}-$n"
+  case "$(pr_state "$DOCS_BRANCH")" in
+    MERGED) ;;
+    CLOSED) [ -n "$(pr_state "$NEXT")" ] || break ;;
+    *) break ;;
+  esac
+  DOCS_BRANCH=$NEXT; n=$((n+1))
+done
 if [ -d "$DOCS_WT" ]; then
   CUR=$(git -C "$DOCS_WT" rev-parse --abbrev-ref HEAD 2>/dev/null)
-  if [ "$CUR" != "$DOCS_BRANCH" ]; then
-    echo "⚠ $DOCS_WT is on '$CUR', not $DOCS_BRANCH. Stopping — move or remove it yourself and re-run."; exit 1
-  fi
-  # resume: keep its files; fast-forward only when clean
-  [ -z "$(git -C "$DOCS_WT" status --porcelain)" ] && git -C "$DOCS_WT" merge --ff-only "origin/$DOCS_BRANCH" 2>/dev/null
-elif git -C "{home-repo}" ls-remote --exit-code --heads origin "$DOCS_BRANCH" >/dev/null 2>&1; then
-  git -C "{home-repo}" worktree add "$DOCS_WT" "origin/$DOCS_BRANCH" --track -b "$DOCS_BRANCH"
-else
-  git -C "{home-repo}" worktree add "$DOCS_WT" origin/main -b "$DOCS_BRANCH"
+  case "$CUR" in
+    "docs/plan-{session}") K=1 ;;
+    "docs/plan-{session}-"*) K=${CUR#"docs/plan-{session}-"} ;;
+    *) K= ;;
+  esac
+  case "$K" in
+    ''|*[!0-9]*) ;;   # unrelated branch: the check below stops
+    *) if [ "$K" -ge $((n-1)) ]; then DOCS_BRANCH=$CUR   # resume it
+       else DOCS_WT="$DOCS_WT-$((n-1))"; fi ;;           # its PR is done: leave that worktree alone
+  esac
 fi
+if [ ! -d "$DOCS_WT" ]; then
+  # a linked worktree (never the main checkout, listed first) may already hold the branch
+  HELD=$(git -C "{home-repo}" worktree list --porcelain |
+    awk -v b="branch refs/heads/$DOCS_BRANCH" '/^worktree /{p=substr($0,10); i++} $0==b && i>1{print p}')
+  if [ -n "$HELD" ]; then DOCS_WT=$HELD
+  elif git -C "{home-repo}" show-ref --verify --quiet "refs/heads/$DOCS_BRANCH"; then
+    git -C "{home-repo}" worktree add "$DOCS_WT" "$DOCS_BRANCH"
+  elif git -C "{home-repo}" ls-remote --exit-code --heads origin "$DOCS_BRANCH" >/dev/null 2>&1; then
+    git -C "{home-repo}" worktree add "$DOCS_WT" "origin/$DOCS_BRANCH" --track -b "$DOCS_BRANCH"
+  else
+    git -C "{home-repo}" worktree add "$DOCS_WT" origin/main -b "$DOCS_BRANCH"
+  fi || exit 1
+fi
+CUR=$(git -C "$DOCS_WT" rev-parse --abbrev-ref HEAD 2>/dev/null)
+if [ "$CUR" != "$DOCS_BRANCH" ]; then
+  echo "⚠ $DOCS_WT is on '$CUR', not $DOCS_BRANCH. Stopping — move or remove it yourself and re-run."; exit 1
+fi
+# fast-forward only when clean (no-op when origin has no such branch)
+[ -z "$(git -C "$DOCS_WT" status --porcelain)" ] && git -C "$DOCS_WT" merge --ff-only "origin/$DOCS_BRANCH" 2>/dev/null
+echo "DOCS_WT=$DOCS_WT"
+echo "DOCS_BRANCH=$DOCS_BRANCH"
 ```
 
-An existing worktree for the branch is reused with its files (fast-forwarded only when clean); a branch already on the remote is checked out tracking `origin/docs/plan-{session}`; otherwise the worktree is created from `origin/main` with `-b`. **Never force-remove it** — no `worktree remove --force`, no deleting the branch; a worktree on a different branch stops the command with the message above and nothing is written. Use `$DOCS_WT` for every `planning/{session}/…` path below.
+The branch is `docs/plan-{session}`, or `docs/plan-{session}-{n}` once the earlier docs PR merged. An existing worktree for the branch (here or at another linked path) or a local branch is reused with its files (fast-forwarded only when clean); a branch only on the remote is checked out tracking it; otherwise it starts from `origin/main`. **Never force-remove it** — no `worktree remove --force`, no deleting or resetting a branch; a worktree on a different branch stops the command with the message above and nothing is written. Shell variables don't persist between calls: use the printed `DOCS_WT` wherever `$DOCS_WT` appears below (every `planning/{session}/…` path and Step 6c's `--worktree`), and the printed `DOCS_BRANCH` as the docs branch.
 
 **0.5 Planning lock.** Before reading the plan (Step 1) take the session's planning lock so two passes never interleave. The lock is self-expiring (15 minutes) and the current holder re-acquiring just extends it. There is no release step: the Step 6b plan POST releases the lock for `holder` on success, and an abandoned pass simply lets it expire.
 
