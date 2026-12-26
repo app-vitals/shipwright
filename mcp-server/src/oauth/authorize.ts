@@ -109,7 +109,8 @@ function page(
     {
       "cache-control": "no-store",
       "x-frame-options": "DENY",
-      "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'`,
+      "content-security-policy":
+        `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'`,
     },
   );
 }
