@@ -98,7 +98,7 @@ Run the check in a required CI job:
 bun <plugin-root>/scripts/pattern-check.ts --repo . --defaults <plugin-root>/references/patterns
 ```
 
-Exit `0` is clean, `1` means new or stale violations, `2` means a usage, pattern or baseline error. **Without `--defaults` no default is loaded**, and a repo file that `extends` or disables one then fails to load.
+Exit `0` is clean, `1` means new or stale violations, `2` means a usage, pattern or baseline error, or a `--base` ref that does not resolve to a commit. **Without `--defaults` no default is loaded**, and a repo file that `extends` or disables one then fails to load.
 
 To adopt it, run once with `--init-baseline`, commit the baselines, then add the CI step.
 

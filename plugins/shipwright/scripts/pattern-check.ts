@@ -5,17 +5,28 @@
  * Run every enabled `enforce` pattern against a repo and classify the result
  * against each pattern's shrink-only baseline. `exemplar` patterns are skipped.
  *
- *   bun pattern-check.ts [--repo <dir>] [--defaults <dir>] [--metrics]
- *                        [--update-baseline] [--init-baseline]
+ *   bun pattern-check.ts [--repo <dir>] [--defaults <dir>] [--base <ref>]
+ *                        [--metrics] [--update-baseline] [--init-baseline]
  *
  *   --repo <dir>        repo root (default: cwd)
  *   --defaults <dir>    plugin default pattern files (default: none)
+ *   --base <ref>        report as new only violations introduced since <ref>
+ *                       (see below)
  *   --metrics           add a `metrics` key to the JSON (see below)
  *   --update-baseline   remove stale baseline entries (never adds); the result
  *                       lists them under `removed` and they no longer fail
  *   --init-baseline     create a baseline for each enforced pattern that has
  *                       none, from current violations; patterns already
  *                       baselined are skipped and reported under `init`
+ *
+ * With --base, a violation is new only in excess of both the baseline and the
+ * tree at <ref>, counted per file plus snippet. The base tree is checked with
+ * the working tree's patterns, and the working tree (uncommitted and untracked
+ * files included, git-ignored files excluded) is the head. known, stale, the
+ * baseline flags and the exit codes are unaffected. <ref> is compared as
+ * given: to report what a branch introduced, pass its merge base
+ * (`git merge-base <target> HEAD`). Submodule contents are not in the base
+ * tree, so violations in them count as new.
  *
  * Stdout is always one JSON document:
  *   {
@@ -45,11 +56,14 @@
  * Exit codes:
  *   0  no new or stale violations in any pattern
  *   1  at least one pattern has new or stale violations
- *   2  usage error, pattern load error or baseline error; stdout is
- *      {error: string, errors: string[]} (PatternError lists every problem)
+ *   2  usage error, pattern load error, baseline error, or a --base that does
+ *      not resolve to a commit; stdout is {error: string, errors: string[]}
+ *      (PatternError lists every problem)
  */
 
-import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import {
   type Violation as BaselineViolation,
@@ -82,6 +96,7 @@ import {
 interface Options {
   repo: string;
   defaults?: string;
+  base?: string;
   metrics: boolean;
   update: boolean;
   init: boolean;
@@ -98,12 +113,13 @@ export function parseArgs(argv: string[]): Options {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
-    if (a === "--repo" || a === "--defaults") {
+    if (a === "--repo" || a === "--defaults" || a === "--base") {
       const v = argv[++i];
       if (!v || v.startsWith("--"))
         throw new UsageError(`${a} requires a value`);
       if (a === "--repo") o.repo = resolve(v);
-      else o.defaults = resolve(v);
+      else if (a === "--defaults") o.defaults = resolve(v);
+      else o.base = v;
     } else if (a === "--metrics") o.metrics = true;
     else if (a === "--update-baseline") o.update = true;
     else if (a === "--init-baseline") o.init = true;
@@ -128,7 +144,86 @@ function detect(root: string, p: Pattern): Found[] {
   throw new Error(`${p.id}: unknown detector type ${type}`);
 }
 
+/** Inherited from e.g. a git hook, these would redirect `git -C <repo>`. */
+const GIT_REDIRECTS = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_COMMON_DIR",
+  "GIT_INDEX_FILE",
+];
+
+function git(repo: string, args: string[], indexFile?: string): string {
+  const env = { ...process.env };
+  for (const name of GIT_REDIRECTS) delete env[name];
+  if (indexFile) env.GIT_INDEX_FILE = indexFile;
+  const r = spawnSync("git", ["-C", repo, ...args], {
+    env,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (r.status !== 0)
+    throw new Error(
+      `git ${args[0]} failed: ${r.error?.message ?? r.stderr.trim()}`,
+    );
+  return r.stdout.replace(/\n$/, "");
+}
+
+function resolveCommit(repo: string, ref: string): string {
+  try {
+    return git(repo, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "--end-of-options",
+      `${ref}^{commit}`,
+    ]);
+  } catch (e) {
+    throw new Error(
+      `--base ${ref}: cannot resolve to a commit in ${repo} (${(e as Error).message})`,
+    );
+  }
+}
+
+/**
+ * Violations in the tree of `commit`, by pattern id. The tree is written to a
+ * temp directory through a temp index, so the repo's index and working tree are
+ * untouched. Not `git archive`: its export-ignore attributes drop files.
+ */
+function detectAtCommit(
+  repo: string,
+  commit: string,
+  patterns: Pattern[],
+): Map<string, Found[]> {
+  const tmp = mkdtempSync(join(tmpdir(), "pattern-check-base-"));
+  try {
+    const index = join(tmp, "index");
+    const tree = join(tmp, "tree");
+    git(repo, ["read-tree", commit], index);
+    git(repo, ["checkout-index", "-a", `--prefix=${tree}/`], index);
+    // `repo` may be a subdirectory, which may not have existed at `commit`.
+    const root = join(tree, git(repo, ["rev-parse", "--show-prefix"]));
+    const present = existsSync(root);
+    return new Map(patterns.map((p) => [p.id, present ? detect(root, p) : []]));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** Git-ignored files cannot be part of a change, so nothing in them is new. */
+function ignoredMatcher(repo: string): (file: string) => boolean {
+  const args = ["--others", "--ignored", "--exclude-standard", "--directory"];
+  const list = git(repo, ["ls-files", "-z", ...args])
+    .split("\0")
+    .filter(Boolean);
+  const files = new Set(list);
+  // --directory collapses a wholly ignored directory to `dir/`.
+  const dirs = list.filter((e) => e.endsWith("/"));
+  return (file) => files.has(file) || dirs.some((d) => file.startsWith(d));
+}
+
 export function check(o: Options) {
+  const commit =
+    o.base === undefined ? undefined : resolveCommit(o.repo, o.base);
   const { patterns, disabled } = loadPatterns({
     repoRoot: o.repo,
     defaultsDir: o.defaults,
@@ -146,6 +241,8 @@ export function check(o: Options) {
 
   const found = new Map<string, Found[]>();
   for (const p of enforced) found.set(p.id, detect(o.repo, p));
+  const atBase = commit ? detectAtCommit(o.repo, commit, enforced) : undefined;
+  const ignored = commit ? ignoredMatcher(o.repo) : undefined;
 
   const init: { created: string[]; skipped: string[] } = {
     created: [],
@@ -167,6 +264,14 @@ export function check(o: Options) {
     const baseline = readBaseline(basePath(p));
     const baselineSize = baseline.length;
     const c = classify(violations, baseline);
+    // Base copies the baseline already accounts for must not also absorb an
+    // added duplicate, so only the base's surplus over `known` is subtracted.
+    const added = atBase
+      ? classify(
+          c.new.filter((v) => !ignored?.(v.file)),
+          classify(atBase.get(p.id) ?? [], c.known).new,
+        ).new
+      : c.new;
     let stale = c.stale;
     let removed: BaselineViolation[] | undefined;
     if (o.update) {
@@ -179,11 +284,11 @@ export function check(o: Options) {
       route: p.route,
       ...(p.principle ? { principle: p.principle } : {}),
       baseline: p.baseline,
-      new: c.new,
+      new: added,
       known: c.known,
       stale,
       ...(removed ? { removed } : {}),
-      counts: { new: c.new.length, known: c.known.length, stale: stale.length },
+      counts: { new: added.length, known: c.known.length, stale: stale.length },
       baselineSize,
     };
   });

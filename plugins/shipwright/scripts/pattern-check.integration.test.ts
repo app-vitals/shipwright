@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -25,10 +26,11 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function run(args: string[]) {
+function run(args: string[], env?: Record<string, string | undefined>) {
   const r = Bun.spawnSync(["bun", CLI, ...args], {
     stdout: "pipe",
     stderr: "pipe",
+    ...(env ? { env } : {}),
   });
   const text = r.stdout.toString();
   return { code: r.exitCode, json: text ? JSON.parse(text) : null };
@@ -232,5 +234,216 @@ paths: ["src/**/*.ts"]
     );
     expect(fn.entries).toHaveLength(1);
     expect(code).toBe(1); // no-eval's eval(1) is still new
+  });
+});
+
+/** The environment without GIT_* so a git hook cannot redirect the fixtures. */
+const cleanEnv = () =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  );
+
+function git(repo: string, ...args: string[]): string {
+  const r = Bun.spawnSync(["git", "-C", repo, ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: cleanEnv(),
+  });
+  if (r.exitCode !== 0) throw new Error(`git ${args[0]}: ${r.stderr}`);
+  return r.stdout.toString();
+}
+
+/** A temp git repo with `files` (plus the no-eval pattern) committed. */
+function gitFixture(files: Record<string, string>): string {
+  const d = fixture({ ".shipwright/patterns/no-eval.yml": PATTERN, ...files });
+  git(d, "init", "-q");
+  git(d, "config", "user.name", "Test User");
+  git(d, "config", "user.email", "test@example.com");
+  git(d, "config", "commit.gpgsign", "false");
+  git(d, "config", "core.hooksPath", "/dev/null");
+  git(d, "add", ".");
+  git(d, "commit", "-q", "-m", "base");
+  return d;
+}
+
+function write(repo: string, rel: string, body: string): void {
+  mkdirSync(dirname(join(repo, rel)), { recursive: true });
+  writeFileSync(join(repo, rel), body);
+}
+
+const places = (list: { file: string; line: number }[]) =>
+  list.map((v) => `${v.file}:${v.line}`);
+
+describe("pattern-check --base", () => {
+  it("does not report a violation that already existed at the base", () => {
+    const repo = gitFixture({
+      "src/a.ts": "eval(1);\n",
+      // export-ignore would drop the file from `git archive`.
+      ".gitattributes": "src/a.ts export-ignore\n",
+    });
+    write(repo, "src/a.ts", "const moved = 1;\neval(1);\n");
+    const { code, json } = run(["--repo", repo, "--base", "HEAD"]);
+    expect(json.patterns[0].new).toEqual([]);
+    expect(json.totals).toEqual({ new: 0, known: 0, stale: 0 });
+    expect(code).toBe(0);
+  });
+
+  it("reports violations introduced by commits, edits and untracked files", () => {
+    const repo = gitFixture({ "src/a.ts": "eval(1);\n" });
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    write(repo, "src/b.ts", "eval(2);\n");
+    git(repo, "add", "src/b.ts");
+    git(repo, "commit", "-q", "-m", "change");
+    write(repo, "src/a.ts", "eval(1);\neval(3);\n");
+    write(repo, "src/c.ts", "eval(4);\n");
+    const { code, json } = run(["--repo", repo, "--base", base]);
+    expect(places(json.patterns[0].new)).toEqual([
+      "src/a.ts:2",
+      "src/b.ts:1",
+      "src/c.ts:1",
+    ]);
+    expect(json.totals.new).toBe(3);
+    expect(code).toBe(1);
+  });
+
+  it("reports a second identical violation added by the change", () => {
+    const repo = gitFixture({ "src/a.ts": "eval(1);\n" });
+    write(repo, "src/a.ts", "eval(1);\neval(1);\n");
+    const { code, json } = run(["--repo", repo, "--base", "HEAD", "--metrics"]);
+    expect(json.patterns[0].counts).toEqual({ new: 1, known: 0, stale: 0 });
+    expect(json.metrics.totals.new).toBe(1);
+    expect(code).toBe(1);
+  });
+
+  it("reports a duplicate of a baselined violation added by the change", () => {
+    const repo = gitFixture({
+      "src/a.ts": "eval(1);\n",
+      [BASELINE]: baseline([{ file: "src/a.ts", snippet: "eval(1);" }]),
+    });
+    write(repo, "src/a.ts", "eval(1);\neval(1);\n");
+    const { code, json } = run(["--repo", repo, "--base", "HEAD"]);
+    expect(json.patterns[0].counts).toEqual({ new: 1, known: 1, stale: 0 });
+    expect(code).toBe(1);
+  });
+
+  it("does not report a violation in a git-ignored file", () => {
+    const repo = gitFixture({
+      "src/a.ts": "x\n",
+      ".gitignore": "src/out/\nsrc/local.ts\n",
+    });
+    write(repo, "src/out/built.ts", "eval(1);\n");
+    write(repo, "src/local.ts", "eval(2);\n");
+    write(repo, "src/b.ts", "eval(3);\n");
+    const { json } = run(["--repo", repo, "--base", "HEAD"]);
+    expect(places(json.patterns[0].new)).toEqual(["src/b.ts:1"]);
+    expect(run(["--repo", repo]).json.totals.new).toBe(3);
+  });
+
+  it("leaves known, stale and --update-baseline unchanged", () => {
+    const repo = gitFixture({
+      "src/a.ts": "eval(1);\n",
+      "src/b.ts": "eval(2);\n",
+      [BASELINE]: baseline([
+        { file: "src/a.ts", snippet: "eval(1);" },
+        { file: "src/gone.ts", snippet: "eval(9);" },
+      ]),
+    });
+    const args = ["--repo", repo, "--base", "HEAD"];
+    const before = run(args);
+    expect(before.json.totals).toEqual({ new: 0, known: 1, stale: 1 });
+    expect(before.code).toBe(1);
+    const updated = run([...args, "--update-baseline"]);
+    expect(updated.code).toBe(0);
+    expect(
+      JSON.parse(readFileSync(join(repo, BASELINE), "utf8")).entries,
+    ).toEqual([{ file: "src/a.ts", snippet: "eval(1);" }]);
+  });
+
+  it("checks the base tree with the working tree's patterns", () => {
+    const repo = gitFixture({ "src/a.ts": "Function(1);\n" });
+    write(
+      repo,
+      ".shipwright/patterns/no-eval.yml",
+      PATTERN.replace("eval\\\\(", "Function\\\\("),
+    );
+    const { code, json } = run(["--repo", repo, "--base", "HEAD"]);
+    expect(json.patterns[0].new).toEqual([]);
+    expect(code).toBe(0);
+  });
+
+  it("honours --repo pointing at a subdirectory", () => {
+    const root = gitFixture({ "pkg/src/a.ts": "eval(1);\n" });
+    write(root, "pkg/.shipwright/patterns/no-eval.yml", PATTERN);
+    write(root, "pkg/src/b.ts", "eval(2);\n");
+    const sub = run(["--repo", join(root, "pkg"), "--base", "HEAD"]);
+    expect(places(sub.json.patterns[0].new)).toEqual(["src/b.ts:1"]);
+    expect(sub.code).toBe(1);
+
+    write(root, "later/.shipwright/patterns/no-eval.yml", PATTERN);
+    write(root, "later/src/a.ts", "eval(1);\n");
+    const added = run(["--repo", join(root, "later"), "--base", "HEAD"]);
+    expect(places(added.json.patterns[0].new)).toEqual(["src/a.ts:1"]);
+  });
+
+  it("leaves the repository alone and removes its temp directory", () => {
+    const repo = gitFixture({ "src/a.ts": "eval(1);\n" });
+    write(repo, "src/a.ts", "eval(2);\n");
+    write(repo, "src/staged.ts", "x\n");
+    git(repo, "add", "src/staged.ts");
+    const state = () => [
+      git(repo, "status", "--porcelain"),
+      git(repo, "ls-files", "--stage"),
+      git(repo, "worktree", "list"),
+    ];
+    const before = state();
+    const tmp = fixture({});
+    const { code } = run(["--repo", repo, "--base", "HEAD"], {
+      ...cleanEnv(),
+      TMPDIR: tmp,
+    });
+    expect(code).toBe(1);
+    expect(state()).toEqual(before);
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+
+  it("ignores an inherited GIT_DIR and GIT_WORK_TREE", () => {
+    const repo = gitFixture({ "src/a.ts": "eval(1);\n" });
+    const other = gitFixture({ "src/a.ts": "x\n" });
+    const { code, json } = run(["--repo", repo, "--base", "HEAD"], {
+      ...cleanEnv(),
+      GIT_DIR: join(other, ".git"),
+      GIT_WORK_TREE: other,
+    });
+    expect(json.totals.new).toBe(0);
+    expect(code).toBe(0);
+  });
+
+  it("exits 2 naming a base ref that does not resolve", () => {
+    const repo = gitFixture({ "src/a.ts": "eval(1);\n" });
+    for (const ref of ["no-such-ref", "HEAD:src/a.ts", "-h"]) {
+      const { code, json } = run(["--repo", repo, "--base", ref]);
+      expect(code).toBe(2);
+      expect(json.error).toContain(`--base ${ref}`);
+      expect(json.errors).toEqual([json.error]);
+      expect(json.patterns).toBeUndefined();
+    }
+  });
+
+  it("exits 2 when --repo is not a git repository", () => {
+    const repo = fixture({ "src/a.ts": "x\n" });
+    const { code, json } = run(["--repo", repo, "--base", "HEAD"], {
+      ...cleanEnv(),
+      GIT_CEILING_DIRECTORIES: dirname(repo),
+    });
+    expect(code).toBe(2);
+    expect(json.error).toContain("--base HEAD");
+  });
+
+  it("exits 2 when --base has no value", () => {
+    for (const args of [["--base"], ["--base", "--metrics"]]) {
+      const { code, json } = run(args);
+      expect(code).toBe(2);
+      expect(json.error).toBe("--base requires a value");
+    }
   });
 });
