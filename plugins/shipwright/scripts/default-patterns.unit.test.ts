@@ -6,7 +6,7 @@ import { detectForbiddenPattern } from "./pattern-detectors.ts";
 import { loadPatterns } from "./patterns.ts";
 
 const DEFAULTS = join(import.meta.dir, "..", "references", "patterns");
-const PRINCIPLES = join(import.meta.dir, "..", "references", "principles.md");
+const PRINCIPLES = join(import.meta.dir, "..", "references", "principles.yml");
 /** Security default → the existing principle it enforces. */
 const SECURITY: Record<string, { principle: string; type: string }> = {
   "shipwright/default-deny-routes": {
@@ -91,14 +91,13 @@ describe("default patterns", () => {
 
   it("links only existing judgment-only principles", () => {
     // Linking suppresses an entry's LLM detection, so none may have one.
-    const principles = readFileSync(PRINCIPLES, "utf8");
+    const { principles } = Bun.YAML.parse(readFileSync(PRINCIPLES, "utf8")) as {
+      principles: { id: string; statement: string; detection?: string }[];
+    };
     for (const { principle } of Object.values(SECURITY)) {
-      const start = principles.indexOf(`### \`${principle}\``);
-      expect(start).toBeGreaterThan(-1);
-      const rest = principles.slice(start + 4);
-      const block = rest.slice(0, rest.search(/\n##/));
-      expect(block).toContain("Judgment-only");
-      expect(block).not.toContain("**Detection:**");
+      const entry = principles.find((p) => p.id === principle);
+      expect(entry?.statement).toContain("Judgment-only");
+      expect(entry?.detection).toBeUndefined();
     }
   });
 

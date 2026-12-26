@@ -16,7 +16,7 @@ markdown frontmatter convention.
 
 ## Security defaults
 
-Each implements a principle in `principles.md`, so the entropy scan reports it from the runner's
+Each implements a principle in `principles.yml`, so the entropy scan reports it from the runner's
 output instead of from the principle's text.
 
 | Default | Principle | Detector | Allowlist to override |
