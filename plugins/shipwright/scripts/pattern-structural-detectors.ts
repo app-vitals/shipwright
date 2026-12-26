@@ -72,15 +72,56 @@ function regexEnd(src: string, start: number): number {
   return -1;
 }
 
-/** Blank comments and string/template contents, preserving length and newlines. */
-function blank(src: string): string {
+/**
+ * Blank comments and string/template contents, preserving length and newlines.
+ * `keepInterpolations` leaves the code inside template `${...}` readable.
+ */
+export function blank(src: string, keepInterpolations = false): string {
   let out = "";
   let i = 0;
   const pad = (c: string) => (c === "\n" ? "\n" : " ");
+  // Braces open inside each enclosing `${`, innermost last.
+  const interpolations: number[] = [];
+  // Blank template text from `i` to past the closing backtick or the next `${`.
+  const templateText = () => {
+    while (i < src.length) {
+      if (src[i] === "`") {
+        out += "`";
+        i++;
+        return;
+      }
+      if (src[i] === "$" && src[i + 1] === "{") {
+        out += "${";
+        i += 2;
+        interpolations.push(0);
+        return;
+      }
+      if (src[i] === "\\") {
+        out += " ";
+        i++;
+      }
+      out += pad(src[i] ?? "");
+      i++;
+    }
+  };
   while (i < src.length) {
     const c = src[i] as string;
     const n = src[i + 1];
-    if (c === "/" && n === "/") {
+    const depth = interpolations.at(-1);
+    if (keepInterpolations && c === "`") {
+      out += c;
+      i++;
+      templateText();
+    } else if (depth !== undefined && c === "}" && depth === 0) {
+      interpolations.pop();
+      out += c;
+      i++;
+      templateText();
+    } else if (depth !== undefined && (c === "{" || c === "}")) {
+      interpolations[interpolations.length - 1] = depth + (c === "{" ? 1 : -1);
+      out += c;
+      i++;
+    } else if (c === "/" && n === "/") {
       while (i < src.length && src[i] !== "\n") {
         out += " ";
         i++;
@@ -119,7 +160,7 @@ function blank(src: string): string {
   return out;
 }
 
-const matchesAny = (globs: string[], path: string): boolean =>
+export const matchesAny = (globs: string[], path: string): boolean =>
   globs.some((g) => new Bun.Glob(g).match(path));
 
 function strings(p: DetectorPattern, key: string, fallback?: string): string[] {
@@ -136,7 +177,7 @@ function strings(p: DetectorPattern, key: string, fallback?: string): string[] {
   return list as string[];
 }
 
-function sortViolations(v: Violation[]): Violation[] {
+export function sortViolations(v: Violation[]): Violation[] {
   return v.sort(
     (a, b) =>
       (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) ||
@@ -146,7 +187,7 @@ function sortViolations(v: Violation[]): Violation[] {
 }
 
 /** Line number and trimmed ORIGINAL text of the line holding `index`. */
-function locate(original: string, index: number) {
+export function locate(original: string, index: number) {
   const start = original.lastIndexOf("\n", index - 1) + 1;
   const end = original.indexOf("\n", index);
   let line = 1;

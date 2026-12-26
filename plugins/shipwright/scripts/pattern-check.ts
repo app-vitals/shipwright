@@ -65,6 +65,10 @@ import {
   runDetector,
 } from "./pattern-detectors.ts";
 import {
+  runSecurityDetector,
+  SECURITY_DETECTOR_TYPES,
+} from "./pattern-security-detectors.ts";
+import {
   runStructuralDetector,
   STRUCTURAL_DETECTOR_TYPES,
 } from "./pattern-structural-detectors.ts";
@@ -119,6 +123,8 @@ function detect(root: string, p: Pattern): Found[] {
     return runDetector(p, files);
   if ((STRUCTURAL_DETECTOR_TYPES as readonly string[]).includes(type))
     return runStructuralDetector(p, files);
+  if ((SECURITY_DETECTOR_TYPES as readonly string[]).includes(type))
+    return runSecurityDetector(p, files);
   throw new Error(`${p.id}: unknown detector type ${type}`);
 }
 

@@ -98,6 +98,18 @@ describe("shipwright's own patterns", () => {
       "admin/src/coding/admin-ui-coding.ts": HANDLER_VIOLATION,
       "metrics/src/api.ts": HANDLER_VIOLATION,
       "admin/src/coding/adherence.ts": HANDLER_VIOLATION,
+      // An undeclared route is flagged; a declared public one and a router
+      // listed as mounted behind auth are spared.
+      "admin/src/planted-route.ts":
+        'app.get("/public/tasks", h);\napp.get("/planted", h);\n',
+      "task-store/src/routes/tasks.ts": 'app.get("/mounted", h);\n',
+      // A wildcard scope grant.
+      "agent/src/grant.ts": 'export const caller = { scope: "*" };\n',
+      // A secret compared with ===; the allowed CI signature is spared.
+      "agent/src/compare.ts":
+        "export const f = (token: string, x: string) => token === x;\n",
+      "agent/src/ci.ts":
+        "export const g = (ciFailureSignature: string, x: string) => ciFailureSignature === x;\n",
     });
     const { code, out } = run(repo);
     expect(code).toBe(1);
@@ -118,8 +130,11 @@ describe("shipwright's own patterns", () => {
         "admin/src/coding/admin-ui-coding.ts",
         "metrics/src/api.ts",
       ],
+      "least-privilege-tokens": ["agent/src/grant.ts"],
       "mcp-tools-no-filter-or-page": ["mcp-server/src/tools/list.ts"],
       "read-service-scope-required": ["task-store/src/widget-read-service.ts"],
+      "route-default-deny": ["admin/src/planted-route.ts"],
+      "secret-compare-constant-time": ["agent/src/compare.ts"],
       "task-column-bucket-single-home": ["admin/src/board.ts"],
       "task-state-classify-single-home": ["agent/src/state.ts"],
       "task-store-client-factory": [

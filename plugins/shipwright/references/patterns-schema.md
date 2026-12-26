@@ -10,9 +10,32 @@ markdown frontmatter convention.
 
 ## Locations
 
-- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples in `references/patterns/*.yml` (pass that directory as `--defaults`). Each carries `applies_when` so it is inert on a repo without that layout. Shipped: `layering`, `authz-in-service`, `client-factory`, `no-client-side-filtering`, `required-scope-argument`, `config-format`. Override with `extends` or disable with a reason.
+- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples in `references/patterns/*.yml` (pass that directory as `--defaults`). Each carries `applies_when` so it is inert on a repo without that layout. Shipped: `layering`, `authz-in-service`, `client-factory`, `no-client-side-filtering`, `required-scope-argument`, `config-format`, and the [security defaults](#security-defaults). Override with `extends` or disable with a reason.
 - Repo patterns: `.shipwright/patterns/*.yml`, one pattern per file, un-namespaced ids.
 - Baselines: `.shipwright/patterns/baselines/<id>.json`, using the full id, so a default lands at `baselines/shipwright/<id>.json` and never shares a file with a same-named repo pattern.
+
+## Security defaults
+
+Each implements a principle in `principles.yml`, so the entropy scan reports it from the runner's
+output instead of from the principle's text.
+
+| Default | Principle | Detector | Allowlist to override |
+|---|---|---|---|
+| `shipwright/default-deny-routes` | `authn_authz_boundary` | `route-auth` | `public`, `mounted_behind_auth` |
+| `shipwright/constant-time-secrets` | `authn_authz_boundary` | `secret-comparison` | `allow` |
+| `shipwright/no-secrets-in-logs` | `secrets_in_logs` | `secret-logging` | `allow` |
+| `shipwright/least-privilege-tokens` | `least_privilege_tokens` | `forbidden-pattern` | `allow` |
+
+Allowlists live in the pattern's `detector` options, so a repo changes them with an override that
+`extends` the default. A list in the override replaces the default list, so repeat the entries you
+keep. For example, to declare a public webhook route:
+
+```yaml
+id: route-default-deny
+extends: shipwright/default-deny-routes
+detector:
+  public: ["GET /health", "POST /webhooks/*"]
+```
 
 ## Fields
 
@@ -59,7 +82,9 @@ paths: ["src/**", "scripts/**"]
 
 ## Detectors
 
-Built-in detectors live in `scripts/pattern-detectors.ts`. A violation carries `file`, `line`,
+Built-in detectors live in `scripts/pattern-detectors.ts`.
+Every detector type also takes `exclude`, a list of file globs that are never read (nothing is
+excluded unless the pattern sets it; the security defaults exclude test files and helpers). A violation carries `file`, `line`,
 `snippet` and the pattern id, ordered by file, line, snippet. Baselines match on file plus snippet,
 never the line number. In JS/TS files (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts`)
 comments are blanked before text matching, so prose cannot trip or hide a violation. Other files are
@@ -68,7 +93,7 @@ matched as raw text, so a `forbidden-pattern` hit in a shell, YAML or Markdown c
 | `detector.type` | Options | Violation |
 |---|---|---|
 | `import-boundary` | `from`: glob or list of globs matched against the import specifier and the specifier resolved against the importing file; `allow_type_imports: true` ignores `import type` | An import, re-export, dynamic `import()` or `require()` of a matching module in a file under `paths` |
-| `forbidden-pattern` | `pattern`: regex source; `flags`: optional regex flags | A match in the text of a file under `paths`, comment-stripped for JS/TS (one violation per line) |
+| `forbidden-pattern` | `pattern`: regex source; `flags`: optional regex flags; `allow`: optional list of regex sources, and a match on a line matching any of them is skipped | A match in the text of a file under `paths`, comment-stripped for JS/TS (one violation per line) |
 | `forbidden-path` | none | A file matching `paths` exists (snippet is the path) |
 
 ## Structural detectors
@@ -80,6 +105,39 @@ Comments and string contents are ignored.
 |---|---|---|
 | `single-home` | `symbol` or `shape` (a regex source; exactly one), `home` (glob or list; defaults to `canonical_home`) | A declaration (`function`, `class`, `interface`, `enum`, `type`, `const`/`let`/`var`) of the symbol, or a match of the shape, in a file under `paths` outside the home. Imports and re-exports are not definitions. |
 | `required-parameter` | `function` (name glob or list), `parameter` (name), `require_present` (optional, default false) | A matching function, method or arrow function whose `parameter` is optional (`?`), defaulted (`=`) or typed with `\| undefined` / `\| null`. With `require_present`, also a function that lacks the parameter. |
+
+## Security detectors
+
+Source-text detectors in `scripts/pattern-security-detectors.ts`. They read JS/TS only, with no
+type information: names and shapes decide, so expect to declare a few allowlist entries.
+
+A **secret name** is an identifier, property, string key, header name or callee whose name,
+lowercased with `-` and `_` removed, ends with `token`, `secret`, `password`, `apikey`,
+`signature`, `hmac`, `digest`, `authorization`, `authheader`, `privatekey` or `credential`
+(override with the `names` regex).
+
+| `detector.type` | Options | Flags |
+|---|---|---|
+| `route-auth` | `guard` (regex naming auth middleware), `public` (list of `METHOD /path` or `/path`), `mounted_behind_auth` (list of file globs) | A route registration that nothing allows (see below) |
+| `secret-comparison` | `names`, `allow` (operand names that skip the comparison) | `==`, `===`, `!=`, `!==` with a secret-named operand, including a template literal with interpolation. Spared: a plain literal, `null`, `undefined` or boolean on the other side, `typeof`, and `.length` |
+| `secret-logging` | `names` (also matches `headers` and `cookie`), `allow`, `loggers` (regex for the receiver; default `console`, `logger`, `log`, `*Logger`), `safe` (regex for redacting callees; default `redact\|mask\|hash\|fingerprint`) | A log call whose arguments, including `${}` interpolations, write a secret-named value. Spared: string contents, object keys, other properties such as `.length`, `!x`, `typeof x`, `Boolean(x)`, comparisons, ternary conditions and redacted arguments |
+
+`route-auth` reads Hono, Express and zod-openapi style registrations:
+`receiver.get|post|put|patch|delete|all(path, ...)` and `receiver.openapi(route, handler)`, where
+the receiver is `app`, `router`, `server`, `*App`, `*Router`, `*Routes`, a variable assigned a
+router instance, or a chain on one. A `createRoute({...})` in the same file supplies the method,
+path and middleware; otherwise the route is named by its identifier. A route is allowed when:
+
+1. an argument other than the path, outside any handler body, names a guard (for `openapi`, the
+   `createRoute` `middleware` field counts; `security` is documentation and never does);
+2. an earlier `use()` with a guard on the same receiver in the same file covers it: no path, `*`, a
+   `/x/*` prefix or the exact path, with `:id` and `{id}` equivalent;
+3. it is listed in `public` (a path may end in `/*`); or
+4. its file matches `mounted_behind_auth`, the routers a parent app mounts behind auth. List only
+   files whose mount you have checked: the detector cannot see across files.
+
+A guard installed conditionally still counts, and routes registered through a project's own wrapper
+function are not seen.
 
 ## Baselines
 

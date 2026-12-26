@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": "metrics/src/api.ts",
+      "snippet": "c.set(\"caller\", { name: \"dashboard-token\", scope: \"*\" });"
+    },
+    {
+      "file": "metrics/src/api.ts",
+      "snippet": "c.set(\"caller\", { name: \"dev-auth\", scope: \"*\" });"
+    },
+    {
+      "file": "metrics/src/api.ts",
+      "snippet": "c.set(\"caller\", { name: email, scope: \"*\" });"
+    },
+    {
+      "file": "task-store/src/auth.ts",
+      "snippet": "? { name: \"admin\", scope: \"*\" }"
+    }
+  ]
+}

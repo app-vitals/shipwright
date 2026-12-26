@@ -208,3 +208,19 @@ describe("runPattern", () => {
     expect(v.map((x) => x.file)).toEqual(["src/a.ts"]);
   });
 });
+
+describe("forbidden-pattern allow", () => {
+  const files = [
+    { path: "src/a.ts", content: 'grant("*");\ngrant("*"); // dev only\n' },
+  ];
+  test("skips a line matching an allow regex", () => {
+    const p = pat("g", { pattern: "grant", allow: ["dev only"] }, ["src/**"]);
+    expect(detectForbiddenPattern(p, files).map((v) => v.line)).toEqual([1]);
+  });
+  test("rejects a malformed allow option", () => {
+    for (const allow of [4, [""], ["("]]) {
+      const p = pat("g", { pattern: "grant", allow }, ["src/**"]);
+      expect(() => detectForbiddenPattern(p, [])).toThrow("g: detector.allow");
+    }
+  });
+});
