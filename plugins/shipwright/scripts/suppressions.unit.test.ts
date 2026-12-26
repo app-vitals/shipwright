@@ -743,6 +743,26 @@ describe("parsePatternExemptions", () => {
     expect(at("2026-04-01T23:59:59Z")).toBe(false);
     expect(at("2026-04-02T00:00:00Z")).toBe(true);
   });
+
+  test("never expires a false_positive exemption", () => {
+    const [entry] = parsePatternExemptions(
+      exemptions({ status: "false_positive", expires: undefined }),
+    );
+    if (!entry) throw new Error("no entry");
+    expect(evaluateExpiry(entry, clockAt("2099-01-01T00:00:00Z"))).toEqual({
+      expired: false,
+      daysRemaining: null,
+    });
+  });
+
+  test("counts down the whole days an accepted_risk exemption has left", () => {
+    const [entry] = parsePatternExemptions(exemptions());
+    if (!entry) throw new Error("no entry");
+    const left = (iso: string) =>
+      evaluateExpiry(entry, clockAt(iso)).daysRemaining;
+    expect(left("2026-03-31T00:00:00Z")).toBe(2);
+    expect(left("2026-04-05T00:00:00Z")).toBe(0);
+  });
 });
 
 describe("parseSuppressions beside patternExemptions", () => {
