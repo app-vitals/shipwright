@@ -35,7 +35,7 @@ Catalogue version 5 lists 48 checks: 5, 9, 14, 11 and 9 at Levels 1 to 5. A chec
 
 Each scorer run also records how the repo uses the shipped default patterns, as run metrics that do not affect the level: `pattern_defaults_on` (applies to the repo and runs unchanged), `pattern_defaults_extended` and `pattern_defaults_disabled` (switched off with a reason). They are omitted when the repo's pattern files do not load.
 
-`pattern-baselines-shrinking` reads the `patternBaselineTotal` metric from recent `entropy-patrol` runs, ignoring failed ones. It fails when the newest total is above the lowest total among the last 5 runs that recorded one, so a flat or shrinking baseline passes, as does a single recorded total. It also fails when no successful run is recorded or the newest one recorded no total. `patrol-coverage` reads the latest successful `duplication-patrol` run (its `partitions_total` metric and `partition_coverage` state) and fails unless every partition was covered within the 90 days before scoring, so a patrol that stops running goes stale. It also fails when no run, partition count or coverage map is recorded. The window is 90 days because the weekly patrol surveys one partition per run. Both checks are `n/a` when their cron is off.
+`pattern-baselines-shrinking` reads the `patternBaselineTotal` metric from recent `entropy-patrol` runs, ignoring failed ones. It fails when the newest total is above the lowest total among the last 5 runs that recorded one, so a flat or shrinking baseline passes, as does a single recorded total. It also fails when no successful run is recorded or the newest one recorded no total. `patrol-coverage` reads the latest successful `duplication-patrol` run (its `partitions_total` metric and `partition_coverage` state) and fails unless every partition was covered within the 90 days before scoring, so a patrol that stops running goes stale. It also fails when no run, partition count or coverage map is recorded. The window is 90 days because the weekly patrol surveys one partition per run. Both checks are `n/a` when their cron is off. `no-stale-duplication-pattern` applies the same coverage rule, so a repo with no ready pattern passes only once the patrol has covered it; with complete coverage, it fails when a pattern has been `ready_to_propose` for over 30 days.
 
 The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is enabled and in scope for the repo, its newest run of any outcome (including failed) did not fail, and it has no open finding and no open cron-origin task for the repo older than 30 days. Each failure mode has its own reason: disabled, outside scope, newest run failed, stale finding, stale task.
 
@@ -108,7 +108,7 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 | 5 | `security-patrol-self-maintaining` | Self-maintaining: security-patrol | security-patrol |
 | 5 | `environments-self-maintaining` | Self-maintaining: environments | environments |
 | 5 | `error-patrol-self-maintaining` | Self-maintaining: error-patrol | error-patrol |
-| 5 | `no-stale-duplication-pattern` | No duplication pattern ready for over 30 days | duplication-patrol |
+| 5 | `no-stale-duplication-pattern` | Every duplication partition covered within 90 days and no pattern ready for over 30 days | duplication-patrol |
 | 5 | `patrol-coverage` | Every duplication partition covered within 90 days | duplication-patrol |
 | 5 | `duplication-patrol-self-maintaining` | Self-maintaining: duplication-patrol | duplication-patrol |
 

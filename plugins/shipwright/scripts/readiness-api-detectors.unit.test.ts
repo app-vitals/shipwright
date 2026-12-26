@@ -9,6 +9,7 @@ import {
   type CronRunOutcome,
   type DetectorDeps,
   daysBetween,
+  detectNoStaleDuplicationPattern,
   detectorCheckIds,
   detectPatrolCoverage,
   detectPatternBaselinesShrinking,
@@ -21,6 +22,7 @@ import {
   CRON_DATA_CHECK_IDS,
   PATROL_COVERAGE_DAYS,
   READINESS_CATALOGUE,
+  STALE_DUPLICATION_DAYS,
 } from "./readiness-catalogue.ts";
 
 const REPO = "acme/widgets";
@@ -335,6 +337,106 @@ describe("patrol-coverage", () => {
       const r = await detect({ ...bare, machineState });
       expect(r.result).toBe("fail");
       expect(r.reason).toContain("no partition coverage");
+    }
+  });
+});
+
+describe("no-stale-duplication-pattern", () => {
+  const covered = { api: before(DAY_MS), web: before(DAY_MS) };
+  const duplication = (coverage: unknown): CronRun =>
+    cronRun(
+      "duplication-patrol",
+      { partitions_total: 2 },
+      { machineState: { partition_coverage: coverage } },
+    );
+  const readyFor = (days: number): PatrolFinding => ({
+    cronId: "duplication-patrol",
+    repo: REPO,
+    fingerprint: "f",
+    status: "ready_to_propose",
+    firstSeen: before(days * DAY_MS),
+    lastSeen: before(DAY_MS),
+    detail: null,
+    history: [],
+  });
+  const detect = (run: CronRun | null, ready: PatrolFinding[] = []) =>
+    detectNoStaleDuplicationPattern(
+      REPO,
+      depsWith({
+        latestRun: async () => run,
+        listFindings: async () => ready,
+      }),
+    );
+
+  test("fails on incomplete coverage even with no ready pattern, and says why", async () => {
+    expect(await detect(duplication({ api: before(DAY_MS) }))).toEqual({
+      id: "no-stale-duplication-pattern",
+      result: "fail",
+      reason: `1 of 2 partition(s) not covered in the last ${PATROL_COVERAGE_DAYS} days`,
+    });
+  });
+
+  test("fails when coverage is not recorded, with no ready pattern", async () => {
+    for (const [run, why] of [
+      [null, "no duplication-patrol run recorded"],
+      [cronRun("duplication-patrol", {}), "no partition count"],
+      [
+        cronRun("duplication-patrol", { partitions_total: 1 }),
+        "no partition coverage",
+      ],
+      [duplication({ api: "not-a-date", web: "" }), "2 of 2 partition(s)"],
+    ] as const) {
+      const r = await detect(run);
+      expect(r.result).toBe("fail");
+      expect(r.reason).toContain(why);
+    }
+  });
+
+  test("passes with complete coverage and no ready pattern", async () => {
+    expect((await detect(duplication(covered))).result).toBe("pass");
+  });
+
+  test("fails with complete coverage and a stale ready pattern", async () => {
+    const r = await detect(duplication(covered), [
+      readyFor(STALE_DUPLICATION_DAYS + 1),
+    ]);
+    expect(r.result).toBe("fail");
+    expect(r.reason).toBe(
+      `1 pattern(s) ready_to_propose for over ${STALE_DUPLICATION_DAYS} days`,
+    );
+  });
+
+  test("reads the latest run once per call", async () => {
+    const calls: [string, string][] = [];
+    await detectNoStaleDuplicationPattern(
+      REPO,
+      depsWith({
+        latestRun: async (cronId, repo) => {
+          calls.push([cronId, repo]);
+          return duplication(covered);
+        },
+        listFindings: async () => [],
+      }),
+    );
+    expect(calls).toEqual([["duplication-patrol", REPO]]);
+  });
+
+  test("is unknown when either read is unreachable; access errors propagate", async () => {
+    for (const source of ["latestRun", "listFindings"] as const) {
+      const failing = (e: Error) =>
+        detectNoStaleDuplicationPattern(
+          REPO,
+          depsWith({
+            latestRun: async () => duplication(covered),
+            [source]: async () => {
+              throw e;
+            },
+          }),
+        );
+      expect((await failing(new Error("ECONNREFUSED"))).result).toBe("unknown");
+      await expect(
+        failing(new AccessError("GET /cron-runs", 403)),
+      ).rejects.toThrow(AccessError);
     }
   });
 });

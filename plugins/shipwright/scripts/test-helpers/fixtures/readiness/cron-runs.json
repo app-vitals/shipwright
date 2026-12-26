@@ -42,7 +42,14 @@
     "startedAt": "2026-11-24T05:00:05.000Z",
     "finishedAt": "2026-11-24T05:04:00.000Z",
     "outcome": "ok",
-    "metrics": { "ready": 1 }
+    "metrics": { "ready": 1, "partitions_total": 2 },
+    "machineState": {
+      "partition": "api",
+      "partition_coverage": {
+        "api": "2026-11-24T05:00:05.000Z",
+        "web": "2026-11-17T05:00:05.000Z"
+      }
+    }
   },
   {
     "cronId": "error-patrol",

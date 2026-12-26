@@ -427,6 +427,49 @@ export function detectNoHighEntropyFindings(
   });
 }
 
+/**
+ * The coverage rule both duplication checks apply to the patrol's latest run:
+ * every partition was covered within PATROL_COVERAGE_DAYS of `now`, so a cron
+ * that stopped running goes stale. An unparseable timestamp counts as not
+ * covered.
+ */
+function duplicationCoverage(
+  run: CronRun | null,
+  now: Date,
+): { ok: true; total: number } | { ok: false; reason: string } {
+  const no = (reason: string) => ({ ok: false as const, reason });
+  if (!run) return no("no duplication-patrol run recorded for this repo");
+  const total = run.metrics.partitions_total;
+  if (!(Number.isFinite(total) && total >= 1)) {
+    return no("latest duplication-patrol run recorded no partition count yet");
+  }
+  const coverage = run.machineState?.partition_coverage;
+  if (
+    typeof coverage !== "object" ||
+    coverage === null ||
+    Array.isArray(coverage)
+  ) {
+    return no(
+      "latest duplication-patrol run recorded no partition coverage yet",
+    );
+  }
+  // An unparseable date gives a NaN age, which fails the comparison.
+  const covered = Object.values(coverage).filter(
+    (at) =>
+      typeof at === "string" && daysBetween(at, now) <= PATROL_COVERAGE_DAYS,
+  ).length;
+  return covered >= total
+    ? { ok: true, total }
+    : no(
+        `${total - covered} of ${total} partition(s) not covered in the last ${PATROL_COVERAGE_DAYS} days`,
+      );
+}
+
+/**
+ * Fails unless the duplication patrol has covered the repo and no pattern has
+ * been ready_to_propose for over STALE_DUPLICATION_DAYS, so finding nothing
+ * only passes after looking everywhere.
+ */
 export function detectNoStaleDuplicationPattern(
   repo: string,
   deps: DetectorDeps,
@@ -434,15 +477,14 @@ export function detectNoStaleDuplicationPattern(
   const id = "no-stale-duplication-pattern";
   return guarded(id, async () => {
     const run = await deps.taskStore.latestRun("duplication-patrol", repo);
-    if (!run) {
-      return fail(id, "no duplication-patrol run recorded for this repo");
-    }
+    const now = deps.clock.now();
+    const coverage = duplicationCoverage(run, now);
+    if (!coverage.ok) return fail(id, coverage.reason);
     const ready = await deps.taskStore.listFindings({
       cronId: "duplication-patrol",
       repo,
       status: "ready_to_propose",
     });
-    const now = deps.clock.now();
     // A non-finite age (unparseable date) counts as stale so it fails closed.
     const stale = ready.filter((f) => {
       if (f.status !== "ready_to_propose") return false;
@@ -506,11 +548,7 @@ export function detectPatternBaselinesShrinking(
   });
 }
 
-/**
- * Fails unless every duplication partition was covered within
- * PATROL_COVERAGE_DAYS of scoring time, so a cron that stopped running goes
- * stale. An unparseable timestamp counts as not covered.
- */
+/** Fails unless the duplication patrol has covered the repo. */
 export function detectPatrolCoverage(
   repo: string,
   deps: DetectorDeps,
@@ -518,42 +556,13 @@ export function detectPatrolCoverage(
   const id = "patrol-coverage";
   return guarded(id, async () => {
     const run = await deps.taskStore.latestRun("duplication-patrol", repo);
-    if (!run) {
-      return fail(id, "no duplication-patrol run recorded for this repo");
-    }
-    const total = run.metrics.partitions_total;
-    if (!(Number.isFinite(total) && total >= 1)) {
-      return fail(
-        id,
-        "latest duplication-patrol run recorded no partition count yet",
-      );
-    }
-    const coverage = run.machineState?.partition_coverage;
-    if (
-      typeof coverage !== "object" ||
-      coverage === null ||
-      Array.isArray(coverage)
-    ) {
-      return fail(
-        id,
-        "latest duplication-patrol run recorded no partition coverage yet",
-      );
-    }
-    const now = deps.clock.now();
-    // An unparseable date gives a NaN age, which fails the comparison.
-    const covered = Object.values(coverage).filter(
-      (at) =>
-        typeof at === "string" && daysBetween(at, now) <= PATROL_COVERAGE_DAYS,
-    ).length;
-    return covered >= total
+    const coverage = duplicationCoverage(run, deps.clock.now());
+    return coverage.ok
       ? pass(
           id,
-          `all ${total} partition(s) covered in the last ${PATROL_COVERAGE_DAYS} days`,
+          `all ${coverage.total} partition(s) covered in the last ${PATROL_COVERAGE_DAYS} days`,
         )
-      : fail(
-          id,
-          `${total - covered} of ${total} partition(s) not covered in the last ${PATROL_COVERAGE_DAYS} days`,
-        );
+      : fail(id, coverage.reason);
   });
 }
 

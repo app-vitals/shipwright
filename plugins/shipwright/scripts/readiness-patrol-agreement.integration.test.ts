@@ -7,6 +7,13 @@ import { scanBaseline } from "./entropy-baseline.ts";
 import { dirIO, scanRepo } from "./environments-scan.ts";
 import { check as patternCheck } from "./pattern-check.ts";
 import { PatternError, PLUGIN_DEFAULTS_DIR } from "./patterns.ts";
+import {
+  type CronRun,
+  type DetectorDeps,
+  detectNoStaleDuplicationPattern,
+  detectPatrolCoverage,
+  type PatrolFinding,
+} from "./readiness-api-detectors.ts";
 import { runDetectors } from "./readiness-detectors.ts";
 import { detectSastInCi } from "./sast-detect.ts";
 import { assessContract, RULE_MISSING } from "./security-contract-gaps.ts";
@@ -496,5 +503,80 @@ describe("scorer and patrols agree on shared checks", () => {
         scored["ci-runs-lint-typecheck"] === "fail",
       );
     });
+  }
+});
+
+// ─── The two duplication checks ──────────────────────────────────────────────
+
+const NOW = "2026-11-28T00:00:00.000Z";
+const RECENT = "2026-11-24T05:00:00.000Z";
+const OLD = "2026-05-01T05:00:00.000Z";
+
+/** A run record shaped like the one duplication-scan writes. */
+const scanRun = (
+  total: number | undefined,
+  coverage: Record<string, string> | undefined,
+): CronRun => ({
+  cronId: "duplication-patrol",
+  repo: "acme/widgets",
+  startedAt: RECENT,
+  finishedAt: RECENT,
+  outcome: "no_op",
+  metrics: total === undefined ? {} : { partitions_total: total },
+  machineState: coverage ? { partition_coverage: coverage } : {},
+});
+
+const readyPattern = (since: string): PatrolFinding => ({
+  cronId: "duplication-patrol",
+  repo: "acme/widgets",
+  fingerprint: since,
+  status: "ready_to_propose",
+  firstSeen: since,
+  lastSeen: RECENT,
+  detail: null,
+  history: [{ at: since, status: "ready_to_propose" }],
+});
+
+const DUPLICATION_RUNS: Array<[string, CronRun | null, "pass" | "fail"]> = [
+  ["no run", null, "fail"],
+  ["run without partition data", scanRun(undefined, undefined), "fail"],
+  ["partition count without coverage map", scanRun(1, undefined), "fail"],
+  ["empty coverage map", scanRun(1, {}), "fail"],
+  ["a partition never covered", scanRun(2, { api: RECENT }), "fail"],
+  ["a partition covered too long ago", scanRun(1, { ".": OLD }), "fail"],
+  ["an unparseable coverage date", scanRun(1, { ".": "soon" }), "fail"],
+  ["single partition covered", scanRun(1, { ".": RECENT }), "pass"],
+  ["every partition covered", scanRun(2, { api: RECENT, web: RECENT }), "pass"],
+];
+
+const READY_SETS: Array<[string, PatrolFinding[], boolean]> = [
+  ["no ready pattern", [], false],
+  ["a fresh ready pattern", [readyPattern(RECENT)], false],
+  ["a stale ready pattern", [readyPattern(OLD)], true],
+];
+
+describe("the duplication checks agree on coverage", () => {
+  for (const [runName, run, coverage] of DUPLICATION_RUNS) {
+    for (const [readyName, ready, isStale] of READY_SETS) {
+      it(`${runName}, ${readyName}`, async () => {
+        const deps = {
+          clock: { now: () => new Date(NOW) },
+          taskStore: {
+            latestRun: async () => run,
+            listFindings: async () => ready,
+          },
+        } as unknown as DetectorDeps;
+        const covered = await detectPatrolCoverage("acme/widgets", deps);
+        const stale = await detectNoStaleDuplicationPattern(
+          "acme/widgets",
+          deps,
+        );
+        expect(covered.result).toBe(coverage);
+        expect(stale.result).toBe(
+          coverage === "pass" && !isStale ? "pass" : "fail",
+        );
+        if (coverage === "fail") expect(stale.reason).toBe(covered.reason);
+      });
+    }
   }
 });
