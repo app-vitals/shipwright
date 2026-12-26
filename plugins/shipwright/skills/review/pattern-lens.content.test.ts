@@ -64,12 +64,57 @@ describe("review pattern lens", () => {
     expect(t).toContain("&status=ready_to_propose");
   });
 
-  it("maps pattern severity to the reviewer scale so enforce violations can block", () => {
+  it("makes a pattern hit advisory at every pattern severity", () => {
+    const rule =
+      "`suggestion` whatever the pattern's `severity` (`critical`, `high`, `medium`, `low`)";
+    for (const t of [norm(LENS), norm(read("agents/code-reviewer.md"))]) {
+      expect(t).toContain(rule);
+      expect(t).toContain("verified");
+      expect(t).not.toContain("`high` → `important`");
+    }
+    expect(norm(LENS)).toContain("a hit on its own never withholds approval");
+  });
+
+  it("asks pattern-check for introduced violations only, from the merge base", () => {
+    expect(LENS).toContain('BASE_SHA=$(git merge-base "origin/$base" HEAD)');
+    expect(LENS).toContain('--base "$BASE_SHA"');
+  });
+
+  it("puts a lens load error in the posted body without changing the verdict", () => {
+    const line = "`Pattern lens could not load: {PATTERN_LENS_ERROR}`";
+    const folding = norm(read("references/review/verdict-folding.md"));
+    expect(LENS).toContain('echo "PATTERN_LENS_ERROR=$PATTERN_LENS_ERROR"');
+    expect(norm(LENS)).toContain("from the JSON `errors[]`");
+    expect(norm(SKILL)).toContain("`pattern-check --base`");
+    expect(norm(SKILL)).toContain(line);
+    expect(folding).toContain(line);
+    expect(folding).toContain("never changes the verdict");
+  });
+
+  it("does not treat removed baseline or allow-list entries as self-exemption", () => {
     const t = norm(LENS);
     expect(t).toContain(
-      "`critical` → `critical`, `high` → `important`, `medium` / `low` → `suggestion`",
+      'git diff "origin/$base"...HEAD -- .shipwright/patterns SECURITY.md',
     );
-    expect(t).not.toContain("severity from the pattern's `severity`");
+    expect(t).toContain(
+      "removals of baseline entries (`.shipwright/patterns/baselines/**`) or of allow-list entries",
+    );
+    expect(t).toContain("`allow`, `public` or `mounted_behind_auth`");
+    expect(t).toContain("parsed entries at the merge base");
+    for (const rel of [
+      "agents/code-reviewer.md",
+      "references/methodology-contracts/review.md",
+    ]) {
+      expect(norm(read(rel))).toContain("baseline or allow-list entries");
+    }
+  });
+
+  it("still records every other change to the patterns or SECURITY.md", () => {
+    const t = norm(LENS);
+    expect(t).toContain("is not an entry removal");
+    expect(t).toContain("Every other change is recorded");
+    expect(t).toContain("every `SECURITY.md` change");
+    expect(t).toContain("Only such removals leave `selfExemption` empty");
   });
 
   it("routes self-exemption hits to the reviewer even when the lens is skipped", () => {

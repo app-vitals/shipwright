@@ -106,7 +106,7 @@ To adopt it, run once with `--init-baseline`, commit the baselines, then add the
 |---|---|---|
 | CI step (this repo: `scripts/pattern-check-ci.ts`) | Yes | New or stale violations and load errors fail the job |
 | `entropy-scan` | Yes | Each pattern with entries is one finding, baselined entries included |
-| `review` [pattern lens](../plugins/shipwright/references/review/pattern-lens.md) | No | New violations in changed files become findings. Also reads covered patterns, open duplication candidates and the security model from the base branch |
+| `review` [pattern lens](../plugins/shipwright/references/review/pattern-lens.md) | No | Violations the PR introduces in changed files become advisory `suggestion` findings. Also reads covered patterns, open duplication candidates and the security model from the base branch |
 | `dev-task` [pre-flight and post-check](../plugins/shipwright/references/dev-task/pattern-enforcement.md) | No | Shows matching repo patterns to the builder; new violations block the push |
 
 CI is the gate to rely on. See [Known gaps](#known-gaps).
@@ -156,7 +156,6 @@ The security default patterns run in `entropy-patrol`, not `security-patrol`.
 
 ## Known gaps
 
-- The review lens looks for defaults in `<plugin-root>/patterns`, which does not exist, and the `dev-task` post-check passes no `--defaults`. In a repo whose patterns `extends` or disable a default, both hit a load error: the lens drops its violation findings, and `dev-task` notes the error in the PR body and continues.
+- The review lens looks for defaults in `<plugin-root>/patterns`, which does not exist, and the `dev-task` post-check passes no `--defaults`. In a repo whose patterns `extends` or disable a default, both hit a load error: the lens drops its violation findings and the review body says it could not load, and `dev-task` notes the error in the PR body and continues.
 - `duplication-fix` tasks say to run `--init-baseline` without `--defaults`, which hits the same load error in such a repo.
-- The review lens reports any edit under `.shipwright/patterns/**` as an `important` finding, including the baseline shrink the gate requires.
 - The principles the security defaults name have no `detection` text, so linking them skips nothing today. `shipwright/layering` names no principle, so `architecture_layering` is still scanned alongside it.
