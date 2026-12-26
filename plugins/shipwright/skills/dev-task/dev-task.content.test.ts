@@ -1213,10 +1213,54 @@ describe("dev-task — pattern pre-flight and post-check (patrol-standards-enfor
     expect(skill()).toContain("pattern-enforcement.md");
   });
 
-  it("SKILL.md describes the post-check and blocks the PR on new violations", () => {
-    expect(skill()).toContain("pattern post-check");
-    expect(skill()).toContain("pattern_violations");
-    expect(skill()).toContain("blocked on new");
+  const postCheck = () =>
+    reference().split("## Post-check")[1]?.split("\n## ")[0] ?? "";
+  const step = (n: number) =>
+    skill().split(`## Step ${n}:`)[1]?.split("\n## ")[0] ?? "";
+
+  it("SKILL.md describes a post-check that notes leftovers instead of blocking", () => {
+    expect(step(8)).toContain("pattern post-check");
+    expect(step(8)).toContain("--base");
+    expect(step(8)).toContain("never set the task to blocked");
+    expect(step(8)).toMatch(/pattern id and file/);
+    expect(step(8)).toMatch(/load error/);
+    expect(step(9)).toContain("**Pattern check**");
+  });
+
+  it("no dev-task path blocks a task for pattern violations", () => {
+    expect(skill()).not.toContain("blockedReason: pattern_violations");
+    expect(reference()).not.toContain("blockedReason: pattern_violations");
+    expect(content).not.toContain("pattern_violations");
+    expect(postCheck()).toContain("never set the task to blocked");
+    expect(postCheck()).not.toContain("do not push");
+  });
+
+  it("reference compares against the merge base of a freshly fetched origin", () => {
+    expect(postCheck()).toContain("git fetch origin");
+    expect(postCheck()).toContain(
+      '--base "$(git merge-base origin/main HEAD)"',
+    );
+  });
+
+  it("reference lists leftovers in the PR body by pattern id and file, without snippets", () => {
+    expect(postCheck()).toMatch(/list each in the PR body/);
+    expect(postCheck()).toMatch(/pattern id and file \(and line\)/);
+    expect(postCheck()).toMatch(/Do not paste the matched snippet/);
+  });
+
+  it("reference states a load error in the PR body and carries on", () => {
+    expect(postCheck()).toMatch(/\*\*Exit 2[\s\S]*PR\s+body[\s\S]*continue/);
+    expect(postCheck()).toContain("repo-relative paths");
+  });
+
+  it("PR body layout carries the pattern note, also onto a reused PR", () => {
+    const push = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8")
+      .split("## Push and PR")[1]
+      ?.split("\n## ")[0];
+    expect(push).toContain("**Pattern check**");
+    expect(push).toContain("only when there is something to report");
+    expect(push).toMatch(/gh pr edit \S+ --body-file/);
+    expect(push).toMatch(/[Kk]eep the existing body/);
   });
 
   it("reference runs pattern-check and never baselines away new violations", () => {

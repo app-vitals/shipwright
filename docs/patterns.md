@@ -107,7 +107,7 @@ To adopt it, run once with `--init-baseline`, commit the baselines, then add the
 | CI step (this repo: `scripts/pattern-check-ci.ts`) | Yes | New or stale violations and load errors fail the job |
 | `entropy-scan` | Yes | Each pattern with entries is one finding, baselined entries included |
 | `review` [pattern lens](../plugins/shipwright/references/review/pattern-lens.md) | No | New violations in changed files become findings. Also reads covered patterns, open duplication candidates and the security model from the base branch |
-| `dev-task` [pre-flight and post-check](../plugins/shipwright/references/dev-task/pattern-enforcement.md) | No | Shows matching repo patterns to the builder; new violations block the push |
+| `dev-task` [pre-flight and post-check](../plugins/shipwright/references/dev-task/pattern-enforcement.md) | No | Shows matching repo patterns to the builder; new violations it cannot fix are listed in the PR body and do not block |
 
 CI is the gate to rely on. See [Known gaps](#known-gaps).
 

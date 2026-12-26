@@ -4,7 +4,10 @@ Mechanics for `skills/dev-task/SKILL.md`.
 
 ## Push and PR
 Pre-push: `GET /verification-checks?taskId={id}&limit=1`; empty → record outcomes now (never blocks).
-Existing open PR for the branch (bundled task) → push adds commits; skip creation.
+Existing open PR for the branch (bundled task) → push adds commits; skip creation. If there is a **Pattern check** note, save
+the current body (`gh pr view N --json body --jq .body`) to the body file below, append the note, and run
+`gh pr edit N --body-file ...`. Keep the existing body; the post-check covers the whole branch, so replace an earlier
+**Pattern check** bullet instead of adding a second. A failed edit never blocks.
 Otherwise write the body to `/tmp/shipwright-pr-body-{task-id}.txt` (task id
 in the path; `/tmp` is shared across worktrees), run `gh pr create --title ... --body-file ...`, then remove the file.
 Do not create or pass any label: the agent PR reconciler applies the `shipwright` label from the task record and is the only cron (`cron:<id>`) labeler. No heredocs in
@@ -13,6 +16,9 @@ the command string (they defeat permission glob matching).
 Body layout (skimmable, no narrative of the agent's process): a bottom line first (1-2 lines: what changed and why), then
 bullets — **What changed**, **Risk** (incl. breaking changes and follow-ups), **What to check**, **Tests**. List acceptance
 criteria only as a compact met/unmet line.
+
+Add a **Pattern check** bullet only when there is something to report from the Step 8 post-check: each leftover violation
+as pattern id and `file:line` (never the matched snippet), or the load error with repo-relative paths.
 
 ## PR failure cleanup
 PR creation fails after 2 retries → close orphaned PRs on the branch, delete the remote branch, remove the local branch,
