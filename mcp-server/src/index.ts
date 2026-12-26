@@ -14,6 +14,7 @@ import { createTokenHandler } from "./oauth/token.ts";
 import { chatRegistry } from "./tools/chat/chat-registry.ts";
 import { chatPersonFor } from "./tools/chat/chat-tool-module.ts";
 import { registry } from "./tools/registry.ts";
+import { isMember } from "./tools/tool-module.ts";
 
 export interface CreateAppOptions extends CreateMcpServerOptions {
   /** Static service token accepted as a bearer credential (service identity). */
@@ -40,6 +41,16 @@ export interface CreateAppOptions extends CreateMcpServerOptions {
     adminAllowedEmails?: readonly string[];
     /** Metrics service base URL, used to ask who a browser session belongs to. */
     metricsUrl?: string;
+    /**
+     * Metrics API key, used only by a member's refresh to re-check account
+     * membership (GET /metrics/me?userId=). Never logged.
+     */
+    metricsApiKey?: string;
+    /**
+     * Account owners and members may sign in, limited to the chat tools
+     * (SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN). Default off.
+     */
+    memberSignIn?: boolean;
     /** Injectable for tests. */
     fetch?: typeof fetch;
     now?: () => number;
@@ -102,6 +113,7 @@ export function createApp(options: CreateAppOptions): Hono {
       ? createTokenHandler({
           ...oauth,
           adminAllowedEmails: oauth.adminAllowedEmails ?? [],
+          chatEnabled: serverOptions.chat !== undefined,
         })
       : (c) =>
           c.json(
@@ -131,6 +143,7 @@ export function createApp(options: CreateAppOptions): Hono {
         signingKey: oauth.signingKey,
         audience: resourceUrl(oauth.publicUrl),
         resourceMetadataUrl: resourceMetadataUrl(oauth.publicUrl),
+        memberSignIn: oauth.memberSignIn === true,
       },
     }),
   );
@@ -150,9 +163,11 @@ export function createApp(options: CreateAppOptions): Hono {
   // presenting a token — unnecessary reconnaissance surface for a service that
   // otherwise requires auth for everything past /health.
   app.get("/mcp/tools", (c) => {
+    const identity = getIdentity(c);
     const tools = [
-      ...(serverOptions.tools ?? registry),
-      ...(serverOptions.chat && chatPersonFor(getIdentity(c))
+      // An account owner or member is listed the chat tools only.
+      ...(isMember(identity) ? [] : (serverOptions.tools ?? registry)),
+      ...(serverOptions.chat && chatPersonFor(identity)
         ? (serverOptions.chatTools ?? chatRegistry)
         : []),
     ];

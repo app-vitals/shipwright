@@ -232,6 +232,15 @@ With `networkPolicy.services.enabled`, the admin policy also admits the MCP serv
 pods on the admin port. Chat tools need OAuth sign-in (`mcpServer.oauth.enabled`):
 the static service token is always refused.
 
+By default only platform admins can sign in. To let account owners and members
+connect, limited to the chat tools, set `mcpServer.memberSignIn=true` (the render
+then also requires `mcpServer.metricsUrl`). They are shown and can call only the
+chat tools; the read tools are hidden and refused. Their token refresh re-checks
+the account membership at the metrics service and is refused when it is gone or
+the check is unavailable. Setting it back to `false` cuts their connections off at
+once. See `SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN` in
+[configuration-agent.md](./configuration-agent.md#metrics--admin--chat--task-store-services).
+
 ### Tenant agent NetworkPolicy (self-serve, opt-in)
 
 Tenant agents (agents with an account while `selfServe.enabled=true`, the setting that opens signup and applies the pod restrictions) run user-controlled workloads in the shared agent

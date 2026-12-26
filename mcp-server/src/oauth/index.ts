@@ -5,8 +5,8 @@
  * connector authentication documentation
  *   https://claude.com/docs/connectors/building/authentication
  *   https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
- * Recorded from those sources (the authentication page was re-read in full
- * on 2026-12-25 for the chat grant; re-verify before the next change):
+ * Recorded from those sources (both pages were re-read in full on 2026-12-26
+ * for member sign-in; re-verify before the next change):
  *   - Hosted Claude apps use one fixed callback URL:
  *       https://claude.ai/api/mcp/auth_callback
  *   - Claude Code uses a loopback (localhost) redirect URI with an ephemeral
@@ -18,7 +18,16 @@
  *     registration (here: stateless signed client_id carrying redirect URIs),
  *     and PKCE with code_challenge_method=S256 only.
  *   - The consent screen shows the redirect URI's hostname clearly; a refresh
- *     token that is no longer valid answers `invalid_grant`.
+ *     token that is no longer valid answers `invalid_grant` (RFC 6749 code,
+ *     not invalid_request or a custom one). The pages say nothing about other
+ *     refresh errors; a member refresh whose membership check is unavailable
+ *     answers 503 `temporarily_unavailable` (not invalid_grant) so the token
+ *     is not treated as dead.
+ *   - Claude refreshes on a 401 and up to five minutes before expiry, and
+ *     waits up to 30 seconds for a refresh (10 for the other endpoints); the
+ *     member membership check is capped well below that.
+ *   - The token endpoint takes application/x-www-form-urlencoded for both the
+ *     code exchange and refresh.
  *   - Scopes are optional (only requested when advertised); this server
  *     advertises none, so the chat grant is a signed claim, not a scope.
  *
@@ -30,7 +39,9 @@
  *   - Every token carries a type claim (`tt`); access, refresh, client_id and
  *     resume cookie are mutually non-substitutable. Access/refresh also bind
  *     the audience (the public MCP URL).
- *   - Access/refresh tokens and codes carry an optional chat grant (`chat`).
+ *   - Access/refresh tokens and codes carry the person's real admin status
+ *     (`admin`, a required boolean: false for an account owner or member
+ *     admitted with member sign-in on) and an optional chat grant (`chat`).
  *     A token without the claim (every token issued before the grant existed)
  *     parses as chat: false; a non-boolean claim is rejected.
  *   - Nothing here logs; errors are fixed strings with no email or token text.
