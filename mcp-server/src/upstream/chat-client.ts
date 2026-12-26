@@ -175,7 +175,6 @@ export interface ChatInlineFile {
   name: string;
   text?: string;
   contentBase64?: string;
-  mimeType?: string;
 }
 
 export interface ChatStartBody {
