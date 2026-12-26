@@ -10,7 +10,9 @@
  * Prints {findings, linkedPrinciples, metrics}:
  *   findings         one per pattern with new, known or stale entries; severity comes from
  *                    the pattern (critical maps to high), `file` is the first affected file
- *                    and `symbol` is the pattern id (the suppression match key)
+ *                    and `symbol` is the pattern id (the suppression match key);
+ *                    `baseline` is the pattern's baseline file and `locations` lists
+ *                    every entry as {file, line?, state} with no matched content
  *   linkedPrinciples principle ids named by a declared pattern's `principle` field; the scan
  *                    skips natural-language Detection for these so nothing is reported twice
  *   metrics          flat numeric run-record metrics: `patternBaseline.<id>` (baseline size
@@ -29,6 +31,7 @@ interface PatternResult {
   severity?: string;
   route?: string;
   principle?: string;
+  baseline?: string;
   new: Hit[];
   known: Hit[];
   stale: { file: string }[];
@@ -40,6 +43,12 @@ interface CheckOutput {
     patterns: { id: string; baselineSize: number }[];
     totals: { baselineSize: number };
   };
+}
+
+export interface PatternLocation {
+  file: string;
+  line?: number;
+  state: "new" | "known" | "stale";
 }
 
 export interface PatternFinding {
@@ -54,6 +63,8 @@ export interface PatternFinding {
   route: string;
   patternId: string;
   counts: { new: number; known: number; stale: number };
+  baseline?: string;
+  locations?: PatternLocation[];
 }
 
 const SEVERITY = {
@@ -69,7 +80,11 @@ export function patternMetrics(out: CheckOutput): Record<string, number> {
   for (const m of out.metrics?.patterns ?? []) {
     metrics[`patternBaseline.${m.id}`] = m.baselineSize;
   }
-  metrics.patternBaselineTotal = out.metrics?.totals.baselineSize ?? 0;
+  // No metrics means pattern-check never ran the patterns: record no total,
+  // since a 0 would read as baseline growth on the next good run.
+  if (out.metrics) {
+    metrics.patternBaselineTotal = out.metrics.totals.baselineSize;
+  }
   return metrics;
 }
 
@@ -98,6 +113,11 @@ export function mapPatternFindings(out: CheckOutput) {
       route: p.route ?? "review",
       patternId: p.id,
       counts,
+      baseline: p.baseline,
+      // file and line only: matched content must not reach task text
+      locations: (["new", "known", "stale"] as const).flatMap((state) =>
+        (p[state] as Hit[]).map(({ file, line }) => ({ file, line, state })),
+      ),
     });
   }
   return {

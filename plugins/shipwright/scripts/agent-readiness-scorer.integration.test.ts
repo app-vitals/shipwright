@@ -34,7 +34,10 @@ import type {
   PatrolFinding,
   SystemCron,
 } from "./readiness-api-detectors.ts";
-import { detectDefaultBranchProtected } from "./readiness-api-detectors.ts";
+import {
+  AccessError,
+  detectDefaultBranchProtected,
+} from "./readiness-api-detectors.ts";
 import {
   computeLevel,
   READINESS_CATALOGUE,
@@ -248,6 +251,24 @@ describe("scoreRepo", () => {
     expect(byId["docs-freshness-self-maintaining"].result).toBe("pass");
   });
 
+  test("the run-record checks are n/a 'cron off' when their cron is off", async () => {
+    const { fetchFn } = recorded();
+    const deps = detectorDeps(fetchFn);
+    const crons = load<SystemCron[]>("system-crons.json").map((c) =>
+      c.id === "entropy-patrol"
+        ? { ...c, enabled: false }
+        : c.id === "duplication-patrol"
+          ? { ...c, repoScope: "selected" as const, repos: ["acme/other"] }
+          : c,
+    );
+    deps.systemCrons = { list: async () => crons };
+    const score = await scoreRepo(REPO, dirReader(root), deps);
+    const byId = Object.fromEntries(score.checks.map((c) => [c.id, c]));
+    for (const id of ["pattern-baselines-shrinking", "patrol-coverage"]) {
+      expect(byId[id]).toMatchObject({ result: "n/a", reason: "cron off" });
+    }
+  });
+
   test("a failing source makes its checks unknown instead of throwing", async () => {
     const { fetchFn } = recorded();
     const deps = detectorDeps(fetchFn);
@@ -299,6 +320,57 @@ describe("taskStoreClients.listFindings", () => {
       "severity=critical&olderThan=2026-11-01T00%3A00%3A00.000Z",
     );
   });
+});
+
+describe("taskStoreClients.recentRuns", () => {
+  const client = (status: number, body: unknown) => {
+    const urls: URL[] = [];
+    const auth: (string | null)[] = [];
+    const fetchFn = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      urls.push(new URL(String(input)));
+      auth.push(new Headers(init?.headers).get("authorization"));
+      return new Response(JSON.stringify(body), { status });
+    }) as unknown as typeof fetch;
+    const { taskStore } = taskStoreClients({
+      fetchFn,
+      baseUrl: "http://store",
+      token: "t",
+    });
+    return { taskStore, urls, auth };
+  };
+
+  test("GETs /cron-runs with cronId, repo and limit, keeping the server's order", async () => {
+    const runs = [{ outcome: "failed" }, { outcome: "ok" }];
+    const { taskStore, urls, auth } = client(200, { runs, nextCursor: null });
+    const out = await taskStore.recentRuns("entropy-patrol", REPO, 30);
+    expect(out.map((r) => r.outcome)).toEqual(["failed", "ok"]);
+    expect(urls).toHaveLength(1);
+    expect(urls[0]?.pathname).toBe("/cron-runs");
+    expect(Object.fromEntries(urls[0]?.searchParams ?? [])).toEqual({
+      cronId: "entropy-patrol",
+      repo: REPO,
+      limit: "30",
+    });
+    expect(auth).toEqual(["Bearer t"]);
+  });
+
+  test("newestRun is the first of a one-run page", async () => {
+    const { taskStore, urls } = client(200, { runs: [], nextCursor: null });
+    expect(await taskStore.newestRun("entropy-patrol", REPO)).toBeNull();
+    expect(urls[0]?.searchParams.get("limit")).toBe("1");
+  });
+
+  for (const status of [401, 403]) {
+    test(`throws AccessError on ${status}`, async () => {
+      const { taskStore } = client(status, { error: "no" });
+      await expect(
+        taskStore.recentRuns("entropy-patrol", REPO, 30),
+      ).rejects.toThrow(AccessError);
+    });
+  }
 });
 
 describe("taskStoreClients.listCronTasks", () => {
@@ -548,6 +620,41 @@ describe("runScorer", () => {
     for (const v of Object.values(run?.metrics as Record<string, number>)) {
       expect(Number.isFinite(v)).toBe(true);
     }
+  });
+
+  test("records how the repo has adopted the pattern defaults on the run", async () => {
+    put(
+      ".shipwright/patterns/off.yml",
+      "id: shipwright/layering\ndisabled: no data layer\n",
+    );
+    put(
+      ".shipwright/patterns/scope.yml",
+      "id: scope\nextends: shipwright/required-scope-argument\n",
+    );
+    const metricsOfRun = async () => {
+      const { calls, fetchFn } = recorded();
+      await runScorer({
+        repo: REPO,
+        commitSha: SHA,
+        reader: dirReader(root),
+        detectorDeps: detectorDeps(fetchFn),
+        recorderDeps: recorderDeps(fetchFn),
+      });
+      return calls.find((c) => c.method === "POST" && c.path === "/cron-runs")
+        ?.body?.metrics as Record<string, number>;
+    };
+    expect(await metricsOfRun()).toMatchObject({
+      pattern_defaults_on: 1,
+      pattern_defaults_extended: 1,
+      pattern_defaults_disabled: 1,
+    });
+
+    // Patterns that do not load record no counts, not zeros.
+    put(".shipwright/patterns/bad.yml", "id: bad\n");
+    const metrics = await metricsOfRun();
+    expect(
+      Object.keys(metrics).filter((k) => k.startsWith("pattern_")),
+    ).toEqual([]);
   });
 
   test("links the run to its task and slot", async () => {

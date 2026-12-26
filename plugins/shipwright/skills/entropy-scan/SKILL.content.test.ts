@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readDefaultPrinciples } from "../../scripts/principles.ts";
 
 const SKILL_MD_PATH = join(import.meta.dir, "SKILL.md");
 
@@ -127,7 +128,9 @@ describe("SKILL.md — docs/patrols/entropy.md output (PCR-3.1)", () => {
     expect(c).toContain("8B5CF6");
     expect(c).toContain("--label cron:entropy-patrol");
     expect(c).not.toContain("cron:<id>");
-    expect(c.indexOf("gh label create cron:entropy-patrol")).toBeLessThan(c.indexOf("gh pr create"));
+    expect(c.indexOf("gh label create cron:entropy-patrol")).toBeLessThan(
+      c.indexOf("gh pr create"),
+    );
   });
 
   it("--dry-run records no run and opens no PR", () => {
@@ -179,18 +182,13 @@ describe("SKILL.md — suppressions (.shipwright/suppressions.yml)", () => {
     expect(existsSync(refPath)).toBe(true);
   });
 
-  it("reference names every scannable rule in principles.md", () => {
+  it("reference names every scannable rule in principles.yml", () => {
     const ref = readFileSync(refPath, "utf-8");
-    const principles = readFileSync(
-      join(import.meta.dir, "..", "..", "references", "principles.md"),
-      "utf-8",
-    );
-    const scannable = principles
-      .split(/^### /m)
-      .slice(1)
-      .filter((b) => b.includes("**Detection:**"))
-      .map((b) => b.match(/^`([^`]+)`/)?.[1])
-      .filter((id): id is string => !!id && /^[a-z_]+$/.test(id));
+    const scannable = readDefaultPrinciples(
+      join(import.meta.dir, "..", "..", "references", "principles.yml"),
+    )
+      .filter((p) => p.detection)
+      .map((p) => p.id);
     expect(scannable.length).toBeGreaterThanOrEqual(12);
     for (const id of scannable) expect(ref).toContain(`\`${id}\``);
   });
@@ -280,6 +278,15 @@ describe("SKILL.md — patterns run, linked principles skip LLM detection", () =
   it("records one finding per pattern with severity from the pattern", () => {
     expect(content).toContain("One finding per pattern");
     expect(content).toContain("`pattern:{id}`");
+  });
+
+  it("copies each pattern finding's extra fields into the handoff unchanged", () => {
+    const handoff = content.slice(
+      content.indexOf("## Step 4: Write docs/patrols/entropy.md"),
+      content.indexOf("**4.2 The docs file.**"),
+    );
+    expect(handoff).toMatch(/`route`, `baseline` and\s+`locations`/);
+    expect(handoff).toMatch(/unchanged/);
   });
 
   it("hands flat numeric per-pattern baseline sizes to the run record", () => {

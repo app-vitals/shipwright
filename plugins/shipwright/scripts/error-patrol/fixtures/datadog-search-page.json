@@ -1,12 +1,53 @@
 {
   "data": [
-    { "id": "11111111-0000-0000-0000-000000000001", "type": "error_tracking_search_result", "attributes": { "total_count": 82, "impacted_users": 4 } },
-    { "id": "11111111-0000-0000-0000-000000000002", "type": "error_tracking_search_result", "attributes": { "total_count": 7 } },
-    { "id": "11111111-0000-0000-0000-000000000003", "type": "error_tracking_search_result", "attributes": { "total_count": 3 } }
+    {
+      "id": "11111111-0000-0000-0000-000000000001",
+      "type": "error_tracking_search_result",
+      "attributes": { "total_count": 82, "impacted_users": 4 }
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000002",
+      "type": "error_tracking_search_result",
+      "attributes": { "total_count": 7 }
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000003",
+      "type": "error_tracking_search_result",
+      "attributes": { "total_count": 3 }
+    }
   ],
   "included": [
-    { "id": "11111111-0000-0000-0000-000000000001", "type": "issue", "attributes": { "error_type": "builtins.TypeError", "error_message": "object of type 'NoneType' has no len()", "file_path": "app/orders.py", "function_name": "get_order", "first_seen": 1671612804001, "last_seen": 1671620003100, "service": "orders-api", "state": "OPEN" } },
-    { "id": "11111111-0000-0000-0000-000000000002", "type": "issue", "attributes": { "error_type": "TimeoutError", "service": "billing", "state": "OPEN" } },
-    { "id": "11111111-0000-0000-0000-000000000003", "type": "issue", "attributes": { "error_message": "boom", "service": "orders-api", "state": "ACKNOWLEDGED" } }
+    {
+      "id": "11111111-0000-0000-0000-000000000001",
+      "type": "issue",
+      "attributes": {
+        "error_type": "builtins.TypeError",
+        "error_message": "object of type 'NoneType' has no len()",
+        "file_path": "app/orders.py",
+        "function_name": "get_order",
+        "first_seen": 1671612804001,
+        "last_seen": 1671620003100,
+        "service": "orders-api",
+        "state": "OPEN"
+      }
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000002",
+      "type": "issue",
+      "attributes": {
+        "error_type": "TimeoutError",
+        "service": "billing",
+        "state": "OPEN"
+      }
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000003",
+      "type": "issue",
+      "attributes": {
+        "error_message": "boom",
+        "service": "orders-api",
+        "state": "ACKNOWLEDGED"
+      }
+    }
   ]
 }

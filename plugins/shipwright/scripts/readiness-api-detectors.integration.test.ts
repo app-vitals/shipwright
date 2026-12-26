@@ -85,6 +85,9 @@ function depsFor(
               .filter((x) => x.outcome !== "failed")
               .at(-1) ?? null,
       newestRun: async (c, r) => runsFor(c, r).at(-1) ?? null,
+      recentRuns: broken
+        ? boom
+        : async (c, r, limit) => runsFor(c, r).reverse().slice(0, limit),
       listCronTasks: async (c, r) =>
         d.tasks.filter(
           (t) =>
@@ -278,8 +281,38 @@ describe("no-high-entropy-findings", () => {
   });
 });
 
+describe("no-stale-duplication-pattern coverage", () => {
+  const run = (d: Data) => detectNoStaleDuplicationPattern(REPO, depsFor(d));
+  const noReady = (): Data => {
+    const d = baseData();
+    d.findings = d.findings.filter((f) => f.cronId !== "duplication-patrol");
+    return d;
+  };
+  const latest = (d: Data) =>
+    d.runs.find((r) => r.cronId === "duplication-patrol") as CronRun;
+
+  test("passes with complete coverage and no ready pattern", async () => {
+    expect((await run(noReady())).result).toBe("pass");
+  });
+  test("fails with no ready pattern when a partition is uncovered", async () => {
+    const d = noReady();
+    latest(d).metrics.partitions_total = 3;
+    const r = await run(d);
+    expect(r.result).toBe("fail");
+    expect(r.reason).toContain("1 of 3 partition(s) not covered");
+  });
+  test("fails with no ready pattern when the run records no partition data", async () => {
+    const d = noReady();
+    latest(d).metrics = {};
+    delete latest(d).machineState;
+    const r = await run(d);
+    expect(r.result).toBe("fail");
+    expect(r.reason).toContain("no partition count");
+  });
+});
+
 describe("no-stale-duplication-pattern 30-day boundary", () => {
-  // fixture pattern ready since 2026-10-29T05:00:00Z
+  // fixture pattern ready since 2026-10-29T05:00:00Z, coverage complete
   test("passes at exactly 30 days", async () => {
     const r = await detectNoStaleDuplicationPattern(
       REPO,
@@ -308,6 +341,7 @@ describe("no-stale-duplication-pattern 30-day boundary", () => {
         depsFor(d, at("2026-11-28T05:00:00.000Z")),
       );
       expect(r.result).toBe("fail");
+      expect(r.reason).toContain("ready_to_propose");
     });
   }
 });

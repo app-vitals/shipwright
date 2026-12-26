@@ -298,7 +298,7 @@ describe("GET /readiness/summary (smoke)", () => {
       owner,
     });
     const v2 = snap("org/v2", 1, DAY, {
-      catalogueVersion: "3",
+      catalogueVersion: "5",
       checks: READINESS_CATALOGUE.map((c) => pass(c.id, c.level, c.owner)),
     });
     const v1 = snap("org/v1", 5, DAY, {

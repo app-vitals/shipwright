@@ -7,7 +7,9 @@
  * (readiness-api-detectors.ts) for one repo, computes the level with
  * computeLevel (readiness-catalogue.ts), posts one ReadinessSnapshot and
  * records one RepoCronRun (cron-run-recorder.ts; outcome ok, metrics level / checks_passing /
- * checks_failing / checks_unknown). A repo no owning cron is enabled for is not
+ * checks_failing / checks_unknown, and the adoption of the shipped pattern
+ * defaults as pattern_defaults_on / _extended / _disabled, omitted when the
+ * repo's patterns do not load). A repo no owning cron is enabled for is not
  * scored: the run is recorded `no_op` and no snapshot is posted.
  *
  * No model judgment, no clock reads (injected), no repo writes, no tasks: the
@@ -67,6 +69,8 @@ import {
   type ReadinessLevel,
 } from "./readiness-catalogue.ts";
 import {
+  type PatternAdoption,
+  patternAdoption,
   type ReadinessReader,
   runDetectorsWithReasons,
 } from "./readiness-detectors.ts";
@@ -104,6 +108,8 @@ export interface Score {
   checks: ScoredCheck[];
   /** Per-cron level (0-5), keyed by system cron id. */
   cronLevels: Record<string, number>;
+  /** Use of the shipped pattern defaults; absent when patterns do not load. */
+  patternAdoption?: PatternAdoption;
 }
 
 /** SC task ids are `SC-{cronId}-{YYYYMMDDTHHMMSSZ}-{owner}-{repo}`. */
@@ -233,7 +239,9 @@ export async function scoreRepo(
     r: effectiveResult(c, now),
   }));
   const effectiveById = Object.fromEntries(effective.map((e) => [e.id, e.r]));
+  const adoption = patternAdoption(reader);
   return {
+    ...(adoption ? { patternAdoption: adoption } : {}),
     cronLevels: computeCronLevels(effectiveById),
     level: computeLevel(effectiveById),
     passing: effective.filter((e) => e.r === "pass").length,
@@ -340,6 +348,12 @@ export async function runScorer(opts: RunScorerOptions): Promise<Score | null> {
           checks_failing: score.failing,
           checks_unknown: score.unknown,
           ...Object.fromEntries(
+            Object.entries(score.patternAdoption ?? {}).map(([state, n]) => [
+              `pattern_defaults_${state}`,
+              n,
+            ]),
+          ),
+          ...Object.fromEntries(
             Object.entries(score.cronLevels).map(([cron, n]) => [
               cronLevelMetric(cron),
               n,
@@ -383,6 +397,13 @@ export function taskStoreClients(conn: StoreConn): {
     if (!res.ok) throw new Error(`${what} failed: HTTP ${res.status}`);
     return (await res.json()) as T;
   };
+  const recentRuns = async (cronId: string, repo: string, limit: number) => {
+    const body = await ok<{ runs: CronRun[] }>(
+      await get(`/cron-runs?${q(cronId, repo)}&limit=${limit}`),
+      "GET /cron-runs",
+    );
+    return body.runs;
+  };
   return {
     taskStore: {
       async latestRun(cronId, repo) {
@@ -391,12 +412,9 @@ export function taskStoreClients(conn: StoreConn): {
         return ok<CronRun>(res, "GET /cron-runs/latest");
       },
       async newestRun(cronId, repo) {
-        const body = await ok<{ runs: CronRun[] }>(
-          await get(`/cron-runs?${q(cronId, repo)}&limit=1`),
-          "GET /cron-runs",
-        );
-        return body.runs[0] ?? null;
+        return (await recentRuns(cronId, repo, 1))[0] ?? null;
       },
+      recentRuns,
       async listCronTasks(cronId, repo) {
         // Open tasks only, every page: closed history must not push an old
         // open task off the first page.

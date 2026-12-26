@@ -19,6 +19,7 @@ import {
   parseMarkdownDecisions,
   parseMarkdownPrinciples,
   parseYamlDecisions,
+  readDefaultPrinciples,
   resolveConfig,
 } from "./principles";
 
@@ -178,6 +179,16 @@ describe("loadPrinciples", () => {
     ]);
     expect(s.disabled[0].reason).toBe("not for us");
   });
+  test("accepts a rationale field on an override", () => {
+    const root = repo({
+      ".shipwright/principles.yml":
+        "principles:\n  - id: missing_tests\n    rationale: why\n",
+    });
+    const s = loadPrinciples(root, { defaultPath: def() });
+    expect(s.principles.find((p) => p.id === "missing_tests")?.rationale).toBe(
+      "why",
+    );
+  });
   test("legacy md is used in its entirety (no merge)", () => {
     const md =
       "### `only_one`\n\n**Domain:** docs\n**Severity:** low\n\nKeep docs.\n";
@@ -236,6 +247,11 @@ describe("loadPrinciples", () => {
         /principles\.yml: principles\[0\]\.disabled: must be a non-empty reason/,
       ],
       [
+        "blank rationale",
+        'principles:\n  - id: missing_tests\n    rationale: "  "\n',
+        /principles\.yml: principles\[0\]\.rationale: must be a non-empty string/,
+      ],
+      [
         "bad hitl",
         "principles:\n  - id: missing_tests\n    hitl: sometimes\n",
         /principles\.yml: principles\[0\]\.hitl: must be one of always, never, per-finding/,
@@ -266,8 +282,8 @@ describe("loadPrinciples", () => {
   });
 });
 
-describe("the real plugin default (references/principles.md)", () => {
-  const ps = parseMarkdownPrinciples(readFileSync(PLUGIN_DEFAULT, "utf8"));
+describe("the real plugin default (references/principles.yml)", () => {
+  const ps = readDefaultPrinciples(PLUGIN_DEFAULT);
   test("parses every principle and skips the <id> schema template", () => {
     expect(ps.length).toBeGreaterThan(10);
     expect(ps.map((p) => p.id)).not.toContain("<id>");
@@ -301,6 +317,24 @@ describe("the real plugin default (references/principles.md)", () => {
     // Judgment-only entries carry neither field.
     expect(byId("error_handling")?.pr_worthy).toBeUndefined();
     expect(byId("error_handling")?.hitl).toBeUndefined();
+  });
+  test("a deprecated markdown default path is still read", () => {
+    const root = repo({});
+    const md = join(root, "default.md");
+    writeFileSync(md, DEFAULT_MD);
+    expect(readDefaultPrinciples(md).map((p) => p.id)).toEqual(
+      parseMarkdownPrinciples(DEFAULT_MD).map((p) => p.id),
+    );
+  });
+  test("a YAML default rejects a disabled entry and malformed YAML", () => {
+    const root = repo({});
+    const bad = join(root, "d.yml");
+    writeFileSync(bad, "principles:\n  - id: x\n    disabled: nope\n");
+    expect(() => readDefaultPrinciples(bad)).toThrow(
+      /not allowed in a default/,
+    );
+    writeFileSync(bad, "principles: [");
+    expect(() => readDefaultPrinciples(bad)).toThrow(/malformed YAML/);
   });
   test("a wrapped Detection keeps its continuation lines", () => {
     const d = ps.find((p) => p.id === "dead_exports")?.detection ?? "";

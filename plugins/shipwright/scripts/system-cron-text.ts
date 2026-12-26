@@ -109,7 +109,7 @@ const LEVEL_TEXT: Readonly<
     1: "Checks that a linter, a type checker (where the language has one) and a formatter are configured.",
     2: "Checks that pre-commit hooks meet the standard.",
     3: "Checks that CI runs the linter and the type checker.",
-    4: "Checks that no high-severity entropy finding is open and that few source files exceed the size limit.",
+    4: "Checks that the repo declares a pattern and CI runs the pattern check, that no high-severity entropy finding is open, that few source files exceed the size limit and that pattern baselines are not growing.",
     5: "Checks that the entropy-patrol cron is switched on for the repo and keeps running, so code quality maintains itself.",
   },
   "security-patrol": {
@@ -130,7 +130,7 @@ const LEVEL_TEXT: Readonly<
     5: "Checks that the error-patrol cron is switched on for the repo and keeps running, so error triage maintains itself.",
   },
   "duplication-patrol": {
-    5: "Checks that no duplication pattern has stayed ready to merge for too long, and that the duplication-patrol cron keeps running.",
+    5: "Checks that no duplication pattern has stayed ready to merge for too long, that every partition has been surveyed recently, and that the duplication-patrol cron keeps running.",
   },
 };
 

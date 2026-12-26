@@ -17,12 +17,14 @@
 
 import type { Clock } from "./clock.ts";
 import {
+  BASELINE_TREND_RUNS,
   type CheckResult,
   CRON_JOINS_AT,
   CRON_STALE_FINDING_DAYS,
   DOCS_FRESH_DAYS,
   ERROR_UNTRIAGED_LEVEL3_DAYS,
   ERROR_UNTRIAGED_LEVEL4_DAYS,
+  PATROL_COVERAGE_DAYS,
   SECURITY_HIGH_FINDING_DAYS,
   STALE_DUPLICATION_DAYS,
   TEST_SUITE_SPEED_BUDGET_SECONDS,
@@ -40,6 +42,8 @@ export interface CronRun {
   finishedAt: string;
   outcome: CronRunOutcome;
   metrics: Record<string, number>;
+  /** Returned by /cron-runs/latest; omitted from the /cron-runs list. */
+  machineState?: Record<string, unknown> | null;
 }
 
 export type PatrolFindingStatus =
@@ -128,6 +132,8 @@ export interface TaskStoreClient {
   latestRun(cronId: string, repo: string): Promise<CronRun | null>;
   /** Newest run of any outcome, or null when the cron never ran. */
   newestRun(cronId: string, repo: string): Promise<CronRun | null>;
+  /** Up to `limit` runs of any outcome, newest first. */
+  recentRuns(cronId: string, repo: string, limit: number): Promise<CronRun[]>;
   listFindings(query: {
     cronId: string;
     repo: string;
@@ -172,6 +178,12 @@ export const OWNER_CRON_IDS = Object.keys(CRON_JOINS_AT);
 export const DETECTOR_NOT_AVAILABLE_REASON = "detector not yet available";
 
 const DAY_MS = 86_400_000;
+
+/**
+ * Runs read for the baseline trend: well over BASELINE_TREND_RUNS, so failed
+ * runs do not crowd recorded totals out of the window.
+ */
+const BASELINE_RUN_FETCH_LIMIT = 30;
 
 // ─── Pure helpers ────────────────────────────────────────────────────────────
 
@@ -415,6 +427,49 @@ export function detectNoHighEntropyFindings(
   });
 }
 
+/**
+ * The coverage rule both duplication checks apply to the patrol's latest run:
+ * every partition was covered within PATROL_COVERAGE_DAYS of `now`, so a cron
+ * that stopped running goes stale. An unparseable timestamp counts as not
+ * covered.
+ */
+function duplicationCoverage(
+  run: CronRun | null,
+  now: Date,
+): { ok: true; total: number } | { ok: false; reason: string } {
+  const no = (reason: string) => ({ ok: false as const, reason });
+  if (!run) return no("no duplication-patrol run recorded for this repo");
+  const total = run.metrics.partitions_total;
+  if (!(Number.isFinite(total) && total >= 1)) {
+    return no("latest duplication-patrol run recorded no partition count yet");
+  }
+  const coverage = run.machineState?.partition_coverage;
+  if (
+    typeof coverage !== "object" ||
+    coverage === null ||
+    Array.isArray(coverage)
+  ) {
+    return no(
+      "latest duplication-patrol run recorded no partition coverage yet",
+    );
+  }
+  // An unparseable date gives a NaN age, which fails the comparison.
+  const covered = Object.values(coverage).filter(
+    (at) =>
+      typeof at === "string" && daysBetween(at, now) <= PATROL_COVERAGE_DAYS,
+  ).length;
+  return covered >= total
+    ? { ok: true, total }
+    : no(
+        `${total - covered} of ${total} partition(s) not covered in the last ${PATROL_COVERAGE_DAYS} days`,
+      );
+}
+
+/**
+ * Fails unless the duplication patrol has covered the repo and no pattern has
+ * been ready_to_propose for over STALE_DUPLICATION_DAYS, so finding nothing
+ * only passes after looking everywhere.
+ */
 export function detectNoStaleDuplicationPattern(
   repo: string,
   deps: DetectorDeps,
@@ -422,15 +477,14 @@ export function detectNoStaleDuplicationPattern(
   const id = "no-stale-duplication-pattern";
   return guarded(id, async () => {
     const run = await deps.taskStore.latestRun("duplication-patrol", repo);
-    if (!run) {
-      return fail(id, "no duplication-patrol run recorded for this repo");
-    }
+    const now = deps.clock.now();
+    const coverage = duplicationCoverage(run, now);
+    if (!coverage.ok) return fail(id, coverage.reason);
     const ready = await deps.taskStore.listFindings({
       cronId: "duplication-patrol",
       repo,
       status: "ready_to_propose",
     });
-    const now = deps.clock.now();
     // A non-finite age (unparseable date) counts as stale so it fails closed.
     const stale = ready.filter((f) => {
       if (f.status !== "ready_to_propose") return false;
@@ -446,6 +500,69 @@ export function detectNoStaleDuplicationPattern(
           id,
           `no duplication pattern ready for over ${STALE_DUPLICATION_DAYS} days`,
         );
+  });
+}
+
+/**
+ * Fails when the newest recorded pattern baseline total is above the lowest one
+ * in the last BASELINE_TREND_RUNS successful entropy runs that recorded it.
+ */
+export function detectPatternBaselinesShrinking(
+  repo: string,
+  deps: DetectorDeps,
+): Promise<DetectorResult> {
+  const id = "pattern-baselines-shrinking";
+  return guarded(id, async () => {
+    const runs = (
+      await deps.taskStore.recentRuns(
+        "entropy-patrol",
+        repo,
+        BASELINE_RUN_FETCH_LIMIT,
+      )
+    ).filter((r) => r.outcome !== "failed");
+    const newest = runs[0];
+    if (!newest) {
+      return fail(id, "no entropy-patrol run recorded for this repo");
+    }
+    const latest = newest.metrics.patternBaselineTotal;
+    if (!Number.isFinite(latest)) {
+      return fail(
+        id,
+        "latest entropy-patrol run recorded no pattern baseline size",
+      );
+    }
+    const window = runs
+      .map((r) => r.metrics.patternBaselineTotal)
+      .filter((v) => Number.isFinite(v))
+      .slice(0, BASELINE_TREND_RUNS);
+    const low = Math.min(...window);
+    return latest > low
+      ? fail(
+          id,
+          `pattern baseline total grew to ${latest} from a low of ${low} over the last ${window.length} run(s)`,
+        )
+      : pass(
+          id,
+          `pattern baseline total is ${latest}, the lowest of the last ${window.length} run(s)`,
+        );
+  });
+}
+
+/** Fails unless the duplication patrol has covered the repo. */
+export function detectPatrolCoverage(
+  repo: string,
+  deps: DetectorDeps,
+): Promise<DetectorResult> {
+  const id = "patrol-coverage";
+  return guarded(id, async () => {
+    const run = await deps.taskStore.latestRun("duplication-patrol", repo);
+    const coverage = duplicationCoverage(run, deps.clock.now());
+    return coverage.ok
+      ? pass(
+          id,
+          `all ${coverage.total} partition(s) covered in the last ${PATROL_COVERAGE_DAYS} days`,
+        )
+      : fail(id, coverage.reason);
   });
 }
 
@@ -617,6 +734,8 @@ export const DETECTORS: Record<
   "no-untriaged-error-7d": detectNoUntriagedError7d,
   "no-untriaged-error-2d": detectNoUntriagedError2d,
   "no-high-security-finding-stale": detectNoHighSecurityFindingStale,
+  "pattern-baselines-shrinking": detectPatternBaselinesShrinking,
+  "patrol-coverage": detectPatrolCoverage,
 };
 
 for (const cronId of OWNER_CRON_IDS) {

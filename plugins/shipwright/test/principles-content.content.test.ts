@@ -1,52 +1,90 @@
 /**
- * principles.md content tests — PRN-1.1
+ * principles.yml content tests — PRN-1.1, converted to YAML in PSE-8.3
  *
- * Verifies the net-new unified principles file
- * (plugins/shipwright/references/principles.md) carries every required rule ID,
- * the correct per-entry fields, the entropy-scannable architecture-layering
- * entry, and none of the three removed rule IDs.
- *
- * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
- * reads (mirrors plugin-absorption.content.test.ts).
+ * Verifies the unified principles file
+ * (plugins/shipwright/references/principles.yml) carries every required rule ID,
+ * the correct per-entry fields, the entropy-scannable entries, and none of the
+ * removed rule IDs, and that it covers every entry of the pre-conversion
+ * markdown (test/fixtures/principles-legacy.md) with identical fields.
  */
 import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import {
+  type Principle,
+  parseMarkdownPrinciples,
+  readDefaultPrinciples,
+} from "../scripts/principles.ts";
 
 // plugins/shipwright/test/ → plugins/shipwright/
 const pluginRoot = resolve(import.meta.dir, "..");
 
-function pluginPath(...parts: string[]): string {
-  return join(pluginRoot, ...parts);
-}
+const principlesPath = join(pluginRoot, "references", "principles.yml");
+const legacyPath = join(import.meta.dir, "fixtures", "principles-legacy.md");
 
-const principlesPath = pluginPath("references", "principles.md");
+const principles = (): Principle[] => readDefaultPrinciples(principlesPath);
+const entry = (id: string): Principle | undefined =>
+  principles().find((p) => p.id === id);
+const raw = (): string => readFileSync(principlesPath, "utf8");
 
-function readPrinciples(): string {
-  return readFileSync(principlesPath, "utf8");
-}
-
-/** Extract the markdown block for a `### \`<id>\`` entry, up to the next `###`/`##`. */
-function entryBlock(content: string, id: string): string {
-  const marker = `### \`${id}\``;
-  const start = content.indexOf(marker);
-  if (start === -1) return "";
-  const rest = content.slice(start + marker.length);
-  const next = rest.search(/\n#{2,3}\s/);
-  return next === -1 ? rest : rest.slice(0, next);
-}
-
-// ── File exists ─────────────────────────────────────────────────────────────
-
-describe("principles.md — file", () => {
-  it("references/principles.md exists", () => {
+describe("principles.yml — file", () => {
+  it("references/principles.yml exists and the markdown default is gone", () => {
     expect(existsSync(principlesPath)).toBe(true);
+    expect(existsSync(join(pluginRoot, "references", "principles.md"))).toBe(
+      false,
+    );
   });
+
+  it("has unique ids", () => {
+    const ids = principles().map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+// ── Parity with the pre-conversion markdown ──────────────────────────────────
+
+describe("principles.yml — parity with the legacy markdown", () => {
+  const norm = (s?: string) => s?.replace(/\s+/g, " ").trim();
+  // The markdown used a render-time placeholder for the repo's context file.
+  const legacy = parseMarkdownPrinciples(readFileSync(legacyPath, "utf8")).map(
+    (p) => ({
+      ...p,
+      statement: p.statement.replaceAll(
+        "{% context_file %}",
+        "CLAUDE.md or AGENTS.md",
+      ),
+      detection: p.detection?.replaceAll(
+        "{% context_file %}",
+        "CLAUDE.md or AGENTS.md",
+      ),
+    }),
+  );
+
+  it("the legacy fixture still parses to the full entry set", () => {
+    expect(legacy.length).toBe(29);
+  });
+
+  it("covers exactly the same ids in the same order", () => {
+    expect(principles().map((p) => p.id)).toEqual(legacy.map((p) => p.id));
+  });
+
+  for (const old of legacy) {
+    it(`\`${old.id}\` keeps every field`, () => {
+      const cur = entry(old.id);
+      expect(cur).toBeDefined();
+      expect(cur?.domain).toBe(old.domain);
+      expect(cur?.severity).toBe(old.severity);
+      expect(norm(cur?.statement)).toBe(norm(old.statement));
+      expect(norm(cur?.detection)).toBe(norm(old.detection));
+      expect(cur?.pr_worthy).toBe(old.pr_worthy);
+      expect(cur?.hitl).toBe(old.hitl);
+    });
+  }
 });
 
 // ── Required rule IDs present ────────────────────────────────────────────────
 
-describe("principles.md — required rule IDs present", () => {
+describe("principles.yml — required rule IDs present", () => {
   const requiredIds = [
     // dead_code
     "dead_exports",
@@ -85,96 +123,65 @@ describe("principles.md — required rule IDs present", () => {
 
   for (const id of requiredIds) {
     it(`contains an entry for \`${id}\``, () => {
-      expect(readPrinciples()).toContain(`### \`${id}\``);
+      expect(entry(id)).toBeDefined();
     });
   }
 
   it("contains at least one error-handling entry", () => {
-    expect(readPrinciples()).toContain("### `error_handling");
+    expect(entry("error_handling")).toBeDefined();
   });
 
   it("contains at least one data-layer entry", () => {
-    expect(readPrinciples()).toContain("### `data_layer");
+    expect(principles().some((p) => p.id.startsWith("data_layer"))).toBe(true);
   });
 
   it("does not define a testing-domain t4 entry (elevated to architecture)", () => {
-    expect(readPrinciples()).not.toContain("### `t4_");
+    expect(principles().some((p) => p.id.startsWith("t4_"))).toBe(false);
   });
 });
 
 // ── Removed rule IDs absent ──────────────────────────────────────────────────
 
-describe("principles.md — removed rule IDs absent", () => {
-  const removedIds = ["ungated_outbound", "missing_test_file", "empty_test_file"];
+describe("principles.yml — removed rule IDs absent", () => {
+  const removedIds = [
+    "ungated_outbound",
+    "missing_test_file",
+    "empty_test_file",
+  ];
 
   for (const id of removedIds) {
     it(`does not mention \`${id}\` anywhere`, () => {
-      expect(readPrinciples()).not.toContain(id);
+      expect(raw()).not.toContain(id);
     });
   }
 });
 
-// ── Architecture-layering entry is entropy-scannable ─────────────────────────
+// ── Entropy-scannable entries ────────────────────────────────────────────────
 
-describe("principles.md — architecture_layering entry", () => {
-  it("has a Detection field", () => {
-    const block = entryBlock(readPrinciples(), "architecture_layering");
-    expect(block).toContain("**Detection:**");
-  });
-
-  it("is PR-worthy: true", () => {
-    const block = entryBlock(readPrinciples(), "architecture_layering");
-    expect(block).toContain("**PR-worthy:** true");
-  });
-
-  it("carries a HITL classification", () => {
-    const block = entryBlock(readPrinciples(), "architecture_layering");
-    expect(block).toContain("**HITL:**");
-  });
-});
-
-// ── webhook_signature_verification entry is entropy-scannable ───────────────
-
-describe("principles.md — webhook_signature_verification entry", () => {
-  it("has a Detection field", () => {
-    const block = entryBlock(readPrinciples(), "webhook_signature_verification");
-    expect(block).toContain("**Detection:**");
-  });
-
-  it("is PR-worthy: true", () => {
-    const block = entryBlock(readPrinciples(), "webhook_signature_verification");
-    expect(block).toContain("**PR-worthy:** true");
-  });
-
-  it("has HITL: always", () => {
-    const block = entryBlock(readPrinciples(), "webhook_signature_verification");
-    expect(block).toContain("**HITL:** always");
-  });
-});
-
-// ── workflow_job_timeout entry is entropy-scannable ──────────────────────────
-
-describe("principles.md — workflow_job_timeout entry", () => {
-  it("has a Detection field", () => {
-    const block = entryBlock(readPrinciples(), "workflow_job_timeout");
-    expect(block).toContain("**Detection:**");
-  });
-
-  it("is PR-worthy: true", () => {
-    const block = entryBlock(readPrinciples(), "workflow_job_timeout");
-    expect(block).toContain("**PR-worthy:** true");
-  });
-
-  it("has HITL: never", () => {
-    const block = entryBlock(readPrinciples(), "workflow_job_timeout");
-    expect(block).toContain("**HITL:** never");
-  });
+describe("principles.yml — scannable entries", () => {
+  const cases: Array<[string, boolean, Principle["hitl"]]> = [
+    ["architecture_layering", true, "per-finding"],
+    ["webhook_signature_verification", true, "always"],
+    ["workflow_job_timeout", true, "never"],
+  ];
+  for (const [id, prWorthy, hitl] of cases) {
+    it(`\`${id}\` has detection, pr_worthy ${prWorthy} and hitl ${hitl}`, () => {
+      const e = entry(id);
+      expect(e?.detection).toBeTruthy();
+      expect(e?.pr_worthy).toBe(prWorthy);
+      expect(e?.hitl).toBe(hitl);
+    });
+  }
 });
 
 // ── Per-entry required fields (spot-check one per domain) ─────────────────────
 
-describe("principles.md — required per-entry fields", () => {
-  const domainSamples: Array<{ id: string; domain: string; severity: string }> = [
+describe("principles.yml — required per-entry fields", () => {
+  const domainSamples: Array<{
+    id: string;
+    domain: Principle["domain"];
+    severity: Principle["severity"];
+  }> = [
     { id: "dead_exports", domain: "dead_code", severity: "medium" },
     { id: "stale_todo", domain: "todo_debt", severity: "high" },
     { id: "undocumented_exports", domain: "docs", severity: "low" },
@@ -184,22 +191,18 @@ describe("principles.md — required per-entry fields", () => {
   ];
 
   for (const { id, domain, severity } of domainSamples) {
-    it(`\`${id}\` has Domain, Severity, and statement prose`, () => {
-      const block = entryBlock(readPrinciples(), id);
-      expect(block).toContain(`**Domain:** ${domain}`);
-      expect(block).toContain(`**Severity:** ${severity}`);
-      // statement prose: non-field text present in the block
-      const prose = block
-        .split("\n")
-        .filter((l) => l.trim() && !l.trim().startsWith("**"));
-      expect(prose.length).toBeGreaterThan(0);
+    it(`\`${id}\` has domain, severity, and a statement`, () => {
+      const e = entry(id);
+      expect(e?.domain).toBe(domain);
+      expect(e?.severity).toBe(severity);
+      expect(e?.statement.trim().length).toBeGreaterThan(0);
     });
   }
 });
 
-// ── Judgment-only entries carry no Detection field ──────────────────────────
+// ── Judgment-only entries carry no detection ────────────────────────────────
 
-describe("principles.md — judgment-only entries omit Detection", () => {
+describe("principles.yml — judgment-only entries omit detection", () => {
   const judgmentOnly = [
     "t1_no_global_mocking",
     "t5_no_duplicate_coverage",
@@ -212,33 +215,32 @@ describe("principles.md — judgment-only entries omit Detection", () => {
   ];
 
   for (const id of judgmentOnly) {
-    it(`\`${id}\` has no Detection field`, () => {
-      const block = entryBlock(readPrinciples(), id);
-      expect(block).not.toContain("**Detection:**");
+    it(`\`${id}\` has no detection`, () => {
+      expect(entry(id)?.detection).toBeUndefined();
     });
   }
 });
 
 // ── Cassette/VCR terminology rename regression guard ─────────────────────────
 
-describe("principles.md — no cassette/VCR terminology", () => {
+describe("principles.yml — no cassette/VCR terminology", () => {
   it("does not contain 'cassette' (case-insensitive)", () => {
-    expect(readPrinciples().toLowerCase()).not.toContain("cassette");
+    expect(raw().toLowerCase()).not.toContain("cassette");
   });
 
   it("does not contain 'VCR' (case-insensitive)", () => {
-    expect(readPrinciples().toLowerCase()).not.toContain("vcr");
+    expect(raw().toLowerCase()).not.toContain("vcr");
   });
 
   it("uses 'recorded fixture doubles' terminology", () => {
-    expect(readPrinciples().toLowerCase()).toContain("recorded fixture double");
+    expect(raw().toLowerCase()).toContain("recorded fixture double");
   });
 });
 
-describe("principles.md — external_text_is_data", () => {
+describe("principles.yml — external_text_is_data", () => {
   it("is a medium-severity security entry", () => {
-    const block = entryBlock(readPrinciples(), "external_text_is_data");
-    expect(block).toContain("**Domain:** security");
-    expect(block).toContain("**Severity:** medium");
+    const e = entry("external_text_is_data");
+    expect(e?.domain).toBe("security");
+    expect(e?.severity).toBe("medium");
   });
 });

@@ -12,7 +12,7 @@ multiple weekly runs in the task store's `PatrolFinding` ledger before proposing
 **no code changes** — it reads and reports only.
 
 **Scope note — how this differs from `entropy-scan`:** `entropy-scan` is stateless
-and deterministic — it checks a fixed set of *named* rules from `references/principles.md`,
+and deterministic — it checks a fixed set of *named* rules from `references/principles.yml`,
 each with an explicit `**Detection:**` instruction, and every run stands alone.
 `duplication-scan` is the opposite shape: there is no named rule to check against.
 It relies on judgment — an LLM reading and comparing the *purpose and structure* of
