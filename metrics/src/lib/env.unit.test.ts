@@ -12,6 +12,7 @@ import {
   getTaskStoreAccountId,
   validatePublicModeEnv,
   validateRequiredEnv,
+  warnRemovedEnvVars,
 } from "./env.ts";
 
 describe("validateRequiredEnv", () => {
@@ -254,4 +255,25 @@ describe("getQualityTabEnabled", () => {
       expect(getQualityTabEnabled()).toBe(false);
     });
   }
+});
+
+describe("warnRemovedEnvVars", () => {
+  const collect = (env: Record<string, string | undefined>): string[] => {
+    const messages: string[] = [];
+    warnRemovedEnvVars(env, (message) => messages.push(message));
+    return messages;
+  };
+
+  it("warns, naming METRICS_API_KEYS, when METRICS_DASHBOARD_TOKEN is set", () => {
+    const messages = collect({ METRICS_DASHBOARD_TOKEN: "made-up-value" });
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("METRICS_DASHBOARD_TOKEN");
+    expect(messages[0]).toContain("METRICS_API_KEYS");
+    expect(messages[0]).not.toContain("made-up-value");
+  });
+
+  it("is silent when the variable is unset or empty", () => {
+    expect(collect({})).toEqual([]);
+    expect(collect({ METRICS_DASHBOARD_TOKEN: "" })).toEqual([]);
+  });
 });

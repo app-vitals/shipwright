@@ -12,6 +12,7 @@ import {
   type MetricsDeps,
 } from "./api.ts";
 import { createFixtureTaskStoreProvider } from "./fixtures/task-store-fixtures.ts";
+import { parseApiKeys } from "./lib/api-auth.ts";
 import type {
   ReadinessCatalogueRecord,
   TaskStoreClient,
@@ -26,6 +27,7 @@ import {
 import { ReadinessCatalogueSchema, ReadinessResultSchema } from "./schemas.ts";
 
 const noopAccountsClient = makeAccountsClientMock(async () => []);
+const apiKeys = parseApiKeys("admin:sk_made_up_admin:*");
 
 const ZERO_AGG = {
   input: 0,
@@ -249,10 +251,9 @@ describe("GET /metrics/readiness/catalogue (RDY-15.2)", () => {
   });
 
   test("unauthenticated request → 401", async () => {
-    const app = createMetricsApp(new Map(), noopAccountsClient, {
+    const app = createMetricsApp(apiKeys, noopAccountsClient, {
       provider: makeProvider(),
       sessionSecret: "test-secret-test-secret-test-secret",
-      dashboardToken: "dash-token",
     });
     expect((await app.request("/metrics/readiness/catalogue")).status).toBe(
       401,
@@ -314,10 +315,9 @@ describe("GET /metrics/readiness (RDY-5.1)", () => {
   });
 
   test("unauthenticated request → 401", async () => {
-    const app = createMetricsApp(new Map(), noopAccountsClient, {
+    const app = createMetricsApp(apiKeys, noopAccountsClient, {
       provider: makeProvider(),
       sessionSecret: "test-secret-test-secret-test-secret",
-      dashboardToken: "dash-token",
     });
     const res = await app.request("/metrics/readiness");
     expect(res.status).toBe(401);

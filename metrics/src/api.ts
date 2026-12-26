@@ -45,12 +45,7 @@ import {
   resolveAccountSelectionWithCookie,
   resolveAllowedAccounts,
 } from "./lib/allowed-accounts.ts";
-import {
-  type AppHandler,
-  type AuthEnv,
-  type Caller,
-  constantTimeEqual,
-} from "./lib/api-auth.ts";
+import type { AppHandler, AuthEnv, Caller } from "./lib/api-auth.ts";
 import { ErrorSchema } from "./lib/api-schemas.ts";
 import { registerWithAuthz } from "./lib/api-utils.ts";
 import {
@@ -121,8 +116,6 @@ export interface MetricsDeps {
   sessionSecret?: string;
   /** Owner-gate: require OWNER role for session-cookie auth. Default false. */
   requireOwnerRole?: boolean;
-  /** Optional single-token bearer gate (METRICS_DASHBOARD_TOKEN). Default off. */
-  dashboardToken?: string;
   /** Offline mode: skip session auth and serve /dashboard as a default local user. Default false. */
   offlineMode?: boolean;
   /**
@@ -2461,7 +2454,6 @@ export function createMetricsApp(
       "[metrics] METRICS_REQUIRE_OWNER_ROLE is enabled — the viewer role is resolved through POST /principals/lookup on your accountsClient URL (platform admin).",
     );
   }
-  const dashboardToken = deps?.dashboardToken;
   const offlineMode = deps?.offlineMode ?? false;
   const dashboardDevAuth = deps?.dashboardDevAuth ?? false;
   const basePath = deps?.basePath ?? process.env.METRICS_BASE_PATH ?? "";
@@ -2508,7 +2500,6 @@ export function createMetricsApp(
           sessionSecret,
           accountsClient,
           requireOwnerRole,
-          dashboardToken,
         ),
   );
 
@@ -2566,7 +2557,7 @@ export function createMetricsApp(
   app.use("/metrics/*", rejectUnsupportedParams);
 
   // Access rule for every /metrics/* route: the caller must hold a `*`-scope
-  // bearer token (or the dashboard token / dev auth) or an OWNER session
+  // bearer token (or dev auth) or an OWNER session
   // (the owner-role check lives in createCombinedAuthMiddleware when
   // METRICS_REQUIRE_OWNER_ROLE is on). Scoped tokens are already 403'd there;
   // this check restates the rule at the route so a route mounted without that
@@ -2972,16 +2963,11 @@ function createCombinedAuthMiddleware(
   sessionSecret: string,
   accountsClient?: AccountsClient,
   requireOwnerRole = false,
-  dashboardToken?: string,
 ) {
   return createMiddleware<AuthEnv>(async (c, next) => {
     const header = c.req.header("Authorization")?.trim();
     const token = header?.startsWith("Bearer ") ? header.slice(7) : undefined;
     if (token) {
-      if (dashboardToken && constantTimeEqual(token, dashboardToken)) {
-        c.set("caller", { name: "dashboard-token", scope: "*" });
-        return next();
-      }
       const caller = apiKeys.get(token);
       if (caller) {
         if (caller.scope !== "*") {
