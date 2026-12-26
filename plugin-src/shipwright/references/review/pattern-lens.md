@@ -7,9 +7,9 @@ posted body). Schema: [patterns-schema.md](../patterns-schema.md).
 ## Applies when
 
 Evaluated after Step 0 (trust base), never against the PR head: the base branch has pattern files
-(`git ls-tree origin/$base .shipwright/patterns`) or the plugin defaults (when shipped) declare an `enforce` pattern whose `paths` match a
-changed file. Neither → the lens is silent: print `5.9 pattern lens: skipped (no covered code)`, add nothing to the reviewer inputs, and
-the verdict is unaffected (an otherwise clean PR still approves). The self-exemption check in Step 0 is the exception: it runs whenever
+(`git ls-tree origin/$base .shipwright/patterns`) or the plugin defaults (`{% plugin_root %}/scripts/../references/patterns`) declare an `enforce`
+pattern whose `paths` match a changed file. Neither → the lens is silent: print `5.9 pattern lens: skipped (no covered code)`, add
+nothing to the reviewer inputs, and the verdict is unaffected (an otherwise clean PR still approves). The self-exemption check in Step 0 is the exception: it runs whenever
 the diff touches `.shipwright/patterns/**` or `SECURITY.md`, even when the lens is otherwise skipped, and its hits are always passed
 to the reviewer as `patternLens` with only `selfExemption` set, so a PR cannot skip the lens by deleting or narrowing its own patterns.
 
@@ -31,9 +31,8 @@ to the reviewer as `patternLens` with only `selfExemption` set, so a PR cannot s
 1. **Violations.** `--base` takes the merge base, so only violations the PR introduces are `new`. Run as one Bash call:
 
    ```bash
-   DEFAULTS=""; [ -d "{% plugin_root %}/patterns" ] && DEFAULTS="--defaults {% plugin_root %}/patterns"
    BASE_SHA=$(git merge-base "origin/$base" HEAD)
-   PATTERN_CHECK=$(bun run "{% plugin_root %}/scripts/pattern-check.ts" --repo . --base "$BASE_SHA" $DEFAULTS 2>/dev/null); PATTERN_EXIT=$?
+   PATTERN_CHECK=$(bun run "{% plugin_root %}/scripts/pattern-check.ts" --repo . --base "$BASE_SHA" 2>/dev/null); PATTERN_EXIT=$?
    PATTERN_LENS_ERROR=$(jq -Rrs --arg code "$PATTERN_EXIT" --arg real "$(pwd -P)" --arg wt "$PWD" --arg plugin "$(cd "{% plugin_root %}" && pwd)" --arg home "$HOME" '
      ([fromjson?][0] // {}) as $j
      | if ($code == "0" or $code == "1") and $j.patterns then ""
@@ -46,13 +45,13 @@ to the reviewer as `patternLens` with only `selfExemption` set, so a PR cannot s
    [ -n "$PATTERN_LENS_ERROR" ] || jq -c '[.patterns[].new[]]' <<< "$PATTERN_CHECK"
    ```
 
-   (`--defaults` only when the plugin ships a defaults directory). The error line comes from the JSON `errors[]`, with local paths
+   `pattern-check` loads the plugin default patterns itself. The error line comes from the JSON `errors[]`, with local paths
    removed. When `PATTERN_LENS_ERROR` is set there are no violation findings, steps 2-4 still run, and the main thread carries the line
    to Step 10 ([verdict-folding.md](verdict-folding.md)).
    Use only each pattern's `new` entries (`patternId`, `file`, `line`, `snippet`); `known` entries are baselined and are never reported, and
    `stale` entries are not a finding on a PR. Drop `new` entries whose `file` is not in the PR's changed files.
-2. **Patterns.** Read the merged pattern set (ids, `description`, `canonical_home`, `kind`) for `exemplar` and `enforce` patterns whose
-   `paths` cover a changed file. These define "already has a canonical home".
+2. **Patterns.** Read the merged pattern set (repo patterns over the plugin defaults; ids, `description`, `canonical_home`, `kind`) for
+   `exemplar` and `enforce` patterns whose `paths` cover a changed file. These define "already has a canonical home".
 3. **Open duplication candidates.** `curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings?cronId=duplication-patrol&repo={url-encoded-org/repo}&status=open&limit=200"` and again with `&status=ready_to_propose` (both count as open);
    keep entries whose files overlap the changed files. Failure → none.
 4. **Security model.** When a changed file is security-sensitive (auth, tokens, scope, secrets, egress, workflows, Dockerfiles), Read the

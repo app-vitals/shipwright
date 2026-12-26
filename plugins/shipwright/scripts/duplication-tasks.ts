@@ -151,7 +151,7 @@ function steps(
       pattern
         ? `1. Write ${patternFile} from the proposed pattern below. Keep the id "${patternId}": later tasks refer to it.\n${JSON.stringify(pattern, null, 2)}`
         : `1. Write ${patternFile}: a \`kind: enforce\` pattern with id "${patternId}" (schema: the shipwright plugin's references/patterns-schema.md), following the answer to the needs-review question.`,
-      "2. Run the shipwright plugin's `pattern-check.ts --repo . --init-baseline`, without --defaults.",
+      "2. Run the shipwright plugin's `pattern-check.ts --repo . --init-baseline --no-defaults`, so no baseline is created for a plugin default.",
       `3. Commit only ${patternFile} and ${baseline}. No code changes.`,
     ].join("\n"),
     acceptanceCriteria: [

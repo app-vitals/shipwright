@@ -4,6 +4,20 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: `pattern-check.ts` loads the default patterns without `--defaults` _(pattern-exemptions-followups-2.4)_
+
+**Version**: next (pattern-exemptions-followups-2.4)
+
+**Who this affects**: any caller that runs `plugins/shipwright/scripts/pattern-check.ts` without
+`--defaults`, for example a CI step.
+
+- The run now loads the plugin's `shipwright/` default patterns, so it can report new violations or
+  need baselines that it did not before.
+- **Upgrade step**: run once with `--init-baseline` and commit the baselines, or `extends` / disable
+  the defaults that do not fit. Pass `--no-defaults` to keep the old behaviour.
+
+---
+
 ## Breaking: duplication decisions move into `.shipwright/suppressions.yml` _(patrol-standards-enforcement-5.5)_
 
 **Version**: next (patrol-standards-enforcement-5.5)

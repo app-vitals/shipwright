@@ -5,11 +5,16 @@
  * Run every enabled `enforce` pattern against a repo and classify the result
  * against each pattern's shrink-only baseline. `exemplar` patterns are skipped.
  *
- *   bun pattern-check.ts [--repo <dir>] [--defaults <dir>] [--base <ref>]
- *                        [--metrics] [--update-baseline] [--init-baseline]
+ *   bun pattern-check.ts [--repo <dir>] [--defaults <dir> | --no-defaults]
+ *                        [--base <ref>] [--metrics] [--update-baseline]
+ *                        [--init-baseline]
  *
  *   --repo <dir>        repo root (default: cwd)
- *   --defaults <dir>    plugin default pattern files (default: none)
+ *   --defaults <dir>    default pattern files (default: the plugin's own
+ *                       references/patterns)
+ *   --no-defaults       load no default patterns; a repo pattern that extends
+ *                       or disables a default then fails to load. Exclusive
+ *                       with --defaults
  *   --base <ref>        report as new only violations introduced since <ref>
  *                       (see below)
  *   --metrics           add a `metrics` key to the JSON (see below)
@@ -91,6 +96,7 @@ import {
   loadPatterns,
   type Pattern,
   PatternError,
+  PLUGIN_DEFAULTS_DIR,
 } from "./patterns.ts";
 
 interface Options {
@@ -111,6 +117,7 @@ export function parseArgs(argv: string[]): Options {
     update: false,
     init: false,
   };
+  let noDefaults = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
     if (a === "--repo" || a === "--defaults" || a === "--base") {
@@ -120,13 +127,17 @@ export function parseArgs(argv: string[]): Options {
       if (a === "--repo") o.repo = resolve(v);
       else if (a === "--defaults") o.defaults = resolve(v);
       else o.base = v;
-    } else if (a === "--metrics") o.metrics = true;
+    } else if (a === "--no-defaults") noDefaults = true;
+    else if (a === "--metrics") o.metrics = true;
     else if (a === "--update-baseline") o.update = true;
     else if (a === "--init-baseline") o.init = true;
     else throw new UsageError(`unknown argument: ${a}`);
   }
   if (o.update && o.init)
     throw new UsageError("--update-baseline and --init-baseline are exclusive");
+  if (noDefaults && o.defaults)
+    throw new UsageError("--defaults and --no-defaults are exclusive");
+  if (!noDefaults) o.defaults ??= PLUGIN_DEFAULTS_DIR;
   return o;
 }
 

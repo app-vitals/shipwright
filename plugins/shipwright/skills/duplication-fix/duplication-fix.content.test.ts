@@ -272,8 +272,7 @@ describe("duplication-fix — queues the add-pattern task first", () => {
   it("adds the proposed pattern plus its baseline, without plugin defaults", () => {
     const s = readSkill();
     expect(s).toContain("proposed_pattern");
-    expect(s).toContain("--init-baseline");
-    expect(s).toContain("without `--defaults`");
+    expect(s).toContain("--init-baseline --no-defaults");
   });
 
   it("completes Eliminate only when the pattern's baseline is empty", () => {

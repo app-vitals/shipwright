@@ -12,7 +12,6 @@ import { dirname, join } from "node:path";
 
 const ROOT = import.meta.dir;
 const CLI = join(ROOT, "plugins/shipwright/scripts/pattern-check.ts");
-const DEFAULTS = join(ROOT, "plugins/shipwright/references/patterns");
 const PATTERNS = join(ROOT, ".shipwright/patterns");
 /** The integration layer's hard cap; the real-tree scan outgrows bun's 5 s. */
 const SCAN_TIMEOUT_MS = 10_000;
@@ -29,11 +28,13 @@ const REPO_IDS = readdirSync(PATTERNS)
   .map((f) => f.slice(0, -".yml".length))
   .sort();
 
+/** No --defaults: the runner finds the bundled default patterns itself. */
 function run(repo: string) {
-  const r = Bun.spawnSync(
-    ["bun", CLI, "--repo", repo, "--defaults", DEFAULTS],
-    { stdout: "pipe", stderr: "pipe", timeout: SCAN_TIMEOUT_MS },
-  );
+  const r = Bun.spawnSync(["bun", CLI, "--repo", repo], {
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: SCAN_TIMEOUT_MS,
+  });
   return { code: r.exitCode, out: JSON.parse(r.stdout.toString()) };
 }
 
@@ -72,6 +73,7 @@ describe("shipwright's own patterns", () => {
       const bad = (out.patterns ?? []).flatMap((p: Result) =>
         [...p.new, ...p.stale].map((v) => ({ id: p.id, v })),
       );
+      expect(out.errors).toBeUndefined();
       expect(bad).toEqual([]);
       expect(code).toBe(0);
     });
