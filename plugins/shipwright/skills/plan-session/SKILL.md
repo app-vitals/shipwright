@@ -124,10 +124,10 @@ if [ -d "$DOCS_WT" ]; then
     *) K= ;;
   esac
   case "$K" in
-    ''|*[!0-9]*) echo "⚠ $DOCS_WT is on '$CUR', not $DOCS_BRANCH. Stopping — move or remove it yourself and re-run."; exit 1 ;;
+    ''|*[!0-9]*) ;;   # unrelated branch: the check below stops
+    *) if [ "$K" -ge $((n-1)) ]; then DOCS_BRANCH=$CUR   # resume it
+       else DOCS_WT="$DOCS_WT-$((n-1))"; fi ;;           # its PR is done: leave that worktree alone
   esac
-  if [ "$K" -ge $((n-1)) ]; then DOCS_BRANCH=$CUR   # resume it
-  else DOCS_WT="$DOCS_WT-$((n-1))"; fi              # its PR is done: leave that worktree alone
 fi
 if [ ! -d "$DOCS_WT" ]; then
   # a linked worktree (never the main checkout, listed first) may already hold the branch
