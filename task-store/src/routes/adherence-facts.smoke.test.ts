@@ -162,6 +162,7 @@ interface Data {
   prs: Row[];
   checks?: Row[];
   events?: Row[];
+  taskEvents?: Row[];
 }
 
 function makeApp(data: Data, scopeResolver?: ScopeResolver) {
@@ -170,6 +171,7 @@ function makeApp(data: Data, scopeResolver?: ScopeResolver) {
     pullRequest: table(data.prs),
     verificationCheck: table(data.checks ?? []),
     pullRequestEvent: table(data.events ?? []),
+    taskEvent: table(data.taskEvents ?? []),
   } as unknown as ConstructorParameters<typeof AdherenceFactReadService>[0];
   return createTaskStoreApp({
     taskService: unimplemented() as TaskServiceLike,
@@ -311,8 +313,18 @@ describe("GET /adherence-facts", () => {
     const pages = await walk(app, "?accountId=acct-1");
     const tasks = pages.flatMap((p) => p.tasks) as unknown[];
     const prs = pages.flatMap((p) => p.prs) as unknown[];
-    expect(tasks).toEqual([{ id: "t-full", ...taskCols, checks: [] }]);
-    expect(prs).toEqual([{ id: "p-full", ...prCols, gateEvents: [] }]);
+    expect(tasks).toEqual([
+      {
+        id: "t-full",
+        ...taskCols,
+        checks: [],
+        gateEvents: [],
+        closingEvents: [],
+      },
+    ]);
+    expect(prs).toEqual([
+      { id: "p-full", ...prCols, gateEvents: [], closingEvents: [] },
+    ]);
   });
 
   it("pages with an explicit cursor and drops nothing", async () => {

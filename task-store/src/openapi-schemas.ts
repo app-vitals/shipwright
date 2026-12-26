@@ -2029,7 +2029,7 @@ export const StatedReasonsSchema = z
   .optional()
   .openapi({
     description:
-      "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome.",
+      "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch and merge, which have no gate record) and never changes a gate outcome. GET /adherence-facts returns the closing-message ones parsed, without the message text.",
   });
 
 /** Optional self-reported steps done, shared by the gate and closing-message bodies. */
@@ -5186,6 +5186,44 @@ export const AdherenceFactCheckSchema = z
   })
   .openapi("AdherenceFactCheck");
 
+export const AdherenceFactGateEventSchema = z
+  .object({
+    id: z.string(),
+    field: z.string().openapi({ example: "gate" }),
+    method: z.string().openapi({ example: "recordGate" }),
+    newValue: z.string().nullable().openapi({
+      description:
+        "Gate payload as JSON: outcome, missing reviewer types and run id.",
+    }),
+    at: z.string(),
+  })
+  .openapi("AdherenceFactGateEvent");
+
+export const AdherenceFactClosingEventSchema = z
+  .object({
+    runId: z.string(),
+    statedReasons: z
+      .array(z.object({ step: z.string(), reason: z.string() }))
+      .openapi({
+        description:
+          "Self-reported reasons stored on the event; empty when it stored none.",
+      }),
+    stepsRan: z
+      .array(z.object({ step: z.string(), result: z.string() }))
+      .openapi({
+        description:
+          "Self-reported steps done stored on the event; empty when it stored none.",
+      }),
+  })
+  .openapi("AdherenceFactClosingEvent");
+
+const adherenceFactClosingEvents = z
+  .array(AdherenceFactClosingEventSchema)
+  .openapi({
+    description:
+      "One entry per recorded closing message, oldest first, including those with no stated line. The message text is not returned.",
+  });
+
 export const AdherenceFactTaskSchema = z
   .object({
     id: z.string(),
@@ -5207,21 +5245,12 @@ export const AdherenceFactTaskSchema = z
     checks: z.array(AdherenceFactCheckSchema).openapi({
       description: "The task's verification checks, oldest first.",
     }),
+    gateEvents: z.array(AdherenceFactGateEventSchema).openapi({
+      description: "The task's gate events, oldest first.",
+    }),
+    closingEvents: adherenceFactClosingEvents,
   })
   .openapi("AdherenceFactTask");
-
-export const AdherenceFactGateEventSchema = z
-  .object({
-    id: z.string(),
-    field: z.string().openapi({ example: "gate" }),
-    method: z.string().openapi({ example: "recordGate" }),
-    newValue: z.string().nullable().openapi({
-      description:
-        "Gate payload as JSON: outcome, missing reviewer types and run id.",
-    }),
-    at: z.string(),
-  })
-  .openapi("AdherenceFactGateEvent");
 
 export const AdherenceFactPrSchema = z
   .object({
@@ -5244,6 +5273,7 @@ export const AdherenceFactPrSchema = z
     gateEvents: z.array(AdherenceFactGateEventSchema).openapi({
       description: "The PR's gate events, oldest first.",
     }),
+    closingEvents: adherenceFactClosingEvents,
   })
   .openapi("AdherenceFactPr");
 

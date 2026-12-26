@@ -6631,7 +6631,7 @@
           "Adherence Facts"
         ],
         "summary": "List the joined facts the adherence report scores runs against",
-        "description": "Returns `{ phase, tasks, prs, limit, nextCursor }`. Each task carries its verification `checks` and each PR record its `gateEvents`, joined server-side, so one walk replaces separate task, PR, check and gate-event reads. A page holds rows of one `phase`: `tasks` pages first, then `prs` pages, each oldest first by `updatedAt` then `id` (default `limit=200`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching row and nothing is dropped; a page may be empty while `nextCursor` is set (the step from tasks to prs). Selection: `since` (inclusive ISO timestamp on `updatedAt`); `taskIds` limits the tasks to those ids and adds the PR records they point at; `prRefs` (`org/repo#N`) adds PR records directly, for review and patch runs that have no task. With neither, every task and PR record updated since `since` is returned. A bad timestamp, `limit`, `prRefs` entry, cursor or more than 500 selectors is a 400. Agent tokens only see their own account's rows, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Read-only; used by the admin adherence report. Not part of the public MCP tool surface.",
+        "description": "Returns `{ phase, tasks, prs, limit, nextCursor }`. Each task carries its verification `checks`, and each task and PR record its `gateEvents` and `closingEvents` (`{ runId, statedReasons, stepsRan }` per recorded closing message, including those with no stated line; the message text is never returned), joined server-side, so one walk replaces separate task, PR, check and event reads. A page holds rows of one `phase`: `tasks` pages first, then `prs` pages, each oldest first by `updatedAt` then `id` (default `limit=200`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching row and nothing is dropped; a page may be empty while `nextCursor` is set (the step from tasks to prs). Selection: `since` (inclusive ISO timestamp on `updatedAt`); `taskIds` limits the tasks to those ids and adds the PR records they point at; `prRefs` (`org/repo#N`) adds PR records directly, for review and patch runs that have no task. With neither, every task and PR record updated since `since` is returned. A bad timestamp, `limit`, `prRefs` entry, cursor or more than 500 selectors is a 400. Agent tokens only see their own account's rows, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Read-only; used by the admin adherence report. Not part of the public MCP tool surface.",
         "parameters": [
           {
             "schema": {
@@ -9373,7 +9373,7 @@
               ]
             },
             "maxItems": 20,
-            "description": "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome."
+            "description": "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch and merge, which have no gate record) and never changes a gate outcome. GET /adherence-facts returns the closing-message ones parsed, without the message text."
           },
           "stepsRan": {
             "type": "array",
@@ -9456,7 +9456,7 @@
               ]
             },
             "maxItems": 20,
-            "description": "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome."
+            "description": "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch and merge, which have no gate record) and never changes a gate outcome. GET /adherence-facts returns the closing-message ones parsed, without the message text."
           },
           "stepsRan": {
             "type": "array",
@@ -15625,6 +15625,20 @@
               "$ref": "#/components/schemas/AdherenceFactCheck"
             },
             "description": "The task's verification checks, oldest first."
+          },
+          "gateEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceFactGateEvent"
+            },
+            "description": "The task's gate events, oldest first."
+          },
+          "closingEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceFactClosingEvent"
+            },
+            "description": "One entry per recorded closing message, oldest first, including those with no stated line. The message text is not returned."
           }
         },
         "required": [
@@ -15641,7 +15655,9 @@
           "blockedReason",
           "blockedReasonCode",
           "ciGateResult",
-          "checks"
+          "checks",
+          "gateEvents",
+          "closingEvents"
         ]
       },
       "AdherenceFactCheck": {
@@ -15663,6 +15679,90 @@
           "status",
           "checkName",
           "at"
+        ]
+      },
+      "AdherenceFactGateEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string",
+            "example": "gate"
+          },
+          "method": {
+            "type": "string",
+            "example": "recordGate"
+          },
+          "newValue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Gate payload as JSON: outcome, missing reviewer types and run id."
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "method",
+          "newValue",
+          "at"
+        ]
+      },
+      "AdherenceFactClosingEvent": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "statedReasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step",
+                "reason"
+              ]
+            },
+            "description": "Self-reported reasons stored on the event; empty when it stored none."
+          },
+          "stepsRan": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step",
+                "result"
+              ]
+            },
+            "description": "Self-reported steps done stored on the event; empty when it stored none."
+          }
+        },
+        "required": [
+          "runId",
+          "statedReasons",
+          "stepsRan"
         ]
       },
       "AdherenceFactPr": {
@@ -15743,6 +15843,13 @@
               "$ref": "#/components/schemas/AdherenceFactGateEvent"
             },
             "description": "The PR's gate events, oldest first."
+          },
+          "closingEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdherenceFactClosingEvent"
+            },
+            "description": "One entry per recorded closing message, oldest first, including those with no stated line. The message text is not returned."
           }
         },
         "required": [
@@ -15762,40 +15869,8 @@
           "reviewState",
           "reviewedCommitSha",
           "agentId",
-          "gateEvents"
-        ]
-      },
-      "AdherenceFactGateEvent": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "field": {
-            "type": "string",
-            "example": "gate"
-          },
-          "method": {
-            "type": "string",
-            "example": "recordGate"
-          },
-          "newValue": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Gate payload as JSON: outcome, missing reviewer types and run id."
-          },
-          "at": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "field",
-          "method",
-          "newValue",
-          "at"
+          "gateEvents",
+          "closingEvents"
         ]
       },
       "BlockedSummaryResponse": {
