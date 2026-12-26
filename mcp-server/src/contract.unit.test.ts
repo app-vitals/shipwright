@@ -651,7 +651,7 @@ function callProblems(spec: ChatSpec, call: ChatCall): string[] {
 }
 
 /** One problem string per mismatch, each starting with the caller's name. */
-export function chatContractProblems(
+function chatContractProblems(
   spec: ChatSpec,
   calls: Map<string, ChatCall[]>,
 ): string[] {
