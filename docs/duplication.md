@@ -43,7 +43,7 @@ Supports `--summary` (skip the docs file) and `--dry-run` (write nothing, print 
 
 Each task depends on the one before it and has its own branch, so the chain runs serially. A PR that removes a baselined violation shrinks the baseline in the same PR.
 
-Each pattern is routed one of three ways, per the finding-routing contract in [`docs/task-store.md`](./task-store.md#finding-routing-auto--review--plan):
+Each pattern is routed one of three ways, per the finding-routing contract in [`docs/task-store-system-crons.md`](./task-store-system-crons.md#finding-routing-auto--review--plan):
 - **auto** — a clear canonical shape with existing precedent, confirmed occurrences and a valid `proposed_pattern`: every task in the chain is a pending dev task.
 - **review** — a human answer is needed first (multiple plausible shapes, unconfirmed occurrences, no valid `proposed_pattern`): the pattern task is created blocked with a `needs-review:` reason and the dependency edges hold the rest. Rejecting means cancelling every task in the chain, because a cancelled dependency counts as satisfied.
 - **plan** — the migration tasks cannot be written up front (more than roughly five call sites, crossing service or repo boundaries, or needing architectural sequencing): the pattern task, then one `kind: prd`, `hitl: true` task that a human takes through `/shipwright:prd` or `/shipwright:plan-session`. This is the only task that sets `hitl: true`.
@@ -128,7 +128,7 @@ The suppressions are always re-checked live by `duplication-scan` before promoti
 
 ## The cron: `duplication-patrol`
 
-`duplication-patrol` is a system cron: the admin scheduler queues one task per repo (`/shipwright:duplication-scan --repo {repo}` then `/shipwright:duplication-fix --repo {repo}`) on a weekly schedule (Monday at 05:00 UTC, cron expr `0 5 * * 1`). It is **disabled** by default in every account; an operator enables it and scopes it to repos on the admin system-crons page. Each run appends one run record (outcome, commit, metrics) to the repo's run history. See the system-cron contract in [`docs/task-store.md`](./task-store.md#system-crons).
+`duplication-patrol` is a system cron: the admin scheduler queues one task per repo (`/shipwright:duplication-scan --repo {repo}` then `/shipwright:duplication-fix --repo {repo}`) on a weekly schedule (Monday at 05:00 UTC, cron expr `0 5 * * 1`). It is **disabled** by default in every account; an operator enables it and scopes it to repos on the admin system-crons page. Each run appends one run record (outcome, commit, metrics) to the repo's run history. See the system-cron contract in [`docs/task-store-system-crons.md`](./task-store-system-crons.md#system-crons).
 
 ## Renamed from the consolidation patrol (RDY-6.1)
 

@@ -125,7 +125,7 @@ plus `approved`, `done`, `blocked`, `cancelled`.
 
 Tasks sharing a non-blank `session` field (set only by `/shipwright:plan-session`) roll up into a
 **Session** — browsable in the admin UI's Sessions tab (`/admin/sessions`), which shows per-session
-task status. See [`docs/task-store.md`](./docs/task-store.md#sessions)
+task status. See [`docs/task-store-planning.md`](./docs/task-store-planning.md#sessions)
 and [`docs/agent-web-ui.md`](./docs/agent-web-ui.md) for the full model.
 
 ### Execution loop
@@ -141,7 +141,7 @@ Driven by Shipwright's own commands: `/shipwright:plan-session` → `/shipwright
 
 ### Planning tasks that depend on `@app-vitals/agent` changes
 
-`plan-session` reads this file in Step 1. When a task here needs an export from `@app-vitals/agent-*` that is not yet published, plan the producer as a task in `app-vitals/agent` and make the Shipwright consumer depend on it with the `@released` flag (`{ID}@released`), so the consumer starts only once the new package version is out. Flag syntax and semantics live in `plan-session` and [`docs/task-store.md`](./docs/task-store.md#per-edge-status-gates); they are not repeated here.
+`plan-session` reads this file in Step 1. When a task here needs an export from `@app-vitals/agent-*` that is not yet published, plan the producer as a task in `app-vitals/agent` and make the Shipwright consumer depend on it with the `@released` flag (`{ID}@released`), so the consumer starts only once the new package version is out. Flag syntax and semantics live in `plan-session` and [`docs/task-store-lifecycle.md`](./docs/task-store-lifecycle.md#per-edge-status-gates); they are not repeated here.
 
 **Verify stamping before emitting the flag.** `@released` blocks forever if tasks in `app-vitals/agent` never reach `released`. Query `GET /tasks?repo=app-vitals/agent` and confirm recent merged tasks there have a non-null `releasedAt`. If they do not, use a plain edge (`{ID}`) and note in the plan that the consumer must wait for the package bump manually (the pinned `@app-vitals/agent-*` version, see `docs/local-platform-development.md`).
 
@@ -230,7 +230,12 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 - **docs/platform/github-enterprise-apps.md** — enterprise GitHub apps (optional, per deployment): the installer and lookup Apps, exact permissions, setup, why there is no shared published App, the admin isolation exception, key storage, and the admin settings page
 - **docs/extending.md** — extending Shipwright without forking it: installing a companion plugin, command namespacing, custom crons for repo-specific automation, and the lightweight `.shipwright/principles.yml` override pattern
 - **docs/patterns.md** — enforced repo patterns, baselines, the PR gate, where repo config lives, and the patrol contract
-- **docs/task-store.md** — task store service (D): the sole HTTP-service backend — tasks, PR tracking, tokens — and troubleshooting
+- **docs/task-store.md** — task store service (D): the sole HTTP-service backend; overview and index of the task store docs
+- **docs/task-store-http-service.md** — task store (D) HTTP behavior: authentication, account scope, errors, outbound webhook, validation, paging, agent repo scoping, tokens and health — split out of docs/task-store.md to stay under the docs line-count threshold
+- **docs/task-store-lifecycle.md** — task store (D) task status, priority and kind, dependency rules, review passes, dispatch gates, and marking tasks deployed or released — split out of docs/task-store.md to stay under the docs line-count threshold
+- **docs/task-store-system-crons.md** — task store (D) system crons, finding routing and the system-cron contract — split out of docs/task-store.md to stay under the docs line-count threshold
+- **docs/task-store-planning.md** — task store (D) sessions, planning documents, task summaries, task provenance, trace links and owners — split out of docs/task-store.md to stay under the docs line-count threshold
+- **docs/task-store-local-setup.md** — task store (D) local setup and troubleshooting — split out of docs/task-store.md to stay under the docs line-count threshold
 - **docs/task-store-telemetry.md** — task store (D) coverage and readiness snapshots, repo cron runs, patrol findings and block episodes (with reads) — split out of docs/task-store.md to stay under the docs line-count threshold
 - **docs/task-data-move.md** — moving task-store data for repos between accounts: the `move-task-data` admin tool in the task-store image (preview, apply with receipt, reverse), its refusals, the order with the admin account move script, pausing scheduled work, and recovery when only one side succeeds
 - **docs/task-store-pr-tracking.md** — task store PR origin metrics, commits after open, quality verdict, verification checks, skip tracking, same-branch exclusivity guard, and session archive sweep, and block reason codes

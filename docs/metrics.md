@@ -324,7 +324,7 @@ The row is authenticated-only. The public surface has no speed row (`waitingOnPe
 
 ### `/metrics/system-crons` scope and bucket rules
 
-**Scope and token.** The tile counts system-cron tasks (`source=system-cron`) account-wide, across every repo the account has, using the service's own `METRICS_TASK_STORE_TOKEN`. An agent token would return only its assignee-or-repo slice (see [Agent repo scoping on `GET /tasks`](./task-store.md#agent-repo-scoping-on-get-tasks)), so counts from an agent's `GET /tasks` will differ from the tile by design. `meta.repoCount` and `meta.accountId` state the scope of each response; quote them with any client-facing number.
+**Scope and token.** The tile counts system-cron tasks (`source=system-cron`) account-wide, across every repo the account has, using the service's own `METRICS_TASK_STORE_TOKEN`. An agent token would return only its assignee-or-repo slice (see [Agent repo scoping on `GET /tasks`](./task-store-http-service.md#agent-repo-scoping-on-get-tasks)), so counts from an agent's `GET /tasks` will differ from the tile by design. `meta.repoCount` and `meta.accountId` state the scope of each response; quote them with any client-facing number.
 
 **Attribution by account.** Cron tasks are matched to a cron by (`accountId`, `originRef`), never by id alone. The bucket key is the account plus the cron id (`cronBucketKey` in `system-cron-buckets.ts`), the task read for each row is made with that account's `accountId`, and a task stamped with another account never counts toward the row. Each row's `filter` drill-down params include its `accountId`. `accountId` is an additive row field; `meta.accountId` still holds the single account when every row belongs to one, else null.
 

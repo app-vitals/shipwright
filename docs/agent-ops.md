@@ -50,7 +50,7 @@ Out of scope: a platform shutdown hook, closing the interrupted cron-run record,
 
 ## Multi-repo scoping via `resolveScopedRepos`
 
-Docs freshness and test-readiness are no longer agent-level crons (SCR-1.5): the admin system-cron scheduler queues one task per repo. Both skills now **require** `--repo org/repo` (`/shipwright:research-docs --auto --repo org/repo`, `/shipwright:test-readiness --repo org/repo`) and print a usage message without it; there is no `repos/` scan or precheck fallback. The clone is found under `repos/` or cloned; each skill's own freshness gate still applies, so a fresh repo is a no-op. Each definition carries a `repoScope` (`all` or `selected` with a `repos` list, CRS-1.3) that narrows which repos the scheduler fans out to; see [task-store.md](./task-store.md#system-crons) and the admin system-crons settings page. Reconciliation deletes the previously seeded `shipwright-docs-freshness` and `shipwright-test-readiness` cron rows from existing coding agents.
+Docs freshness and test-readiness are no longer agent-level crons (SCR-1.5): the admin system-cron scheduler queues one task per repo. Both skills now **require** `--repo org/repo` (`/shipwright:research-docs --auto --repo org/repo`, `/shipwright:test-readiness --repo org/repo`) and print a usage message without it; there is no `repos/` scan or precheck fallback. The clone is found under `repos/` or cloned; each skill's own freshness gate still applies, so a fresh repo is a no-op. Each definition carries a `repoScope` (`all` or `selected` with a `repos` list, CRS-1.3) that narrows which repos the scheduler fans out to; see [task-store-system-crons.md](./task-store-system-crons.md#system-crons) and the admin system-crons settings page. Reconciliation deletes the previously seeded `shipwright-docs-freshness` and `shipwright-test-readiness` cron rows from existing coding agents.
 
 The `resolveScopedRepos` helper (defined in `plugins/shipwright/scripts/check-helpers.ts`) filters a filesystem-scanned repo list down to the agent's configured `repos[]`. A repo cloned locally but absent from the agent's configuration is **excluded from output**, even if it would otherwise qualify (e.g., it matches a configured scope).
 
@@ -87,7 +87,7 @@ The human-friction pass (`recordHumanFriction` in `agent/src/coding/pr-state-rec
 
 ## Dispatch gate rollout
 
-The loop checks that each `review` and `dev-task` run made its required subagent dispatches. Set `SHIPWRIGHT_LOOP_DISPATCH_GATE` per agent: `off` (skip), `report` (default; record only) or `enforce` (act on misses). Details and the state changes are in [task-store.md](./task-store.md#gate-modes-and-miss-handling-operator-notes).
+The loop checks that each `review` and `dev-task` run made its required subagent dispatches. Set `SHIPWRIGHT_LOOP_DISPATCH_GATE` per agent: `off` (skip), `report` (default; record only) or `enforce` (act on misses). Details and the state changes are in [task-store-lifecycle.md](./task-store-lifecycle.md#gate-modes-and-miss-handling-operator-notes).
 
 - **Report first.** Leave a new agent on `report`, check the gate miss rate by phase and agent in the adherence report, then switch that one agent to `enforce`.
 - **First miss:** the work is retried once (review withdrawn, or a dev-task hold plus a retry prompt naming the missing dispatch).

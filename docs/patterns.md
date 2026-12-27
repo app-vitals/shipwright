@@ -130,7 +130,7 @@ Every patrol and system cron should have these five parts:
 4. **A ratchet metric.** A number that may only move one way, so backsliding shows.
 5. **A readiness check.** A pass/fail line in the [readiness catalogue](./readiness.md) that the cron owns.
 
-This says what a patrol is for. How a cron runs (one task per repo, one run record, finding routing) is the [system-cron contract](./task-store.md#system-cron-contract).
+This says what a patrol is for. How a cron runs (one task per repo, one run record, finding routing) is the [system-cron contract](./task-store-system-crons.md#system-cron-contract).
 
 ### Where the shipped crons stand
 
