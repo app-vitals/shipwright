@@ -110,10 +110,6 @@ describe("check-review-disclosure CLI", () => {
     expect(
       validatePrePost({
         reviewers: [REVIEWER, REVIEWER2],
-        responses: {
-          [REVIEWER]: '{"findings":[]}',
-          [REVIEWER2]: '{"findings":[]}',
-        },
         body: out.review.body,
       }).valid,
     ).toBe(true);

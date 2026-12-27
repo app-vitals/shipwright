@@ -10,11 +10,6 @@ import {
 const CR = "shipwright:code-reviewer";
 const SEC = "security:reviewer";
 
-const resp = (n: number) =>
-  JSON.stringify({
-    findings: Array.from({ length: n }, (_, i) => ({ title: `f${i}` })),
-  });
-
 const finding = (over: Partial<PassFinding> = {}): PassFinding => ({
   title: "Token compared with ==",
   file: "src/auth.ts",
@@ -30,7 +25,6 @@ const base = (over: Partial<PassPayloadInput> = {}): PassPayloadInput => ({
   verdict: "COMMENT",
   reviewers: [CR],
   fallbackModel: "sonnet",
-  responses: { [CR]: resp(1) },
   verifierRan: false,
   findings: [finding()],
   postedComments: [{ id: 2400012345, path: "src/auth.ts", line: 12 }],
@@ -71,7 +65,6 @@ describe("buildReviewPassPayload", () => {
     const p = buildReviewPassPayload(
       base({
         reviewers: [CR, `${SEC}@opus`],
-        responses: { [CR]: resp(0), [SEC]: resp(2) },
         verifierRan: true,
         findings: [
           finding({ sources: [SEC], substantiated: true }),
@@ -116,7 +109,6 @@ describe("buildReviewPassPayload", () => {
     const p = buildReviewPassPayload(
       base({
         reviewers: [CR, SEC],
-        responses: { [CR]: resp(1), [SEC]: resp(1) },
         verifierRan: true,
         findings: [finding({ sources: [CR, SEC], substantiated: true })],
       }),
@@ -131,7 +123,6 @@ describe("buildReviewPassPayload", () => {
     const p = buildReviewPassPayload(
       base({
         reviewers: [CR, SEC],
-        responses: { [CR]: resp(2), [SEC]: resp(0) },
         verifierRan: true,
         findings: [
           finding({ substantiated: true }),
@@ -167,7 +158,6 @@ describe("buildReviewPassPayload", () => {
     const p = buildReviewPassPayload(
       base({
         reviewers: [CR, SEC],
-        responses: { [CR]: resp(1), [SEC]: resp(1) },
         verifierRan: false,
         findings: [finding({ sources: [CR, SEC], substantiated: false })],
       }),
@@ -177,12 +167,11 @@ describe("buildReviewPassPayload", () => {
   });
 
   it("returned is counted over merged findings, so survived never exceeds it", () => {
-    // Reviewer responses are missing or malformed, yet findings name both
-    // reviewers: the raw response must not decide the count.
+    // Both counts come from the merged findings, so a reviewer's survived
+    // count is bounded by its returned count.
     const p = buildReviewPassPayload(
       base({
         reviewers: [CR, SEC],
-        responses: { [CR]: "not json", [SEC]: null },
         verifierRan: true,
         findings: [
           finding({ sources: [CR, SEC], substantiated: true }),

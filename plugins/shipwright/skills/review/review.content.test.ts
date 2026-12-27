@@ -275,14 +275,11 @@ describe("review.md — pre-post reviewer check (Step 10.6)", () => {
     expect(block).toContain("scripts/check-review-prepost.ts");
     expect(block).toContain("`valid: false` → **abort before posting**");
     expect(block).toContain("do not post or stage");
-    expect(block).toContain("names the missing reviewer");
+    expect(block).toContain("names the missing roster line");
   });
 
-  it("strips each entry's @model suffix before the check (bare-type files and roster)", () => {
+  it("strips each entry's @model suffix before the check (bare-type roster)", () => {
     expect(norm(stepBlock("10.6"))).toContain('map(sub("@[^@]*$"; ""))');
-    expect(norm(stepBlock("7"))).toContain(
-      "bare subagent type, any `@model` suffix dropped",
-    );
   });
 
   it("runs after Step 10.5 and before the Step 11 POST", () => {
@@ -294,10 +291,20 @@ describe("review.md — pre-post reviewer check (Step 10.6)", () => {
     );
   });
 
-  it("Step 7 saves each reviewer and verifier response", () => {
+  it("Step 7 does not ask for reviewer or verifier responses to be saved", () => {
     const block = norm(stepBlock("7"));
-    expect(block).toContain("state/reviews/pr_{pr}_reviewer_{type}.json");
-    expect(block).toContain("pr_{pr}_verifier.json");
+    expect(block).not.toContain("**Save (main thread");
+    expect(block).not.toContain("pr_{pr}_reviewer_{type}.json");
+    expect(block).not.toContain("pr_{pr}_verifier.json");
+  });
+
+  it("checks the roster only: passes reviewers and body, never saved responses", () => {
+    const block = norm(stepBlock("10.6"));
+    expect(block).toContain("body: $body}");
+    expect(block).not.toContain("workspaceRoot");
+    expect(block).not.toContain("--argjson pr");
+    expect(block).not.toContain("saved");
+    expect(block).not.toContain("missing response");
   });
 });
 
