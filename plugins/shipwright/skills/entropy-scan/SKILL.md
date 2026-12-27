@@ -223,6 +223,8 @@ For each active rule that Step 2.5 did not link to a pattern (in order: security
 - For each finding, record: `file_path`, `line_number` (if applicable), `rule_id`, `severity`, `description` (one line describing the specific issue), `estimated_fix_effort` (trivial / small / medium)
 - Stick to the `detection_hint` — do not expand scope or make judgment calls beyond what the hint describes
 - If a rule scan turns up nothing, that is a valid result ("no violations")
+- For `dead_exports` and `unreferenced_files`, an import from a test file counts as use, and every
+  finding is only a candidate until Step 3.6 classifies it
 - Cap the scan: if any single category scan takes more than 20 sequential tool calls, record a note: "Scan capped — partial results for this category" and move on
 
 **Order of categories:**
@@ -294,6 +296,42 @@ are human-reviewed entries in `.shipwright/suppressions.yml` in the **scanned re
 
 ---
 
+## Step 3.6: Published Surface
+
+Removing anything from a published package's surface is a breaking change, so it is never an
+automatic fix. A script decides what is published surface, never your own judgment: a package is
+published when its `package.json` is not private and has `publishConfig` or `files`, and its surface
+is what is reachable from its `exports`, `main` and `bin` entry points. The script also counts every
+import, test files included, as use.
+
+Write every surviving `dead_exports` and `unreferenced_files` finding to a temp JSON array, the same
+`{rule_id, file, symbol, line}` objects as Step 3.5 (`symbol` per `references/suppressions.md`), and
+run from the repo being scanned:
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/published-surface.ts" filter . candidates.json
+```
+
+It prints `{kept, publishedSurface, used, warnings}`:
+
+- `kept` — unpublished and unused: these stay findings.
+- `publishedSurface` — published and unused in this repo: remove them from the findings, so they are
+  not counted and never create a task. List them in the report and the handoff (Step 4).
+- `used` — something imports them: false positives, drop them.
+- `warnings` — the script could not resolve a package's entry points, so it treated the whole package
+  as published surface. Print each one in the summary.
+
+`bun "${CLAUDE_PLUGIN_ROOT}/scripts/published-surface.ts" scan .` lists the files and symbols reachable
+from each published entry point, if you need to see why something is published.
+
+**If the script fails** (non-zero exit, or output that is not this JSON), drop every `dead_exports`
+and `unreferenced_files` finding from the findings and the handoff: none of them may become a task
+unchecked. Set `publishedSurfaceError` to the error text in the handoff, print it in the summary, and
+list them in the report under one `- **Unverified dead code** — published-surface check failed, no
+tasks` bullet.
+
+---
+
 ## Step 4: Write docs/patrols/entropy.md and the handoff
 
 If `--summary` flag was passed, skip to Step 5.
@@ -312,6 +350,7 @@ never committed:
   "exempted": 0,
   "staleExemptions": [{"pattern": "no-raw-sql", "file": "src/x.ts"}],
   "expired": [{"file": "...", "symbol": "...", "expires": "YYYY-MM-DD"}],
+  "publishedSurface": [{"rule_id": "dead_exports", "file": "src/api.ts", "symbol": "bar"}],
   "findings": [
     {"ruleId": "dead_exports", "severity": "high|medium|low", "category": "dead_code",
      "file": "src/x.ts", "line": 12, "symbol": "foo",
@@ -322,7 +361,8 @@ never committed:
 
 `patternMetrics` is Step 2.5's `metrics` object (omit it when no pattern ran); `/entropy-fix`
 copies it into the run record's `metrics`. `exempted` and `staleExemptions` are Step 2.5's values
-(0 and `[]` when no pattern ran).
+(0 and `[]` when no pattern ran). `publishedSurface` is Step 3.6's list (`[]` when empty); it is
+never part of `findings`.
 
 A pattern finding also carries `route`, `baseline` and `locations`: copy them from Step 2.5's
 output into the handoff unchanged, because `/entropy-fix` builds the fix task from them.
@@ -343,6 +383,20 @@ Open items, highest priority first.
 
 Each stale exemption is also an open item:
 `- **Stale exemption: {pattern}** — matches nothing; remove it from the suppressions file (`{file}`)`.
+
+When Step 3.6 returned `publishedSurface` entries, add them after the open items, one bullet per
+file. These are not open items and get no task:
+
+```markdown
+## Published surface
+
+No use in this repo, but outside users may import these. Removal is a breaking change, so no task.
+
+- `{path}` — `{symbol}`, `{symbol}`
+```
+
+A published file that nothing imports is listed by its path alone. If they do not all fit, finish
+with one line saying the rest are in the published package's entry points.
 
 Group a rule's findings into one bullet listing up to 5 paths. Hard rules, enforced by the
 checker: at most 150 lines; no count or summary-number tables; no run-history section; no
@@ -393,9 +447,10 @@ this to a channel where nobody can reply in the moment, so **cap the final respo
 suppressions) stays in `docs/patrols/entropy.md` and the handoff file — never repeat it here.
 
 ```
-ENTROPY SCAN COMPLETE — {org/repo}: {N} findings across {N} rules (suppressed: {N}) (exempted: {N})
+ENTROPY SCAN COMPLETE — {org/repo}: {N} findings across {N} rules (suppressed: {N}) (exempted: {N}) (published surface: {N})
 HIGH {N} · MEDIUM {N} · LOW {N}
 {If high-severity findings: "Next: /entropy-fix --repo {org/repo} to queue tasks."}  {If zero: "✓ No violations."}
+{If published-surface warnings or failure: "Published-surface check: {first warning or error}"}
 {If expired suppressions: "Expired suppressions: {N} — see handoff."}  {If stale exemptions: "Stale pattern exemptions: {N} — remove them from .shipwright/suppressions.yml."}
 {--summary: "Summary only — nothing written."} {--dry-run: "Dry run — no PR, no run recorded."} {else: "Docs: docs/patrols/entropy.md ({PR url | unchanged})"}
 ```
@@ -424,6 +479,8 @@ bun run "${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts" record --cron entro
 - **Exactly one file under `docs/patrols/`** (`entropy.md`), validated by `check-patrol-docs.ts`. No report file at the clone root or anywhere else.
 - **PR only on material change.** No change, or only a timestamp/reorder change, means no commit and no PR. `--dry-run` opens no PR and records no run.
 - **No local state.** Prior state comes from `/cron-runs/latest`; the legacy `state/` ledger is touched only by the Step 1.5 one-time import, through the recorder.
+- **Published surface is never a finding.** Every `dead_exports` / `unreferenced_files` finding goes
+  through Step 3.6's script; if it fails, none of them reaches the handoff's `findings`.
 - **No task creation.** `entropy-scan` never creates tasks — routing findings into task-store tasks belongs to `/entropy-fix`.
 - **No network calls for detection.** All detection is local file inspection (the recorder and `gh` calls above are bookkeeping only).
 - **Respect the project override.** If a project's `.shipwright/principles.yml` disables an entry (or a legacy `.claude/shipwright/principles.md` omits one) present in the plugin default, treat it as not scanned — not even "just to check."

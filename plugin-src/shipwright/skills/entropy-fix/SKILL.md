@@ -147,6 +147,31 @@ finding against `.shipwright/suppressions.yml` in the **repo being fixed** (sche
 
 ---
 
+## Step 3.6: Published Surface
+
+Removing anything from a published package's surface is a breaking change, so published surface never
+becomes a task. The script decides, never your own judgment, and it is re-run here because the handoff
+may be stale or may have skipped it. Write every surviving `dead_exports` and `unreferenced_files`
+finding to a temp JSON array as `{rule_id, file, symbol, line}` (`symbol` as in Step 3.5) and run from
+the repo being fixed:
+
+```bash
+bun "{% plugin_root %}/scripts/published-surface.ts" filter . candidates.json
+```
+
+It prints `{kept, publishedSurface, used, warnings}`. Only the findings in `kept` continue. For each
+of the others print `Skipping {rule_id} {file}:{symbol} — published surface` or `— in use`, and print
+each warning. Never queue an entry of the handoff's `publishedSurface` list either.
+
+**If the script fails** (non-zero exit, or output that is not this JSON), drop every `dead_exports`
+and `unreferenced_files` finding, print the error, and queue nothing for those two rules. Other rules
+continue.
+
+Drop a rule group left empty. If no groups remain, print the Step 3 "No PR-worthy findings" message
+and stop.
+
+---
+
 ## Step 4: Dry-Run Output (if --dry-run)
 
 If `--dry-run` was passed, print a preview and stop without querying or writing to the task
@@ -405,6 +430,7 @@ Findings ({count} total):
 {Include ALL findings that survived the 6.3 cross-check. If there are more than 20, include the first 20 and append: "(+N more — re-run /entropy-fix to see all)"}
 
 Fix guidance: {entry's **Detection:** field, or remediation guidance from the principles file}
+{dead_exports / unreferenced_files only: "Never remove anything from a published package's surface (a breaking change)."}
 
 Rule: {rule.id} | Severity: {rule.severity} | Domain: {rule.domain} | Route: {auto|review|plan}
 ```
@@ -530,6 +556,8 @@ never read, write or delete it directly.
 - **Queue only** — this skill never opens PRs and never edits code. It only writes tasks to the task store; the actual fix lands later via the dev loop or a human plan.
 - **Cross-check before deletion** — never enqueue a `dead_exports` / `unreferenced_files` /
   `commented_out_blocks` finding without running the 6.3 task-store cross-check first.
+- **Published surface never creates a task** — no `dead_exports` / `unreferenced_files` task without
+  Step 3.6's script keeping each finding in it.
 - **No cascade** — only queue what's in the current handoff. Do not re-scan during a run.
 - **No principles.yml changes** — the fix skill enforces principles, it does not modify them,
   and it reads the `hitl` classification from principles.yml rather than duplicating it.
