@@ -79,9 +79,10 @@ review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, 
 
 ## Step 6.5: Spec Compliance Check
 
-Dispatch the `shipwright:spec-compliance-reviewer` subagent (`model: 'haiku'`, `run_in_background: false`) given only the
-acceptance criteria and `git diff main...HEAD`; it returns MET/PARTIAL/NOT MET per criterion. Fix any
-non-MET and re-dispatch until all MET.
+Dispatch the `shipwright:spec-compliance-reviewer` subagent (`model: 'haiku'`, `run_in_background: false`) given only the acceptance criteria and the diff.
+Run `git diff origin/main...HEAD` yourself in the worktree and paste the output into the prompt, or write it to a file
+and pass that absolute path for the subagent to Read. The subagent has no Bash (tools: Glob, Grep, LS, Read), so it cannot run git.
+It returns MET/PARTIAL/NOT MET per criterion. Fix any non-MET and re-dispatch until all MET.
 
 **Proof:** an Agent dispatch.
 

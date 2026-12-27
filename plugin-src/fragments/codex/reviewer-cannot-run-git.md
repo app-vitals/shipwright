@@ -1,0 +1,1 @@
+Do not leave it to the subagent to run git.
