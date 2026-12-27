@@ -1304,3 +1304,16 @@ describe("dev-task — pattern pre-flight and post-check (patrol-standards-enfor
     expect(r).toContain("baselines only shrink");
   });
 });
+
+describe("dev-task — CI gate step 1 does not request statusCheckRollup", () => {
+  it("push-and-ci.md step 1 warns against adding it and points at the step 2 loop", () => {
+    const step1 = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8")
+      .split("## CI gate")[1]
+      ?.split("\n2. ")[0]
+      ?.replace(/\s+/g, " ");
+    expect(step1).toContain(
+      "Adding `statusCheckRollup` to the `--json` field list fails the whole call",
+    );
+    expect(step1).toContain("CI state comes only from the step 2 Actions API loop");
+  });
+});

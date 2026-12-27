@@ -26,7 +26,10 @@ print a cleanup summary, PATCH `{"status":"blocked","blockedReason":"pr_creation
 
 ## CI gate
 1. `gh pr view N --json mergeStateStatus`. `DIRTY` → fix loop (merge `origin/main`, resolve, push). On `BEHIND` dev-task takes no
-   action (`patch` handles it); merge main only to resolve a real conflict.
+   action (`patch` handles it); merge main only to resolve a real conflict. Request only `mergeStateStatus` (and `headRefOid` if
+   needed) here. Adding `statusCheckRollup` to the `--json` field list fails the whole call with the same 403
+   `Resource not accessible by integration` that step 2 warns about for `gh pr checks`. CI state comes only from the step 2
+   Actions API loop.
 2. Poll with the Actions API, never `gh pr checks` (it fails with 403 `statusCheckRollup` on some installations, and right after a
    push it prints `no checks reported` before any workflow registers, which does not mean no CI). Use one foreground Bash call
    with `timeout: 600000` and no `sleep N; cmd` prefix (the harness blocks that form; 41 sessions hit it): a `for i in $(seq 1 20)`
