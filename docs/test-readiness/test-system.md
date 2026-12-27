@@ -269,6 +269,10 @@ Step 2 override rule: no reason exists to invent a different one):
 - **Bun (`bunfig.toml`)** — already excludes `site/**` (Astro's own Playwright suite),
   `metrics/e2e/**`, `admin/e2e/**` and `preview/e2e/**` (Playwright `*.e2e.ts`), and `*.canary.test.ts` (preview-env suite, run separately)
   from the default `bun test` walk via `[test] pathIgnorePatterns`. No change needed.
+- **Machine git config** — the `[test] preload` (`scripts/test-env-preload.ts`) hides the global
+  and system git config so a developer's or agent's `~/.gitconfig` cannot change the result of a
+  test that creates real git repos. A test that runs git through `Bun.spawn` / `Bun.spawnSync`
+  must pass `env: { ...process.env }`, or the child keeps the original config.
 - **Layer-scoped invocation** — since Bun's `bun test` has no real `--filter`/`--dry-run` flag
   (confirmed against current Bun CLI behavior — any such flag is silently ignored, not
   enforced), layer selection is done via **positional glob arguments**, e.g.
