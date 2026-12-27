@@ -38,10 +38,10 @@ config, 1 means at least one, 2 means a usage, load or baseline error. With `--b
   `--update-baseline` and commit the shrunken baseline.
 - **Stale exemptions** (`totals.staleExemptions > 0`): a `patternExemptions` entry in
   `.shipwright/suppressions.yml` matches nothing; remove that entry (listed in `staleExemptions`) and commit.
-- **Invalid config** (`configErrors`): a `.shipwright/` file does not match its JSON Schema. Fix it when this
-  change wrote it; otherwise list the file and field in the PR body.
   Never add or widen an exemption to silence a new violation on your own authority: a person approves an
   exemption at review.
+- **Invalid config** (`configErrors`): a `.shipwright/` file does not match its JSON Schema. Fix it when this
+  change wrote it; otherwise list the file and field in the PR body.
 - **Known violations** are pre-existing; leave them. Existing debt belongs to the entropy patrol.
 - **Exit 2, or the script fails to run** (including a base that does not resolve): state the error in the PR
   body, using repo-relative paths, and continue; a broken pattern config is not this task's change.
