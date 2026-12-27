@@ -62,10 +62,13 @@ COPY --from=stamp --chown=1000:1000 /app/.agents ./.agents
 # /app/runtime/workspace; copy only these two so its own templates stay intact.
 COPY --chown=1000:1000 agent/workspace/CLAUDE.md.template ./runtime/workspace/CLAUDE.md.template
 COPY --chown=1000:1000 agent/workspace/CLAUDE-HITL.md.template ./runtime/workspace/CLAUDE-HITL.md.template
-# The full coding template set, at agent/workspace/ relative to
-# SHIPWRIGHT_REPO_ROOT (the coding specialty's templates dir; the coding
-# specialty itself is code defaults in admin/src/coding, not a manifest).
+# The full coding template set, twice. The platform runtime resolves a type's
+# templates at agent-types/<type>/templates under /app, so the second copy is
+# what a coding agent is seeded from; without it the runtime falls back to other
+# templates. agent/workspace/ keeps the source layout (local/Dockerfile checks
+# it).
 COPY --chown=1000:1000 agent/workspace ./agent/workspace
+COPY --chown=1000:1000 agent/workspace ./agent-types/coding/templates
 
 # The runtime derives its repo root from its own module path, which resolves to
 # `/` in this layout. Point it at the root that holds plugins/ and .claude-plugin/.
