@@ -162,8 +162,8 @@ Full guide: [`cron-jobs.mdx`](../../../site/src/content/docs/cron-jobs.mdx), sec
 Two entry points, meant to be used in sequence:
 
 1. **`{% cmd shipwright:prd %}`** — an interactive PRD session. Asks qualifying questions, researches
-   context in the target repo, and produces a `PRODUCT-SPEC.md`. (`{% cmd shipwright:brainstorm %}` is
-   a deprecated alias that forwards here.)
+   context in the target repo, and produces a `PRODUCT-SPEC.md`, or a high-level `ROADMAP.md` if you
+   choose roadmap first. (`{% cmd shipwright:brainstorm %}` is a deprecated alias that forwards here.)
 2. **`{% cmd shipwright:plan-session %}`** — an engineering planning pass. Reads the product spec,
    explores the codebase, flags complexity, and writes a real task queue directly into the
    task store (`{% cmd shipwright:plan-sesh %}` is an alias). This is what actually populates

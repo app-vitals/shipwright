@@ -1,6 +1,6 @@
 ---
 name: prd
-description: Interactive PRD session — asks qualifying questions, researches context, and produces the session's next numbered spec (SPEC-NNNN.md; a legacy PRODUCT-SPEC.md is spec 1) ready for /plan-session
+description: Interactive PRD session — asks qualifying questions, researches context, and produces the session's next numbered spec (SPEC-NNNN.md; a legacy PRODUCT-SPEC.md is spec 1) ready for /plan-session, or a high-level ROADMAP.md when you choose roadmap first
 arguments:
   - name: session
     description: Name of the planning session folder under planning/ (e.g., april-2026-workspace-switcher)
@@ -18,7 +18,7 @@ arguments:
 
 # PRD: {session}
 
-Run an interactive requirements session for `planning/{session}/`. Ask qualifying questions one at a time to fully understand what you're building, then produce a structured numbered spec (`SPEC-{NNNN}.md`, or the legacy `PRODUCT-SPEC.md` as spec 1) that `/plan-session` can consume directly.
+Run an interactive requirements session for `planning/{session}/`. Ask qualifying questions one at a time to fully understand what you're building, then produce a structured numbered spec (`SPEC-{NNNN}.md`, or the legacy `PRODUCT-SPEC.md` as spec 1) that `/plan-session` can consume directly. For work too big for one spec, the user can choose a roadmap first (see **Full Spec or Roadmap First**).
 
 **Form:** `/shipwright:prd {session} [--repos a,b] [--owner email] [--initiative id]`
 
@@ -147,6 +147,26 @@ fi
 4. **Research existing context**: Spawn the `agents/researcher.md` agent with the task: "Based on the project documentation, summarize: (1) the project's current feature set and key modules, (2) architectural patterns a new feature should follow, (3) any existing utilities or abstractions available for reuse." Use the output to further enrich your understanding before asking questions — don't surface what the docs already made clear.
 
 Store detected toolchain, detected repo name, `{SPEC_PATH}`, `{repos}`, `{owner}` (new session only), doc findings, and research output for use in Phase 1 (to inform questions), Phase 2 (to enrich technical considerations), and Phase 4 (writing, registering and opening the docs PR).
+
+## Full Spec or Roadmap First
+
+Asked once, after Phase 0 and before Phase 1. **Skip it when `PRD_SUBAGENT_TYPE` is non-empty**: the configured methodology dispatch, including its fallback to the built-in flow, produces a full spec. A run with nobody to answer (e.g. `--autonomous`) is not asked either and takes the full spec.
+
+Ask as its own message:
+
+```
+Full spec, or a roadmap first?
+• Full spec: detailed questions, one spec ready for /shipwright:plan-session
+• Roadmap first: every phase at a high level, detail left until each is planned
+1 full spec / 2 roadmap first
+```
+
+The idea **looks big** when it needs several phases that must land in order, spans several repos, bundles several independent features, or migrates something that has to keep working along the way. Judge from the requesting message, the session name, `{repos}` and the Phase 0 findings. When it looks big, add a line above the options: `This looks big ({reason}) — I'd suggest 2.` The user's answer wins.
+
+- `1 full spec` — continue to Phase 1. Everything from there is unchanged.
+- `2 roadmap first` — go to **Roadmap Mode**.
+
+**When the session already has a roadmap** (`$DOCS_WT/planning/{session}/ROADMAP.md` exists, there or on `origin/main`), ask this instead: `This session has a roadmap. 1 write a full spec / 2 update the roadmap`. `1` continues to Phase 1; `2` goes to Roadmap Mode.
 
 ## Phase 1: Interactive Discovery
 
@@ -506,6 +526,51 @@ When `{SPEC_FILE}` is a `SPEC-{NNNN}.md` file (spec 2 or later), print one more 
 On the dispatch path, drop the `Complexity Flags:` line from the printed summary entirely and
 print `Resolved Decisions:` with only its total (see the two exceptions above the template)
 rather than printing a partial or guessed count.
+
+---
+
+## Roadmap Mode
+
+Reached only from **Full Spec or Roadmap First**; Phases 1 through 5 do not run. The output is `planning/{session}/ROADMAP.md`, in the format in `${CLAUDE_PLUGIN_ROOT}/references/roadmap-format.md` — read it first. It is a planning file and is not a registered spec document: `{SPEC_FILE}` and `{SPEC_PATH}` from step 2c are not used and no spec number is taken.
+
+1. **Existing roadmap.** If `$DOCS_WT/planning/{session}/ROADMAP.md` exists (there or on `origin/main`), this run updates it. The docs worktree can lag the default branch, so compare first (`git -C "$DOCS_WT" diff origin/main -- planning/{session}/ROADMAP.md`) and carry anything newer on `origin/main` into the worktree copy; if you cannot tell which is newer, ask. Then read it, ask what should change, settle that as in step 3, show the proposed changes, and edit the file in place only after the user approves. Never overwrite or regenerate it. Then go to step 5.
+
+2. **Research and propose.** If neither the request nor the docs say what the goal is, ask that first. Spawn the `agents/researcher.md` agent with: "For this goal, identify the phases that get there, the repos each touches, what each depends on, what is live after each one, what it could break, and whether it can ship on its own." Then propose **all** the phases at once — do not ask the user to list them.
+
+3. **Settle.** Ask only about **goal, decisions and order** (what is out of scope is a decision), one question per message (Chat Message Rules). Do not run Q1–Q9 or Phase 2b: feature detail and acceptance criteria wait until a phase is planned. A question only one phase needs answered goes under Open Questions with that phase.
+
+4. **Write and approve.** Write the roadmap to `$DOCS_WT/planning/{session}/ROADMAP.md`. Do not paste it into chat; send this and iterate until approved:
+   ```
+   {N} phases: 1 {name} → 2 {name} → …
+   Draft is at planning/{session}/ROADMAP.md
+   Save it as-is? 1 yes / 2 adjust
+   ```
+
+5. **Open the docs PR.** Skip step 4a: never call `POST $SHIPWRIGHT_TASK_STORE_URL/documents` for a roadmap, so this run writes nothing to the task store. A new session is created there when its first phase is planned, and `--owner` is not recorded here. Call the step 4b script without a document:
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/open-docs-pr.ts" --session "{session}" \
+  --worktree "$DOCS_WT" \
+  --file "ROADMAP.md" \
+  --title "docs(planning): {add|update} {session} roadmap" \
+  --body "Roadmap for session \`{session}\`."
+```
+
+   As in step 4b, the repo's own hygiene rules apply first, and a warning or empty URL prints `⚠ Roadmap PR not opened — {reason}` and continues. Skip step 5 too (no plan link, no `[plan:…]` marker).
+
+6. **Summary.** With `--initiative`, leave that task open — there is no spec to close it against — and add the line `Initiative {task-id} stays open: no spec registered yet.` Then print:
+
+```
+ROADMAP COMPLETE — {N} phases, at planning/{session}/ROADMAP.md
+• Open questions: {N}
+Roadmap PR: {url}    ← omit if not opened
+
+NEXT: /shipwright:plan-session {repo} {session}
+plan-session does not read ROADMAP.md yet — describe the phase to it,
+e.g. "phase 1 of planning/{session}/ROADMAP.md: {scope}"
+```
+
+   Add `--repos` (the phase's repos), and `--owner` / `--initiative` if this run had them, to that command. Passing `--initiative` there closes the task once that plan is written.
 
 ---
 
