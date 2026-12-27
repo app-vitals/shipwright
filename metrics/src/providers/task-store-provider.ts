@@ -673,6 +673,9 @@ export class TaskStoreProvider implements MetricsProvider {
           // The summary aggregates many runs, so no single plugin version
           // applies to a row: the column is blank rather than a guess.
           null,
+          // Blank when an older admin service sends no no-reason split.
+          step.skippedNoReasonGiven,
+          step.skippedNotRecorded,
         ];
       }
     }

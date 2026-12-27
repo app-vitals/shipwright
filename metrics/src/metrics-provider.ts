@@ -304,6 +304,8 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "skipped_no_reason",
     "unmeasured",
     "plugin_version",
+    "skipped_no_reason_given",
+    "skipped_not_recorded",
   ],
   "quality/adherence-skipped": [
     "command",

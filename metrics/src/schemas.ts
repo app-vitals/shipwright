@@ -689,6 +689,9 @@ const AdherenceStepSchema = z.object({
   skipped: z.number().int(),
   skippedWithReason: z.number().int(),
   skippedNoReason: z.number().int(),
+  // Optional: an older admin service does not send the no-reason split.
+  skippedNoReasonGiven: z.number().int().optional(),
+  skippedNotRecorded: z.number().int().optional(),
   skippedWithReasonBySource: z.record(z.string(), z.number().int()),
   unmeasured: z.number().int(),
 });
