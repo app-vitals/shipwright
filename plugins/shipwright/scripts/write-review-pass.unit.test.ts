@@ -6,7 +6,9 @@ import {
   assemblePayload,
   type FetchFn,
   mergeStamp,
+  parseCliArgs,
   stampFields,
+  USAGE,
   type WriteInput,
   writeReviewPass,
 } from "./write-review-pass";
@@ -50,6 +52,75 @@ function recorder(status = 201) {
   };
   return { calls, fetchFn };
 }
+
+describe("parseCliArgs", () => {
+  it.each([
+    [["--help"]],
+    [["-h"]],
+    [['{"a":1}', "--help"]],
+    [["--pr-record-id", "rec-1", "-h"]],
+    [["--bogus", "--help"]],
+  ])("%j asks for help", (args) => {
+    expect(parseCliArgs(args)).toEqual({ kind: "help" });
+  });
+
+  it.each([
+    [["--bogus"], "--bogus"],
+    [['{"a":1}', "--dry-run"], "--dry-run"],
+    [["--pr-record-id=rec-1"], "--pr-record-id=rec-1"],
+    [["--first", "--second"], "--first"],
+  ])("%j reports the unknown flag", (args, flag) => {
+    expect(parseCliArgs(args)).toEqual({ kind: "unknown-flag", flag });
+  });
+
+  it("takes the record id and the JSON arg in either order", () => {
+    const expected = {
+      kind: "write" as const,
+      prRecordId: "rec-1",
+      inputArg: '{"a":1}',
+    };
+    expect(parseCliArgs(["--pr-record-id", "rec-1", '{"a":1}'])).toEqual(
+      expected,
+    );
+    expect(parseCliArgs(['{"a":1}', "--pr-record-id", "rec-1"])).toEqual(
+      expected,
+    );
+  });
+
+  it("leaves both unset when no args are given (stdin input)", () => {
+    expect(parseCliArgs([])).toEqual({
+      kind: "write",
+      prRecordId: undefined,
+      inputArg: undefined,
+    });
+  });
+});
+
+describe("USAGE", () => {
+  it("is one line naming the flag and every input field", () => {
+    expect(USAGE).not.toContain("\n");
+    expect(USAGE).toContain("--pr-record-id");
+    for (const field of [
+      "commitSha",
+      "reviewCycle",
+      "verdict",
+      "reviewers",
+      "fallbackModel",
+      "verifierRan",
+      "findings",
+      "postedComments",
+      "rewritten",
+      "staged",
+      "linkedTask",
+      "siblingsOpened",
+      "siblingMode",
+      "scan",
+      "prRecordId",
+    ]) {
+      expect(USAGE).toMatch(new RegExp(`\\b${field}\\b`));
+    }
+  });
+});
 
 describe("assemblePayload", () => {
   it("builds the pass payload with sibling mode and scan fields", () => {

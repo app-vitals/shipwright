@@ -5,7 +5,8 @@
 // Prints ONE line. Success: `Review pass recorded ...`. Failure (build error,
 // non-2xx with its code, missing PR record id): `Warning: review pass write
 // failed — continuing (non-fatal): <exact reason>`. Always exits 0 so the
-// review goes on to Step 11b.
+// review goes on to Step 11b. `--help` / `-h` prints the usage line and any
+// other unknown `--` flag prints a warning; neither reads input or POSTs.
 //
 // CLI (JSON arg or stdin; same input as build-review-pass-payload.ts, plus an
 // optional `prRecordId`, else `--pr-record-id <id>`, else env PR_RECORD_ID):
@@ -72,6 +73,49 @@ export const failureLine = (reason: string): string =>
 
 export type WriteResult = { ok: boolean; line: string };
 
+// Keyed by WriteInput so the typecheck fails when a field is added or renamed.
+const INPUT_FIELDS: Record<keyof WriteInput, string> = {
+  commitSha: "commitSha",
+  reviewCycle: "reviewCycle",
+  verdict: "verdict (APPROVE|COMMENT|REQUEST_CHANGES)",
+  reviewers: "reviewers[]",
+  fallbackModel: "fallbackModel",
+  verifierRan: "verifierRan",
+  findings:
+    "findings[] {title, file, line, sources, posted, substantiated, severity, category, confidence, criteriaCoverage, siblingsRelied, advisory, originalText}",
+  postedComments: "postedComments[] {id, path, line, threadId}",
+  rewritten: "rewritten[] {kind, path, line, original}",
+  staged: "staged",
+  linkedTask: "linkedTask",
+  siblingsOpened: "siblingsOpened",
+  siblingMode: "siblingMode",
+  scan: "scan {status, reason, durationMs}",
+  prRecordId: "prRecordId",
+};
+
+/** The one line `--help` prints. */
+export const USAGE = `Usage: write-review-pass.ts [--pr-record-id <id>] ['<input JSON>' | JSON on stdin]; input fields: ${Object.values(INPUT_FIELDS).join(", ")}`;
+
+/** What the CLI was asked to do. */
+export type CliArgs =
+  | { kind: "help" }
+  | { kind: "unknown-flag"; flag: string }
+  | { kind: "write"; prRecordId?: string; inputArg?: string };
+
+/** Parse argv (after the script path). Help wins over everything else. */
+export function parseCliArgs(args: string[]): CliArgs {
+  if (args.some((a) => a === "--help" || a === "-h")) return { kind: "help" };
+  let prRecordId: string | undefined;
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (arg === "--pr-record-id") prRecordId = args[++i];
+    else if (arg.startsWith("--")) return { kind: "unknown-flag", flag: arg };
+    else rest.push(arg);
+  }
+  return { kind: "write", prRecordId, inputArg: rest[0] };
+}
+
 export async function writeReviewPass(opts: {
   input: WriteInput;
   prRecordId?: string;
@@ -132,37 +176,39 @@ export async function writeReviewPass(opts: {
 
 // ─── CLI ──────────────────────────────────────────────────────────────────────
 
-if (import.meta.main) {
-  const args = process.argv.slice(2);
-  let prRecordId: string | undefined;
-  const rest: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--pr-record-id") prRecordId = args[++i];
-    else rest.push(args[i] as string);
-  }
-  let result: WriteResult;
+async function runWrite(
+  prRecordId: string | undefined,
+  inputArg: string | undefined,
+): Promise<WriteResult> {
   try {
     const raw =
-      rest[0] && rest[0].length > 0 ? rest[0] : await Bun.stdin.text();
+      inputArg && inputArg.length > 0 ? inputArg : await Bun.stdin.text();
     let input: WriteInput;
     try {
       input = JSON.parse(raw) as WriteInput;
     } catch (e) {
       throw new Error(`Invalid input: ${String(e)}`);
     }
-    result = await writeReviewPass({
+    return await writeReviewPass({
       input,
       prRecordId,
       env: process.env,
       fetchFn: (url, init) => fetch(url, init),
     });
   } catch (e) {
-    result = {
+    return {
       ok: false,
       line: failureLine(
         `payload build failed: ${e instanceof Error ? e.message : String(e)}`,
       ),
     };
   }
-  console.log(result.line);
+}
+
+if (import.meta.main) {
+  const cli = parseCliArgs(process.argv.slice(2));
+  if (cli.kind === "help") console.log(USAGE);
+  else if (cli.kind === "unknown-flag")
+    console.log(failureLine(`unknown flag ${cli.flag}`));
+  else console.log((await runWrite(cli.prRecordId, cli.inputArg)).line);
 }

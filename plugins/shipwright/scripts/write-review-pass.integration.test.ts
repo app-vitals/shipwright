@@ -19,7 +19,7 @@ import { SessionService } from "../../../task-store/src/session-service.ts";
 import { TaskService } from "../../../task-store/src/task-service.ts";
 import { TaskTokenService } from "../../../task-store/src/token-service.ts";
 import { readPluginVersion } from "./stamp";
-import { writeReviewPass } from "./write-review-pass";
+import { USAGE, writeReviewPass } from "./write-review-pass";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -88,6 +88,34 @@ describe("write-review-pass CLI (subprocess)", () => {
     );
     expect(exitCode).toBe(0);
     expect(lines).toEqual([`${WARN}SHIPWRIGHT_TASK_STORE_URL is not set`]);
+  });
+
+  // A store URL and token are set and the input is valid, so a write attempt
+  // would print its own line instead of the expected one.
+  const WRITABLE = {
+    SHIPWRIGHT_TASK_STORE_URL: "http://127.0.0.1:1",
+    SHIPWRIGHT_TASK_STORE_TOKEN: "t",
+    PR_RECORD_ID: "rec-1",
+  };
+
+  it.each(["--help", "-h"])("%s: exit 0, one usage line, no write", (flag) => {
+    const { exitCode, lines } = runCli(
+      [flag, JSON.stringify(MIN_INPUT)],
+      "",
+      WRITABLE,
+    );
+    expect(exitCode).toBe(0);
+    expect(lines).toEqual([USAGE]);
+  });
+
+  it("an unknown flag: exit 0, one warning line naming it, no write", () => {
+    const { exitCode, lines } = runCli(
+      ["--bogus", JSON.stringify(MIN_INPUT)],
+      "",
+      WRITABLE,
+    );
+    expect(exitCode).toBe(0);
+    expect(lines).toEqual([`${WARN}unknown flag --bogus`]);
   });
 
   it("no record id from argv, input or env: exit 0, missing-id warning", () => {
