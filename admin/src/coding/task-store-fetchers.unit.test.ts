@@ -400,6 +400,9 @@ describe("getAdherenceFacts (GET /adherence-facts walk)", () => {
           at: "2026-01-02",
         },
       ],
+      taskGateEvents: [],
+      taskClosingEvents: [],
+      prClosingEvents: [],
     });
   });
 
