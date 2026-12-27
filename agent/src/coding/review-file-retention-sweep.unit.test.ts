@@ -142,6 +142,8 @@ const PER_PR_NAMES = [
   "pr_7_files.txt",
   "pr_7_claude_md.md",
   "pr_7_siblings.txt",
+  "pr_7_dependencies.txt",
+  "pr_7_dependencies_installed.json",
 ];
 
 describe("reviewFilePrNumber", () => {

@@ -747,6 +747,7 @@ describe("review.md — step order is behavior", () => {
 
 describe("review references — files exist and links resolve", () => {
   const expectedFiles = [
+    "dependencies.md",
     "dropped-details.md",
     "guards-detail.md",
     "ledger-and-findings.md",

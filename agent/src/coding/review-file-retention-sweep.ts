@@ -36,6 +36,8 @@ export const REVIEW_FILE_RE = new RegExp(
     "pr_(\\d+)_files\\.txt",
     "pr_(\\d+)_claude_md\\.md",
     "pr_(\\d+)_siblings\\.txt",
+    "pr_(\\d+)_dependencies\\.txt",
+    "pr_(\\d+)_dependencies_installed\\.json",
   ].join("|")})$`,
 );
 
