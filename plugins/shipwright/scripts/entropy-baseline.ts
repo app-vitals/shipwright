@@ -7,7 +7,7 @@
  * and type check. These are the entropy-owned checks in readiness-catalogue.ts.
  *
  * Exports: detectToolchain, scanBaseline, planBaselineTasks, hasActiveWeeklyTask,
- *          isoWeek
+ *          isoWeek, stripJsonc
  * CLI:     bun entropy-baseline.ts scan <repoDir>   → prints the findings as JSON
  *
  * Deterministic: same repo contents → same findings, so an unchanged repo leaves
@@ -65,7 +65,7 @@ const anyExists = (dir: string, rels: string[]) =>
  * Strip JSONC comments and trailing commas, touching only text outside string
  * literals — so `"@/*"` or `"src/**\/*"` in a tsconfig are left intact.
  */
-function stripJsonc(raw: string): string {
+export function stripJsonc(raw: string): string {
   let out = "";
   let i = 0;
   while (i < raw.length) {
