@@ -411,9 +411,8 @@ export function matchClosingMessage(
 /**
  * Latest closing-message event of a run: its message and the stated reasons
  * it carries (the only record of them for patch and merge, which have no gate
- * record). Events of the
- * bulk read carry no message; they match with a null one and never replace an
- * event that has a message.
+ * record). Events of the bulk read carry no message; they match with a null one
+ * and never replace an event that has a message.
  */
 export function matchClosingEvent(
   events: GateEventRow[] | undefined,
