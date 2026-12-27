@@ -85,7 +85,10 @@
     "docs/deploy-kubernetes-networking.md",
     "docs/deploy-kubernetes-providers.md",
     "docs/deploy-kubernetes-provisioning.md",
-    "docs/helm-repo.md"
+    "docs/helm-repo.md",
+    "docs/helm-repo-install.md",
+    "docs/helm-repo-publishing.md",
+    "docs/helm-repo-library-chart.md"
   ],
   "getting-started.mdx": [
     "docs/local-image.md"
