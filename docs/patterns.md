@@ -27,8 +27,6 @@ Field-by-field detail, detector options and the CLI are in the [patterns schema]
 
 The schema check is part of `pattern-check`, so the [PR gate](#the-pr-gate) runs it. It reads the files present in the repo, and names the file and field of each problem without printing any value. A repo with none of these files passes, and other files are ignored. It covers shape only: rules that span fields or files (an expiry before its date, a duplicate id, an unknown default) stay with the reader.
 
-One structured config file read by the patrols is still under `docs/`: `environments-scan` reads waivers from `docs/patrols/environments-waivers.json`. It keeps working, and [`config-format`](../plugins/shipwright/references/patterns/config-format.yml) reports it; a repo that needs it can record a [pattern exemption](./suppressions.md#pattern-exemptions).
-
 The older markdown files under `.claude/shipwright/` are a deprecated fallback. Do not add new ones.
 
 ## Schema in brief

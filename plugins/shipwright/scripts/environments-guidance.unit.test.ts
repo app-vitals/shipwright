@@ -13,6 +13,7 @@ import {
   renderEnvironmentsDoc,
   scanRepo,
 } from "./environments-scan.ts";
+import { parseSuppressions } from "./suppressions.ts";
 
 const io = (files: Record<string, string>): RepoIO => ({
   listFiles: () => Object.keys(files),
@@ -68,10 +69,33 @@ describe("environments guidance", () => {
       const g = ENV_GUIDANCE[id];
       for (const v of [g.why, g.toPass, g.fitToRepo, g.waiver])
         expect(v.trim().length).toBeGreaterThan(20);
-      expect(g.waiver).toContain("docs/patrols/environments-waivers.json");
-      expect(g.waiver).toContain(`"${id}"`);
+      expect(g.waiver).toContain(".shipwright/suppressions.yml");
+      expect(g.waiver).toContain(`check: ${id}`);
+      expect(g.waiver).toContain("false_positive");
+      expect(g.waiver).toContain("accepted_risk");
+      expect(g.waiver).toContain("expires");
     }
   });
+
+  for (const id of ENV_CHECK_IDS) {
+    it(`${id}: the waiver snippet pastes into a valid suppressions file`, () => {
+      const snippet = ENV_GUIDANCE[id].waiver.match(/`(- \{[^`]+\})`/)?.[1];
+      expect(snippet).toBeDefined();
+      const [entry] = parseSuppressions(`suppressions:\n  ${snippet}\n`);
+      expect(entry).toMatchObject({
+        rule: "environment",
+        match: { check: id },
+        status: "false_positive",
+      });
+      const deferred = snippet?.replace(
+        "status: false_positive",
+        "status: accepted_risk, expires: 2026-04-01",
+      );
+      expect(
+        parseSuppressions(`suppressions:\n  ${deferred}\n`)[0].status,
+      ).toBe("accepted_risk");
+    });
+  }
 
   for (const id of ENV_CHECK_IDS) {
     it(`${id}: toPass states the criteria and matches the detector`, () => {

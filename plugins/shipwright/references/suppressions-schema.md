@@ -13,7 +13,7 @@ repo** at `.shipwright/suppressions.yml`. Parsing, matching and expiry are imple
 
 ```yaml
 suppressions:
-  - rule: osv                      # osv | grype | entropy | posture | duplication | contract
+  - rule: osv                      # osv | grype | entropy | posture | duplication | contract | environment
     match: { cve: CVE-2024-1234, package: lodash }
     status: accepted_risk          # false_positive | accepted_risk
     reason: Not reachable from our code paths
@@ -34,7 +34,7 @@ An empty file or an empty `suppressions` list is valid.
 
 | Field | Required | Notes |
 |---|---|---|
-| `rule` | yes | One of `osv`, `grype`, `entropy`, `posture`, `duplication`, `contract`. |
+| `rule` | yes | One of `osv`, `grype`, `entropy`, `posture`, `duplication`, `contract`, `environment`. |
 | `match` | yes | Stable match key; fields depend on `rule` (below). |
 | `status` | yes | `false_positive` or `accepted_risk`. |
 | `reason` | yes | Non-blank justification. |
@@ -55,6 +55,7 @@ under `match` is rejected), so entries survive unrelated edits to the file.
 | `posture` | `path` | exact |
 | `contract` | `class` + `path` | exact |
 | `duplication` | `pattern` | judgment by the duplication skills (see below); exact in `findSuppression` |
+| `environment` | `check` | exact |
 
 `cve` accepts any advisory id (`CVE-*`, `GHSA-*`, `GO-*`). Matching is alias-aware for
 `osv` and `grype`: a finding carries its `cve` plus an optional `aliases` list, and an entry
@@ -88,6 +89,21 @@ rationale and, for `false_positive` entries, any revisit condition in prose. Use
 with `expires` when the revisit is a date. `duplication-scan` and `duplication-fix` compare a
 candidate's description against each active entry's `pattern` and `reason` by judgment (the
 fingerprint is not stable enough for string equality), skipping expired entries.
+
+`environment` entries waive a check of the environments patrol. `match.check` is the check id:
+`lockfile`, `tool-versions`, `preview-environment`, `structured-logging`, `error-tracking`,
+`tracing-metrics` or `staged-canary`. Use `false_positive` when the check does not apply to the
+repo and `accepted_risk` with `expires` to defer it. `parseSuppressions` accepts any non-blank
+value; `environments-scan` fails on an unknown id.
+
+```yaml
+  - rule: environment
+    match: { check: staged-canary }
+    status: false_positive
+    reason: Docs-only repo, nothing is deployed
+    addedBy: dave
+    date: 2026-01-01
+```
 
 A finding matches an entry when the `rule` is equal and every key field is equal. Any
 other finding fields (including `line`) are ignored.

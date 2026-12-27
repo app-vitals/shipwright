@@ -16,7 +16,8 @@
               "entropy",
               "posture",
               "duplication",
-              "contract"
+              "contract",
+              "environment"
             ]
           },
           "match": { "type": "object" },
@@ -116,6 +117,23 @@
                   "additionalProperties": false
                 },
                 "status": { "const": "accepted_risk" }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["rule"],
+              "properties": { "rule": { "const": "environment" } }
+            },
+            "then": {
+              "properties": {
+                "match": {
+                  "required": ["check"],
+                  "properties": {
+                    "check": { "type": "string", "pattern": "\\S" }
+                  },
+                  "additionalProperties": false
+                }
               }
             }
           },

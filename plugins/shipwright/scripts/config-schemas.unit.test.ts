@@ -47,6 +47,12 @@ const SAMPLES: Record<SchemaName, Sample> = {
     addedBy: someone
     date: 2026-01-01
     expires: 2026-04-01
+  - rule: environment
+    match: { check: staged-canary }
+    status: false_positive
+    reason: nothing is deployed
+    addedBy: someone
+    date: 2026-01-01
 patternExemptions:
   - pattern: shipwright/layering
     file: src/a.ts
@@ -306,6 +312,16 @@ describe("reader-accepted shapes", () => {
       "suppressions",
       "suppressions:\n  - rule: contract\n    match: { class: c, path: p }\n    status: false_positive\n    reason: r\n    addedBy: a\n    date: 2026-01-01\n",
       "suppressions[0].status",
+    ],
+    [
+      "suppressions",
+      "suppressions:\n  - rule: environment\n    match: {}\n    status: false_positive\n    reason: r\n    addedBy: a\n    date: 2026-01-01\n",
+      "suppressions[0].match.check",
+    ],
+    [
+      "suppressions",
+      "suppressions:\n  - rule: environment\n    match: { check: lockfile, path: a }\n    status: false_positive\n    reason: r\n    addedBy: a\n    date: 2026-01-01\n",
+      "suppressions[0].match.path",
     ],
     [
       "suppressions",

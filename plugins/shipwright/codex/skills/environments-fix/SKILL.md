@@ -61,11 +61,12 @@ waive the check). The `preview-environment` task names no specific repo: any bri
 that starts the stack from the PR's source plus a CI workflow that runs it and the smoke/e2e layer
 passes.
 
-**Waivers:** a check can be waived per repo in `docs/patrols/environments-waivers.json`
-(`{"waivers":[{"check":"<check-id>","reason":"<why>"}]}`). Waived checks never reach the handoff, so no
-finding or task is created for them; they are listed with their reason under "Waived checks" in
-`docs/patrols/environments.md`. See the environments-scan skill, "Waiving a check". An invalid waiver
-file fails the scan. Cancelling a task is not a waiver.
+**Waivers:** a check can be waived per repo with a `rule: environment` entry in
+`.shipwright/suppressions.yml` (`match: { check: <check-id> }`): `status: false_positive` when the
+check does not apply, `accepted_risk` with `expires` to defer it. Waived checks never reach the
+handoff, so no finding or task is created for them; they are listed with their reason under "Waived
+checks" in `docs/patrols/environments.md`. See the environments-scan skill, "Waiving a check". An
+invalid suppressions file fails the scan. Cancelling a task is not a waiver.
 
 ## Step 3: Dedup and queue
 
