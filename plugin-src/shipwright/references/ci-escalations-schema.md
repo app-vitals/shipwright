@@ -27,3 +27,6 @@ CI-fix dispatch, and writes no `ci:` ledger entry. Resume with `{% cmd shipwrigh
 Fail open: a missing, unreadable or invalid file, a non-list document, an entry missing any field, or an
 invalid regex is ignored (the entry, or the whole file when it does not parse) and patch continues as if
 it were not declared.
+
+So that a mistake does not stay silent, `pattern-check` fails a file that does not match
+[the JSON Schema](schemas/ci-escalations.schema.json). The schema does not test the regex.

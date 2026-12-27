@@ -7,6 +7,7 @@ Shared reference for recording scanner findings a human has judged to be false p
 or accepted risks, so scans stop re-reporting them. The file lives in the **scanned
 repo** at `.shipwright/suppressions.yml`. Parsing, matching and expiry are implemented in
 `scripts/suppressions.ts` (`parseSuppressions`, `findSuppression`, `evaluateExpiry`).
+`pattern-check` also checks both lists against [the JSON Schema](schemas/suppressions.schema.json).
 
 ## File shape
 

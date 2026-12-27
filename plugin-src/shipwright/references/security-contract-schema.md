@@ -5,6 +5,7 @@ authentication model, public surface and custom rules, so security scans can jud
 intent instead of guessing. The file lives in the **scanned repo** at
 `.shipwright/security.yml`. Loading and validation are implemented in
 `scripts/security-contract.ts` (`loadSecurityContract`, `parseSecurityContract`).
+`pattern-check` also checks the file against [the JSON Schema](schemas/security.schema.json).
 
 ## File shape
 

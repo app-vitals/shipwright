@@ -27,8 +27,8 @@ git fetch origin
 bun "../../../scripts/pattern-check.ts" --repo "$PWD" --base "$(git merge-base origin/main HEAD)"
 ```
 
-Stdout is one JSON document; exit 0 means no new or stale violations and no stale exemption, 1 means at
-least one, 2 means a usage, load or baseline error. With `--base`, `new` holds only the violations this change introduced.
+Stdout is one JSON document; exit 0 means no new or stale violations, no stale exemption and no invalid
+config, 1 means at least one, 2 means a usage, load or baseline error. With `--base`, `new` holds only the violations this change introduced.
 
 - **New violations** (`totals.new > 0`): fix what can be fixed within the task's own change, commit, and
   re-run. Never add to a baseline to silence a new violation; baselines only shrink. Anything left does not
@@ -40,6 +40,8 @@ least one, 2 means a usage, load or baseline error. With `--base`, `new` holds o
   `.shipwright/suppressions.yml` matches nothing; remove that entry (listed in `staleExemptions`) and commit.
   Never add or widen an exemption to silence a new violation on your own authority: a person approves an
   exemption at review.
+- **Invalid config** (`configErrors`): a `.shipwright/` file does not match its JSON Schema. Fix it when this
+  change wrote it; otherwise list the file and field in the PR body.
 - **Known violations** are pre-existing; leave them. Existing debt belongs to the entropy patrol.
 - **Exit 2, or the script fails to run** (including a base that does not resolve): state the error in the PR
   body, using repo-relative paths, and continue; a broken pattern config is not this task's change.
