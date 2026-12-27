@@ -634,6 +634,18 @@ describe("dev-task.md — Step 6.5 dispatch target", () => {
     expect(step).toContain("shipwright:spec-compliance-reviewer");
     expect(step).not.toContain("general-purpose");
   });
+
+  it("has the caller run the diff and pass it, since the subagent has no Bash", () => {
+    const step = readFileSync(DEV_TASK_MD_PATH, "utf-8").match(
+      /## Step 6\.5[\s\S]*?(?=\n## )/,
+    )?.[0];
+    expect(step).toContain("given only the acceptance criteria and the diff.");
+    expect(step).toContain("Run `git diff origin/main...HEAD` yourself");
+    expect(step).toContain("paste the output into the prompt");
+    expect(step).toContain("absolute path for the subagent to Read");
+    expect(step).toContain("The subagent has no Bash");
+    expect(step).not.toContain("acceptance criteria and `git diff");
+  });
 });
 
 describe("dev-task.md — required steps", () => {
