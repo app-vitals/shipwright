@@ -226,6 +226,7 @@ chat with agents. Setup, including the chat key Secret:
 | `mcpServer.chat.chatKey.key` | `SHIPWRIGHT_MCP_SERVER_CHAT_KEY` | Key within that Secret. |
 | `mcpServer.chat.maxWaitSeconds` | `null` | Longest reply wait, 1 to 180 seconds; `null` keeps the app default (45). |
 | `mcpServer.chat.maxFileBytes` | `null` | Largest inline file, 1 to 10485760 bytes; `null` keeps the app default (1048576). |
+| `mcpServer.memberSignIn` | `false` | Let account owners and members sign in, limited to the chat tools (sets `SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN=true`; nothing is rendered when `false`). The render fails unless `mcpServer.oauth.enabled`, `mcpServer.chat.enabled` and `mcpServer.metricsUrl` are set. |
 
 The full values surface is validated by `values.schema.json` (enums for
 `networking.type`, `auth.mode`, and image pull policies; required service shapes).

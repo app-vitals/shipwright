@@ -53,8 +53,15 @@ async function connect(options: CreateMcpServerOptions) {
 const text = (r: Record<string, unknown>) =>
   (r.content as { text: string }[]).map((c) => c.text).join("");
 
-const USER = { kind: "user", email: "a@example.com", chat: true } as const;
-const NO_GRANT = { kind: "user", email: "a@example.com" } as const;
+// Platform admins (real tokens always carry the admin flag; a person without
+// it is an account owner or member, who is served chat tools only).
+const USER = {
+  kind: "user",
+  email: "a@example.com",
+  admin: true,
+  chat: true,
+} as const;
+const NO_GRANT = { kind: "user", email: "a@example.com", admin: true } as const;
 const SEND_ARGS = {
   agentId: "a1",
   threadId: "t1",

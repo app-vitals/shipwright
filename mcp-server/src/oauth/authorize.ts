@@ -2,12 +2,15 @@
  * OAuth authorization endpoint, resume step and consent for the read-only MCP
  * server. Sign-in is delegated to the admin session: the browser's cookie is
  * forwarded to the metrics service (`/metrics/me`) to learn who it belongs to.
+ * A 401 or 403 from it (no session, a session with no account, or a non-owner
+ * when metrics requires the owner role) is treated as not signed in.
  *
  *   GET  /mcp/oauth/authorize  validate the request, then
  *                              - no session: park it in a signed cookie and
  *                                redirect to the admin sign-in (returnTo resume)
- *                              - non-admin: plain refusal page, no code
- *                              - admin: consent page
+ *                              - not admitted: plain refusal page, no code
+ *                              - admitted: consent page
+ *
  *   GET  /mcp/oauth/resume     restore the parked request after sign-in
  *   POST /mcp/oauth/consent    Allow issues a 60-second code; Deny returns access_denied
  *
@@ -15,8 +18,15 @@
  * the chat-approved list (redirect-allowlist.ts), the consent page states that
  * the connection can send messages to agents as the person, and Allow issues
  * a code carrying the grant. Any other client sees the read-only page and gets
- * no grant. The binding covers the grant, so Allow only ever issues what the
- * page said.
+ * no grant. The binding covers the grant and whether the page was the admin or
+ * the member one, so Allow only ever issues what the page said.
+ *
+ * Who is admitted: a platform admin always. An account owner or member only
+ * when member sign-in is on (SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN, default
+ * off), the request is offered the chat grant, and their /metrics/me answer
+ * lists at least one account. Their consent page says the connection can only
+ * chat, and their code carries the real `admin: false`. Everyone else gets the
+ * refusal page, at every step (authorize, resume, consent).
  *
  * The parked-request cookie is SameSite=Lax, so a cross-site POST to /consent
  * carries no cookie and is refused (that is the CSRF defence). The email is
@@ -54,13 +64,24 @@ export interface AuthorizeOptions {
   chatEnabled?: boolean;
   /** Extra redirect URIs approved for the chat grant (see redirect-allowlist.ts). */
   chatRedirectUris?: readonly string[];
+  /** Account owners and members may sign in, chat only. Default off. */
+  memberSignIn?: boolean;
   fetch?: typeof fetch;
   now?: () => number;
 }
 
 type Identity =
   | { kind: "none" }
-  | { kind: "user"; userId: string; email: string; admin: boolean };
+  | {
+      kind: "user";
+      userId: string;
+      email: string;
+      admin: boolean;
+      /** The session's /metrics/me answer lists at least one account. */
+      hasAccounts: boolean;
+    };
+
+type User = Extract<Identity, { kind: "user" }>;
 
 interface ParkedRequest {
   client_id: string;
@@ -102,6 +123,13 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
   /** Whether this request is offered (and on Allow, issued) the chat grant. */
   const offersChat = (req: ParkedRequest) =>
     options.chatEnabled === true && isChatApproved(req.redirect_uri);
+  /**
+   * Admin, or an owner/member with the setting on, the chat grant offered and
+   * an account membership. Checked at authorize, resume and consent.
+   */
+  const admits = (who: User, req: ParkedRequest) =>
+    who.admin ||
+    (options.memberSignIn === true && offersChat(req) && who.hasAccounts);
 
   async function identityOf(c: Context): Promise<Identity | "unavailable"> {
     const cookie = c.req.header("cookie");
@@ -122,6 +150,7 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
         userId: b.userId,
         email: typeof b.email === "string" ? b.email : "",
         admin: b.isPlatformAdmin === true,
+        hasAccounts: Array.isArray(b.accounts) && b.accounts.length > 0,
       };
     } catch {
       return "unavailable";
@@ -181,7 +210,7 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
 
   // Binds the consent form to the exact request shown: a parallel /authorize
   // that overwrites the cookie yields a different binding, so Allow is refused.
-  const bindingOf = (req: ParkedRequest) =>
+  const bindingOf = (req: ParkedRequest, admin: boolean) =>
     createHmac("sha256", options.signingKey)
       .update(
         JSON.stringify([
@@ -191,13 +220,18 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
           req.state,
           req.code_challenge,
           offersChat(req),
+          admin,
         ]),
       )
       .digest("hex");
 
-  const bindingMatches = (req: ParkedRequest, given: unknown) => {
+  const bindingMatches = (
+    req: ParkedRequest,
+    admin: boolean,
+    given: unknown,
+  ) => {
     if (typeof given !== "string") return false;
-    const a = Buffer.from(bindingOf(req));
+    const a = Buffer.from(bindingOf(req, admin));
     const b = Buffer.from(given);
     return a.length === b.length && timingSafeEqual(a, b);
   };
@@ -210,7 +244,9 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
       c,
       403,
       "Access denied",
-      "<p>Only platform administrators can connect to this server. No access was granted.</p>",
+      options.memberSignIn === true
+        ? "<p>Only platform administrators, and account owners and members connecting from a chat-capable client, can connect to this server. No access was granted.</p>"
+        : "<p>Only platform administrators can connect to this server. No access was granted.</p>",
     );
   };
 
@@ -222,17 +258,23 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
       "<p>The sign-in service could not be reached. Try again shortly.</p>",
     );
 
-  const scopeText = (req: ParkedRequest, email: string) =>
-    offersChat(req)
+  const scopeText = (req: ParkedRequest, who: User) => {
+    const email = who.email;
+    // A member is only ever admitted with the chat grant; they get no reads.
+    if (!who.admin) {
+      return `<p>It can only chat: <strong>it can send messages to agents as you (${esc(email)})</strong>, read their replies, rename threads and cancel unanswered messages in the conversations you can see. Nothing else on this server is available to it.</p>`;
+    }
+    return offersChat(req)
       ? `<p>It can read Shipwright metrics and task data. <strong>It can also send messages to agents as you (${esc(email)})</strong>, read their replies, rename threads and cancel unanswered messages in the conversations you can see.</p>`
       : "<p>Access is read-only: it can read Shipwright metrics and task data, and cannot change anything.</p>";
+  };
 
-  const consent = (c: Context, req: ParkedRequest, email: string) =>
+  const consent = (c: Context, req: ParkedRequest, who: User) =>
     page(
       c,
       200,
       "Allow access?",
-      `<p><strong>${esc(clientLabel(req))}</strong> wants to connect as <strong>${esc(email)}</strong>.</p>${scopeText(req, email)}<form method="post" action="${CONSENT_PATH}"><input type="hidden" name="binding" value="${bindingOf(req)}"><button name="decision" value="allow" type="submit">Allow</button> <button name="decision" value="deny" type="submit">Deny</button></form>`,
+      `<p><strong>${esc(clientLabel(req))}</strong> wants to connect as <strong>${esc(who.email)}</strong>.</p>${scopeText(req, who)}<form method="post" action="${CONSENT_PATH}"><input type="hidden" name="binding" value="${bindingOf(req, who.admin)}"><button name="decision" value="allow" type="submit">Allow</button> <button name="decision" value="deny" type="submit">Deny</button></form>`,
       new URL(req.redirect_uri).origin,
     );
 
@@ -246,9 +288,9 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
         302,
       );
     }
-    if (!who.admin) return refusal(c);
+    if (!admits(who, req)) return refusal(c);
     park(c, req);
-    return consent(c, req, who.email);
+    return consent(c, req, who);
   }
 
   const authorize = async (c: Context): Promise<Response> => {
@@ -316,8 +358,8 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
         "<p>You are not signed in. Start again from the client.</p>",
       );
     }
-    if (!who.admin) return refusal(c);
-    return consent(c, req, who.email);
+    if (!admits(who, req)) return refusal(c);
+    return consent(c, req, who);
   };
 
   const decide = async (c: Context): Promise<Response> => {
@@ -349,8 +391,8 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
         "<p>You are not signed in. Start again from the client.</p>",
       );
     }
-    if (!who.admin) return refusal(c);
-    if (!bindingMatches(req, binding)) {
+    if (!admits(who, req)) return refusal(c);
+    if (!bindingMatches(req, who.admin, binding)) {
       deleteCookie(c, RESUME_COOKIE_NAME, { path: OAUTH_BASE_PATH });
       return page(
         c,
@@ -367,7 +409,8 @@ export function createAuthorizeHandlers(options: AuthorizeOptions) {
       {
         userId: who.userId,
         email: who.email,
-        admin: true,
+        // The real status: false for an admitted owner or member.
+        admin: who.admin,
         clientId: req.client_id,
         redirectUri: req.redirect_uri,
         codeChallenge: req.code_challenge,

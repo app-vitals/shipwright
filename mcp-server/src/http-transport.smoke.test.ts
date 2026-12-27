@@ -11,6 +11,7 @@ import {
   DEFAULT_CHAT_MAX_FILE_BYTES,
 } from "./config.ts";
 import { createApp } from "./index.ts";
+import { MEMBER_READ_TOOL_REFUSED } from "./mcp-server.ts";
 import { deriveSigningKey, signAccessToken } from "./oauth/index.ts";
 import { fakeChatAdmin, fakeContext, rpc } from "./testing.ts";
 import { chatRegistry } from "./tools/chat/chat-registry.ts";
@@ -207,26 +208,57 @@ describe("caller identity reaches the tool handler", () => {
     });
   });
 
-  for (const admin of [true, false]) {
-    it(`signed access token (admin ${admin}): handler receives the user's id, email and admin flag`, async () => {
-      const token = signAccessToken(KEY, {
-        sub: "user-1",
-        email: "a@example.com",
-        admin,
-        aud: `${PUBLIC}/mcp`,
-      });
-      expect(await callAs(token)).toEqual({
-        identity: {
-          kind: "user",
-          userId: "user-1",
-          email: "a@example.com",
-          admin,
-          chat: false,
-        },
-        hasTaskStore: true,
-      });
+  it("signed access token (admin true): handler receives the user's id, email and admin flag", async () => {
+    const token = signAccessToken(KEY, {
+      sub: "user-1",
+      email: "a@example.com",
+      admin: true,
+      aud: `${PUBLIC}/mcp`,
     });
-  }
+    expect(await callAs(token)).toEqual({
+      identity: {
+        kind: "user",
+        userId: "user-1",
+        email: "a@example.com",
+        admin: true,
+        chat: false,
+      },
+      hasTaskStore: true,
+    });
+  });
+
+  it("signed access token (admin false): never reaches a read handler", async () => {
+    // An account owner or member: rejected outright with member sign-in off
+    // (the default), and refused every read tool with it on.
+    const token = signAccessToken(KEY, {
+      sub: "user-1",
+      email: "a@example.com",
+      admin: false,
+      aud: `${PUBLIC}/mcp`,
+    });
+    const call = (target: typeof app) =>
+      rpc(
+        target,
+        11,
+        "tools/call",
+        { name: "fixture_identity", arguments: {} },
+        { authorization: `Bearer ${token}` },
+      );
+    expect((await call(app)).status).toBe(401);
+    const on = createApp({
+      token: TOKEN,
+      oauth: { publicUrl: PUBLIC, signingKey: KEY, memberSignIn: true },
+      tools: [identityTool],
+      context: fakeContext(fakeUpstream),
+    });
+    const res = await call(on);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    };
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toBe(MEMBER_READ_TOOL_REFUSED);
+  });
 });
 
 describe("chat_send with a large file over HTTP", () => {

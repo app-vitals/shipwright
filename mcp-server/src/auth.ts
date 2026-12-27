@@ -74,6 +74,12 @@ export interface McpAuthOptions {
     audience: string;
     /** Advertised in the 401 challenge so clients can discover the server. */
     resourceMetadataUrl: string;
+    /**
+     * Account owners and members may sign in (chat only). Default off: an
+     * access token with `admin: false` is then rejected, so turning the
+     * setting off takes effect at once, not when tokens expire.
+     */
+    memberSignIn?: boolean;
   };
   now?: () => number;
 }
@@ -118,6 +124,9 @@ export function createMcpAuthMiddleware(
         const claims = verifyAccessToken(oauth.signingKey, raw, oauth.audience, {
           now: options.now,
         });
+        if (!claims.admin && oauth.memberSignIn !== true) {
+          throw new Error("member sign-in is off");
+        }
         identity = {
           kind: "user",
           userId: claims.userId,

@@ -53,6 +53,17 @@
 {{- fail "mcpServer.chat.enabled=true requires mcpServer.chat.chatKey.existingSecret (or mcpServer.auth.existingSecret): the chat key is always a secret reference." }}
 {{- end }}
 {{- end }}
+{{- if .Values.mcpServer.memberSignIn }}
+{{- if not $oauth }}
+{{- fail "mcpServer.memberSignIn=true requires mcpServer.oauth.enabled=true (owners and members sign in over OAuth)." }}
+{{- end }}
+{{- if not $chat.enabled }}
+{{- fail "mcpServer.memberSignIn=true requires mcpServer.chat.enabled=true (owners and members can use only the chat tools)." }}
+{{- end }}
+{{- if not .Values.mcpServer.metricsUrl }}
+{{- fail "mcpServer.memberSignIn=true requires mcpServer.metricsUrl (a member's token refresh re-checks the account membership there)." }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -176,6 +187,11 @@ spec:
                 secretKeyRef:
                   name: {{ $allowSecret }}
                   key: {{ $allowKey }}
+            {{- end }}
+            {{- if .Values.mcpServer.memberSignIn }}
+            # Account owners and members may sign in, chat tools only.
+            - name: SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN
+              value: "true"
             {{- end }}
             {{- with .Values.mcpServer.extraRedirectUris }}
             # Extra exact-match OAuth redirect URIs (comma-separated https URLs).

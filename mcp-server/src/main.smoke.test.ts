@@ -172,6 +172,7 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
       SHIPWRIGHT_MCP_SERVER_PUBLIC_URL: "https://mcp.example.com",
       SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: undefined,
       SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS: undefined,
+      SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN: undefined,
       SHIPWRIGHT_ADMIN_ALLOWED_EMAILS: "admin@example.test",
       PORT: "0",
       ...oauthEnv,
@@ -223,6 +224,18 @@ describe("mcp-server main.ts OAuth registration wiring", () => {
     expect(exitCode).toBe(78);
     expect(stderr).toContain("SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS");
     expect(stderr).not.toContain(badUri);
+    expect(stderr).not.toContain(SIGNING_KEY);
+  }, 10_000);
+
+  it("exits 78 naming SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN when it is neither true nor false", async () => {
+    const bad = "maybe-later";
+    const { exitCode, stderr } = await exitOf({
+      SHIPWRIGHT_MCP_SERVER_SIGNING_KEY: SIGNING_KEY,
+      SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN: bad,
+    });
+    expect(exitCode).toBe(78);
+    expect(stderr).toContain("SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN");
+    expect(stderr).not.toContain(bad);
     expect(stderr).not.toContain(SIGNING_KEY);
   }, 10_000);
 

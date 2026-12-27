@@ -32,6 +32,7 @@ import {
   loadChatRedirectUris,
   loadConfig,
   loadExtraRedirectUris,
+  loadMemberSignIn,
 } from "./config.ts";
 import { startHttpServer } from "./http-server.ts";
 import { createApp } from "./index.ts";
@@ -88,15 +89,20 @@ const port = Number(process.env.PORT ?? DEFAULT_PORT);
 // chat grant beyond the hosted callback and loopback), or a missing/empty
 // admin allow list
 // (SHIPWRIGHT_ADMIN_ALLOWED_EMAILS, checked on token refresh), fails startup
-// (exit 78). The allow list is never logged.
+// (exit 78). The allow list is never logged. Member sign-in
+// (SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN: unset/blank/"false" off, "true" on,
+// anything else exit 78) lets account owners and members sign in, chat only;
+// their refresh re-checks membership with the metrics API key.
 let extraRedirectUris: string[] = [];
 let chatRedirectUris: string[] = [];
 let adminAllowedEmails: string[] = [];
+let memberSignIn = false;
 try {
   if (auth.oauth) {
     extraRedirectUris = loadExtraRedirectUris(process.env);
     chatRedirectUris = loadChatRedirectUris(process.env);
     adminAllowedEmails = loadAdminAllowedEmails(process.env);
+    memberSignIn = loadMemberSignIn(process.env);
   }
 } catch (err) {
   if (!(err instanceof ConfigError)) throw err;
@@ -112,6 +118,8 @@ const app = createApp({
     chatRedirectUris,
     adminAllowedEmails,
     metricsUrl: upstreams.metrics?.baseUrl,
+    metricsApiKey: upstreams.metrics?.token,
+    memberSignIn,
   },
   // Chat tools are served only when chat is configured.
   chat: chatClientFor(upstreams.chat, { maxWaitSeconds, maxFileBytes }),

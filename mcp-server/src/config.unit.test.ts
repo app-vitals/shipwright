@@ -14,6 +14,8 @@ import {
   loadChatRedirectUris,
   loadConfig,
   loadExtraRedirectUris,
+  loadMemberSignIn,
+  MEMBER_SIGN_IN_VAR,
   METRICS_UPSTREAM_VARS,
   REQUIRED_UPSTREAM_VARS,
 } from "./config.ts";
@@ -299,5 +301,35 @@ describe("idleTimeoutSeconds", () => {
     expect(idleTimeoutSeconds(180)).toBeGreaterThan(180);
     expect(idleTimeoutSeconds(180)).toBeLessThanOrEqual(255);
     expect(idleTimeoutSeconds(1000)).toBe(255);
+  });
+});
+
+describe("loadMemberSignIn", () => {
+  test('is off when unset, blank or "false"', () => {
+    expect(MEMBER_SIGN_IN_VAR).toBe("SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN");
+    expect(loadMemberSignIn({})).toBe(false);
+    for (const off of ["", "  ", "false", " false "]) {
+      expect(loadMemberSignIn({ [MEMBER_SIGN_IN_VAR]: off })).toBe(false);
+    }
+  });
+
+  test('is on only for "true"', () => {
+    expect(loadMemberSignIn({ [MEMBER_SIGN_IN_VAR]: "true" })).toBe(true);
+    expect(loadMemberSignIn({ [MEMBER_SIGN_IN_VAR]: " true " })).toBe(true);
+  });
+
+  test("anything else is a ConfigError naming the variable, never the value", () => {
+    for (const bad of ["1", "yes", "on", "TRUE", "False", "maybe-later"]) {
+      const run = () => loadMemberSignIn({ [MEMBER_SIGN_IN_VAR]: bad });
+      expect(run).toThrow(ConfigError);
+      expect(run).toThrow(MEMBER_SIGN_IN_VAR);
+    }
+    let message = "";
+    try {
+      loadMemberSignIn({ [MEMBER_SIGN_IN_VAR]: "maybe-later" });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).not.toContain("maybe-later");
   });
 });

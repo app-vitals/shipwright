@@ -4,6 +4,34 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Upgrade: turn on MCP server member sign-in only after every pod runs this version _(mcp-agent-chat-4.6)_
+
+**Version**: next
+
+**Who this affects**: installs that set `mcpServer.memberSignIn=true`
+(`SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN=true`), and anyone who later rolls the MCP server back
+below this version.
+
+- **Why**: a member's access token carries `admin: false` and is signed with the normal OAuth
+  signing key. Only this version's MCP server limits such a token to the chat tools. An older
+  server accepts it and serves it every read tool until it expires (access tokens last up to
+  1 hour). An older server refuses a member's authorization code. It also refuses a member's
+  refresh token, unless the member's email is on `SHIPWRIGHT_ADMIN_ALLOWED_EMAILS`: then it keeps
+  issuing new `admin: false` access tokens, and only rotating the signing key stops them.
+- **Upgrade step**: finish rolling every MCP server pod to this version before you set
+  `memberSignIn=true`. During a mixed-version rollout, a request carrying a member's token can reach
+  an older pod.
+- **Before rolling back below this version**: set `memberSignIn=false` and wait until every pod has
+  restarted with it. These pods then reject member tokens at once and issue no new ones. Then
+  either wait 1 hour so the last member access tokens expire (only if no member's email is on the
+  admin allow-list), or rotate
+  `SHIPWRIGHT_MCP_SERVER_SIGNING_KEY` (the Secret named by `mcpServer.auth.signingKeySecret`).
+  Rotating the key ends every OAuth token and registered client at once, admins' included, so
+  every user has to connect their client again. Setting `memberSignIn=false` on its own does not
+  protect the older pods.
+
+---
+
 ## Breaking: the metrics service no longer accepts `METRICS_DASHBOARD_TOKEN`
 
 **Version**: next

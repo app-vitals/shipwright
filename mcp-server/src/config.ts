@@ -262,3 +262,21 @@ export function loadChatMaxFileBytes(
   }
   return n;
 }
+
+export const MEMBER_SIGN_IN_VAR = "SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN";
+
+/**
+ * Whether account owners and members may sign in over OAuth, limited to the
+ * chat tools. Off when unset, blank or "false"; on only for "true"; anything
+ * else is a ConfigError naming the variable (never the value).
+ */
+export function loadMemberSignIn(
+  env: Record<string, string | undefined>,
+): boolean {
+  const raw = env[MEMBER_SIGN_IN_VAR]?.trim();
+  if (!raw || raw === "false") return false;
+  if (raw === "true") return true;
+  throw new ConfigError(
+    `${MEMBER_SIGN_IN_VAR} must be "true" or "false" (unset means false).`,
+  );
+}

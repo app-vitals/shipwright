@@ -84,7 +84,7 @@ describe("whoami", () => {
 
   it("reports the OAuth user's email and isAdmin true with no unknown note", async () => {
     const call = await setup({
-      identity: { kind: "user", email: "dev@example.com" },
+      identity: { kind: "user", email: "dev@example.com", admin: true },
     });
     const r = await call("whoami");
     expect(r.body.data.email).toBe("dev@example.com");
@@ -111,6 +111,42 @@ describe("whoami", () => {
     expect(
       r.body.notes.some((n: string) => n.includes("not a signed-in user")),
     ).toBe(true);
+  });
+
+  for (const admin of [false, undefined]) {
+    it(`an account owner or member (admin ${admin}): isAdmin false, nothing read upstream`, async () => {
+      const urls: string[] = [];
+      const counting = (async (url: string) => {
+        urls.push(String(url));
+        return new Response("{}");
+      }) as unknown as typeof fetch;
+      const r = (await whoamiTool.handler(
+        {},
+        {
+          ...fakeContext(counting),
+          identity: { kind: "user", email: "m@example.com", admin, chat: true },
+        },
+      )) as {
+        data: Record<string, unknown>;
+        notes: string[];
+      };
+      expect(r.data).toEqual({
+        email: "m@example.com",
+        isAdmin: false,
+        accounts: null,
+        serverVersion: pkg.version,
+        optionalData: { qualityMetrics: null, oneShotEvidence: null },
+      });
+      expect(r.notes.join(" ")).toContain("limited to chat");
+      expect(urls).toEqual([]);
+    });
+  }
+
+  it("reports isAdmin from the identity, not a fixed true", async () => {
+    const call = await setup({
+      identity: { kind: "user", email: "dev@example.com", admin: false },
+    });
+    expect((await call("whoami")).body.data.isAdmin).toBe(false);
   });
 
   it("reports quality metrics off on 404 and evidence absent without verdictOutcome", async () => {

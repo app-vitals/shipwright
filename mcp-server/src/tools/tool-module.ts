@@ -26,6 +26,15 @@ export type Identity =
     }
   | { kind: "service" };
 
+/**
+ * An account owner or member signed in over OAuth: a person who is not a
+ * platform admin. They get the chat tools only; read tools are hidden and
+ * refused (they read with the server's own credential, not per person).
+ */
+export function isMember(identity: Identity | undefined): boolean {
+  return identity?.kind === "user" && identity.admin !== true;
+}
+
 /** What a handler may touch: GET-only readers, a clock and the caller. */
 export interface ToolContext {
   taskStore: TaskStoreReader;

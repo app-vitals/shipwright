@@ -113,7 +113,8 @@ and act for the signed-in person.
    \`mcpServer.publicUrl\` and the signing-key Secret (see
    [deploy-kubernetes-networking.md](./deploy-kubernetes-networking.md#mcp-server-opt-in)).
 2. In Claude, add a custom connector and paste \`<publicUrl>/mcp\`. Sign in with an email on
-   \`SHIPWRIGHT_ADMIN_ALLOWED_EMAILS\`.
+   \`SHIPWRIGHT_ADMIN_ALLOWED_EMAILS\`. With \`SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN\` on, account
+   owners and members can also sign in; they get the chat tools only.
 3. Ask the questions above.
 
 The edge must pass these paths to the server without authentication of its own and without
@@ -166,7 +167,10 @@ list no chat tools. The grant is issued at sign-in only when the consent page sa
 can send messages to agents as the person and they allowed it, and only to a client whose redirect
 address is chat-approved (Claude's hosted callback, loopback, or
 \`SHIPWRIGHT_MCP_SERVER_CHAT_REDIRECT_URIS\`). Connections made before the grant existed have none:
-reconnect once to gain it. They call the admin chat API as that person; access, state, search
+reconnect once to gain it. With \`SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN\` on, account owners and
+members can sign in too, from a chat-approved client only: they are listed and can call only the
+chat tools, the read tools are hidden and refused, and \`whoami\` reports them as not an admin.
+They call the admin chat API as that person; access, state, search
 and ordering all come from it. Waits are capped by
 \`SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS\` (default 45). A file sent with \`chat_send\` is
 capped by \`SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES\` (default 1048576 bytes).

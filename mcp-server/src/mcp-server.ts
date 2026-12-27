@@ -7,6 +7,13 @@
  * handler with GET-only upstream readers. The returned server is
  * transport-agnostic — connect it to stdio, Streamable HTTP, or an in-memory
  * transport.
+ *
+ * An account owner or member (a signed-in person who is not a platform admin,
+ * admitted only with member sign-in on) is served the chat tools only: read
+ * tools are not listed, and a call to one is refused before input parsing and
+ * before any read context or upstream reader is built, because read tools read
+ * with the server's own credential and are not scoped per person. `whoami` is
+ * the one exception: callable but not listed, answered from the identity alone.
  */
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -28,16 +35,22 @@ import {
 } from "./tools/chat/chat-tool-module.ts";
 import { contextFromEnv } from "./tools/context.ts";
 import { ToolInputError } from "./tools/errors.ts";
+import { memberWhoami, whoamiTool } from "./tools/identity-tools.ts";
 import {
   type Identity,
   registry,
   type ToolContext,
   type ToolModule,
 } from "./tools/registry.ts";
+import { isMember } from "./tools/tool-module.ts";
 import type { ChatClient } from "./upstream/chat-client.ts";
 import { UpstreamError } from "./upstream/upstream-reader.ts";
 
 export const SERVER_NAME = "shipwright";
+
+/** Returned for a read tool call by an account owner or member. */
+export const MEMBER_READ_TOOL_REFUSED =
+  "This tool is not available: connections signed in by account owners and members can use only the chat tools.";
 
 export interface CreateMcpServerOptions {
   /** Tools to serve (defaults to the registry). */
@@ -72,6 +85,8 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
   }
   const servedChatTools =
     options.chat && chatPersonFor(options.identity) ? chatTools : [];
+  const member = isMember(options.identity);
+  const listedTools = member ? [] : tools;
   const resolveContext = (): ToolContext => {
     const { context } = options;
     if (typeof context === "function") return context();
@@ -98,7 +113,9 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      ...tools.map((tool) => listed(tool, { readOnlyHint: tool.readOnlyHint })),
+      ...listedTools.map((tool) =>
+        listed(tool, { readOnlyHint: tool.readOnlyHint }),
+      ),
       ...servedChatTools.map((tool) => listed(tool, chatToolAnnotations(tool))),
     ],
   }));
@@ -149,6 +166,22 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
     );
   };
 
+  // A member never reaches resolveContext(): no read context, no reader.
+  const callAsMember = async (
+    tool: ToolModule,
+    args: unknown,
+  ): Promise<CallToolResult> => {
+    const identity = options.identity;
+    if (tool.name !== whoamiTool.name || identity?.kind !== "user") {
+      return errorResult(MEMBER_READ_TOOL_REFUSED);
+    }
+    const parsed = parseArgs(tool.inputSchema, args);
+    if ("error" in parsed) return parsed.error;
+    return run(tool.name, async () =>
+      memberWhoami(parsed.data, identity, () => new Date()),
+    );
+  };
+
   server.setRequestHandler(
     CallToolRequestSchema,
     async (request): Promise<CallToolResult> => {
@@ -159,6 +192,7 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
         if (chatTool) return callChatTool(chatTool, request.params.arguments);
         return errorResult(`Unknown tool: ${name}`);
       }
+      if (member) return callAsMember(tool, request.params.arguments);
 
       const parsed = parseArgs(tool.inputSchema, request.params.arguments);
       if ("error" in parsed) return parsed.error;
