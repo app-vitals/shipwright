@@ -289,7 +289,7 @@ are human-reviewed entries in `.shipwright/suppressions.yml` in the **scanned re
    record's `findings`, `high`, `medium` or `low` metrics.
 4. **Track the counts** for Steps 4-5: `suppressed_count` = `suppressed.length`, and the
    `expired` entries (rule, match key, `expires`) — keep only those with `rule == "entropy"`;
-   the file is shared with osv/grype/posture, whose expired entries are not this scan's to report. Expired entries stop suppressing, so their
+   the file is shared with osv/grype/posture/environment, whose expired entries are not this scan's to report. Expired entries stop suppressing, so their
    findings stay in `kept` and surface normally.
 
 ---
