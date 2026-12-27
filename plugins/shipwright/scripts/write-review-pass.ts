@@ -93,8 +93,10 @@ const INPUT_FIELDS: Record<keyof WriteInput, string> = {
   prRecordId: "prRecordId",
 };
 
+/** The one line `--help` prints. */
 export const USAGE = `Usage: write-review-pass.ts [--pr-record-id <id>] ['<input JSON>' | JSON on stdin]; input fields: ${Object.values(INPUT_FIELDS).join(", ")}`;
 
+/** What the CLI was asked to do. */
 export type CliArgs =
   | { kind: "help" }
   | { kind: "unknown-flag"; flag: string }
