@@ -1,8 +1,8 @@
 /**
  * admin/src/coding/adherence-bulk-reasons.unit.test.ts
- * Stated skip reasons in the summary reads: the real facts fetcher over the
- * in-memory GET /adherence-facts double, scored by the summary, trend and
- * comparison, plus their agreement with the per-run reads.
+ * Stated skip reasons and reported steps in the summary reads: the real facts
+ * fetcher over the in-memory GET /adherence-facts double, scored by the
+ * summary, trend and comparison, plus their agreement with the per-run reads.
  */
 
 import { describe, expect, it } from "bun:test";
@@ -25,7 +25,7 @@ import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 interface Run {
   id: string;
   itemId: string;
-  phase: "dev-task" | "patch" | "review";
+  phase: "dev-task" | "patch" | "review" | "merge";
   day?: string;
   /** Subagents the run dispatched. */
   agents?: string[];
@@ -444,6 +444,7 @@ const gateEvent = (
   runId: string,
   outcome: "pass" | "miss" | "exempt",
   statedReasons?: { step: string; reason: string }[],
+  stepsRan?: { step: string; result: string }[],
 ) => ({
   ...owner,
   field: "gate",
@@ -453,6 +454,7 @@ const gateEvent = (
     outcome,
     runId,
     ...(statedReasons ? { statedReasons } : {}),
+    ...(stepsRan ? { stepsRan } : {}),
   }),
 });
 
@@ -460,7 +462,8 @@ const closingFact = (
   owner: { taskId: string } | { repo: string; prNumber: number },
   runId: string,
   statedReasons: { step: string; reason: string }[] = [],
-) => ({ ...owner, runId, statedReasons, stepsRan: [] });
+  stepsRan: { step: string; result: string }[] = [],
+) => ({ ...owner, runId, statedReasons, stepsRan });
 
 /** The per-run (task / PR event) reads over the same rows as the facts. */
 function perRunService(runs: Run[], facts: AdherenceFactRows) {
@@ -706,6 +709,237 @@ describe("patch: the no-reason split", () => {
       skippedNoReason: 2,
       skippedNoReasonGiven: 1,
       skippedNotRecorded: 1,
+    });
+  });
+});
+
+// ─── Steps the run reported it ran ───────────────────────────────────────────
+
+/** Where a run's `[step-ran:<id>]` line was recorded. */
+type LineRecord = "gate" | "closing";
+
+/**
+ * One single-run item of `command`, with a line for `step` in `record`; no
+ * `step` records a gate record (patch, merge: a closing event) with no line.
+ */
+function reported(
+  command: Run["phase"],
+  n: number,
+  step?: string,
+  record: LineRecord = command === "patch" || command === "merge"
+    ? "closing"
+    : "gate",
+) {
+  const dev = command === "dev-task";
+  const runId = `${command}-ran-${n}`;
+  const prNumber = 200 + n;
+  const owner = dev ? { taskId: `T-ran-${n}` } : { repo: "o/r", prNumber };
+  const stepsRan = step ? [{ step, result: "done" }] : [];
+  const run: Run = {
+    id: runId,
+    itemId: dev ? `T-ran-${n}` : `o/r#${prNumber}`,
+    phase: command,
+  };
+  return {
+    run,
+    task: dev ? task(`T-ran-${n}`) : undefined,
+    pr: dev ? undefined : { repo: "o/r", prNumber },
+    gate:
+      record === "gate"
+        ? [gateEvent(owner, runId, "pass", undefined, stepsRan)]
+        : [],
+    closing:
+      record === "closing" ? [closingFact(owner, runId, [], stepsRan)] : [],
+  };
+}
+
+function reportedFacts(items: ReturnType<typeof reported>[]) {
+  const gates = (dev: boolean) =>
+    items.filter((i) => !!i.task === dev).flatMap((i) => i.gate);
+  const facts: AdherenceFactRows = {
+    tasks: items.flatMap((i) => (i.task ? [i.task] : [])),
+    prs: items.flatMap((i) => (i.pr ? [i.pr] : [])),
+    taskGateEvents: gates(true),
+    gateEvents: gates(false),
+    closingEvents: items.flatMap((i) => i.closing),
+  };
+  return { facts, runs: items.map((i) => i.run) };
+}
+
+const bucketStep = (
+  trend: Awaited<ReturnType<typeof adherenceTrend>>,
+  stepNumber: string,
+) =>
+  trend.commands[0]?.buckets[0]?.steps.find((s) => s.stepNumber === stepNumber);
+
+const FOLLOWED = { followed: 1, skipped: 0, unmeasured: 0 };
+const UNMEASURED = { followed: 0, skipped: 0, unmeasured: 1 };
+
+describe("summary and trend: reported steps", () => {
+  it.each([
+    ["the gate record", "dev-task", "7", "gate"],
+    ["the closing event", "dev-task", "7", "closing"],
+    ["the closing event", "patch", "5a.7", "closing"],
+    ["the PR gate record", "review", "9.5", "gate"],
+    ["the closing event", "review", "9.5", "closing"],
+  ] as const)(
+    "counts a line in %s as followed (%s step %s)",
+    async (_name, command, step, record) => {
+      const { facts, runs } = reportedFacts([
+        reported(command, 0, step, record),
+      ]);
+      const svc = service(runs, taskStore(facts));
+      const window = { scope: ALL_ACCOUNTS };
+      const summary = await adherenceSummary(svc, window);
+      expect(stepOf(summary, command, step)).toMatchObject(FOLLOWED);
+      const trend = await adherenceTrend(svc, { ...window, command });
+      expect(bucketStep(trend, step)).toMatchObject(FOLLOWED);
+    },
+  );
+
+  it("falls back to the closing event when the gate record has no line", async () => {
+    const item = reported("dev-task", 0);
+    const { facts, runs } = reportedFacts([
+      {
+        ...item,
+        closing: reported("dev-task", 0, "7", "closing").closing,
+      },
+    ]);
+    const summary = await summarise(runs, taskStore(facts));
+    expect(stepOf(summary, "dev-task", "7")).toMatchObject(FOLLOWED);
+  });
+
+  it.each([
+    ["dev-task", "7"],
+    ["patch", "5a.7"],
+    ["review", "9.5"],
+  ] as const)(
+    "without the line, %s step %s is unmeasured, never skipped",
+    async (command, step) => {
+      const { facts, runs } = reportedFacts([reported(command, 0)]);
+      const summary = await summarise(runs, taskStore(facts));
+      expect(stepOf(summary, command, step)).toMatchObject(UNMEASURED);
+    },
+  );
+
+  it("counts a merge line in the trend with command=merge", async () => {
+    const { facts, runs } = reportedFacts([reported("merge", 0, "2b")]);
+    const svc = service(runs, taskStore(facts));
+    const trend = await adherenceTrend(svc, {
+      scope: ALL_ACCOUNTS,
+      command: "merge",
+    });
+    expect(bucketStep(trend, "2b")).toMatchObject(FOLLOWED);
+    // Merge is not part of the default command set.
+    const summary = await adherenceSummary(svc, { scope: ALL_ACCOUNTS });
+    expect(summary.commands.map((c) => c.command)).not.toContain("merge");
+  });
+});
+
+describe("summary: reported steps add no reads and move no rate", () => {
+  const items = (lines: boolean) => [
+    reported("dev-task", 0, lines ? "7" : undefined),
+    reported("review", 1, lines ? "9.5" : undefined),
+    reported("patch", 2, lines ? "5a.7" : undefined),
+  ];
+
+  async function read(lines: boolean) {
+    const { facts, runs } = reportedFacts(items(lines));
+    let requests = 0;
+    const store = taskStore(facts, (body) => {
+      requests++;
+      return body;
+    });
+    const perRun: string[] = [];
+    const spy = <T>(name: string, value: T) => {
+      perRun.push(name);
+      return Promise.resolve(value);
+    };
+    const svc = new AdherenceService(cronRuns(runs), REQUIRED_STEPS, {
+      getAdherenceFacts: store.getAdherenceFacts,
+      getTask: () => spy("getTask", null),
+      getPrByNumber: () => spy("getPrByNumber", null),
+      getVerificationChecks: () => spy("getVerificationChecks", []),
+      getTaskEvents: () => spy("getTaskEvents", []),
+      getPrEvents: () => spy("getPrEvents", []),
+      getReviewPasses: () => spy("getReviewPasses", []),
+    });
+    const summary = await adherenceSummary(svc, { scope: ALL_ACCOUNTS });
+    return {
+      summary,
+      requests,
+      perRun,
+      rates: summary.commands.map((c) => ({
+        command: c.command,
+        runs: c.runs,
+        adherentRuns: c.adherentRuns,
+        rate: c.runs ? c.adherentRuns / c.runs : null,
+      })),
+    };
+  }
+
+  it("leaves runs, adherentRuns, rate and the request count unchanged", async () => {
+    const withLines = await read(true);
+    const without = await read(false);
+    expect(stepOf(withLines.summary, "review", "9.5")?.followed).toBe(1);
+    expect(withLines.rates).toEqual(without.rates);
+    expect(withLines.requests).toBe(without.requests);
+    expect(withLines.perRun).toEqual([]);
+    // Review 10.4 is proven by a stored scan status, a per-run read.
+    expect(stepOf(withLines.summary, "review", "10.4")).toMatchObject(
+      UNMEASURED,
+    );
+  });
+});
+
+describe("reported steps: summary agrees with the per-run list", () => {
+  it.each([
+    ["dev-task", "7"],
+    ["review", "9.5"],
+    ["patch", "5a.7"],
+    ["merge", "2b"],
+  ] as const)("%s", async (command, step) => {
+    const { facts, runs } = reportedFacts([
+      reported(command, 0, step),
+      reported(command, 1, step, "closing"),
+      reported(command, 2),
+    ]);
+    const window = { scope: ALL_ACCOUNTS };
+    const trend = await adherenceTrend(service(runs, taskStore(facts)), {
+      ...window,
+      command,
+    });
+    const report = await perRunService(runs, facts).report(
+      undefined,
+      undefined,
+      undefined,
+      command,
+      { ...window, allItemRuns: true },
+    );
+    const rows = (report.itemRuns ?? []).flatMap((r) => r.steps);
+    const selfReported = (trend.commands[0]?.buckets[0]?.steps ?? []).filter(
+      (s) => s.proofKind === "selfReported",
+    );
+    for (const s of selfReported) {
+      const count = (status: string) =>
+        rows.filter((r) => r.stepNumber === s.stepNumber && r.status === status)
+          .length;
+      expect({
+        step: s.stepNumber,
+        followed: s.followed,
+        skipped: s.skipped,
+        unmeasured: s.unmeasured,
+      }).toEqual({
+        step: s.stepNumber,
+        followed: count("ran"),
+        skipped: count("skipped"),
+        unmeasured: count("unmeasured"),
+      });
+    }
+    expect(selfReported.find((s) => s.stepNumber === step)).toMatchObject({
+      followed: 2,
+      skipped: 0,
+      unmeasured: 1,
     });
   });
 });

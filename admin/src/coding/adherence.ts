@@ -116,6 +116,9 @@
  * closing event matched the run) and "not recorded" (neither). A task store
  * that returns none of the events leaves those reasons absent.
  *
+ * Reported steps (`[step-ran:<id>]`) come from the same events in the same
+ * order, in the per-run and the bulk reads alike.
+ *
  * Lost run records: a run's skill usage is written only when it completes,
  * so a row with completedAt null and no skill usage (a run cut off by an agent
  * restart, or one still running) lost everything it dispatched. Absent proof
@@ -1332,9 +1335,10 @@ function applyStoredProof(
 }
 
 /**
- * Steps a run stated it did, from its recorded events: the gate record of
- * each pass (review, dev-task) or the closing-message event (patch, which has
- * no gate record). A later pass states over an earlier one for the same step.
+ * Steps a run stated it did, from its recorded events: per pass, the gate
+ * record's (review, dev-task), else the closing-message event's (the only
+ * record for patch and merge). A later pass states over an earlier one for the
+ * same step.
  */
 export function storedStepsRan(
   command: AdherenceCommand,
@@ -1343,9 +1347,10 @@ export function storedStepsRan(
 ): StepRan[] {
   const byStep = new Map<string, StepRan>();
   for (const key of keys) {
-    const ran = usesClosingEvents(command)
-      ? matchClosingEvent(events, key.ids)?.stepsRan
-      : matchGateEvent(events, key)?.stepsRan;
+    const gate = usesClosingEvents(command)
+      ? null
+      : matchGateEvent(events, key);
+    const ran = gate?.stepsRan ?? matchClosingEvent(events, key.ids)?.stepsRan;
     for (const r of ran ?? []) byStep.set(r.step, r);
   }
   return [...byStep.values()];
@@ -2237,6 +2242,15 @@ export function reviewPassKeys(rows: CronRunRow[]): ReviewPassKey[] {
       startedAt: r.startedAt ?? null,
       completedAt: r.completedAt ?? null,
     }));
+}
+
+/** The one key of a non-review item's merged run (`group`: its raw rows). */
+function mergedRunKey(group: CronRunRow[]): ReviewPassKey {
+  return {
+    ids: group.map((r) => r.id),
+    startedAt: group[0]?.startedAt ?? null,
+    completedAt: group.at(-1)?.completedAt ?? null,
+  };
 }
 
 /** Key of a PR in the bulk event maps: the run's PR ref, else its item id. */
@@ -3144,38 +3158,27 @@ export class AdherenceService {
           reviewerCache,
         );
         const rc = await reviewContext(row, enrichment);
-        // Stored proof (selfReported steps, review 10.4). Review reads its
-        // passes and PR gate events; dev-task reads the merged run against its
-        // task's gate events, patch against its PR closing-message events.
-        // The bulk summary reads neither, so those steps read unmeasured there.
+        // Stored proof (selfReported steps, review 10.4). Review is scored per
+        // pass against its PR events; the other commands read the merged run
+        // against the events that carry its stated lines. Bulk reads take only
+        // the stated steps, from the window's events: the scan status behind
+        // 10.4 is a per-run read, so that step stays unmeasured there.
         const group = row.itemId ? (passRows.get(row.itemId) ?? [row]) : [row];
-        const proof = bulk
-          ? undefined
-          : rc
-            ? await this.storedProof(
+        let proof: StoredProof | undefined;
+        if (rc || row.itemId) {
+          const keys = rc?.passes ?? [mergedRunKey(group)];
+          const events = rc?.events ?? (await skipEvents(row, enrichment));
+          proof = bulk
+            ? { stepsRan: storedStepsRan(command, keys, events) }
+            : await this.storedProof(
                 command,
-                rc.passes,
-                rc.events,
+                keys,
+                events,
                 enrichment,
                 scope,
                 passCache,
-              )
-            : row.itemId
-              ? await this.storedProof(
-                  command,
-                  [
-                    {
-                      ids: group.map((r) => r.id),
-                      startedAt: group[0]?.startedAt ?? null,
-                      completedAt: group.at(-1)?.completedAt ?? null,
-                    },
-                  ],
-                  await skipEvents(row, enrichment),
-                  enrichment,
-                  scope,
-                  passCache,
-                )
-              : undefined;
+              );
+        }
         runs[i] = buildRunAdherence(
           steps,
           row,
@@ -3260,13 +3263,7 @@ export class AdherenceService {
               command,
               command === "review"
                 ? reviewPassKeys(group)
-                : [
-                    {
-                      ids: group.map((r) => r.id),
-                      startedAt: group[0]?.startedAt ?? null,
-                      completedAt: group.at(-1)?.completedAt ?? null,
-                    },
-                  ],
+                : [mergedRunKey(group)],
               events,
               enrichment,
               scope,
