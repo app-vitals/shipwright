@@ -60,7 +60,12 @@ bun run test:integration:env <path>      # also run <path> (the whole integratio
 - The runner (`scripts/test-integration-env.ts`) creates an admin and a task-store database next to `DATABASE_URL`, named `<base>_admin_<id>` and `<base>_ts_<id>` (random 8-character per-run id, 63-character cap), migrates them, sets `DATABASE_URL_ADMIN_TEST` and `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`, runs the integration layer and drops both again on success, failure, SIGINT and SIGTERM. It never touches a database it did not create, and the source database is never modified.
 - **Parallel sessions:** the per-run id means several runs (several worktrees or agents) can share one server and one `DATABASE_URL`. Nothing needs configuring.
 - **SIGKILL** (or a lost container) skips cleanup and leaves the `_admin_<id>` / `_ts_<id>` databases behind. List them with `psql "$DATABASE_URL" -c '\l'` and drop the stale ones with `DROP DATABASE <name> WITH (FORCE)`.
-- To run against databases you manage yourself, skip the runner and set `DATABASE_URL_ADMIN_TEST` and `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST` to migrated, empty databases, then `bun test .integration.test.ts`.
+- To run against databases you manage yourself, skip the runner and set `DATABASE_URL_ADMIN_TEST` and `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST` to migrated, empty databases, then `bun test .integration.test.ts`. Migrate them with the non-`_TEST` names, which the Prisma configs read. Setting only `DATABASE_URL` fails with "The datasource.url property is required", and the suites then fail with `TableDoesNotExist`.
+
+  ```bash
+  DATABASE_URL_SHIPWRIGHT_ADMIN="$DATABASE_URL_ADMIN_TEST" bun run --cwd admin db:migrate
+  DATABASE_URL_SHIPWRIGHT_TASK_STORE="$DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST" bun run --cwd task-store db:migrate
+  ```
 
 **What skips, and why.** DB-backed suites are gated with `describeOrSkip` on their `*_TEST` variable, so a plain `bun test` without them skips those suites rather than failing. A skipped suite is not a pass: use `test:integration:env` before claiming DB code works.
 
