@@ -204,13 +204,17 @@ const leaves = (v: Json): string[] => {
   return v && typeof v === "object" ? Object.values(v).flatMap(leaves) : [];
 };
 
+const DEP_FIELDS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+];
+
 /** Every dependency spec a package.json declares, overrides included. */
 export function dependencySpecs(pkg: Json): string[] {
   return leaves([
-    pkg?.dependencies,
-    pkg?.devDependencies,
-    pkg?.optionalDependencies,
-    pkg?.peerDependencies,
+    ...DEP_FIELDS.map((f) => pkg?.[f]),
     pkg?.overrides,
     pkg?.resolutions,
     pkg?.pnpm?.overrides,
@@ -442,13 +446,6 @@ function installedByBun(io: Io, root: string, workspaces: string[]) {
     walkModules(io, join(root, dir, "node_modules"), have);
   return (name: string, version: string) => have.has(`${name}@${version}`);
 }
-
-const DEP_FIELDS = [
-  "dependencies",
-  "devDependencies",
-  "optionalDependencies",
-  "peerDependencies",
-];
 
 function verifyBun(text: string, root: string, io: Io): boolean {
   const lock = parseBunLock(text);
@@ -736,7 +733,9 @@ async function findBlocker(
     !isInside(followPath(from, to, io), root);
   const patterns: string[] = [...(lock.workspaces ?? [])];
   for (const entry of await zList(["ls-files", "-s", "-z"])) {
-    const [info, path] = entry.split("\t");
+    // The path is everything after the first tab; it may hold tabs itself.
+    const tab = entry.indexOf("\t");
+    const [info, path] = [entry.slice(0, tab), entry.slice(tab + 1)];
     if (info.startsWith("120000") && outside(root, path))
       return "a tracked symlink resolves outside the worktree";
     if (path.split("/").pop() !== "package.json") continue;
