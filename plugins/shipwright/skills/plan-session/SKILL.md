@@ -340,9 +340,11 @@ Neither is a hard contradiction; never block the originating task or stop the ru
 
 ---
 
-## Step 3: Research (if needed)
+## Step 3: Research
 
-If the implementation approach isn't clear from the codebase, do a web search:
+Before raising any design decision with two or more viable approaches in Step 4, web-search current best practice for that choice. Prefer primary sources such as official docs, standards and well-known engineering references. Cite one or two in the decision message next to your recommendation. Skip the search only when an existing repo pattern or an approved decision already settles the choice, and say so.
+
+Also search when the implementation approach isn't clear from the codebase. In either case, look into:
 - What are the common approaches to this problem?
 - Are there libraries that handle this, or is custom code the right call?
 

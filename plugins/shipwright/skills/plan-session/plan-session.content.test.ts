@@ -1145,7 +1145,7 @@ describe("plan-session.md — Step 6 is path-agnostic (PSM-1.2)", () => {
 describe("plan-session.md — Breaking Change Scan links the generic reference (XPF-4.1)", () => {
   function extractBreakingChangeScanSection(md: string): string {
     const idx = md.indexOf("**Breaking Change Scan**");
-    const step3Idx = md.indexOf("\n## Step 3: Research (if needed)");
+    const step3Idx = md.indexOf("\n## Step 3: Research\n");
     expect(idx).toBeGreaterThan(-1);
     expect(step3Idx).toBeGreaterThan(idx);
     return md.slice(idx, step3Idx);
@@ -1960,5 +1960,46 @@ describe("plan-session.md — planning reads repo patterns", () => {
     expect(closing).toContain("except the bullets pattern rules added");
     const step6a = prose(between("**Step 6a — Save the plan to disk:**", "**Step 6b —"));
     expect(step6a).toContain("except the bullets pattern rules added");
+  });
+});
+
+describe("plan-session.md — Step 3 researches best practice before design choices", () => {
+  const step3 = () => {
+    const start = content.indexOf("\n## Step 3: Research\n");
+    const end = content.indexOf("\n## Step 4: Propose a Design", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return prose(content.slice(start, end));
+  };
+
+  it("is not optional: the heading drops `(if needed)`", () => {
+    expect(content).toContain("\n## Step 3: Research\n");
+    expect(content).not.toContain("Research (if needed)");
+  });
+
+  it("requires a web search before raising a decision with two or more viable approaches", () => {
+    const s = step3();
+    expect(s).toContain("before raising any design decision with two or more viable approaches in step 4");
+    expect(s).toContain("web-search current best practice for that choice");
+    expect(s).toContain("prefer primary sources such as official docs, standards and well-known engineering references");
+  });
+
+  it("cites one or two sources next to the recommendation", () => {
+    expect(step3()).toContain("cite one or two in the decision message next to your recommendation");
+  });
+
+  it("allows skipping only for a settled choice, and says so", () => {
+    expect(step3()).toContain(
+      "skip the search only when an existing repo pattern or an approved decision already settles the choice, and say so",
+    );
+  });
+
+  it("keeps what to look into, the simplicity bias and the summary before design", () => {
+    const s = step3();
+    expect(s).toContain("isn't clear from the codebase");
+    expect(s).toContain("common approaches");
+    expect(s).toContain("libraries");
+    expect(s).toContain("simplest solution that fits existing patterns");
+    expect(s).toContain("summarize findings before moving to design");
   });
 });
