@@ -807,6 +807,37 @@ describe("patch references — load-bearing mechanics", () => {
   });
 });
 
+describe("patch references — worktree setup creates the local branch", () => {
+  const setup = () =>
+    refs["lane-shared.md"]
+      .split("## 1. Setup worktree")[1]
+      .split("## 2. Detect toolchain")[0];
+  const adds = () =>
+    setup()
+      .split("\n")
+      .filter((line) => / worktree add \$/.test(line));
+
+  it("both setup commands add with -B {branch} origin/{branch}", () => {
+    expect(adds()).toHaveLength(2);
+    for (const line of adds()) {
+      expect(line).toEndWith(
+        "/{repo}-{branch-slug} -B {branch} origin/{branch}",
+      );
+    }
+  });
+
+  it("saves unpushed commits to a backup branch after fetch, before the first add", () => {
+    const s = setup();
+    const fetchAt = indexOfOrFail(s, "fetch origin");
+    const logAt = indexOfOrFail(s, "origin/{branch}..refs/heads/{branch}");
+    const backupAt = indexOfOrFail(s, "branch -f {branch}-backup-");
+    const addAt = indexOfOrFail(s, "worktree add ");
+    expect(logAt).toBeGreaterThan(fetchAt);
+    expect(backupAt).toBeGreaterThan(logAt);
+    expect(addAt).toBeGreaterThan(backupAt);
+  });
+});
+
 describe("patch — no lean variant left behind", () => {
   it("is absent from the coding specialty cron defaults and the loop's PHASE_COMMANDS as a lean command", () => {
     for (const rel of [
