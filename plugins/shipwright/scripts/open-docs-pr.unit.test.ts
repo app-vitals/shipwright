@@ -348,6 +348,21 @@ describe("open-docs-pr", () => {
       .map((c) => c.args[c.args.length - 1]);
     expect(added2).toEqual(["planning/s1/SPEC-0002.md"]);
   });
+
+  it("stages a roadmap named with --file and PATCHes nothing when no --doc is given", async () => {
+    const h = harness({ files: ["ROADMAP.md"] });
+    const r = await openDocsPr(
+      { ...base, files: ["ROADMAP.md"], docs: [] },
+      h.deps,
+    );
+    const added = h.calls
+      .filter((c) => c.cmd === "git" && c.args[2] === "add")
+      .map((c) => c.args[c.args.length - 1]);
+    expect(added).toEqual(["planning/s1/ROADMAP.md"]);
+    expect(r.url).toBe("https://github.com/o/r/pull/99");
+    expect(h.patches).toEqual([]);
+    expect(r.warnings).toEqual([]);
+  });
 });
 
 describe("argument parsing", () => {

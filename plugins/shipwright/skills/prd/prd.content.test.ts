@@ -574,3 +574,174 @@ describe("prd.md — step 4a originTaskId only with --initiative (originating-ta
     expect(content).toContain("--initiative {task-id}");
   });
 });
+
+// ─── roadmap-first-planning-1.1: the roadmap-first option ─────────────────────
+
+const ROADMAP_FORMAT_PATH = join(
+  import.meta.dir,
+  "..",
+  "..",
+  "references",
+  "roadmap-format.md",
+);
+
+function between(md: string, from: string, to: string): string {
+  const start = md.indexOf(from);
+  const end = md.indexOf(to, start + from.length);
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  return md.slice(start, end);
+}
+
+const choiceSection = () =>
+  between(content, "## Full Spec or Roadmap First", "## Phase 1: Interactive Discovery");
+
+const roadmapSection = () =>
+  between(content, "## Roadmap Mode", "## Important Notes");
+
+describe("prd.md — the full spec or roadmap choice", () => {
+  it("is asked after Phase 0 and before Phase 1", () => {
+    const research = content.indexOf("4. **Research existing context**");
+    const choice = content.indexOf("## Full Spec or Roadmap First");
+    expect(research).toBeGreaterThan(-1);
+    expect(choice).toBeGreaterThan(research);
+    expect(choice).toBeLessThan(content.indexOf("## Phase 1: Interactive Discovery"));
+  });
+
+  it("offers full spec or roadmap first", () => {
+    expect(choiceSection()).toContain("1 full spec / 2 roadmap first");
+  });
+
+  it("suggests the roadmap when the idea looks big, and the user's answer wins", () => {
+    const s = choiceSection();
+    expect(s).toContain("looks big");
+    expect(s).toContain("I'd suggest 2");
+    expect(s).toContain("The user's answer wins");
+  });
+
+  it("sends full spec into the unchanged Phase 1 flow and roadmap first into Roadmap Mode", () => {
+    const s = choiceSection();
+    expect(s).toMatch(/`1 full spec` — continue to Phase 1\. Everything from there is unchanged\./);
+    expect(s).toMatch(/`2 roadmap first` — go to \*\*Roadmap Mode\*\*/);
+  });
+
+  it("is skipped on the configured methodology path, including its fallback, and when nobody can answer", () => {
+    const s = choiceSection();
+    expect(s).toContain("**Skip it when `PRD_SUBAGENT_TYPE` is non-empty**");
+    expect(s).toContain("fallback to the built-in flow");
+    expect(s).toContain("`--autonomous`");
+    expect(s).toContain("full spec");
+  });
+
+  it("says when the session already has a roadmap", () => {
+    const s = choiceSection();
+    expect(s).toContain("$DOCS_WT/planning/{session}/ROADMAP.md");
+    expect(s).toContain("1 write a full spec / 2 update the roadmap");
+  });
+
+  it("keeps the roadmap out of the full-spec phases and the dispatch section", () => {
+    const phases = between(content, "## Phase 1: Interactive Discovery", "## Phase 5: Summary and Next Steps");
+    expect(phases.toLowerCase()).not.toContain("roadmap");
+    const phase5 = between(content, "## Phase 5: Summary and Next Steps", "## Roadmap Mode");
+    expect(phase5.toLowerCase()).not.toContain("roadmap");
+  });
+});
+
+describe("prd.md — Roadmap Mode", () => {
+  it("replaces Phases 1 to 5 and reads the shared format reference", () => {
+    const s = roadmapSection();
+    expect(s).toContain("Phases 1 through 5 do not run");
+    expect(s).toContain("${CLAUDE_PLUGIN_ROOT}/references/roadmap-format.md");
+  });
+
+  it("proposes all phases and settles them, asking only about goal, decisions and order", () => {
+    const s = roadmapSection();
+    expect(s).toContain("propose **all** the phases");
+    expect(s).toContain("Ask only about **goal, decisions and order**");
+    expect(s).toContain("Do not run Q1–Q9 or Phase 2b");
+  });
+
+  it("writes ROADMAP.md into the docs worktree and never silently overwrites one", () => {
+    const s = roadmapSection();
+    expect(s).toContain("$DOCS_WT/planning/{session}/ROADMAP.md");
+    expect(s).toContain("**Existing roadmap.**");
+    expect(s).toContain("Never overwrite or regenerate it");
+    expect(s).toContain("only after the user approves");
+  });
+
+  it("checks origin/main too, since the docs worktree can lag it", () => {
+    expect(choiceSection()).toContain("or on `origin/main`");
+    expect(roadmapSection()).toContain(
+      'git -C "$DOCS_WT" diff origin/main -- planning/{session}/ROADMAP.md',
+    );
+  });
+
+  it("opens the docs PR with ROADMAP.md through the shared script, with no --doc", () => {
+    const s = roadmapSection();
+    const call = s.slice(s.indexOf("open-docs-pr.ts"));
+    const block = call.slice(0, call.indexOf("```"));
+    expect(block).toContain('--worktree "$DOCS_WT"');
+    expect(block).toContain('--file "ROADMAP.md"');
+    expect(block).not.toContain("--doc ");
+  });
+
+  it("registers no spec or other document and skips steps 4a and 5", () => {
+    const s = roadmapSection();
+    expect(s).toContain("is not a registered spec document");
+    expect(s).toContain("Skip step 4a");
+    expect(s).toContain("never call `POST $SHIPWRIGHT_TASK_STORE_URL/documents`");
+    expect(s).toContain("Skip step 5");
+    expect(s).not.toContain("originTaskId\":");
+  });
+
+  it("leaves an --initiative task open", () => {
+    expect(roadmapSection()).toContain("Initiative {task-id} stays open");
+  });
+
+  it("hands off to plan-session without claiming it reads ROADMAP.md", () => {
+    const s = roadmapSection();
+    expect(s).toContain("NEXT: /shipwright:plan-session {repo} {session}");
+    expect(s).toContain("does not read ROADMAP.md yet");
+    expect(s).toContain("describe the phase");
+  });
+});
+
+describe("references/roadmap-format.md — the shared roadmap format", () => {
+  const format = () => readFileSync(ROADMAP_FORMAT_PATH, "utf-8");
+
+  it("has goal, decisions, out of scope, phases and open questions sections", () => {
+    for (const heading of [
+      "## Goal",
+      "## Decisions",
+      "## Out of Scope",
+      "## Phases",
+      "## Open Questions",
+    ]) {
+      expect(format()).toContain(`\n${heading}\n`);
+    }
+  });
+
+  it("gives every phase scope, repos, order, dependencies and status", () => {
+    const f = format();
+    expect(f).toContain("| Order | Phase | Repos | Depends on | Status |");
+    expect(f).toContain("**Scope**:");
+  });
+
+  it("says for each phase how it lands safely", () => {
+    const f = format();
+    expect(f).toContain("**Lands safely**:");
+    expect(f).toContain("Live afterwards:");
+    expect(f).toContain("Could break:");
+    expect(f).toContain("Ships on its own:");
+  });
+
+  it("marks each open question with the phase that needs the answer", () => {
+    expect(format()).toContain("- **Phase {N}**: {question}");
+  });
+
+  it("says the roadmap is expected to change and is not a registered spec document", () => {
+    const f = format();
+    expect(f).toContain("expected to change");
+    expect(f).toContain("not a registered spec document");
+  });
+});
