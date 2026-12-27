@@ -26,6 +26,7 @@ import {
   signClientId,
   signRefreshToken,
   verifyAccessToken,
+  verifyAuthCode,
   verifyRefreshToken,
 } from "./index.ts";
 import { signJwt } from "./jwt.ts";
@@ -497,6 +498,8 @@ interface MemberState {
   /** Answer of the API-key membership check (GET /metrics/me?userId=). */
   membership: Membership;
   sessionAdmin: boolean;
+  /** false: the browser session's /metrics/me answers 401 (not signed in). */
+  signedIn: boolean;
 }
 
 /** App with chat configured and a fake metrics service answering both forms of /metrics/me. */
@@ -512,6 +515,7 @@ function memberApp(
     sessionAccounts: [ACCOUNT],
     membership: "member",
     sessionAdmin: false,
+    signedIn: true,
     ...opts.state,
   };
   const membershipCalls: { url: URL; init: RequestInit }[] = [];
@@ -520,6 +524,9 @@ function memberApp(
   const metricsFetch = (async (input: URL, init: RequestInit) => {
     const url = new URL(String(input));
     if (!url.searchParams.has("userId")) {
+      if (!state.signedIn) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
       return Response.json({
         userId: state.sessionAdmin ? "u1" : MEMBER.userId,
         email: state.sessionAdmin ? "admin@x.test" : MEMBER.email,
@@ -821,6 +828,63 @@ describe("member sign-in with the setting on", () => {
     const res = await authorizeAs(appFetch, EXTRA_REDIRECT);
     expect(res.status).toBe(403);
     expect(await res.text()).toContain("No access was granted");
+  });
+
+  test("a member parked with no session is admitted at /resume after signing in", async () => {
+    const { appFetch, state } = memberApp({
+      memberSignIn: true,
+      state: { signedIn: false },
+    });
+    const first = await authorizeAs(appFetch, REDIRECT);
+    expect(first.status).toBe(302);
+    const parked = (first.headers.get("set-cookie") ?? "").split(";")[0];
+    state.signedIn = true;
+    const cookie = `${SESSION_COOKIE}; ${parked}`;
+    const resumed = await appFetch(`${PUBLIC}/mcp/oauth/resume`, {
+      headers: { cookie },
+    });
+    expect(resumed.status).toBe(200);
+    const html = await resumed.text();
+    expect(html).toContain("It can only chat");
+    expect(html).toContain(CHAT_WORDING);
+    expect(html).toContain(MEMBER.email);
+    expect(html).not.toContain("read Shipwright metrics");
+    expect(html).not.toContain(REFUSAL);
+
+    const binding = /name="binding" value="([0-9a-f]+)"/.exec(html)?.[1];
+    const allowed = await appFetch(`${PUBLIC}/mcp/oauth/consent`, {
+      method: "POST",
+      headers: {
+        cookie,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: `decision=allow&binding=${binding}`,
+    });
+    expect(allowed.status).toBe(302);
+    const code = new URL(
+      allowed.headers.get("location") as string,
+    ).searchParams.get("code") as string;
+    expect(verifyAuthCode(KEY, code)).toMatchObject({
+      userId: MEMBER.userId,
+      admin: false,
+      chat: true,
+    });
+  });
+
+  test("a person with no account membership parked with no session is refused at /resume", async () => {
+    const { appFetch, state } = memberApp({
+      memberSignIn: true,
+      state: { signedIn: false, sessionAccounts: [] },
+    });
+    const first = await authorizeAs(appFetch, REDIRECT);
+    expect(first.status).toBe(302);
+    const parked = (first.headers.get("set-cookie") ?? "").split(";")[0];
+    state.signedIn = true;
+    const resumed = await appFetch(`${PUBLIC}/mcp/oauth/resume`, {
+      headers: { cookie: `${SESSION_COOKIE}; ${parked}` },
+    });
+    expect(resumed.status).toBe(403);
+    expect(await resumed.text()).toContain("No access was granted");
   });
 
   test("a member is refused when chat is not configured", async () => {
