@@ -78,9 +78,9 @@ review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, 
 
 ## Step 6.5: Spec Compliance Check
 
-Dispatch the `shipwright:spec-compliance-reviewer` subagent (`model: 'haiku'`, `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)) given only the acceptance criteria and the diff.
-Run `git diff origin/main...HEAD` yourself in the worktree and paste the output into the prompt, or write it to a file
-and pass that absolute path for the subagent to Read. Do not leave it to the subagent to run git.
+Dispatch the `shipwright:spec-compliance-reviewer` subagent (`model: 'haiku'`, `wait_agent` on the spawned agent (for a fan-out, one `wait_agent` on all targets; re-wait on a timeout until every agent is final; the child's final message is its result)) given only the acceptance criteria and the path to the diff.
+Run `f=$(mktemp) && git diff origin/main...HEAD > "$f" && echo "$f"` yourself in the worktree and pass that
+absolute path for the subagent to Read; never retype the diff into the prompt. Do not leave it to the subagent to run git.
 It returns MET/PARTIAL/NOT MET per criterion. Fix any non-MET and re-dispatch until all MET.
 
 **Proof:** an Agent dispatch.

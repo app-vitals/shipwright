@@ -79,9 +79,9 @@ review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, 
 
 ## Step 6.5: Spec Compliance Check
 
-Dispatch the `{% include agent-spec-compliance-reviewer %}` subagent (`model: 'haiku'`, {% include foreground-flag %}) given only the acceptance criteria and the diff.
-Run `git diff origin/main...HEAD` yourself in the worktree and paste the output into the prompt, or write it to a file
-and pass that absolute path for the subagent to Read. {% include reviewer-cannot-run-git %}
+Dispatch the `{% include agent-spec-compliance-reviewer %}` subagent (`model: 'haiku'`, {% include foreground-flag %}) given only the acceptance criteria and the path to the diff.
+Run `f=$(mktemp) && git diff origin/main...HEAD > "$f" && echo "$f"` yourself in the worktree and pass that
+absolute path for the subagent to Read; never retype the diff into the prompt. {% include reviewer-cannot-run-git %}
 It returns MET/PARTIAL/NOT MET per criterion. Fix any non-MET and re-dispatch until all MET.
 
 **Proof:** an Agent dispatch.
