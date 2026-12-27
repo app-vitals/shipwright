@@ -107,6 +107,11 @@
  * posted-review reads are skipped (no `gate`/`postedComments`). With no
  * options the detailed report is unchanged.
  *
+ * Stated skip reasons on the bulk path come from the events the facts read
+ * joins onto its rows: task gate events for dev-task, PR closing-message
+ * events (no message text) for patch and PR gate events for review. A task
+ * store that returns none of them leaves those reasons absent.
+ *
  * Lost run records: a run's skill usage is written only when it completes,
  * so a row with completedAt null and no skill usage (a run cut off by an agent
  * restart, or one still running) lost everything it dispatched. Absent proof
@@ -130,8 +135,9 @@
  * merged item are the misses (none = ran). With none recorded: every current
  * type dispatched = ran, no reviewer dispatched = skipped, otherwise
  * unmeasured (the list at the time is not known) and the run is notJudged.
- * The bulk path reads the window's gate events once (facts.gateEvents, from
- * GET /gate-events); a missing route or failed read leaves the no-record rule.
+ * The bulk path reads the window's gate events once, with the other facts
+ * (facts.gateEvents, from GET /adherence-facts); a store with none leaves the
+ * no-record rule.
  *
  * IMPORTANT: a dispatch proves a step *started*, not that it was done well.
  * Steps with neither a dispatch nor task-store proof (7, 10) are reported
@@ -296,10 +302,20 @@ export interface AdherenceFactsInput {
   })[];
   checks: { taskId: string | null; status: string }[];
   /**
-   * Gate events of PR records (GET /gate-events), keyed by repo and number.
-   * Absent or empty when the task store has none or lacks the route.
+   * Gate events of PR records (GET /adherence-facts), keyed by repo and number.
+   * Absent or empty when the task store has none.
    */
   gateEvents?: (GateEventRow & { repo: string; prNumber: number })[];
+  /** Gate events of tasks, keyed by task id. */
+  taskGateEvents?: (GateEventRow & { taskId: string })[];
+  /** Closing-message events of PR records, without the message text. */
+  prClosingEvents?: {
+    repo: string;
+    prNumber: number;
+    runId: string;
+    statedReasons: StatedReason[];
+    stepsRan: StepRan[];
+  }[];
 }
 
 /**
@@ -365,6 +381,14 @@ export interface GateEventRow {
 const CLOSING_MESSAGE_FIELD = "closingMessage";
 const CLOSING_MESSAGE_METHOD = "recordClosingMessage";
 
+/** A closing-message event matched to a run. */
+interface ClosingMatch {
+  /** Null for an event of the bulk read, which carries no message text. */
+  message: string | null;
+  statedReasons: StatedReason[];
+  stepsRan: StepRan[];
+}
+
 /**
  * Closing message of a run: the latest closing-message event whose runId is
  * one of the run's ids. Malformed payloads never match.
@@ -378,21 +402,15 @@ export function matchClosingMessage(
 
 /**
  * Latest closing-message event of a run: its message and the stated reasons
- * it carries (patch records them here, having no gate record).
+ * it carries (patch records them here, having no gate record). Events of the
+ * bulk read carry no message; they match with a null one and never replace an
+ * event that has a message.
  */
 export function matchClosingEvent(
   events: GateEventRow[] | undefined,
   ids: string[],
-): {
-  message: string;
-  statedReasons: StatedReason[];
-  stepsRan: StepRan[];
-} | null {
-  let found: {
-    message: string;
-    statedReasons: StatedReason[];
-    stepsRan: StepRan[];
-  } | null = null;
+): ClosingMatch | null {
+  let found: ClosingMatch | null = null;
   for (const e of events ?? []) {
     if (
       e.field !== CLOSING_MESSAGE_FIELD ||
@@ -408,18 +426,18 @@ export function matchClosingEvent(
         statedReasons?: unknown;
         stepsRan?: unknown;
       };
-      if (
-        typeof v.runId === "string" &&
-        ids.includes(v.runId) &&
-        typeof v.message === "string" &&
-        v.message !== ""
-      ) {
-        found = {
-          message: v.message,
-          statedReasons: parseStatedReasons(v.statedReasons),
-          stepsRan: parseStepsRan(v.stepsRan),
-        };
+      if (typeof v.runId !== "string" || !ids.includes(v.runId)) continue;
+      const message =
+        typeof v.message === "string" && v.message !== "" ? v.message : null;
+      // A message that is there but empty or not text is malformed.
+      if (message === null && (v.message !== undefined || found?.message)) {
+        continue;
       }
+      found = {
+        message,
+        statedReasons: parseStatedReasons(v.statedReasons),
+        stepsRan: parseStepsRan(v.stepsRan),
+      };
     } catch {}
   }
   return found;
@@ -2191,8 +2209,8 @@ export function reviewPassKeys(rows: CronRunRow[]): ReviewPassKey[] {
     }));
 }
 
-/** Key of a PR in the bulk gate-event map: the run's PR ref, else its item id. */
-function gateEventKey(
+/** Key of a PR in the bulk event maps: the run's PR ref, else its item id. */
+function prEventKey(
   itemId: string,
   enrichment: RunEnrichment | undefined,
 ): string {
@@ -2200,18 +2218,64 @@ function gateEventKey(
   return t?.repo && t.pr != null ? `${t.repo}#${t.pr}` : itemId;
 }
 
+/** Events grouped by owner key, keeping their order. */
+function groupEvents<E>(
+  events: E[] | undefined,
+  keyOf: (event: E) => string,
+  toRow: (event: E) => GateEventRow,
+): Map<string, GateEventRow[]> {
+  const out = new Map<string, GateEventRow[]>();
+  for (const e of events ?? []) {
+    const key = keyOf(e);
+    const list = out.get(key) ?? [];
+    list.push(toRow(e));
+    out.set(key, list);
+  }
+  return out;
+}
+
 /** Gate events of the bulk read grouped by `repo#number`. */
 export function gateEventsByPr(
   facts: AdherenceFactsInput,
 ): Map<string, GateEventRow[]> {
-  const out = new Map<string, GateEventRow[]>();
-  for (const e of facts.gateEvents ?? []) {
-    const key = `${e.repo}#${e.prNumber}`;
-    const list = out.get(key) ?? [];
-    list.push(e);
-    out.set(key, list);
-  }
-  return out;
+  return groupEvents(
+    facts.gateEvents,
+    (e) => `${e.repo}#${e.prNumber}`,
+    (e) => e,
+  );
+}
+
+/** The bulk read's events that carry stated reasons, per task and per PR. */
+interface BulkEvents {
+  /** PR gate events by `repo#number` (review). */
+  gateEvents: Map<string, GateEventRow[]>;
+  /** Task gate events by task id (dev-task). */
+  taskGateEvents: Map<string, GateEventRow[]>;
+  /**
+   * PR closing-message events by `repo#number` (patch), in the event-row shape
+   * matchClosingEvent reads.
+   */
+  closingEvents: Map<string, GateEventRow[]>;
+}
+
+function bulkEventsFromFacts(facts: AdherenceFactsInput): BulkEvents {
+  return {
+    gateEvents: gateEventsByPr(facts),
+    taskGateEvents: groupEvents(
+      facts.taskGateEvents,
+      (e) => e.taskId,
+      (e) => e,
+    ),
+    closingEvents: groupEvents(
+      facts.prClosingEvents,
+      (e) => `${e.repo}#${e.prNumber}`,
+      ({ runId, statedReasons, stepsRan }) => ({
+        field: CLOSING_MESSAGE_FIELD,
+        method: CLOSING_MESSAGE_METHOD,
+        newValue: JSON.stringify({ runId, statedReasons, stepsRan }),
+      }),
+    ),
+  };
 }
 
 export function enrichmentsFromFacts(
@@ -2554,13 +2618,12 @@ export class AdherenceService {
     from: string | undefined,
     scope: AccountScope,
     preread?: BulkFacts | null,
-  ): Promise<{
-    enrichments: Map<string, RunEnrichment | undefined>;
-    gateEvents: Map<string, GateEventRow[]>;
-  }> {
+  ): Promise<
+    BulkEvents & { enrichments: Map<string, RunEnrichment | undefined> }
+  > {
     const none = {
       enrichments: new Map<string, RunEnrichment | undefined>(),
-      gateEvents: new Map<string, GateEventRow[]>(),
+      ...bulkEventsFromFacts({ tasks: [], prs: [], checks: [] }),
     };
     const itemIds = new Set(rows.flatMap((r) => (r.itemId ? [r.itemId] : [])));
     if (itemIds.size === 0) return none;
@@ -2569,7 +2632,7 @@ export class AdherenceService {
     if (!read) return none;
     return {
       enrichments: enrichmentsFromFacts(itemIds, read.facts, command),
-      gateEvents: gateEventsByPr(read.facts),
+      ...bulkEventsFromFacts(read.facts),
     };
   }
 
@@ -2991,7 +3054,7 @@ export class AdherenceService {
       let events: GateEventRow[] = [];
       if (row.itemId && bulkRead) {
         events =
-          bulkRead.gateEvents.get(gateEventKey(row.itemId, enrichment)) ?? [];
+          bulkRead.gateEvents.get(prEventKey(row.itemId, enrichment)) ?? [];
       } else if (row.itemId && enrichment?.pr?.id) {
         const key = enrichment.pr.id;
         let pending = eventsCache.get(key);
@@ -3003,8 +3066,8 @@ export class AdherenceService {
       }
       return { passes: reviewPassKeys(group), events };
     };
-    // Events that carry a run's stated reasons: bulk from the window read
-    // (PR events); otherwise the item's own events, memoised per item.
+    // Events that carry a run's stated reasons: bulk from the window read;
+    // otherwise the item's own events, memoised per item.
     const skipEventCache = new Map<string, Promise<GateEventRow[]>>();
     const skipEvents = async (
       row: CronRunRow,
@@ -3012,15 +3075,13 @@ export class AdherenceService {
     ): Promise<GateEventRow[]> => {
       if (!row.itemId) return [];
       if (bulkRead) {
-        // Known bulk gaps: the bulk read (GET /gate-events) carries only PR
-        // recordGate events. Task events are not in it, so a dev-task skip
-        // with only a gate-stated reason reads "not recorded"; closing-message
-        // events are not in it either, so a patch skip with only a reason
-        // stated in its closing message reads "not recorded" too.
-        return command === "review"
-          ? (bulkRead.gateEvents.get(gateEventKey(row.itemId, enrichment)) ??
-              [])
-          : [];
+        if (command === "dev-task") {
+          return bulkRead.taskGateEvents.get(row.itemId) ?? [];
+        }
+        const byPr = usesClosingEvents(command)
+          ? bulkRead.closingEvents
+          : bulkRead.gateEvents;
+        return byPr.get(prEventKey(row.itemId, enrichment)) ?? [];
       }
       if (!usesClosingEvents(command)) {
         return (

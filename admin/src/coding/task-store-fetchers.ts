@@ -17,6 +17,7 @@
  */
 
 import { type AccountScope, scopeAccountId } from "./account-scope.ts";
+import type { StatedReason, StepRan } from "./adherence-reasons.ts";
 import type { ReviewPassRecord } from "./review-posted-comment.ts";
 
 interface TaskStoreFetchersConfig {
@@ -106,13 +107,21 @@ export const ADHERENCE_FACTS_PAGE_LIMIT = 1000;
 
 /** One page of GET /adherence-facts, as far as the fetcher reads it. */
 interface AdherenceFactsPage {
-  tasks?: (AdherenceFactTask & {
-    checks?: { status: string; checkName?: string }[];
-  })[];
-  prs?: (AdherenceFactPr & {
-    gateEvents?: Omit<AdherenceFactGateEvent, "repo" | "prNumber">[];
-  })[];
+  tasks?: (AdherenceFactTask &
+    AdherenceFactRowEvents & {
+      checks?: { status: string; checkName?: string }[];
+    })[];
+  prs?: (AdherenceFactPr & AdherenceFactRowEvents)[];
   nextCursor?: string | null;
+}
+
+/**
+ * The events joined onto a task or PR row. Absent from a task store that does
+ * not return them yet (tasks then carry neither, PR rows no closing events).
+ */
+interface AdherenceFactRowEvents {
+  gateEvents?: AdherenceFactEvent[];
+  closingEvents?: AdherenceFactClosingEvent[];
 }
 
 /** A task row of the bulk adherence read (GET /adherence-facts). */
@@ -130,23 +139,35 @@ export interface AdherenceFactCheck {
   checkName?: string;
 }
 
-/**
- * A PR gate event of the bulk adherence read (GET /adherence-facts), keyed to its
- * PR by repo and number.
- */
-export interface AdherenceFactGateEvent {
-  repo: string;
-  prNumber: number;
+/** A gate event as joined onto a row of the bulk adherence read. */
+interface AdherenceFactEvent {
   field: string;
   method: string | null;
   newValue: string | null;
   at: string | null;
 }
 
+/** A closing-message event of the bulk read; it never carries the text. */
+export interface AdherenceFactClosingEvent {
+  runId: string;
+  statedReasons: StatedReason[];
+  stepsRan: StepRan[];
+}
+
+/**
+ * A PR gate event of the bulk adherence read (GET /adherence-facts), keyed to its
+ * PR by repo and number.
+ */
+export type AdherenceFactGateEvent = AdherenceFactEvent & {
+  repo: string;
+  prNumber: number;
+};
+
 /**
  * Task-store facts the adherence report needs for a window, read in bulk:
  * tasks and PR records updated since the window start, verification
- * checks recorded since it and the PR gate events recorded since it.
+ * checks recorded since it, and the gate and closing-message events of those
+ * tasks and PR records.
  */
 export interface AdherenceFacts {
   tasks: AdherenceFactTask[];
@@ -156,6 +177,15 @@ export interface AdherenceFacts {
    * Gate events of PR records, flattened from the joined PR rows.
    */
   gateEvents: AdherenceFactGateEvent[];
+  /** Gate events of tasks, keyed by task id. */
+  taskGateEvents: (AdherenceFactEvent & { taskId: string })[];
+  /** Closing-message events of tasks, keyed by task id. */
+  taskClosingEvents: (AdherenceFactClosingEvent & { taskId: string })[];
+  /** Closing-message events of PR records, keyed by repo and number. */
+  prClosingEvents: (AdherenceFactClosingEvent & {
+    repo: string;
+    prNumber: number;
+  })[];
 }
 
 /**
@@ -282,7 +312,7 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
   return {
     /**
      * Adherence facts for a window: one walk of GET /adherence-facts (tasks
-     * with their checks, then PR records with their gate events), following
+     * with their checks and events, then PR records with their events), following
      * `nextCursor` until it is null so every matching row is returned. No
      * `since` reads every row. Throws on any failed read.
      */
@@ -295,6 +325,9 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
         prs: [],
         checks: [],
         gateEvents: [],
+        taskGateEvents: [],
+        taskClosingEvents: [],
+        prClosingEvents: [],
       };
       let cursor: string | null = null;
       do {
@@ -309,8 +342,19 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
           scope,
           "/adherence-facts",
         );
-        for (const { checks, ...task } of body.tasks ?? []) {
+        for (const row of body.tasks ?? []) {
+          const { checks, gateEvents, closingEvents, ...task } = row;
           facts.tasks.push(task as AdherenceFactTask);
+          for (const e of gateEvents ?? [])
+            facts.taskGateEvents.push({
+              taskId: task.id,
+              field: e.field,
+              method: e.method,
+              newValue: e.newValue,
+              at: e.at,
+            });
+          for (const e of closingEvents ?? [])
+            facts.taskClosingEvents.push({ taskId: task.id, ...e });
           for (const c of checks ?? [])
             facts.checks.push({
               taskId: task.id,
@@ -318,8 +362,14 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
               checkName: c.checkName,
             });
         }
-        for (const { gateEvents, ...pr } of body.prs ?? []) {
+        for (const { gateEvents, closingEvents, ...pr } of body.prs ?? []) {
           facts.prs.push(pr as AdherenceFactPr);
+          for (const e of closingEvents ?? [])
+            facts.prClosingEvents.push({
+              repo: pr.repo,
+              prNumber: pr.prNumber,
+              ...e,
+            });
           for (const e of gateEvents ?? [])
             facts.gateEvents.push({
               repo: pr.repo,

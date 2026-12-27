@@ -1828,16 +1828,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       expect(step?.skippedWithReasonBySource).toEqual({ "self-reported": 1 });
     });
 
-    it("bulk patch: closing-message reasons are not in the bulk read, so they count no-reason (known gap)", async () => {
-      const closing = {
-        field: "closingMessage",
-        method: "recordClosingMessage",
-        newValue: JSON.stringify({
-          runId: "r0",
-          message: "done",
-          statedReasons: [{ step: "4c.5", reason: "no findings" }],
-        }),
-      };
+    it("bulk patch: counts a closing event's stated reason as self-reported", async () => {
       const svc = new AdherenceService(
         prRows(["o/r#5"]),
         PATCH_REQUIRED_STEPS,
@@ -1847,9 +1838,17 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
             prs: [{ repo: "o/r", prNumber: 5 }],
             checks: [],
             gateEvents: [],
+            // No message text on the bulk read.
+            prClosingEvents: [
+              {
+                repo: "o/r",
+                prNumber: 5,
+                runId: "r0",
+                statedReasons: [{ step: "4c.5", reason: "no findings" }],
+                stepsRan: [],
+              },
+            ],
           }),
-          // Per-run events are never read in bulk mode.
-          getPrEvents: async () => [closing],
         } as never,
       );
       const report = await svc.report(
@@ -1861,9 +1860,9 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       );
       const step = stepOf(report, "4c.5");
       expect(step?.skipped).toBe(1);
-      expect(step?.skippedWithReason).toBe(0);
-      expect(step?.skippedNoReason).toBe(1);
-      expect(step?.skippedWithReasonBySource).toEqual({});
+      expect(step?.skippedWithReason).toBe(1);
+      expect(step?.skippedNoReason).toBe(0);
+      expect(step?.skippedWithReasonBySource).toEqual({ "self-reported": 1 });
     });
 
     const devTask = (fields: object) => ({
