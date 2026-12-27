@@ -3100,15 +3100,113 @@
           "updatedAt"
         ]
       },
-      "AgentGitHubAppWrapper": {
+      "AgentGitHubAppCreated": {
         "type": "object",
         "properties": {
           "app": {
             "$ref": "#/components/schemas/AgentGitHubApp"
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GithubAppGap"
+            }
           }
         },
         "required": [
           "app"
+        ]
+      },
+      "GithubAppGap": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "bad_key"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "missing_permission"
+                ]
+              },
+              "permission": {
+                "type": "string",
+                "example": "contents"
+              },
+              "required": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "write"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "permission",
+              "required"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "uncovered_repo"
+                ]
+              },
+              "repo": {
+                "type": "string",
+                "example": "example-org/example-repo"
+              }
+            },
+            "required": [
+              "kind",
+              "repo"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "not_installed"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "could_not_check"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
         ]
       },
       "CreateAgentGitHubAppBody": {
@@ -3159,6 +3257,17 @@
         "required": [
           "appId",
           "privateKey"
+        ]
+      },
+      "AgentGitHubAppWrapper": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/AgentGitHubApp"
+          }
+        },
+        "required": [
+          "app"
         ]
       },
       "UpdateAgentGitHubAppBody": {
@@ -4137,7 +4246,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Values by name. Only `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN` and `SHIPWRIGHT_AGENT_TOOLS_API_KEY` are accepted. Never returned.",
+            "description": "Values by name. Only `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY` and `GH_TOKEN` are accepted. Never returned.",
             "example": {
               "SLACK_BOT_TOKEN": "xoxb-..."
             }
@@ -11624,7 +11733,7 @@
       },
       "post": {
         "summary": "Add a GitHub App",
-        "description": "Adds a GitHub App to the agent. The private key and client secret are encrypted and never returned. 409 when the agent already has this `appId`; 422 on an invalid field.",
+        "description": "Adds a GitHub App to the agent. The private key and client secret are encrypted and never returned. The stored App is then checked against GitHub and any `gaps` (rejected key, missing permission, uncovered repo, not installed, could not check) are returned as warnings; they never refuse the add. 409 when the agent already has this `appId`; 422 on an invalid field.",
         "parameters": [
           {
             "schema": {
@@ -11651,7 +11760,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentGitHubAppWrapper"
+                  "$ref": "#/components/schemas/AgentGitHubAppCreated"
                 }
               }
             }
