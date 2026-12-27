@@ -100,14 +100,14 @@ suppressions:
     status: false_positive          # the check does not apply
     reason: Docs-only repo, nothing is deployed
     addedBy: your-handle
-    date: 2026-01-01
+    date: 2027-01-01
   - rule: environment
     match: { check: error-tracking }
     status: accepted_risk           # defer it
     reason: No provider chosen yet
     addedBy: your-handle
-    date: 2026-01-01
-    expires: 2026-04-01
+    date: 2027-01-01
+    expires: 2027-04-01
 ```
 
 - `match.check` — one of `lockfile`, `tool-versions`, `preview-environment`, `structured-logging`,

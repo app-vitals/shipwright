@@ -39,10 +39,7 @@ describe("renderEnvironmentsDoc", () => {
   it("lists highest priority first and is timestamp free", () => {
     const doc = renderEnvironmentsDoc([finding(5), finding(1)]);
     expect(doc.indexOf("Item 1")).toBeLessThan(doc.indexOf("Item 5"));
-    // The waiver snippet's fixed example date is not a timestamp.
-    expect(doc.replaceAll("date: 2026-01-01", "")).not.toMatch(
-      /\d{4}-\d{2}-\d{2}/,
-    );
+    expect(doc).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 });
 

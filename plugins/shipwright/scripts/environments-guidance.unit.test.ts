@@ -78,8 +78,10 @@ describe("environments guidance", () => {
   });
 
   for (const id of ENV_CHECK_IDS) {
-    it(`${id}: the waiver snippet pastes into a valid suppressions file`, () => {
-      const snippet = ENV_GUIDANCE[id].waiver.match(/`(- \{[^`]+\})`/)?.[1];
+    it(`${id}: the waiver snippet is a valid suppressions entry once dated`, () => {
+      const snippet = ENV_GUIDANCE[id].waiver
+        .match(/`(- \{[^`]+\})`/)?.[1]
+        ?.replace("date: YYYY-MM-DD", "date: 2026-01-01");
       expect(snippet).toBeDefined();
       const [entry] = parseSuppressions(`suppressions:\n  ${snippet}\n`);
       expect(entry).toMatchObject({
