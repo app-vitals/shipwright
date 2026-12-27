@@ -2064,6 +2064,15 @@ describe("plan-session.md — Step 0.5a takes one roadmap phase per pass", () =>
     expect(prose(s)).toContain("run the step 0.5 lock now");
   });
 
+  it("registers the phase spec under its spec file number, not the phase number", () => {
+    const s = roadmapItem(6);
+    expect(s).toContain("Phase {N}: {phase name}");
+    expect(s).toContain('"number": {S}');
+    expect(s).not.toContain('"number": {N}');
+    expect(prose(s)).toContain("never the phase number");
+    expect(roadmapItem(7)).toContain("`specNumber` is `{S}`");
+  });
+
   it("plans only that phase", () => {
     const s = prose(roadmapItem(7));
     expect(s).toContain("pass's only spec");
