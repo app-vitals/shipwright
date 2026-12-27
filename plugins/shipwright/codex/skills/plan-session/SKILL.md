@@ -48,7 +48,7 @@ Wait for user confirmation before continuing to Step 1.
 
 This is the engineering planning pass. The product spec (what and why) is already done — either from `/prd` or handed in directly. This session translates that spec into a concrete technical design and task queue.
 
-**Input:** the session's unplanned specs (documents of kind `spec` with `planned: false`), each at `planning/{session}/` in the home repo — a legacy `PRODUCT-SPEC.md` is spec 1, later specs are `SPEC-NNNN.md` (or a verbal description if none exists; under `--autonomous`, the originating task's `description` is materialized as the spec — see Step 1)
+**Input:** the session's unplanned specs (documents of kind `spec` with `planned: false`), each at `planning/{session}/` in the home repo — a legacy `PRODUCT-SPEC.md` is spec 1, later specs are `SPEC-NNNN.md` (or a roadmap session's next phase, written as a short spec in Step 0.5a; or a verbal description if none exists; under `--autonomous`, the originating task's `description` is materialized as the spec — see Step 1)
 **Output:** Tasks in the task store, ready for `dev-task` to execute
 
 ---
@@ -67,13 +67,13 @@ When the target repo is public, use generic names in plans, task text, branches,
 
 ## Step 0: Resolve Session, Specs and Repos
 
-Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN` for every call.
+Runs before any planning work; within it only Step 0.5a writes planning files. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN` for every call.
 
 **0.1 Session read.** One call: `GET /sessions/{session}`. A `404` means a new session. For an existing session the response carries `homeRepo`, `ownerId` and `documents[]`; each document has `id`, `kind`, `number`, `path`, `repos`, `prUrl` and, for specs, `planned`. Everything below (home repo, the specs to plan, the spec ids) comes from this one response — there is no separate documents, session or `planned=false` list call.
 
 **0.1a Account.** Agent tokens never need it: the store always writes to the agent's own account. With an admin token the store picks the account: `?accountId=` when sent, else the deployment's only account, else the one account every repo of the write resolves to; otherwise it answers `422` (or `503` when its account lookup failed) with `error`, `reason` and `accountIds` and writes nothing. Take the account named by `--account` or the user, else the 0.1 response's `accountId` for an existing session, else none, and set `{account-query}` to `?accountId={account}` (empty when none) on the lock, any spec `POST /documents` and the plan POST. A `422` on the 0.1 read itself means several accounts hold the slug. On any `422` or `503` show the `error`, ask which of `accountIds` to use (or for an account id when the list is empty), set `{account-query}` and retry; under `--autonomous` block the originating task with `plan_session_account_unclear` instead of asking, and write nothing.
 
-**0.2 Home repo, specs and target repos.** For an existing session its stored `homeRepo` wins; in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo. The specs to plan are the `documents` with `kind: "spec"` and `planned: false`; read each one's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `$shipwright:prd` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them. A repo outside the token's scope is rejected by the plan POST itself (`403`) — there is no separate scope check.
+**0.2 Home repo, specs and target repos.** For an existing session its stored `homeRepo` wins; in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo. The specs to plan are the `documents` with `kind: "spec"` and `planned: false`; read each one's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `$shipwright:prd` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. Ask only once Step 0.5a has checked for a roadmap: a session with a roadmap is the exception, since Step 0.5a takes its next phase instead. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them. A repo outside the token's scope is rejected by the plan POST itself (`403`) — there is no separate scope check.
 
 **0.2a Session slug.** For a **new** session (the read in 0.1 returned 404), validate `session` against `^[a-z][a-z0-9-]{0,63}$` before anything else runs — in particular before the Step 0.5 lock is acquired. An invalid slug is never truncated or rewritten: stop, write nothing, and ask for a different name (`⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.`). Under `--autonomous` block the originating task with `plan_session_invalid_session_slug` instead of asking. Existing sessions are grandfathered and skip this check.
 
@@ -161,6 +161,16 @@ esac
 ```
 
 On `PLAN_LOCK=held` **stop**: print the holder and time it reported and write nothing. On `PLAN_LOCK=account_unclear` choose the account as in Step 0.1a and re-run the lock. A missing session row (404), or an unreachable lock endpoint, never blocks — there is nothing to race on a brand-new session. Keep `PLAN_LOCK_HOLDER` (when acquired) and send it as `holder` in the Step 6b plan POST; leave `holder` out when no lock was acquired.
+
+**0.5a Roadmap.** Interactive runs only; under `--autonomous` skip the whole step. Read `$DOCS_WT/planning/{session}/ROADMAP.md`, in the format of `../../../codex/references/roadmap-format.md`. The docs worktree can lag the default branch: compare with `git -C "$DOCS_WT" diff origin/main -- planning/{session}/ROADMAP.md`, carry anything newer on `origin/main` into the worktree copy, and ask if it is unclear which is newer. No roadmap in either place: continue to Step 1; nothing else in this step applies. With one:
+
+1. **Recheck against main.** For every phase not `done` or `dropped`, compare its scope with `origin/main` of its repos (fetch in the checkout first) and, for a `planned` phase, with the session's tasks (`GET /tasks?session={session}`). A later phase's repo with no checkout: say so and skip that check, don't stop.
+2. **Update status.** `planned` -> `done` when its tasks are all closed and main has the scope. Say what changed.
+3. **Propose changes to later phases** (scope, order, dependencies, a new or unneeded phase), one decision per message. A change in scope or order needs the user's approval before editing; a declined change leaves the roadmap as is. Answered open questions move to Decisions.
+4. **Pick the phase.** With unplanned specs: plan those as usual, pick no phase and skip items 5-7 (the phases they cover are marked `planned` after Step 6b). Otherwise the next phase is the first in Order with status `not planned`; if it depends on a `not planned` or `dropped` phase, propose a fix first. No `not planned` phase left: say so, open the docs PR if `ROADMAP.md` changed (`bun "../../../scripts/open-docs-pr.ts" --session "{session}" --worktree "$DOCS_WT" --file "ROADMAP.md" --title "docs(planning): update {session} roadmap"`, no `--doc`), and stop.
+5. **Clarify only where this phase needs it:** open questions marked for this phase or earlier, and gaps that would change its design. Don't reopen Decisions or run prd's questions; if nothing is unclear, ask nothing. Then one confirm, ask last: `Phase {N}: {name} — {one-line scope}. Plan it? 1 yes / 2 adjust`.
+6. **Write its short spec** in the docs worktree as the session's next spec file: `PRODUCT-SPEC.md` when the session has no spec yet (spec 1), else `SPEC-{NNNN}.md` (highest + 1, zero-padded); never overwrite an existing spec. Keep it compact: title `# {Name} — Phase {N}: {phase name}`, **Date** / **Session** / **Repos**, then `## Goal`, `## Scope` (in / not in this phase), `## Decisions` (those that bear on it, including answers just given), `## Lands Safely` and `## Success Criteria`. Point to any earlier spec that covers the phase in more detail, and never write the owner/email. Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{repo-relative spec path}", "repos": [{phase repos}]}` plus the run stamp from `bun run "../../../scripts/stamp.ts"` (register without it if the script fails). Keep the returned id for Step 6c; a failed registration stops the run (the plan POST needs it). For a new session, registration creates the session row, so run the Step 0.5 lock now. No owner here: Step 6b sends `plan.owner`.
+7. **Plan only this phase.** That spec is the pass's only spec (it is `specs[]`); target repos are its repos, `--repos` and `{home}` (apply Step 0.3 to them). Later phases are context and get no tasks.
 
 ---
 
@@ -507,6 +517,13 @@ Skip this check when the spec has neither a `Success Criteria` nor a `Priorities
 - **Not carried** — a statement deliberately left out (the repo's merge gate already enforces it, e.g. "`task ci` passes", or the approved design overrides it) is listed under a `Not carried:` heading after the Dependency Map, one line each with the reason. Under `--autonomous`, record these in the `## Decision Log` instead.
 
 Present the task list as a first pass. The engineer reviews and iterates — they may catch implementation details, missing edge cases, or better task splits. Iterate until approved.
+
+**Suggest phases.** Interactive runs only, for a session with no roadmap: when the breakdown has more than about 15 tasks, ask once, before the approval ask: `{count} tasks is a lot for one pass. Split into phases and plan only the first? 1 split / 2 keep as one plan`. `2`: carry on as usual, don't ask again. Never under `--autonomous`; the Configured Methodology Dispatch path skips Step 5 and is unchanged. `1`:
+
+- Write `$DOCS_WT/planning/{session}/ROADMAP.md` in the format of `../../../codex/references/roadmap-format.md`: phases that each land safely, settled design decisions under Decisions, each phase's Scope naming the spec that covers it. Get the phase list approved.
+- Keep only phase 1's tasks and design (later phases live only in the roadmap), then redo the Dependency Map and pattern criteria.
+- `specs` lists only specs a kept task implements: a spec with no kept task stays unplanned, because the store rejects a listed spec no task references.
+- Present phase 1's tasks for approval. Later runs take the next phase through Step 0.5a.
 
 **Interactive presentation (CSM-2.3).** In chat, show the tasks as a short numbered list, one line per task: `{n}. {id} — {title} (deps: {ids or none})`, plus a `⚠ HITL` marker where it applies. Do **not** post the ASCII dependency graph or the summary table in chat; both are written to `PLAN.md` (Step 6a), which keeps them. Add one line: `Priority is medium unless you ask for high (per task or for the whole session).` — do not ask about priority otherwise, and never raise `low` or `high` yourself. End with the ask last: `Approve? 1 yes / 2 adjust / or name a task number (e.g. 3) to drill in`. Drilling into a task shows its description, acceptance criteria and complexity in one message, ending with the ask again.
 
@@ -984,6 +1001,8 @@ The response is `{"planDocumentId": "...", "inserted": N}`; keep `planDocumentId
 
 **Under `--autonomous`, after a successful plan POST:** re-send the Step 1 spec registration (`POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}`, same `session`, `kind`, `number`, `repo` and `path`) with `"originTaskId": "{task-id}"` added. Registration is idempotent on that key and the task is already closed by `closes`, so this only links `specDocumentId`; the task is never closed before the plan exists. A failure prints a warning and continues (only the spec link is missing); it never blocks Step 6c.
 
+**Roadmap status, after a successful plan POST:** when the session has a roadmap (found in Step 0.5a or written in Step 5), set Status to `planned` for each phase this pass planned and update the Date in `$DOCS_WT/planning/{session}/ROADMAP.md`, before Step 6c. A failed POST leaves status unchanged.
+
 **Step 6c — Persist the docs to the repo (additive — never blocks the plan):**
 
 Every task's `source` points at `planning/{session}/PLAN.md`, but that file only exists on the docs branch — and a later pass may run on another machine. Open (or update) the docs PR with the shared script and let it record the PR URL on the documents. Run it once Step 6b succeeded; it never fails the command:
@@ -996,7 +1015,7 @@ bun "../../../scripts/open-docs-pr.ts" --session "{session}" \
   --doc "plan:1:$PLAN_DOC_ID" --doc "spec:{N}:{spec doc id}"   # one --doc per spec this pass planned
 ```
 
-The script stages in the docs worktree passed as `--worktree` (see `open-docs-pr.ts`) — the session's `PLAN.md`, `PRODUCT-SPEC.md` and `SPEC-*.md`, stages them with plain `git add` of the specific files (never `-A`), runs the secret-pattern scrub, reuses the open `docs/plan-{session}` PR or opens `docs/plan-{session}` / `docs/plan-{session}-{n}`, labels it `shipwright`, PATCHes `prUrl` on every `--doc` (also when it reused an open PR) and prints the PR URL (empty when none). A repo's own stricter hygiene (banned-string scan, AGENTS.md rules) still applies before you run it. Warnings go to stderr; on any failure print `⚠ Plan PR not opened — {reason}` and continue. Spec document ids come from the Step 0.1 read (or the id returned when Step 1 registered an autonomous spec).
+The script stages in the docs worktree passed as `--worktree` (see `open-docs-pr.ts`) — the session's `PLAN.md`, `PRODUCT-SPEC.md`, `ROADMAP.md` and `SPEC-*.md`, stages them with plain `git add` of the specific files (never `-A`), runs the secret-pattern scrub, reuses the open `docs/plan-{session}` PR or opens `docs/plan-{session}` / `docs/plan-{session}-{n}`, labels it `shipwright`, PATCHes `prUrl` on every `--doc` (also when it reused an open PR) and prints the PR URL (empty when none). A repo's own stricter hygiene (banned-string scan, AGENTS.md rules) still applies before you run it. Warnings go to stderr; on any failure print `⚠ Plan PR not opened — {reason}` and continue. Spec document ids come from the Step 0.1 read (or the id returned when Step 0.5a registered a phase spec or Step 1 registered an autonomous spec).
 
 When a PR URL was printed, surface it in the confirmation as `Plan PR: {url}`; otherwise omit that line.
 
@@ -1012,4 +1031,5 @@ Ready first: {ids of tasks with no deps}
 Plan: planning/{session}/PLAN.md
 Plan viz: {url}   ← omit this line if the render step was skipped
 Plan PR: {url}    ← omit this line if Step 6c opened no PR
+Roadmap: phase {N} planned, next: {name}   ← roadmap sessions only
 ```
