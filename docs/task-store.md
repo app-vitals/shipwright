@@ -144,6 +144,8 @@ Terminal statuses (closed): `merged`, `done`, `deployed`, `released`, `cancelled
 release cadence rather than a direct deploy.
 Paused status: `blocked` (returned to `pending` on retry).
 
+Shipwright's own pipeline ends at `merged`, which is a closed status. `released` and `deployed` are optional and are recorded by each repo's own release tooling via `PATCH /tasks/by-pr` (see [Marking merged tasks deployed or released by PR](#marking-merged-tasks-deployed-or-released-by-pr)). A task that stays at `merged` is not stuck, but if nothing records the release or deploy, an `ID@released` or `ID@deployed` dependency on it is never satisfied (see [Per-edge status gates](#per-edge-status-gates)).
+
 **Single blocking mechanism.** A task or PR has exactly one way to be stopped from dispatch: a task is `status: blocked` and a PR is `blocked=true`, each with a `blockedReason`, cleared via `/unblock`. No feature may add a parallel hold or pause state. `hitl` is a separate concept (work that needs a human to execute it), not a second blocking mechanism. The required-dispatch gate is the worked example: a gate miss blocks through `blocked` with a `gate:` reason.
 
 **Which flag, which record.** `hitl` is intentional, human-executed work and exists only on a task. `blocked` means the automation cannot move forward; it goes on a task or a PR, whichever work item the command or skill is operating on: patch, merge and review block the PR; dev-task, plan-session and dev-command block the task.
