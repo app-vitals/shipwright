@@ -406,13 +406,34 @@ describe("collectDocumentedVars", () => {
 });
 
 describe("configDocPaths", () => {
-  test("includes the coding docs and the vendored platform snapshot", () => {
-    const root = join("/repo", "root");
+  let scratchDir: string;
 
-    expect(configDocPaths(root)).toEqual([
-      join(root, "docs", "configuration.md"),
-      join(root, "docs", "configuration-agent.md"),
-      join(root, "docs", "platform", "configuration-agent.md"),
+  beforeEach(() => {
+    scratchDir = mkdtempSync(join(tmpdir(), "check-config-docs-paths-"));
+    mkdirSync(join(scratchDir, "docs", "platform"), { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(scratchDir, { recursive: true, force: true });
+  });
+
+  test("includes the coding docs and every part of the vendored platform config doc", () => {
+    const platformDir = join(scratchDir, "docs", "platform");
+    for (const name of [
+      "configuration-agent.md",
+      "configuration-agent-platform.md",
+      "configuration-agent-core.md",
+      "agent-ops.md",
+    ]) {
+      writeFileSync(join(platformDir, name), "# doc\n");
+    }
+
+    expect(configDocPaths(scratchDir)).toEqual([
+      join(scratchDir, "docs", "configuration.md"),
+      join(scratchDir, "docs", "configuration-agent.md"),
+      join(platformDir, "configuration-agent-core.md"),
+      join(platformDir, "configuration-agent-platform.md"),
+      join(platformDir, "configuration-agent.md"),
     ]);
   });
 
