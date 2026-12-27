@@ -16,6 +16,11 @@ export function taskfileTestTasks(yml: string): string[] {
   return [...body.matchAll(/^ {2}(test[\w:-]*):\s*$/gm)].map((m) => m[1]);
 }
 
+/** The connection variable a Prisma config passes to Migrate. */
+export function prismaUrlVar(config: string): string | undefined {
+  return config.match(/url:\s*process\.env\.(\w+)/)?.[1];
+}
+
 /** Names the doc does not mention (as a whole token). */
 export function missingFrom(doc: string, names: string[]): string[] {
   return names.filter((n) => !new RegExp(`(^|[^\\w:-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w:-])`).test(doc));
@@ -34,6 +39,15 @@ describe("docs/testing.md drift guard", () => {
     const names = taskfileTestTasks(read("Taskfile.yml"));
     expect(names.length).toBeGreaterThan(0);
     expect(missingFrom(doc, names)).toEqual([]);
+  });
+
+  it("shows how to migrate self-managed databases with the variables the Prisma configs read", () => {
+    for (const dir of ["admin", "task-store"]) {
+      const name = prismaUrlVar(read(`${dir}/prisma.config.ts`));
+      expect(name).toBeDefined();
+      expect(doc).toContain(`${name}=`);
+      expect(doc).toContain(`bun run --cwd ${dir} db:migrate`);
+    }
   });
 
   it("detects an undocumented script", () => {
