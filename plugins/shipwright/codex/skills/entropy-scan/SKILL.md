@@ -188,8 +188,8 @@ bun "../../../scripts/pattern-check.ts" --repo . --defaults "../../../scripts/..
 bun "../../../scripts/pattern-findings.ts" /tmp/pattern-check.json
 ```
 
-`pattern-check` exits 1 when a pattern has new or stale violations or an exemption is stale; that is
-a result, not a failure. Exit 2 (load error) prints `errors`: note it in the summary and carry on with no
+`pattern-check` exits 1 when a pattern has new or stale violations, an exemption is stale or a config
+file is invalid (`configErrors`); that is a result, not a failure. Exit 2 (load error) prints `errors`: note it in the summary and carry on with no
 pattern findings. `pattern-findings` prints `{findings, linkedPrinciples, metrics, exempted, staleExemptions}`:
 
 - **One finding per pattern** with new, known or stale entries: new plus known baseline entries

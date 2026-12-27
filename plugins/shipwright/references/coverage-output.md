@@ -209,6 +209,7 @@ report. A repo whose CI gate drops files (generated code, vendored
 directories, test helpers) before checking a threshold declares the same
 exclusions in `.shipwright/coverage.json` so the reader reports the same
 post-exclusion figure as the gate.
+`pattern-check` also checks the file against [the JSON Schema](schemas/coverage.schema.json).
 
 ```json
 {

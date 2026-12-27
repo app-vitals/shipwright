@@ -6,18 +6,28 @@ Field-by-field detail, detector options and the CLI are in the [patterns schema]
 
 ## Where config lives
 
-Repo-side Shipwright config lives in `.shipwright/`. **Structured config is `.json` or `.yml`. Prose is markdown.**
+**Markdown under `docs/` and at the repo root (`SECURITY.md`, `CLAUDE.md`, ...) is for prose. Structured Shipwright config lives in `.shipwright/` as JSON or YAML (`.json` or `.yml`), and each file has a JSON Schema that is checked automatically.**
 
-| Path | Holds |
-|---|---|
-| `.shipwright/patterns/<id>.yml` | Repo patterns, one per file. Only `.yml` files are read. |
-| `.shipwright/patterns/baselines/<id>.json` | Known violations of each pattern |
-| `.shipwright/principles.yml` | Principle overrides, merged by id ([principles pattern](../plugins/shipwright/references/principles-pattern.md)) |
-| `.shipwright/security-principles.yml` | The same, for `security-scan` |
-| `.shipwright/suppressions.yml` | False positives, accepted risks and pattern exemptions ([suppressions](./suppressions.md)) |
-| `.shipwright/security.yml` | The [security contract](../plugins/shipwright/references/security-contract-schema.md) |
-| `.shipwright/test-readiness-decisions.yml` | Recorded test-coverage decisions |
-| `SECURITY.md` (repo root) | The security model, as prose: `## Security model` and `## Not vulnerabilities` |
+| Path | Holds | Schema | Read by |
+|---|---|---|---|
+| `.shipwright/patterns/<id>.yml` | Repo patterns, one per file. Only `.yml` files are read. | [`pattern`](../plugins/shipwright/references/schemas/pattern.schema.json) | `scripts/patterns.ts` |
+| `.shipwright/patterns/baselines/<id>.json` | Known violations of each pattern (nested directories included) | [`pattern-baseline`](../plugins/shipwright/references/schemas/pattern-baseline.schema.json) | `scripts/baselines.ts` |
+| `.shipwright/principles.yml` | Principle overrides, merged by id ([principles pattern](../plugins/shipwright/references/principles-pattern.md)) | [`principles`](../plugins/shipwright/references/schemas/principles.schema.json) | `scripts/principles.ts` |
+| `.shipwright/security-principles.yml` | The same, for `security-scan` | [`principles`](../plugins/shipwright/references/schemas/principles.schema.json) | `scripts/principles.ts` |
+| `.shipwright/suppressions.yml` | False positives, accepted risks and pattern exemptions ([suppressions](./suppressions.md)) | [`suppressions`](../plugins/shipwright/references/schemas/suppressions.schema.json) | `scripts/suppressions.ts` |
+| `.shipwright/security.yml` | The [security contract](../plugins/shipwright/references/security-contract-schema.md) | [`security`](../plugins/shipwright/references/schemas/security.schema.json) | `scripts/security-contract.ts` |
+| `.shipwright/test-readiness-decisions.yml` | Recorded test-coverage decisions | [`test-readiness-decisions`](../plugins/shipwright/references/schemas/test-readiness-decisions.schema.json) | `scripts/principles.ts`, `test-inventory`, `test-fix` |
+| `.shipwright/coverage.json` | [Coverage path exclusions](../plugins/shipwright/references/coverage-output.md#path-exclusions-shipwrightcoveragejson) | [`coverage`](../plugins/shipwright/references/schemas/coverage.schema.json) | `scripts/coverage/exclusions.ts` |
+| `.shipwright/branches.json` | Branches that do not bundle their tasks | [`branches`](../plugins/shipwright/references/schemas/branches.schema.json) | `task-store/src/branches-config.ts`, `agent/src/coding/check-helpers.ts`, `merge`, `patch`, `plan-session` |
+| `.shipwright/ci-escalations.json` | [CI failures only a human can fix](../plugins/shipwright/references/ci-escalations-schema.md) | [`ci-escalations`](../plugins/shipwright/references/schemas/ci-escalations.schema.json) | `patch` |
+| `.shipwright/contract.json` | Contract paths that need paired downstream tasks | [`contract`](../plugins/shipwright/references/schemas/contract.schema.json) | `plan-session` |
+| `SECURITY.md` (repo root) | The security model, as prose: `## Security model` and `## Not vulnerabilities` | None (prose) | Security scans, review |
+
+`scripts/...` paths are under `plugins/shipwright/`.
+
+The schema check is part of `pattern-check`, so the [PR gate](#the-pr-gate) runs it. It reads the files present in the repo, and names the file and field of each problem without printing any value. A repo with none of these files passes, and other files are ignored. It covers shape only: rules that span fields or files (an expiry before its date, a duplicate id, an unknown default) stay with the reader.
+
+One structured config file read by the patrols is still under `docs/`: `environments-scan` reads waivers from `docs/patrols/environments-waivers.json`. It keeps working, and [`config-format`](../plugins/shipwright/references/patterns/config-format.yml) reports it; a repo that needs it can record a [pattern exemption](./suppressions.md#pattern-exemptions).
 
 The older markdown files under `.claude/shipwright/` are a deprecated fallback. Do not add new ones.
 
@@ -52,7 +62,7 @@ The plugin ships these in the `shipwright/` namespace. Each is an opinionated ex
 | [`shipwright/client-factory`](../plugins/shipwright/references/patterns/client-factory.yml) | No inline client or auth-header construction |
 | [`shipwright/no-client-side-filtering`](../plugins/shipwright/references/patterns/no-client-side-filtering.yml) | Tools and clients do not re-filter API rows |
 | [`shipwright/required-scope-argument`](../plugins/shipwright/references/patterns/required-scope-argument.yml) | Read methods require a `scope` argument |
-| [`shipwright/config-format`](../plugins/shipwright/references/patterns/config-format.yml) | No markdown under `.shipwright/` (the format rule above) |
+| [`shipwright/config-format`](../plugins/shipwright/references/patterns/config-format.yml) | No markdown under `.shipwright/`, no Shipwright config under `docs/patrols/` (the standard above) |
 | [`shipwright/default-deny-routes`](../plugins/shipwright/references/patterns/default-deny-routes.yml) | Every route is guarded or declared public |
 | [`shipwright/constant-time-secrets`](../plugins/shipwright/references/patterns/constant-time-secrets.yml) | Secrets are compared in constant time |
 | [`shipwright/no-secrets-in-logs`](../plugins/shipwright/references/patterns/no-secrets-in-logs.yml) | Log calls never receive secrets |
@@ -99,13 +109,13 @@ Run the check in a required CI job:
 bun <plugin-root>/scripts/pattern-check.ts --repo . --defaults <plugin-root>/references/patterns
 ```
 
-Exit `0` is clean, `1` means new or stale violations or a stale exemption, `2` means a usage, pattern, exemption or baseline error, or a `--base` ref that does not resolve to a commit. The plugin's default patterns are loaded even when `--defaults` is omitted. **With `--no-defaults` none is loaded**, and a repo file that `extends` or disables one then fails to load.
+Exit `0` is clean, `1` means new or stale violations, a stale exemption or an invalid config file, `2` means a usage, pattern, exemption or baseline error, or a `--base` ref that does not resolve to a commit. The plugin's default patterns are loaded even when `--defaults` is omitted. **With `--no-defaults` none is loaded**, and a repo file that `extends` or disables one then fails to load.
 
 To adopt it, run once with `--init-baseline`, commit the baselines, then add the CI step.
 
 | Where | Defaults loaded | What happens |
 |---|---|---|
-| CI step (this repo: `scripts/pattern-check-ci.ts`) | Yes | New or stale violations, stale exemptions and load errors fail the job |
+| CI step (this repo: `scripts/pattern-check-ci.ts`) | Yes | New or stale violations, stale exemptions, invalid config and load errors fail the job |
 | `entropy-scan` | Yes | Each pattern with entries is one finding, baselined entries included |
 | `review` [pattern lens](../plugins/shipwright/references/review/pattern-lens.md) | Yes | Violations the PR introduces in changed files become advisory `suggestion` findings. Also reads covered patterns, open duplication candidates and the security model from the base branch |
 | `plan-session` [repo patterns](../plugins/shipwright/skills/plan-session/SKILL.md) | Yes | Writes applicable rules into task acceptance criteria and raises a needed exemption as a decision; never blocks planning |
