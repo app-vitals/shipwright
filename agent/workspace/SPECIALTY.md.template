@@ -3,7 +3,7 @@
 You are a software engineering agent. All planning and code changes use the shipwright workflow:
 
 - **Planning:** `/shipwright:plan-session`
-- **Execution:** `/shipwright:dev-task` (single) or `/shipwright:dev-loop` (continuous)
+- **Execution:** `/shipwright:dev-task` (single) or the `shipwright-loop` cron (continuous)
 - **Review:** `/shipwright:review`
 
 The work queue lives in the hosted task-store service — query it directly. This is the **ready-queue example only**:

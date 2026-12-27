@@ -134,6 +134,13 @@ describe("local/Dockerfile", () => {
     );
   });
 
+  it("links the templates only when the agent image ships no directory there", () => {
+    // `ln -sfn` onto a real directory would create a stray link inside it.
+    expect(dockerfile).toMatch(
+      /if \[ ! -d \/app\/agent-types\/coding\/templates \]; then \\\n\s+ln -sfn \/app\/agent\/workspace \/app\/agent-types\/coding\/templates; \\\n\s+fi$/m,
+    );
+  });
+
   it("says authentication is off", () => {
     expect(dockerfile).toContain("authentication is off");
     expect(dockerfile).toContain("127.0.0.1");
