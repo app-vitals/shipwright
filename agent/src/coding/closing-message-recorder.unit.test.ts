@@ -79,13 +79,33 @@ describe("createClosingMessageRecorder", () => {
       statedReasons: [{ step: "6.5", reason: "nothing to verify" }],
     });
   });
-  test("patch without tagged lines, and gated phases, omit statedReasons", async () => {
+  test("patch without tagged lines omits statedReasons", async () => {
+    const post = mock(async (_t: unknown, _b: unknown) => ({}));
+    await createClosingMessageRecorder({ postClosingMessage: post })({
+      ...base,
+      phase: "patch",
+      itemType: "pr",
+      message: "fixed",
+    });
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty("statedReasons");
+  });
+  test("dev-task and review carry statedReasons on the closing-message event too", async () => {
     const post = mock(async (_t: unknown, _b: unknown) => ({}));
     const rec = createClosingMessageRecorder({ postClosingMessage: post });
-    await rec({ ...base, phase: "patch", itemType: "pr", message: "fixed" });
     await rec({ ...base, message: "x\n[missed-step:a] why" });
-    for (const call of post.mock.calls)
-      expect(call[1]).not.toHaveProperty("statedReasons");
+    await rec({
+      ...base,
+      phase: "review",
+      itemType: "pr",
+      message: "y\n[missed-step:b] ran out of time",
+    });
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      statedReasons: [{ step: "a", reason: "why" }],
+    });
+    expect(post.mock.calls[1]?.[1]).toMatchObject({
+      phase: "review",
+      statedReasons: [{ step: "b", reason: "ran out of time" }],
+    });
   });
   test("merge records like patch: pr kind, stated reasons and stepsRan", async () => {
     const post = mock(async (_t: unknown, _b: unknown) => ({}));
@@ -102,7 +122,7 @@ describe("createClosingMessageRecorder", () => {
     expect(body.stepsRan).toEqual([{ step: "3b", result: "squash merged" }]);
     expect(JSON.stringify(body.statedReasons)).toContain("4");
   });
-  test("patch carries stepsRan; gated phases do not", async () => {
+  test("stepsRan rides on every recorded phase, dev-task included", async () => {
     const post = mock(async (_t: unknown, _b: unknown) => ({}));
     const rec = createClosingMessageRecorder({ postClosingMessage: post });
     await rec({
@@ -115,7 +135,10 @@ describe("createClosingMessageRecorder", () => {
       stepsRan: [{ step: "4c.5", result: "pushed" }],
     });
     await rec({ ...base, message: "x\n[step-ran:9.5] ok" });
-    expect(post.mock.calls[1]?.[1]).not.toHaveProperty("stepsRan");
+    expect(post.mock.calls[1]?.[1]).toMatchObject({
+      phase: "dev-task",
+      stepsRan: [{ step: "9.5", result: "ok" }],
+    });
   });
   test("no post for empty message, missing runId or other phases", async () => {
     const post = mock(async () => ({}));

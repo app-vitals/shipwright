@@ -3,8 +3,8 @@
  * message. A run that skipped a required step may say why with one tagged line
  * per step: `[missed-step:<step-id>] <reason text>`. Parsing lives in the loop
  * (not the platform marker parser); the result is attached to the gate record
- * (review / dev-task) or the closing-message event (patch). Pure, never
- * throws, never affects a gate outcome.
+ * (review / dev-task) and to the closing-message event (all four phases).
+ * Pure, never throws, never affects a gate outcome.
  */
 import { scrubSecrets } from "./check-helpers.ts";
 

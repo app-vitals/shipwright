@@ -71,18 +71,16 @@ export function createClosingMessageRecorder(deps: {
         phase: run.phase,
         message,
       };
-      // adherence-reasons-6.2: patch and merge have no gate record, so its stated
-      // reasons ride on the closing-message event. Review/dev-task reasons
-      // live on their gate record instead.
-      if (run.phase === "patch" || run.phase === "merge") {
-        try {
-          const statedReasons = parseStatedReasons(run.message);
-          if (statedReasons.length > 0) body.statedReasons = statedReasons;
-          const stepsRan = parseStepsRan(run.message);
-          if (stepsRan.length > 0) body.stepsRan = stepsRan;
-        } catch {
-          // best-effort: record the message without reasons
-        }
+      // Stated reasons and steps-ran ride on the closing-message event for every
+      // recorded phase. The gate record (review / dev-task) carries them too;
+      // this copy is display data and never changes a gate outcome.
+      try {
+        const statedReasons = parseStatedReasons(run.message);
+        if (statedReasons.length > 0) body.statedReasons = statedReasons;
+        const stepsRan = parseStepsRan(run.message);
+        if (stepsRan.length > 0) body.stepsRan = stepsRan;
+      } catch {
+        // best-effort: record the message without reasons
       }
       await deps.postClosingMessage(
         { kind: run.itemType === "pr" ? "pr" : "task", id: run.recordId },
