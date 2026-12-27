@@ -1,6 +1,6 @@
 # Task Store — PR Tracking & Dispatch Guards
 
-Companion to [`task-store.md`](./task-store.md). That page covers the HTTP service, task lifecycle, and dependency rules; this one covers PR origin metrics, verification checks, review passes (per-reviewer review outcomes and findings), a pointer to the CI workflow results docs, and the dispatch guards that keep the queue honest (skip tracking, the same-branch exclusivity guard, and the session archive sweep). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
+Companion to [`task-store.md`](./task-store.md). The HTTP service is covered in [`task-store-http-service.md`](./task-store-http-service.md), and task lifecycle and dependency rules in [`task-store-lifecycle.md`](./task-store-lifecycle.md); this one covers PR origin metrics, verification checks, review passes (per-reviewer review outcomes and findings), a pointer to the CI workflow results docs, and the dispatch guards that keep the queue honest (skip tracking, the same-branch exclusivity guard, and the session archive sweep). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
 
 ---
 
@@ -164,7 +164,7 @@ A pending task is excluded from the ready set if another task in the same repo s
 - The first task completes, fails, or is released (no longer `in_progress`)
 - The first task's claim becomes stale (more than 65 minutes without heartbeat) and is reaped
 
-This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check. The same repo-scoping applies to the dependency rule in [`task-store.md`](./task-store.md#dependency-satisfaction-rules) that treats a `pr_open` or `approved` dependency on the same branch as satisfied (except on branches listed as unbundled; see [Unbundled branches](#unbundled-branches-shipwrightbranchesjson)).
+This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check. The same repo-scoping applies to the dependency rule in [`task-store-lifecycle.md`](./task-store-lifecycle.md#dependency-satisfaction-rules) that treats a `pr_open` or `approved` dependency on the same branch as satisfied (except on branches listed as unbundled; see [Unbundled branches](#unbundled-branches-shipwrightbranchesjson)).
 
 ## Session archive sweep
 
