@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GIT_ISOLATION_ENV } from "./test-env-preload.ts";
 
 const TERM = "zorbleflux";
 const SCRIPT = join(import.meta.dir, "check-private-terms.ts");
@@ -22,7 +23,12 @@ function git(args: string[], cwd = repo): string {
 function check(cwd: string, env: Record<string, string>) {
   const r = Bun.spawnSync(["bun", SCRIPT], {
     cwd,
-    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? "",
+      ...GIT_ISOLATION_ENV,
+      ...env,
+    },
   });
   const all = `${r.stdout.toString()}\n${r.stderr.toString()}`;
   // The ::add-mask:: lines are the one permitted place a term appears.

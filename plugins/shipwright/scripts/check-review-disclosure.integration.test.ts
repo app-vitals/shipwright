@@ -41,7 +41,11 @@ function clone(name: string, files: Record<string, string>) {
   const dir = join(root, "repos", name);
   mkdirSync(dir, { recursive: true });
   const g = (...a: string[]) =>
-    Bun.spawnSync(["git", "-C", dir, ...a], { stdout: "pipe", stderr: "pipe" });
+    Bun.spawnSync(["git", "-C", dir, ...a], {
+      env: { ...process.env },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
   g("init", "-q");
   g("remote", "add", "origin", `https://github.com/acme/${name}.git`);
   for (const [rel, content] of Object.entries(files)) {

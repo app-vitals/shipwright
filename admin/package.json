@@ -13,7 +13,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "test": "NODE_ENV=test bun test",
+    "test": "NODE_ENV=test GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 bun test",
     "test:e2e": "bunx playwright test",
     "typecheck": "tsc --noEmit",
     "db:migrate": "prisma migrate deploy"

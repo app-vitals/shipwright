@@ -68,6 +68,7 @@ function newRepo(root: string): void {
 
 function run(tree: string, ...args: string[]) {
   const p = Bun.spawnSync(["bun", DRIVER, tree, "--no-gitleaks", ...args], {
+    env: { ...process.env },
     stdout: "pipe",
     stderr: "pipe",
   });

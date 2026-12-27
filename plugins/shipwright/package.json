@@ -4,7 +4,7 @@
   "private": true,
   "description": "Shipwright Claude Code plugin — spec → plan → execute → review → deploy",
   "scripts": {
-    "test": "NODE_ENV=test bun test",
+    "test": "NODE_ENV=test GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 bun test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

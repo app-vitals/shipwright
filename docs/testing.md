@@ -28,9 +28,9 @@ task test:coverage  # bun test --coverage --coverage-reporter=lcov, then gate on
 Run a single package or file directly:
 
 ```bash
-cd metrics && bun test               # one workspace (each package.json's `test` script)
-cd agent && bun test
-cd plugins/shipwright && bun test
+cd metrics && bun run test           # one workspace (each package.json's `test` script)
+cd agent && bun run test
+cd plugins/shipwright && bun run test
 bun test path/to/file.test.ts        # one file
 bun test '**/*.unit.test.ts'         # one layer, via positional glob
 ```
@@ -43,7 +43,7 @@ The marketing site is **not** part of the root `bun test` scan — run its Playw
 cd site && npm test                  # playwright (*.spec.ts)
 ```
 
-> `bunfig.toml` excludes `site/**`, `metrics/e2e/**`, `admin/e2e/**`, `preview/e2e/**`, and `**/*.canary.test.ts` from the root runner (and preloads `scripts/test-env-preload.ts` to force `NODE_ENV=test`). Keep site tests as `*.spec.ts` and E2E tests as `*.e2e.ts` to stay isolated — Bun would otherwise try to execute Playwright specs and crash. Canary tests (`preview/canary/*.canary.test.ts`) run via their own entry point, `task preview:canary`, which bypasses the exclusion with `--config=/dev/null`.
+> `bunfig.toml` excludes `site/**`, `metrics/e2e/**`, `admin/e2e/**`, `preview/e2e/**`, and `**/*.canary.test.ts` from the root runner (and preloads `scripts/test-env-preload.ts` to force `NODE_ENV=test` and hide the global and system git config). A test that runs git through `Bun.spawn`/`Bun.spawnSync` must pass `env: { ...process.env }`, or the child misses the preload's variables. Keep site tests as `*.spec.ts` and E2E tests as `*.e2e.ts` to stay isolated — Bun would otherwise try to execute Playwright specs and crash. Canary tests (`preview/canary/*.canary.test.ts`) run via their own entry point, `task preview:canary`, which bypasses the exclusion with `--config=/dev/null`.
 
 ### Running DB-backed and browser tests locally
 

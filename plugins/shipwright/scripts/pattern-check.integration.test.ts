@@ -32,7 +32,7 @@ function cli(args: string[], env?: Record<string, string | undefined>) {
   const r = Bun.spawnSync(["bun", CLI, ...args], {
     stdout: "pipe",
     stderr: "pipe",
-    ...(env ? { env } : {}),
+    env: env ?? { ...process.env },
   });
   const text = r.stdout.toString();
   return { code: r.exitCode, json: text ? JSON.parse(text) : null };
@@ -270,7 +270,10 @@ paths: ["src/**/*.ts"]
 /** The environment without GIT_* so a git hook cannot redirect the fixtures. */
 const cleanEnv = () =>
   Object.fromEntries(
-    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+    Object.entries(process.env).filter(
+      // Keep the two that hide the global and system git config.
+      ([k]) => !/^GIT_(?!CONFIG_(GLOBAL|NOSYSTEM)$)/.test(k),
+    ),
   );
 
 function git(repo: string, ...args: string[]): string {
