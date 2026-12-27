@@ -6,7 +6,8 @@
  * client-side under a silent page cap.
  *
  * The page rows are tasks first, then PR records; each task carries its
- * verification checks and each PR its gate events, joined here by id. A page
+ * verification checks, and each task and PR its gate events and closing-message
+ * events (parsed: never the message text), joined here by id. A page
  * holds rows of ONE phase (`tasks` or `prs`), so the walk is two keyset
  * sequences on (updatedAt, id), oldest first. `nextCursor` is non-null until
  * the PR phase is exhausted, and it moves from the last task page to the start
@@ -22,11 +23,18 @@
  * Scope: the Principal's account (a string restricts, including the empty
  * no-access sentinel; null = unrestricted) and repos (null = every repo; an
  * array restricts; [] matches nothing) apply to tasks and PR records alike.
- * Checks and gate events are joined only for rows already in scope.
+ * Checks and events are joined only for rows already in scope.
  */
 
 import type { Principal } from "./access-policy.ts";
+import {
+  CLOSING_MESSAGE_EVENT_FIELD,
+  CLOSING_MESSAGE_EVENT_METHOD,
+  type ClosingEvent,
+  parseClosingMessageEventValue,
+} from "./closing-message.ts";
 import { BadRequestError } from "./errors.ts";
+import { GATE_EVENT_FIELD, GATE_EVENT_METHOD } from "./gate.ts";
 import type { PrismaClient } from "./index.ts";
 
 export const DEFAULT_ADHERENCE_FACT_LIMIT = 200;
@@ -61,8 +69,14 @@ export interface AdherenceFactGateEvent {
   at: string;
 }
 
-/** The task columns the adherence report reads, plus its joined checks. */
-export interface AdherenceFactTask {
+/** The events joined onto a task or PR row, each list oldest first. */
+export interface AdherenceFactEvents {
+  gateEvents: AdherenceFactGateEvent[];
+  closingEvents: ClosingEvent[];
+}
+
+/** The task columns the adherence report reads, plus its joined rows. */
+export interface AdherenceFactTask extends AdherenceFactEvents {
   id: string;
   repo: string | null;
   startedAt: string | null;
@@ -80,8 +94,8 @@ export interface AdherenceFactTask {
   checks: AdherenceFactCheck[];
 }
 
-/** The PR columns the adherence report reads, plus its joined gate events. */
-export interface AdherenceFactPr {
+/** The PR columns the adherence report reads, plus its joined events. */
+export interface AdherenceFactPr extends AdherenceFactEvents {
   id: string;
   repo: string;
   prNumber: number;
@@ -98,7 +112,6 @@ export interface AdherenceFactPr {
   reviewState: string;
   reviewedCommitSha: string | null;
   agentId: string | null;
-  gateEvents: AdherenceFactGateEvent[];
 }
 
 export interface AdherenceFactResult {
@@ -184,6 +197,49 @@ function prPairsWhere(pairs: { repo: string; prNumber: number }[]) {
       prNumber: { in: nums },
     })),
   };
+}
+
+/** `where` clause selecting the event rows joinEvents() reads. */
+const JOINED_EVENTS_WHERE = {
+  OR: [
+    { field: GATE_EVENT_FIELD, method: GATE_EVENT_METHOD },
+    {
+      field: CLOSING_MESSAGE_EVENT_FIELD,
+      method: CLOSING_MESSAGE_EVENT_METHOD,
+    },
+  ],
+};
+
+/**
+ * Group TaskEvent / PullRequestEvent rows by their owner, keeping their order.
+ * Returns a lookup giving each owner its gate and closing events.
+ */
+function joinEvents<E extends AdherenceFactGateEvent>(
+  events: E[],
+  ownerOf: (event: E) => string,
+): (ownerId: string) => AdherenceFactEvents {
+  const byOwner = new Map<string, AdherenceFactEvents>();
+  const none = (): AdherenceFactEvents => ({
+    gateEvents: [],
+    closingEvents: [],
+  });
+  for (const e of events) {
+    const joined = byOwner.get(ownerOf(e)) ?? none();
+    if (e.field === GATE_EVENT_FIELD) {
+      joined.gateEvents.push({
+        id: e.id,
+        field: e.field,
+        method: e.method,
+        newValue: e.newValue,
+        at: e.at,
+      });
+    } else {
+      const closing = parseClosingMessageEventValue(e.newValue);
+      if (closing) joined.closingEvents.push(closing);
+    }
+    byOwner.set(ownerOf(e), joined);
+  }
+  return (ownerId) => byOwner.get(ownerId) ?? none();
 }
 
 export class AdherenceFactReadService implements AdherenceFactReadServiceLike {
@@ -324,6 +380,16 @@ export class AdherenceFactReadService implements AdherenceFactReadServiceLike {
       list.push({ status: c.status, checkName: c.checkName, at: c.at });
       byTask.set(c.taskId, list);
     }
+    const events = page.length
+      ? await this.prisma.taskEvent.findMany({
+          where: {
+            taskId: { in: page.map((t) => t.id) },
+            ...JOINED_EVENTS_WHERE,
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        })
+      : [];
+    const eventsOf = joinEvents(events, (e) => e.taskId);
     const lastRow = page[page.length - 1];
     return {
       rows: page.map(
@@ -343,6 +409,7 @@ export class AdherenceFactReadService implements AdherenceFactReadServiceLike {
           specComplianceResult: t.specComplianceResult,
           ciGateResult: t.ciGateResult,
           checks: byTask.get(t.id) ?? [],
+          ...eventsOf(t.id),
         }),
       ),
       hasMore,
@@ -372,24 +439,12 @@ export class AdherenceFactReadService implements AdherenceFactReadServiceLike {
       ? await this.prisma.pullRequestEvent.findMany({
           where: {
             prRecordId: { in: page.map((p) => p.id) },
-            field: "gate",
-            method: "recordGate",
+            ...JOINED_EVENTS_WHERE,
           },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         })
       : [];
-    const byPr = new Map<string, AdherenceFactGateEvent[]>();
-    for (const e of events) {
-      const list = byPr.get(e.prRecordId) ?? [];
-      list.push({
-        id: e.id,
-        field: e.field,
-        method: e.method,
-        newValue: e.newValue,
-        at: e.at,
-      });
-      byPr.set(e.prRecordId, list);
-    }
+    const eventsOf = joinEvents(events, (e) => e.prRecordId);
     const lastRow = page[page.length - 1];
     return {
       rows: page.map(
@@ -410,7 +465,7 @@ export class AdherenceFactReadService implements AdherenceFactReadServiceLike {
           reviewState: p.reviewState,
           reviewedCommitSha: p.reviewedCommitSha,
           agentId: p.agentId,
-          gateEvents: byPr.get(p.id) ?? [],
+          ...eventsOf(p.id),
         }),
       ),
       hasMore,

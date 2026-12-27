@@ -5,7 +5,8 @@
  * and patch dispatch the loop records the run's (already scrubbed and capped)
  * closing message via POST /tasks/:id/closing-message or
  * POST /prs/:id/closing-message. Each call appends one TaskEvent /
- * PullRequestEvent row; no other state changes.
+ * PullRequestEvent row; no other state changes. Readers get the stored value
+ * back through parseClosingMessageEventValue(), which drops the message text.
  */
 
 import type { StatedReason, StepRan } from "./gate.ts";
@@ -47,4 +48,54 @@ export function closingMessageEventValue(input: ClosingMessageInput): string {
       ? { stepsRan: input.stepsRan }
       : {}),
   });
+}
+
+/** A closing-message event as read back: never carries the message text. */
+export interface ClosingEvent {
+  runId: string;
+  statedReasons: StatedReason[];
+  stepsRan: StepRan[];
+}
+
+/**
+ * The entries of `raw` whose `step` and `key` are both strings, copying only
+ * those two properties so nothing else stored on an entry is passed on.
+ */
+function stepEntries<K extends string>(
+  raw: unknown,
+  key: K,
+): ({ step: string } & Record<K, string>)[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const step = entry?.step;
+    const text = entry?.[key];
+    return typeof step === "string" && typeof text === "string"
+      ? [{ step, [key]: text } as { step: string } & Record<K, string>]
+      : [];
+  });
+}
+
+/**
+ * Read a closing-message event's `newValue`. Null when it is not a JSON object
+ * with a non-empty `runId`; absent or malformed arrays read as empty.
+ */
+export function parseClosingMessageEventValue(
+  raw: string | null,
+): ClosingEvent | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw ?? "null");
+  } catch {
+    return null;
+  }
+  const { runId, statedReasons, stepsRan } = (value ?? {}) as Record<
+    string,
+    unknown
+  >;
+  if (typeof runId !== "string" || runId === "") return null;
+  return {
+    runId,
+    statedReasons: stepEntries(statedReasons, "reason"),
+    stepsRan: stepEntries(stepsRan, "result"),
+  };
 }
