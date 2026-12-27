@@ -67,6 +67,8 @@ Record stack profile (language, package manager, primary framework if obvious �
 
 **AGENTS.md deploy-model declaration:** also check the target repo's root `AGENTS.md` for a section declaring its deploy model with `## Deploy model` and one of three allowed values: `staged` (the repo has a deploy-staging environment and follows the canary-execution contract), `direct` (the repo deploys directly to production with no staging environment), or `none` (the repo has no automation deploy model yet, or canary eligibility is not applicable). If the repo's AGENTS.md declares a deploy model, use that value when evaluating canary eligibility in Step 5; if it doesn't, treat it as NOT staged (default). Like the layer-structure declaration, this uses the same read-with-fallback mechanism — check the target repo's root AGENTS.md first, and when the section is absent, fall back to a safe default (treat as not staged, i.e., `direct` or `none`).
 
+**AGENTS.md drift-check opt-in:** record no inventory row, finding or ambiguous item for a missing fixture refresh or drift check unless the target repo's root `AGENTS.md` has a `## Recorded-fixture drift check` section with the value `enabled`. Without it, the absence is not a gap. See `../../../codex/skills/repo-config/SKILL.md`.
+
 ### Step 2 — discover code surfaces
 
 Use Glob + Grep to enumerate code areas. Source dirs vary; default to common conventions (`src/`, `app/`, `lib/`, `internal/`, language-specific). Exclude vendored deps, generated code, and existing test files.
