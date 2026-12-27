@@ -11,7 +11,11 @@ import type {
 } from "../lib/admin-metrics-client.ts";
 import { AdminMetricsClientError } from "../lib/admin-metrics-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
-import { accountOnly, OWN_SCOPE } from "../metrics-provider.ts";
+import {
+  accountOnly,
+  OWN_SCOPE,
+  QUALITY_EXPORT_COLUMNS,
+} from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   FaultingCronAdminMetricsClient,
@@ -46,6 +50,8 @@ const SUMMARY: AdherenceSummary = {
           skipped: 1,
           skippedWithReason: 0,
           skippedNoReason: 1,
+          skippedNoReasonGiven: 0,
+          skippedNotRecorded: 1,
           skippedWithReasonBySource: {},
           unmeasured: 0,
         },
@@ -91,5 +97,57 @@ describe("TaskStoreProvider.adherenceSummary", () => {
     await expect(p.adherenceSummary(OWN_SCOPE, "7d")).rejects.toBeInstanceOf(
       AdminMetricsClientError,
     );
+  });
+});
+
+describe("TaskStoreProvider adherence export", () => {
+  async function exportRows(summary: AdherenceSummary) {
+    const p = make(new RecordedAdminMetricsClient(CRON, summary));
+    const rows: unknown[][] = [];
+    for await (const row of p.exportRows(
+      OWN_SCOPE,
+      "quality/adherence",
+      "7d",
+    )) {
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  const BEFORE = ["dev-task", "Dispatch", "apiCall", 3, 1, 0, 1, 0, null];
+
+  test("appends the no-reason split after the existing columns", async () => {
+    expect(QUALITY_EXPORT_COLUMNS["quality/adherence"]).toEqual([
+      "command",
+      "step",
+      "proof_kind",
+      "followed",
+      "skipped",
+      "skipped_with_reason",
+      "skipped_no_reason",
+      "unmeasured",
+      "plugin_version",
+      "skipped_no_reason_given",
+      "skipped_not_recorded",
+    ]);
+    expect(await exportRows(SUMMARY)).toEqual([[...BEFORE, 0, 1]]);
+  });
+
+  test("leaves the new cells empty for an older admin response", async () => {
+    const [command] = SUMMARY.commands;
+    const older: AdherenceSummary = {
+      ...SUMMARY,
+      commands: [
+        {
+          ...command,
+          steps: command.steps.map(
+            ({ skippedNoReasonGiven, skippedNotRecorded, ...step }) => step,
+          ),
+        },
+      ],
+    };
+    expect(await exportRows(older)).toEqual([
+      [...BEFORE, undefined, undefined],
+    ]);
   });
 });

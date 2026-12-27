@@ -23,6 +23,7 @@ import {
   RecordedAdminMetricsClient,
   RecordedTaskStoreClient,
 } from "./providers/task-store-recorded.ts";
+import { AdherenceResultSchema } from "./schemas.ts";
 
 const ZERO_AGG = {
   input: 0,
@@ -62,6 +63,8 @@ const SUMMARY: AdherenceSummary = {
           skipped: 3,
           skippedWithReason: 2,
           skippedNoReason: 1,
+          skippedNoReasonGiven: 1,
+          skippedNotRecorded: 0,
           skippedWithReasonBySource: { "self-reported": 2 },
           unmeasured: 0,
         },
@@ -118,6 +121,29 @@ describe("GET /metrics/quality/adherence", () => {
     const body = await res.json();
     expect(body.data).toEqual(SUMMARY);
     expect(body.meta.dateRange).toBeDefined();
+  });
+
+  test("passes a summary without the no-reason split through", async () => {
+    const older: AdherenceSummary = {
+      ...SUMMARY,
+      commands: [
+        {
+          ...SUMMARY.commands[0],
+          steps: SUMMARY.commands[0].steps.map(
+            ({ skippedNoReasonGiven, skippedNotRecorded, ...step }) => step,
+          ),
+        },
+      ],
+    };
+    const { app } = makeApp({ adherence: async () => older });
+    const res = await app.request("/metrics/quality/adherence?preset=7d", AUTH);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual(older);
+    expect(AdherenceResultSchema.parse(older)).toEqual(older);
+  });
+
+  test("the response schema documents the no-reason split", () => {
+    expect(AdherenceResultSchema.parse(SUMMARY)).toEqual(SUMMARY);
   });
 
   test("passes the not-judged count through", async () => {

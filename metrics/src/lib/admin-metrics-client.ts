@@ -97,6 +97,12 @@ export interface AdherenceSummaryStep {
   /** skippedWithReason + skippedNoReason = skipped. */
   skippedWithReason: number;
   skippedNoReason: number;
+  /**
+   * The split of skippedNoReason: the run gave none, or nothing was recorded.
+   * The two sum to it; absent from older admin builds.
+   */
+  skippedNoReasonGiven?: number;
+  skippedNotRecorded?: number;
   /** skippedWithReason by where the reason came from. */
   skippedWithReasonBySource: Record<string, number>;
   unmeasured: number;

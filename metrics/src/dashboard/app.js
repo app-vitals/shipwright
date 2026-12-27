@@ -1063,8 +1063,9 @@
   // adherentRuns/runs; a command with no runs reads "not available". Rows are
   // step, title, proof, followed, skipped (with its reason split), unmeasured. No reasons text (not
   // recorded) and no run-list link (no run list exists to link to).
-  // Skipped count with its split: "3 (2 with reason, 1 no reason)". An older
-  // admin service sends no split, so the bare count shows.
+  // Skipped count with its split: "3 (2 with reason, 1 no reason: 1 gave none,
+  // 0 nothing recorded)". An older admin service sends no split, so the bare
+  // count shows; one without the no-reason split stops at "no reason".
   function fmtSkipped(s) {
     const n = fmtInt(s.skipped);
     if (
@@ -1074,7 +1075,13 @@
     ) {
       return n;
     }
-    return `${n} (${fmtInt(s.skippedWithReason)} with reason, ${fmtInt(s.skippedNoReason)} no reason)`;
+    const noReasonSplit =
+      s.skippedNoReason &&
+      s.skippedNoReasonGiven != null &&
+      s.skippedNotRecorded != null
+        ? `: ${fmtInt(s.skippedNoReasonGiven)} gave none, ${fmtInt(s.skippedNotRecorded)} nothing recorded`
+        : "";
+    return `${n} (${fmtInt(s.skippedWithReason)} with reason, ${fmtInt(s.skippedNoReason)} no reason${noReasonSplit})`;
   }
 
   function buildAdherenceModel(data) {

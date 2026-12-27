@@ -1942,6 +1942,38 @@ describe("buildAdherenceModel", () => {
     expect(dev.rows[1][4]).toBe("0");
   });
 
+  test("the no-reason count shows its gave-none / nothing-recorded split when sent", () => {
+    const [dev] = buildAdherenceModel({
+      commands: [
+        {
+          command: "dev-task",
+          runs: 10,
+          adherentRuns: 7,
+          steps: [
+            step({
+              skipped: 5,
+              skippedWithReason: 2,
+              skippedNoReason: 3,
+              skippedNoReasonGiven: 2,
+              skippedNotRecorded: 1,
+            }),
+            step({
+              skipped: 2,
+              skippedWithReason: 2,
+              skippedNoReason: 0,
+              skippedNoReasonGiven: 0,
+              skippedNotRecorded: 0,
+            }),
+          ],
+        },
+      ],
+    });
+    expect(dev.rows[0][4]).toBe(
+      "5 (2 with reason, 3 no reason: 2 gave none, 1 nothing recorded)",
+    );
+    expect(dev.rows[1][4]).toBe("2 (2 with reason, 0 no reason)");
+  });
+
   test("a command with no runs shows not available and no rows", () => {
     const [dev, review] = buildAdherenceModel({
       commands: [{ command: "dev-task", runs: 0, adherentRuns: 0, steps: [] }],

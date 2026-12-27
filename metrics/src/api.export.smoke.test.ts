@@ -643,7 +643,7 @@ describe("quality plan export group", () => {
 
 const ADHERENCE_PATH = "/metrics/export/quality/adherence?preset=7d";
 const ADHERENCE_HEADER =
-  "command,step,proof_kind,followed,skipped,skipped_with_reason,skipped_no_reason,unmeasured,plugin_version";
+  "command,step,proof_kind,followed,skipped,skipped_with_reason,skipped_no_reason,unmeasured,plugin_version,skipped_no_reason_given,skipped_not_recorded";
 
 function adherenceApp(enabled = true) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
@@ -663,9 +663,11 @@ function adherenceApp(enabled = true) {
               title: "Simplify",
               proofKind: "print",
               followed: 4,
-              skipped: 3,
+              skipped: 5,
               skippedWithReason: 2,
-              skippedNoReason: 1,
+              skippedNoReason: 3,
+              skippedNoReasonGiven: 2,
+              skippedNotRecorded: 1,
               skippedWithReasonBySource: { "self-reported": 2 },
               unmeasured: 0,
             },
@@ -699,9 +701,11 @@ describe("quality adherence export group", () => {
     const text = await res.text();
     expect(text.split("\r\n")[0]).toBe(ADHERENCE_HEADER);
     // The summary aggregates runs, so no single plugin version applies: blank.
+    // The second step has no no-reason split, as from an older admin service:
+    // its two new cells are blank.
     expect(dataLines(text)).toEqual([
-      "dev-task,Simplify,print,4,3,2,1,0,",
-      "dev-task,'=Push,agent,5,0,0,0,2,",
+      "dev-task,Simplify,print,4,5,2,3,0,,2,1",
+      "dev-task,'=Push,agent,5,0,0,0,2,,,",
     ]);
   });
 
