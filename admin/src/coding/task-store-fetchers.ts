@@ -148,7 +148,7 @@ interface AdherenceFactEvent {
 }
 
 /** A closing-message event of the bulk read; it never carries the text. */
-export interface AdherenceFactClosingEvent {
+interface AdherenceFactClosingEvent {
   runId: string;
   statedReasons: StatedReason[];
   stepsRan: StepRan[];
