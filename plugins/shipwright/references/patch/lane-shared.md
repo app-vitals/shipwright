@@ -18,15 +18,22 @@ before moving on. Pre-dispatch guards sit between Claim and Dispatch: findings r
 
 ```bash
 git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} fetch origin
-git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree add ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} origin/{branch}
+# Back up unpushed commits before `-B` moves an existing local branch
+if git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} show-ref --verify --quiet refs/heads/{branch} &&
+  [ -n "$(git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} log --oneline origin/{branch}..refs/heads/{branch})" ]; then
+  git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} branch -f {branch}-backup-$(git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} rev-parse --short refs/heads/{branch}) {branch}
+fi
+git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree add ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} -B {branch} origin/{branch}
 ```
 
+`-B` creates or resets the local `{branch}` at the remote tip, so the lanes' `git push origin {branch}` pushes this worktree's commits. A leftover local branch from an earlier run never blocks the add. If git reports the branch 'is already used by worktree', remove that worktree first.
+
 Branch slug = branch name with `/` replaced by `-`. If the worktree already exists (prior interrupted
-run):
+run), still run the `fetch` and backup guard above, then these instead of the `add`:
 
 ```bash
 git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree remove ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} --force
-git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree add ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} origin/{branch}
+git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree add ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} -B {branch} origin/{branch}
 ```
 
 All later steps for the PR run from that worktree (`{worktree-path}`).
