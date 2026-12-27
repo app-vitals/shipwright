@@ -1,0 +1,1 @@
+The subagent has no Bash (tools: Glob, Grep, LS, Read), so it cannot run git.
