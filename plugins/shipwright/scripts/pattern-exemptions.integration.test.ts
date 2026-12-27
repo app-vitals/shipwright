@@ -344,7 +344,13 @@ describe("pattern-check exemptions: load errors", () => {
 
   it("does not validate the CVE suppressions list", () => {
     const repo = fixture({ [SUPPRESSIONS]: "suppressions:\n  - rule: nope\n" });
-    expect(cli(repo).code).toBe(0);
+    const { code, json } = cli(repo);
+    // Not a load error here; the config schema check is what fails it.
+    expect(code).toBe(1);
+    expect(json.error).toBeUndefined();
+    expect(json.configErrors.map((e: { field: string }) => e.field)).toContain(
+      "suppressions[0].rule",
+    );
   });
 });
 

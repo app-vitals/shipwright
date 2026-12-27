@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": ".shipwright/principles.yml and .shipwright/security-principles.yml",
+  "type": "object",
+  "properties": {
+    "principles": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "\\S" },
+          "disabled": { "type": "string", "pattern": "\\S" },
+          "domain": {
+            "enum": [
+              "architecture",
+              "testing",
+              "security",
+              "dead_code",
+              "todo_debt",
+              "docs"
+            ]
+          },
+          "severity": { "enum": ["low", "medium", "high"] },
+          "statement": { "type": "string", "pattern": "\\S" },
+          "detection": { "type": "string", "pattern": "\\S" },
+          "rationale": { "type": "string", "pattern": "\\S" },
+          "pr_worthy": { "type": "boolean" },
+          "hitl": { "enum": ["always", "never", "per-finding"] }
+        },
+        "additionalProperties": false,
+        "if": { "required": ["disabled"] },
+        "then": {
+          "properties": { "id": {}, "disabled": {} },
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

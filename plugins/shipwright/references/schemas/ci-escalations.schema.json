@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": ".shipwright/ci-escalations.json",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["check", "logPattern", "reason"],
+    "properties": {
+      "check": { "type": "string" },
+      "logPattern": { "type": "string" },
+      "reason": { "type": "string" }
+    }
+  }
+}

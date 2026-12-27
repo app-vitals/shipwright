@@ -1,11 +1,19 @@
 id: shipwright/config-format
 kind: enforce
 description: >-
-  Structured Shipwright config under .shipwright/ is .json or .yml; markdown
-  there is a violation. Markdown is for prose, which belongs in docs/.
+  Structured Shipwright config is .json or .yml and lives under .shipwright/.
+  Markdown there is a violation, and so is Shipwright config kept under
+  docs/patrols/. Markdown is for prose, which belongs in docs/. Environment
+  waivers are `environment` entries in .shipwright/suppressions.yml.
 detector:
   type: forbidden-path
-paths: [".shipwright/**/*.md"]
-applies_when: [".shipwright/**"]
+paths:
+  - ".shipwright/**/*.md"
+  # Shipwright config outside .shipwright/, named file by file so that other
+  # data files under docs/ are never flagged.
+  - "docs/patrols/environments-waivers.json"
+applies_when:
+  - ".shipwright/**"
+  - "docs/patrols/environments-waivers.json"
 severity: low
 route: auto

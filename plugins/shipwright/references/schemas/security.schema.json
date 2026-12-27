@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": ".shipwright/security.yml",
+  "type": "object",
+  "required": ["version"],
+  "properties": {
+    "version": { "type": "integer", "minimum": 1 },
+    "auth": {
+      "type": "object",
+      "properties": {
+        "model": { "type": "string" },
+        "default_policy": { "type": "string" },
+        "public_routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "reason"],
+            "properties": {
+              "path": { "type": "string", "pattern": "\\S" },
+              "reason": { "type": "string", "pattern": "\\S" }
+            }
+          }
+        },
+        "route_sources": { "type": "array", "items": { "type": "string" } },
+        "sweep_tests": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "custom_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "description"],
+        "properties": {
+          "id": { "type": "string", "pattern": "\\S" },
+          "description": { "type": "string", "pattern": "\\S" },
+          "severity": { "type": "string" }
+        }
+      }
+    },
+    "precision_opt_in": { "type": "array", "items": { "type": "string" } },
+    "sast_class_overrides": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "\\S" }
+    },
+    "notes": { "type": "string" }
+  }
+}
