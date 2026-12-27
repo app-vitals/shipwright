@@ -29,8 +29,8 @@
  *   bun open-docs-pr.ts --session S --title "docs(planning): add S plan" \
  *     [--body "..."] [--file SPEC-0002.md]... --doc plan:1:ID [--doc spec:2:ID]... \
  *     [--worktree PATH] [--branch NAME]
- * `--file` names files inside planning/{S}/; with none, PLAN.md, PRODUCT-SPEC.md
- * and every SPEC-*.md that exists are used.
+ * `--file` names files inside planning/{S}/; with none, PLAN.md, PRODUCT-SPEC.md,
+ * ROADMAP.md and every SPEC-*.md that exists are used.
  * Env: SHIPWRIGHT_TASK_STORE_URL, SHIPWRIGHT_TASK_STORE_TOKEN,
  * SHIPWRIGHT_WORKTREE_DIR (default $HOME/worktrees).
  * Notes (which worktree was used) go to stderr and are not failures.
@@ -582,7 +582,7 @@ async function remoteHas(
 }
 
 function standardFiles(fs: FsLike, dir: string): string[] {
-  const out = ["PLAN.md", "PRODUCT-SPEC.md"];
+  const out = ["PLAN.md", "PRODUCT-SPEC.md", "ROADMAP.md"];
   let entries: string[] = [];
   try {
     entries = fs.readDir(dir);

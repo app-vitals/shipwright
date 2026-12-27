@@ -52,7 +52,7 @@ A roadmap holds the whole route of a session at a high level, and is expected to
 ## Rules
 
 - **Every phase** appears in the table and has its own `### Phase N` section. The table holds order, repos, dependencies and status; the section holds scope and how the phase lands safely. Do not repeat one in the other.
-- **Status** is `not planned`, `planned`, `done` or `dropped`.
+- **Status** is `not planned`, `planned`, `done` or `dropped`. A phase is `planned` once its tasks are queued and `done` once they are on the default branch.
 - **Phase numbers are permanent.** Reordering changes the Order column, not the numbers; a new phase takes the next unused number; a phase that is no longer wanted is marked `dropped`, not deleted.
 - **Decisions** are the ones already made: planning a phase does not reopen them.
 - **Open questions** each name the earliest phase that needs the answer. Once answered, move the answer to Decisions.

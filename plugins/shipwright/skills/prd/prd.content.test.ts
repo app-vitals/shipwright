@@ -698,11 +698,11 @@ describe("prd.md — Roadmap Mode", () => {
     expect(roadmapSection()).toContain("Initiative {task-id} stays open");
   });
 
-  it("hands off to plan-session without claiming it reads ROADMAP.md", () => {
+  it("hands off to plan-session, which plans one roadmap phase per run", () => {
     const s = roadmapSection();
     expect(s).toContain("NEXT: /shipwright:plan-session {repo} {session}");
-    expect(s).toContain("does not read ROADMAP.md yet");
-    expect(s).toContain("describe the phase");
+    expect(s).toContain("It plans one phase per run, starting with phase 1.");
+    expect(s).toContain("plan-session takes the phase's repos from the roadmap");
   });
 });
 

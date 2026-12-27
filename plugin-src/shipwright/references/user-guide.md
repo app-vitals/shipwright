@@ -167,7 +167,7 @@ Two entry points, meant to be used in sequence:
 2. **`{% cmd shipwright:plan-session %}`** — an engineering planning pass. Reads the product spec,
    explores the codebase, flags complexity, and writes a real task queue directly into the
    task store (`{% cmd shipwright:plan-sesh %}` is an alias). This is what actually populates
-   `?ready=true` work for `dev-task` to pick up.
+   `?ready=true` work for `dev-task` to pick up. With a `ROADMAP.md`, each run plans one phase.
 
 You can also file a single task directly via the task-store API (`POST /tasks`) if you don't
 need a full planning pass — see "Filter tasks/PRs" below for the API shape.

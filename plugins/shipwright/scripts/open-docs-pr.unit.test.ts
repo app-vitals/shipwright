@@ -349,6 +349,25 @@ describe("open-docs-pr", () => {
     expect(added2).toEqual(["planning/s1/SPEC-0002.md"]);
   });
 
+  it("with no --file it also stages an existing ROADMAP.md, and not a missing one", async () => {
+    const added = (calls: Call[]) =>
+      calls
+        .filter((c) => c.cmd === "git" && c.args[2] === "add")
+        .map((c) => c.args[c.args.length - 1]);
+
+    const h = harness({ files: ["PLAN.md", "SPEC-0002.md", "ROADMAP.md"] });
+    await openDocsPr(base, h.deps);
+    expect(added(h.calls)).toEqual([
+      "planning/s1/PLAN.md",
+      "planning/s1/ROADMAP.md",
+      "planning/s1/SPEC-0002.md",
+    ]);
+
+    const h2 = harness();
+    await openDocsPr(base, h2.deps);
+    expect(added(h2.calls)).not.toContain("planning/s1/ROADMAP.md");
+  });
+
   it("stages a roadmap named with --file and PATCHes nothing when no --doc is given", async () => {
     const h = harness({ files: ["ROADMAP.md"] });
     const r = await openDocsPr(

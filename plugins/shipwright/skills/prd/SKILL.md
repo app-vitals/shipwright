@@ -566,11 +566,10 @@ ROADMAP COMPLETE — {N} phases, at planning/{session}/ROADMAP.md
 Roadmap PR: {url}    ← omit if not opened
 
 NEXT: /shipwright:plan-session {repo} {session}
-plan-session does not read ROADMAP.md yet — describe the phase to it,
-e.g. "phase 1 of planning/{session}/ROADMAP.md: {scope}"
+It plans one phase per run, starting with phase 1.
 ```
 
-   Add `--repos` (the phase's repos), and `--owner` / `--initiative` if this run had them, to that command. Passing `--initiative` there closes the task once that plan is written.
+   Add `--owner` / `--initiative` to that command if this run had them; plan-session takes the phase's repos from the roadmap. Passing `--initiative` there closes the task once that plan is written.
 
 ---
 

@@ -1963,6 +1963,194 @@ describe("plan-session.md — planning reads repo patterns", () => {
   });
 });
 
+// ─── roadmap-first-planning-1.2: one roadmap phase per pass ──────────────────
+
+function sectionBetween(md: string, from: string, to: string): string {
+  const start = md.indexOf(from);
+  const end = md.indexOf(to, start + from.length);
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  return md.slice(start, end);
+}
+
+const roadmapStep = () =>
+  sectionBetween(content, "**0.5a Roadmap.**", "\n## Step 1: Load Context");
+
+/** One top-level numbered item of the roadmap step. */
+function roadmapItem(n: number): string {
+  const item = roadmapStep()
+    .split("\n")
+    .find((l) => l.startsWith(`${n}. `));
+  expect(item).toBeDefined();
+  return item ?? "";
+}
+
+const suggestPhases = () =>
+  sectionBetween(content, "**Suggest phases.**", "**Interactive presentation (CSM-2.3).**");
+
+describe("plan-session.md — Step 0.5a takes one roadmap phase per pass", () => {
+  it("sits in Step 0 after the planning lock", () => {
+    const lock = content.indexOf("**0.5 Planning lock.**");
+    const roadmap = content.indexOf("**0.5a Roadmap.**");
+    expect(lock).toBeGreaterThan(-1);
+    expect(roadmap).toBeGreaterThan(lock);
+    expect(roadmap).toBeLessThan(content.indexOf("## Step 1: Load Context"));
+  });
+
+  it("is named in the input line and as the exception to asking what to add", () => {
+    const input = content.split("\n").find((l) => l.startsWith("**Input:**")) ?? "";
+    expect(input).toContain("roadmap session's next phase");
+    const step02 = sectionBetween(content, "**0.2 Home repo", "**0.2a Session slug.**");
+    expect(prose(step02)).toMatch(/session with a roadmap is the exception[^.]*step 0\.5a/);
+  });
+
+  it("is interactive only, reads the shared format and is inert without a roadmap", () => {
+    const s = roadmapStep();
+    expect(prose(s)).toContain("interactive runs only; under `--autonomous` skip the whole step");
+    expect(s).toContain("$DOCS_WT/planning/{session}/ROADMAP.md");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal plugin path placeholder in asserted doc text
+    expect(s).toContain("${CLAUDE_PLUGIN_ROOT}/references/roadmap-format.md");
+    expect(s).toContain('git -C "$DOCS_WT" diff origin/main -- planning/{session}/ROADMAP.md');
+    expect(prose(s)).toContain("no roadmap in either place: continue to step 1");
+  });
+
+  it("rechecks the roadmap against main and updates phase status", () => {
+    const recheck = prose(roadmapItem(1));
+    expect(recheck).toContain("recheck against main");
+    expect(recheck).toContain("`origin/main`");
+    expect(recheck).toContain("/tasks?session={session}");
+    expect(recheck).toContain("skip that check");
+    const status = prose(roadmapItem(2));
+    expect(status).toContain("`planned` -> `done`");
+    expect(status).toContain("main has the scope");
+  });
+
+  it("proposes changes to later phases and needs approval for scope or order", () => {
+    const s = prose(roadmapItem(3));
+    expect(s).toContain("propose changes to later phases");
+    expect(s).toContain("one decision per message");
+    expect(s).toMatch(/change in scope or order needs the user's approval before editing/);
+    expect(s).toContain("declined change leaves the roadmap as is");
+  });
+
+  it("takes the next not planned phase, leaving unplanned specs as they are", () => {
+    const s = prose(roadmapItem(4));
+    expect(s).toContain("with unplanned specs: plan those as usual, pick no phase");
+    expect(s).toContain("first in order with status `not planned`");
+    expect(s).toContain('--file "roadmap.md"');
+    expect(s).toContain("no `--doc`");
+  });
+
+  it("asks clarifying questions only where the phase needs them, then confirms once", () => {
+    const s = roadmapItem(5);
+    expect(prose(s)).toContain("only where this phase needs it");
+    expect(prose(s)).toContain("don't reopen decisions or run prd's questions");
+    expect(prose(s)).toContain("ask nothing");
+    expect(s).toContain("Plan it? 1 yes / 2 adjust");
+  });
+
+  it("writes and registers the phase's short spec without overwriting or naming an owner", () => {
+    const s = roadmapItem(6);
+    expect(s).toContain("`PRODUCT-SPEC.md`");
+    expect(s).toContain("`SPEC-{NNNN}.md`");
+    expect(prose(s)).toContain("never overwrite an existing spec");
+    expect(s).toContain("Lands Safely");
+    expect(s).toContain("Success Criteria");
+    expect(prose(s)).toContain("never write the owner/email");
+    expect(s).toContain("$SHIPWRIGHT_TASK_STORE_URL/documents{account-query}");
+    expect(s).toContain('"kind": "spec"');
+    expect(s).toContain("scripts/stamp.ts");
+    expect(prose(s)).toContain("failed registration stops the run");
+    expect(prose(s)).toContain("run the step 0.5 lock now");
+  });
+
+  it("registers the phase spec under its spec file number, not the phase number", () => {
+    const s = roadmapItem(6);
+    expect(s).toContain("Phase {N}: {phase name}");
+    expect(s).toContain('"number": {S}');
+    expect(s).not.toContain('"number": {N}');
+    expect(prose(s)).toContain("never the phase number");
+    expect(roadmapItem(7)).toContain("`specNumber` is `{S}`");
+  });
+
+  it("plans only that phase", () => {
+    const s = prose(roadmapItem(7));
+    expect(s).toContain("pass's only spec");
+    expect(s).toContain("step 0.3");
+    expect(s).toContain("plan only this phase");
+    expect(s).toContain("get no tasks");
+  });
+
+  it("leaves the configured methodology dispatch unchanged", () => {
+    expect(extractMethodologyDispatchSection(content).toLowerCase()).not.toContain("roadmap");
+  });
+});
+
+describe("plan-session.md — Step 5 suggests phases for a large breakdown without a roadmap", () => {
+  it("is asked once, past about 15 tasks, before approval", () => {
+    const s = suggestPhases();
+    expect(prose(s)).toContain("no roadmap");
+    expect(prose(s)).toContain("more than about 15 tasks");
+    expect(s).toContain("Split into phases and plan only the first? 1 split / 2 keep as one plan");
+    expect(content.indexOf("**Suggest phases.**")).toBeGreaterThan(
+      content.indexOf("Present the task list as a first pass"),
+    );
+  });
+
+  it("can be declined, and never runs under --autonomous or on the dispatch path", () => {
+    const s = prose(suggestPhases());
+    expect(s).toContain("`2`: carry on as usual, don't ask again");
+    expect(s).toContain("never under `--autonomous`");
+    expect(s).toContain("configured methodology dispatch");
+    const step5 = sectionBetween(content, "## Step 5: Task Breakdown", "## Step 5.5: HITL Detection");
+    const auto = step5.slice(step5.indexOf("### `--autonomous` Mode"));
+    expect(auto.toLowerCase()).not.toContain("phase");
+  });
+
+  it("on split writes the roadmap and keeps only phase 1", () => {
+    const s = prose(suggestPhases());
+    expect(s).toContain("$docs_wt/planning/{session}/roadmap.md");
+    expect(s).toContain("keep only phase 1's tasks");
+    expect(s).toContain("`specs` lists only specs a kept task implements");
+  });
+});
+
+describe("plan-session.md — Step 6 records the planned phase and ships ROADMAP.md", () => {
+  const step6b = () => sectionBetween(content, "**Step 6b —", "**Step 6c —");
+
+  it("marks the phase planned only after a successful plan POST", () => {
+    const s = prose(step6b());
+    expect(s).toContain("when the session has a roadmap");
+    expect(s).toContain("status to `planned`");
+    expect(s).toContain("$docs_wt/planning/{session}/roadmap.md");
+    expect(s).toContain("a failed post leaves status unchanged");
+  });
+
+  it("lists ROADMAP.md among the docs PR's default files", () => {
+    const step6c = content.slice(content.indexOf("**Step 6c —"));
+    const line = step6c.split("\n").find((l) => l.startsWith("The script stages")) ?? "";
+    expect(line).toContain("`ROADMAP.md`");
+  });
+
+  it("shows the roadmap line in the QUEUED block for roadmap sessions only", () => {
+    const block = content.slice(content.indexOf("QUEUED — {session}"));
+    expect(block).toContain("Roadmap: phase {N} planned, next: {name}");
+    expect(block).toContain("← roadmap sessions only");
+  });
+});
+
+describe("references/roadmap-format.md — when each status is set", () => {
+  it("says planned follows queued tasks and done follows the default branch", () => {
+    const format = readFileSync(
+      join(import.meta.dir, "..", "..", "references", "roadmap-format.md"),
+      "utf-8",
+    );
+    const line = prose(format.split("\n").find((l) => l.startsWith("- **Status**")) ?? "");
+    expect(line).toMatch(/`planned` once [^.]*tasks are queued/);
+    expect(line).toMatch(/`done` once [^.]*default branch/);
+  });
+});
+
 describe("plan-session.md — Step 3 researches best practice before design choices", () => {
   const step3 = () => {
     const start = content.indexOf("\n## Step 3: Research\n");
