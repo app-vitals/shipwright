@@ -10,7 +10,9 @@ describe("isPublishedPackage", () => {
     );
     expect(isPublishedPackage({ files: ["dist"] })).toBe(true);
     expect(isPublishedPackage({ private: true, files: ["dist"] })).toBe(false);
-    expect(isPublishedPackage({ private: true, publishConfig: {} })).toBe(false);
+    expect(isPublishedPackage({ private: true, publishConfig: {} })).toBe(
+      false,
+    );
   });
 
   it("does not treat 'not private' alone as published", () => {
@@ -36,9 +38,7 @@ describe("parseModule — declarations", () => {
       export declare const l: string;
       export namespace M { export const inner = 1; }
     `;
-    expect(names(src)).toEqual(
-      "a b c d e F G H I J K l M".split(" "),
-    );
+    expect(names(src)).toEqual("a b c d e F G H I J K l M".split(" "));
     expect(parseModule(src).opaque).toBe(false);
   });
 
@@ -69,9 +69,9 @@ describe("parseModule — declarations", () => {
     expect(parseModule("export default { a: 1 };").locals).toEqual([
       { name: "default" },
     ]);
-    expect(
-      parseModule("const x = 1;\nexport default x;\n").locals,
-    ).toEqual([{ name: "default", local: "x" }]);
+    expect(parseModule("const x = 1;\nexport default x;\n").locals).toEqual([
+      { name: "default", local: "x" },
+    ]);
   });
 
   it("ignores export text in comments, strings, templates, regexes and JSX", () => {
@@ -95,7 +95,9 @@ describe("parseModule — declarations", () => {
   });
 
   it("marks a module it cannot read as opaque", () => {
-    expect(parseModule("export const a = 1;\nfunction f() {").opaque).toBe(true);
+    expect(parseModule("export const a = 1;\nfunction f() {").opaque).toBe(
+      true,
+    );
     expect(parseModule("const a = `never closed").opaque).toBe(true);
     expect(parseModule("export = thing;").opaque).toBe(true);
   });

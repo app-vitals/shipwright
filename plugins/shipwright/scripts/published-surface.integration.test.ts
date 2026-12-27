@@ -79,7 +79,8 @@ const PUBLISH_CONFIG = {
     'export const fromCycle = 1;\nexport * from "./a";',
   "packages/pub/src/tools/index.ts": "export function tool() {}",
   "packages/pub/src/b.ts": "export const b = 1;\nexport const notB = 2;",
-  "packages/pub/src/c.ts": "export default function c() {}\nexport const extra = 1;",
+  "packages/pub/src/c.ts":
+    "export default function c() {}\nexport const extra = 1;",
   "packages/pub/src/types.ts":
     "export interface Shape {}\nexport type Hidden = string;",
   "packages/pub/src/features/one.ts": "export const one = 1;",
@@ -261,7 +262,9 @@ describe("scanPublishedSurface", () => {
       "packages/core/src/shared.ts":
         "export const shared = 1;\nexport const other = 1;",
     });
-    expect(surface(root, "pub")).toContain("packages/core/src/shared.ts#shared");
+    expect(surface(root, "pub")).toContain(
+      "packages/core/src/shared.ts#shared",
+    );
     expect(surface(root, "pub")).toContain("packages/pub/src/local.ts#local");
     expect(surface(root, "pub")).not.toContain(
       "packages/core/src/shared.ts#other",
@@ -272,7 +275,10 @@ describe("scanPublishedSurface", () => {
 
 describe("scanPublishedSurface — fails safe", () => {
   const protectsEverything = (files: Record<string, string | object>) => {
-    const root = fixture({ ...files, "src/lonely.ts": "export const lonely = 1;" });
+    const root = fixture({
+      ...files,
+      "src/lonely.ts": "export const lonely = 1;",
+    });
     const r = scanPublishedSurface(root);
     expect(r.warnings.length).toBeGreaterThan(0);
     const out = filterDeadCode(root, [
@@ -370,9 +376,14 @@ describe("filterDeadCode", () => {
 
   it("counts use through barrels, aliases, package names and hidden dirs", () => {
     const root = fixture({
-      "package.json": { name: "app", private: true, exports: "./src/barrel.ts" },
+      "package.json": {
+        name: "app",
+        private: true,
+        exports: "./src/barrel.ts",
+      },
       "tsconfig.json": { compilerOptions: { paths: { "~/*": ["./src/*"] } } },
-      "src/barrel.ts": 'export * from "./impl";\nexport { z as zed } from "./z";',
+      "src/barrel.ts":
+        'export * from "./impl";\nexport { z as zed } from "./z";',
       "src/impl.ts": "export const viaBarrel = 1;",
       "src/z.ts": "export const z = 1;\nexport const unusedZ = 1;",
       "src/alias.ts": "export const viaAlias = 1;",
@@ -404,7 +415,11 @@ describe("filterDeadCode", () => {
     const other = { ruleId: "stale_todo", file: "packages/pub/src/b.ts" };
     const out = filterDeadCode(root, [
       other,
-      { rule_id: "dead_exports", file: "./packages/pub/src/b.ts:1", symbol: "b" },
+      {
+        rule_id: "dead_exports",
+        file: "./packages/pub/src/b.ts:1",
+        symbol: "b",
+      },
     ]);
     expect(out.kept).toEqual([other]);
     expect(out.publishedSurface).toHaveLength(1);
