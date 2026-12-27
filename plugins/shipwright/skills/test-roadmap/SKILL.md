@@ -195,6 +195,8 @@ Anything the audit couldn't determine without a human call. Common entries:
 - External dep with no clean local substitute (does the team accept a recorded-fixture-only approach?)
 - Tests at the wrong layer that may be doing important work the inventory didn't capture (human verification needed)
 
+**Recorded-fixture drift check (opt-in):** emit no task and no open-risk entry for automated fixture refresh, re-recording or drift checking unless the target repo's root `CLAUDE.md` has a `## Recorded-fixture drift check` section with the value `enabled`. When it does, emit at most one task, never a `CI` job or required check. See `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md`.
+
 ## Process
 
 1. Read all three prior artifacts. Abort if any missing. Also determine `deploy_model`

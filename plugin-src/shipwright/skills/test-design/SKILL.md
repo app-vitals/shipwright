@@ -52,6 +52,8 @@ For every external dependency named in the inventory, prescribe a **local substi
 
 **Rule:** no recommendation may rely on the developer manually starting an external service. If `docker-compose up` is required, the system design lists the exact compose file path the implementation phase will create.
 
+**Recorded-fixture drift check (opt-in):** the blueprint includes a drift check only when the target repo's root `{% context_file %}` has a `## Recorded-fixture drift check` section with the value `enabled`. Otherwise prescribe no automated fixture refresh or re-recording. When included, it is separate from smoke and canary and never gates pull requests. See `{% plugin_root %}/skills/repo-config/SKILL.md`.
+
 ### Step 4 — canary execution contract
 
 Reference `{% plugin_root %}/skills/canary-execution/SKILL.md` and include its contract verbatim in the artifact. Specifically:

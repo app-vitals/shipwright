@@ -128,6 +128,14 @@ Before starting, check for flags:
    a genuine uncovered error path (e.g. "closes the untested retry-exhaustion catch block in
    `paymentsGatewayClient.ts`") is not gaming and files normally — this check targets
    citation-less filler, not every line-coverage-bucket row.
+7. **Recorded-fixture drift check is opt-in.** A row (for example from an older plan) that
+   automates fixture refresh, re-recording or drift checking against a live service is filed
+   only if the target repo's root `{% context_file %}` has a `## Recorded-fixture drift check`
+   section with the value `enabled`. Otherwise do not file it, and print:
+   ``Skipping {T-NNN} — recorded-fixture drift check not enabled (`## Recorded-fixture drift check` in {% context_file %})``.
+   This drops the row from both the `--dry-run` preview and real queueing. Rows that write or
+   fix fixtures by hand are unaffected. See
+   `{% plugin_root %}/skills/repo-config/SKILL.md`.
 
 ---
 

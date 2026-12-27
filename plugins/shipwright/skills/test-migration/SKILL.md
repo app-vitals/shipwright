@@ -182,6 +182,8 @@ Same five buckets, applied to:
 - Shared helpers
 - Recorded fixtures (HTTP cassettes etc.)
 
+Bucket the recorded fixtures themselves as usual. Add no `net-new` or `promote` entry for automated fixture refresh, re-recording or drift checking unless the target repo's root `CLAUDE.md` has a `## Recorded-fixture drift check` section with the value `enabled`. See `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md`.
+
 ### Step 7 — effort estimate per bucket
 
 For each entry, assign small / medium / large effort. These feed Phase 4's milestone sequencing.
