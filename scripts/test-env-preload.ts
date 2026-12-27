@@ -15,10 +15,27 @@
  * admin, plugins/shipwright) carries an explicit `NODE_ENV=test`
  * prefix as a second guard for that invocation shape, until Bun supports
  * preload inheritance for nested/filtered runs.
+ *
+ * The same two places also hide the machine's global and system git config.
+ * A developer's or agent's `~/.gitconfig` (for example a `url.*.insteadOf`
+ * rewrite of https://github.com/) otherwise leaks into tests that create real
+ * git repos and makes them fail.
+ *
+ * Caveat: Bun.spawn/Bun.spawnSync without an explicit `env` hand the child the
+ * env `bun test` started with, so changes made here do not reach it. A test
+ * that runs git that way must pass `env: { ...process.env }`. node:child_process
+ * and Bun.$ see the changes without it.
  */
+
+/** Makes git ignore the global and system config. */
+export const GIT_ISOLATION_ENV = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+};
 
 export function setTestEnv(): void {
   process.env.NODE_ENV = "test";
+  Object.assign(process.env, GIT_ISOLATION_ENV);
 }
 
 setTestEnv();

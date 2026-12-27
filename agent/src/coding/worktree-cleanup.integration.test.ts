@@ -7,6 +7,7 @@ import { removeWorktreeIfSafe } from "./worktree-cleanup";
 function git(cwd: string, ...args: string[]): void {
   const r = Bun.spawnSync(["git", ...args], {
     cwd,
+    env: { ...process.env },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -94,6 +95,7 @@ describe("removeWorktreeIfSafe (real git)", () => {
 function gitOut(cwd: string, ...args: string[]): string {
   const r = Bun.spawnSync(["git", ...args], {
     cwd,
+    env: { ...process.env },
     stdout: "pipe",
     stderr: "pipe",
   });

@@ -489,7 +489,12 @@ async function streamLines(
   cwd: string,
   onLine: (line: string) => void,
 ): Promise<number> {
-  const proc = Bun.spawn(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(cmd, {
+    cwd,
+    env: process.env,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const decoder = new TextDecoder();
   let buf = "";
   for await (const chunk of proc.stdout) {

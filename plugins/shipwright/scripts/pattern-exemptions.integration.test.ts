@@ -273,7 +273,10 @@ describe("pattern-check exemptions: baselines", () => {
 
 describe("pattern-check exemptions: --base", () => {
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+    Object.entries(process.env).filter(
+      // Keep the two that hide the global and system git config.
+      ([k]) => !/^GIT_(?!CONFIG_(GLOBAL|NOSYSTEM)$)/.test(k),
+    ),
   );
   const git = (repo: string, ...args: string[]) =>
     execFileSync(
@@ -313,7 +316,10 @@ describe("pattern-check exemptions: --base", () => {
 
 describe("pattern-check exemptions: load errors", () => {
   const cli = (repo: string) => {
-    const r = Bun.spawnSync(["bun", CLI, "--repo", repo], { stdout: "pipe" });
+    const r = Bun.spawnSync(["bun", CLI, "--repo", repo], {
+      env: { ...process.env },
+      stdout: "pipe",
+    });
     return { code: r.exitCode, json: JSON.parse(r.stdout.toString()) };
   };
 

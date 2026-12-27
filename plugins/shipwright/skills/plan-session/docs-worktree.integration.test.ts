@@ -110,7 +110,8 @@ beforeEach(() => {
   chmodSync(join(dir, "bin", "gh"), 0o755);
   const inherited = Object.entries(process.env).filter(
     (e): e is [string, string] =>
-      e[1] !== undefined && !/^(GIT_|SHIPWRIGHT_)/.test(e[0]),
+      e[1] !== undefined &&
+      !/^(GIT_(?!CONFIG_(GLOBAL|NOSYSTEM)$)|SHIPWRIGHT_)/.test(e[0]),
   );
   env = {
     ...Object.fromEntries(inherited),
