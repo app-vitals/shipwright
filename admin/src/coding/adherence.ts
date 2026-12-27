@@ -107,10 +107,14 @@
  * posted-review reads are skipped (no `gate`/`postedComments`). With no
  * options the detailed report is unchanged.
  *
- * Stated skip reasons on the bulk path come from the events the facts read
- * joins onto its rows: task gate events for dev-task, PR closing-message
- * events (no message text) for patch and PR gate events for review. A task
- * store that returns none of them leaves those reasons absent.
+ * Stated skip reasons come from the run's gate record first (task events for
+ * dev-task, PR events for review) and, when it has no line for the step, from
+ * the run's closing-message event (the only source for patch and merge). The
+ * bulk path reads both from the events the facts read joins onto its rows
+ * (closing events without message text), the per-run reads from the task or PR
+ * event log. A skip with no reason is split into "gave none" (a gate record or
+ * closing event matched the run) and "not recorded" (neither). A task store
+ * that returns none of the events leaves those reasons absent.
  *
  * Lost run records: a run's skill usage is written only when it completes,
  * so a row with completedAt null and no skill usage (a run cut off by an agent
@@ -173,6 +177,7 @@ import {
   parseStatedReasons,
   parseStepsRan,
   REASON_LOST_RECORD,
+  REASON_NO_REASON_GIVEN,
   REASON_NOT_RECORDED,
   REASON_REVIEWER_LIST_UNKNOWN,
   type ReasonEntry,
@@ -308,14 +313,17 @@ export interface AdherenceFactsInput {
   gateEvents?: (GateEventRow & { repo: string; prNumber: number })[];
   /** Gate events of tasks, keyed by task id. */
   taskGateEvents?: (GateEventRow & { taskId: string })[];
-  /** Closing-message events of PR records, without the message text. */
-  prClosingEvents?: {
-    repo: string;
-    prNumber: number;
-    runId: string;
-    statedReasons: StatedReason[];
-    stepsRan: StepRan[];
-  }[];
+  /** Closing-message events of tasks, keyed by task id. */
+  taskClosingEvents?: (ClosingEventFact & { taskId: string })[];
+  /** Closing-message events of PR records, keyed by repo and number. */
+  prClosingEvents?: (ClosingEventFact & { repo: string; prNumber: number })[];
+}
+
+/** A closing-message event of the bulk read; it never carries the text. */
+interface ClosingEventFact {
+  runId: string;
+  statedReasons: StatedReason[];
+  stepsRan: StepRan[];
 }
 
 /**
@@ -402,7 +410,8 @@ export function matchClosingMessage(
 
 /**
  * Latest closing-message event of a run: its message and the stated reasons
- * it carries (patch records them here, having no gate record). Events of the
+ * it carries (the only record of them for patch and merge, which have no gate
+ * record). Events of the
  * bulk read carry no message; they match with a null one and never replace an
  * event that has a message.
  */
@@ -663,6 +672,11 @@ interface RunStepResult {
    */
   reasonSource?: ReasonSource;
   /**
+   * Skipped steps with no `reasonSource` only: the run has a gate record or a
+   * closing-message event, so it gave no reason (absent = nothing recorded).
+   */
+  noReasonGiven?: true;
+  /**
    * Bulk reads only, skipped steps only: the stored reason text ("no reason
    * given" / "not recorded" when none). Read by the period comparison.
    */
@@ -675,6 +689,16 @@ interface SkippedReasonCounts {
   skippedWithReason: number;
   /** Skipped steps with no reason given / not recorded. */
   skippedNoReason: number;
+  /**
+   * `skippedNoReason` runs with a gate record or closing-message event that
+   * has no line for the step.
+   */
+  skippedNoReasonGiven: number;
+  /**
+   * `skippedNoReason` runs with neither; with `skippedNoReasonGiven` =
+   * `skippedNoReason`.
+   */
+  skippedNotRecorded: number;
   /** `skippedWithReason` by where the reason came from. */
   skippedWithReasonBySource: Partial<Record<ReasonSource, number>>;
 }
@@ -687,6 +711,7 @@ function countSkippedReasons(
   const bySource: Partial<Record<ReasonSource, number>> = {};
   let withReason = 0;
   let noReason = 0;
+  let noReasonGiven = 0;
   for (const run of runs) {
     const s = run.steps.find((x) => x.stepNumber === stepNumber);
     if (s?.status !== "skipped") continue;
@@ -695,11 +720,14 @@ function countSkippedReasons(
       bySource[s.reasonSource] = (bySource[s.reasonSource] ?? 0) + 1;
     } else {
       noReason++;
+      if (s.noReasonGiven) noReasonGiven++;
     }
   }
   return {
     skippedWithReason: withReason,
     skippedNoReason: noReason,
+    skippedNoReasonGiven: noReasonGiven,
+    skippedNotRecorded: noReason - noReasonGiven,
     skippedWithReasonBySource: bySource,
   };
 }
@@ -901,9 +929,12 @@ export interface ItemRunStep {
    * `[step-ran:<id>]` statement, so readers can tell it from recorded proof.
    */
   proofKind?: "selfReported";
-  /** Skipped steps only: the stored reason, or "not recorded". */
+  /**
+   * Skipped steps only: the stored reason, "no reason given" or
+   * "not recorded".
+   */
   reason?: string;
-  /** Where the stored reason came from; absent for "not recorded". */
+  /** Where the stored reason came from; absent when there is none. */
   reasonSource?: ReasonSource;
 }
 
@@ -2218,13 +2249,13 @@ function prEventKey(
   return t?.repo && t.pr != null ? `${t.repo}#${t.pr}` : itemId;
 }
 
-/** Events grouped by owner key, keeping their order. */
+/** Events grouped by owner key into `out`, keeping their order. */
 function groupEvents<E>(
   events: E[] | undefined,
   keyOf: (event: E) => string,
   toRow: (event: E) => GateEventRow,
+  out = new Map<string, GateEventRow[]>(),
 ): Map<string, GateEventRow[]> {
-  const out = new Map<string, GateEventRow[]>();
   for (const e of events ?? []) {
     const key = keyOf(e);
     const list = out.get(key) ?? [];
@@ -2245,37 +2276,39 @@ export function gateEventsByPr(
   );
 }
 
-/** The bulk read's events that carry stated reasons, per task and per PR. */
+/**
+ * The bulk read's events that carry stated reasons, per owner: gate events and
+ * closing-message events together, in the event-row shape the matchers read.
+ */
 interface BulkEvents {
-  /** PR gate events by `repo#number` (review). */
-  gateEvents: Map<string, GateEventRow[]>;
-  /** Task gate events by task id (dev-task). */
-  taskGateEvents: Map<string, GateEventRow[]>;
-  /**
-   * PR closing-message events by `repo#number` (patch), in the event-row shape
-   * matchClosingEvent reads.
-   */
-  closingEvents: Map<string, GateEventRow[]>;
+  /** By task id (dev-task). */
+  taskEvents: Map<string, GateEventRow[]>;
+  /** By `repo#number` (review, patch, merge). */
+  prEvents: Map<string, GateEventRow[]>;
 }
 
+const closingEventRow = ({
+  runId,
+  statedReasons,
+  stepsRan,
+}: ClosingEventFact): GateEventRow => ({
+  field: CLOSING_MESSAGE_FIELD,
+  method: CLOSING_MESSAGE_METHOD,
+  newValue: JSON.stringify({ runId, statedReasons, stepsRan }),
+});
+
 function bulkEventsFromFacts(facts: AdherenceFactsInput): BulkEvents {
-  return {
-    gateEvents: gateEventsByPr(facts),
-    taskGateEvents: groupEvents(
-      facts.taskGateEvents,
-      (e) => e.taskId,
-      (e) => e,
-    ),
-    closingEvents: groupEvents(
-      facts.prClosingEvents,
-      (e) => `${e.repo}#${e.prNumber}`,
-      ({ runId, statedReasons, stepsRan }) => ({
-        field: CLOSING_MESSAGE_FIELD,
-        method: CLOSING_MESSAGE_METHOD,
-        newValue: JSON.stringify({ runId, statedReasons, stepsRan }),
-      }),
-    ),
-  };
+  const byTask = (e: { taskId: string }) => e.taskId;
+  const taskEvents = groupEvents(facts.taskGateEvents, byTask, (e) => e);
+  groupEvents(facts.taskClosingEvents, byTask, closingEventRow, taskEvents);
+  const prEvents = gateEventsByPr(facts);
+  groupEvents(
+    facts.prClosingEvents,
+    (e) => `${e.repo}#${e.prNumber}`,
+    closingEventRow,
+    prEvents,
+  );
+  return { taskEvents, prEvents };
 }
 
 export function enrichmentsFromFacts(
@@ -2429,8 +2462,8 @@ export class AdherenceService {
 
   /**
    * Record, on each skipped step of a scored run, where its stored reason
-   * came from (absent = none given / not recorded). Read-only: never changes
-   * a status, outcome or rate.
+   * came from or, with none, whether the run was recorded (noReasonGiven).
+   * Read-only: never changes a status, outcome or rate.
    */
   private async stampSkipReasons(
     run: RunAdherence,
@@ -2453,9 +2486,7 @@ export class AdherenceService {
           startedAt: row.startedAt ?? null,
           completedAt: row.completedAt ?? null,
         });
-    const closing = usesClosingEvents(command)
-      ? matchClosingEvent(events, ids)
-      : null;
+    const closing = matchClosingEvent(events, ids);
     for (const step of run.steps) {
       if (step.status !== "skipped") continue;
       const entry = skippedStepReason(
@@ -2481,6 +2512,9 @@ export class AdherenceService {
         },
       );
       if (entry.source) step.reasonSource = entry.source;
+      else if (entry.reason === REASON_NO_REASON_GIVEN) {
+        step.noReasonGiven = true;
+      }
       if (keepReasonText) step.reason = entry.reason;
     }
   }
@@ -2676,7 +2710,7 @@ export class AdherenceService {
 
   /**
    * Gate and closing-message events of the run's task (dev-task) or PR record
-   * (review, patch; patch rows read only the closing message).
+   * (review, patch; patch has only closing-message ones).
    */
   private async gateEvents(
     command: AdherenceCommand,
@@ -2841,11 +2875,7 @@ export class AdherenceService {
               {
                 checks: enrichment?.checks,
                 gate: match,
-                // Patch has no gate record: its stated reasons ride
-                // on the closing-message event.
-                statedReasons: usesClosingEvents(command)
-                  ? closing?.statedReasons
-                  : undefined,
+                statedReasons: closing?.statedReasons,
                 blockedReason: enrichment?.task.blockedReason,
                 blockedReasonCode: enrichment?.task.blockedReasonCode,
               },
@@ -3054,7 +3084,7 @@ export class AdherenceService {
       let events: GateEventRow[] = [];
       if (row.itemId && bulkRead) {
         events =
-          bulkRead.gateEvents.get(prEventKey(row.itemId, enrichment)) ?? [];
+          bulkRead.prEvents.get(prEventKey(row.itemId, enrichment)) ?? [];
       } else if (row.itemId && enrichment?.pr?.id) {
         const key = enrichment.pr.id;
         let pending = eventsCache.get(key);
@@ -3075,13 +3105,9 @@ export class AdherenceService {
     ): Promise<GateEventRow[]> => {
       if (!row.itemId) return [];
       if (bulkRead) {
-        if (command === "dev-task") {
-          return bulkRead.taskGateEvents.get(row.itemId) ?? [];
-        }
-        const byPr = usesClosingEvents(command)
-          ? bulkRead.closingEvents
-          : bulkRead.gateEvents;
-        return byPr.get(prEventKey(row.itemId, enrichment)) ?? [];
+        return command === "dev-task"
+          ? (bulkRead.taskEvents.get(row.itemId) ?? [])
+          : (bulkRead.prEvents.get(prEventKey(row.itemId, enrichment)) ?? []);
       }
       if (!usesClosingEvents(command)) {
         return (
@@ -3604,6 +3630,10 @@ export interface AdherenceCompareReasons {
   bySource: AdherenceCompareReasonGroup[];
   /** Skips with no reason given / not recorded. */
   noReason: number;
+  /** `noReason` runs with a gate record or closing-message event. */
+  noReasonGiven: number;
+  /** `noReason` runs with neither; with `noReasonGiven` = `noReason`. */
+  notRecorded: number;
   /** noReason / skipped; null when nothing was skipped. */
   noReasonShare: number | null;
   /** Up to ten current-period runs that skipped the step, latest first. */
@@ -3735,9 +3765,11 @@ function compareReasons(
   }
   const groups = new Map<ReasonSource, Map<string, number>>();
   let noReason = 0;
+  let noReasonGiven = 0;
   for (const { step } of skips) {
     if (!step.reasonSource) {
       noReason++;
+      if (step.noReasonGiven) noReasonGiven++;
       continue;
     }
     const texts = groups.get(step.reasonSource) ?? new Map<string, number>();
@@ -3774,6 +3806,8 @@ function compareReasons(
   return {
     bySource,
     noReason,
+    noReasonGiven,
+    notRecorded: noReason - noReasonGiven,
     noReasonShare: skips.length === 0 ? null : noReason / skips.length,
     examples,
   };
