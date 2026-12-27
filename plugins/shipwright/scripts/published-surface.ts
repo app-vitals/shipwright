@@ -445,8 +445,7 @@ interface Package {
 
 export function isPublishedPackage(pkg: Json): boolean {
   return (
-    !pkg.private &&
-    (pkg.publishConfig !== undefined || pkg.files !== undefined)
+    !pkg.private && (pkg.publishConfig !== undefined || pkg.files !== undefined)
   );
 }
 
@@ -457,16 +456,7 @@ interface TsConfig {
   paths?: { base: string; map: Record<string, string[]> };
 }
 
-const CODE_EXT = [
-  ".ts",
-  ".tsx",
-  ".mts",
-  ".cts",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
-];
+const CODE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 const CODE_FILE = /\.[cm]?[jt]sx?$/;
 const BUILT_EXT = /(\.d)?\.[cm]?[jt]sx?$/;
 const ASSET_FILE =
@@ -608,7 +598,10 @@ class Repo {
     return m;
   }
 
-  /** A script file this parser reads; extensionless files need a JS shebang. */
+  /**
+   * A script file this parser reads: a code extension, or an extensionless file
+   * unless its shebang names another interpreter.
+   */
   isCode(file: string): boolean {
     if (CODE_FILE.test(file)) return true;
     if (posix.basename(file).includes(".")) return false;
@@ -771,6 +764,12 @@ class Repo {
     return found.length ? found : match(fallback);
   }
 
+  /** The files behind the targets an `exports` or `imports` entry names. */
+  private resolveTargets(pkg: Package, wanted: string[]): Resolution {
+    const files = wanted.flatMap((t) => this.target(pkg, t));
+    return files.length ? { files } : "unresolved";
+  }
+
   /** A `pkg/subpath` import of a package in this repo. */
   private packageImport(pkg: Package, request: string): Resolution {
     const json = pkg.json ?? {};
@@ -780,8 +779,7 @@ class Repo {
     else if (request === ".")
       wanted = [(json.main as string | undefined) ?? "index"];
     else wanted = [request];
-    const files = (wanted ?? []).flatMap((t) => this.target(pkg, t));
-    return files.length ? { files } : "unresolved";
+    return this.resolveTargets(pkg, wanted ?? []);
   }
 
   resolve(from: string, raw: string): Resolution {
@@ -825,10 +823,7 @@ class Repo {
             spec,
           )
         : null;
-      const files = pkg
-        ? (wanted ?? []).flatMap((t) => this.target(pkg, t))
-        : [];
-      return files.length ? { files } : "unresolved";
+      return pkg ? this.resolveTargets(pkg, wanted ?? []) : "unresolved";
     }
     const parts = spec.split("/");
     const n = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
@@ -918,13 +913,17 @@ class Surface {
     }
   }
 
+  /** Give up on both the package holding `file` and the one being walked. */
+  private failAt(file: string, reason: string) {
+    this.fail(this.repo.packageOf(file) ?? this.pkg, reason);
+    this.fail(this.pkg, reason);
+  }
+
   private follow(from: string, spec: string, mode: Mode) {
     const r = this.repo.resolve(from, spec);
     if (r === "external") return;
     if (r === "unresolved") {
-      const owner = this.repo.packageOf(from) ?? this.pkg;
-      this.fail(owner, `cannot resolve "${spec}" from ${from}`);
-      this.fail(this.pkg, `cannot resolve "${spec}" from ${from}`);
+      this.failAt(from, `cannot resolve "${spec}" from ${from}`);
       return;
     }
     for (const file of r.files) this.walk(file, mode);
@@ -940,11 +939,7 @@ class Surface {
     if (!this.repo.isCode(file)) return;
 
     const m = this.repo.module(file);
-    if (m.opaque) {
-      const reason = `cannot read every export of ${file}`;
-      this.fail(this.repo.packageOf(file) ?? this.pkg, reason);
-      this.fail(this.pkg, reason);
-    }
+    if (m.opaque) this.failAt(file, `cannot read every export of ${file}`);
     const one = typeof mode === "string" ? null : mode.name;
     const wanted = (n: string) =>
       one === null ? mode === "all" || n !== "default" : n === one;
@@ -969,8 +964,7 @@ class Surface {
       );
     }
     // CommonJS: whatever it requires may be what it exports.
-    if (m.cjs)
-      for (const imp of m.imports) this.follow(file, imp.spec, "all");
+    if (m.cjs) for (const imp of m.imports) this.follow(file, imp.spec, "all");
 
     if (one === null) {
       for (const spec of m.stars) this.follow(file, spec, "star");
@@ -1068,9 +1062,7 @@ export function scanPublishedSurface(root: string) {
       entryPoints: entries,
       files: [...surface.exposed.keys()].sort(),
       symbols: [...surface.exposed]
-        .flatMap(([file, e]) =>
-          [...e.symbols].map((name) => ({ file, name })),
-        )
+        .flatMap(([file, e]) => [...e.symbols].map((name) => ({ file, name })))
         .sort(
           (a, b) =>
             a.file.localeCompare(b.file) || a.name.localeCompare(b.name),
@@ -1129,8 +1121,7 @@ function usage(repo: Repo) {
       for (const target of refer(imp.spec))
         for (const n of imp.names) use(target, n);
     // A re-export references the file but is not itself a use of its symbols.
-    for (const spec of [...m.stars, ...m.named.map((r) => r.spec)])
-      refer(spec);
+    for (const spec of [...m.stars, ...m.named.map((r) => r.spec)]) refer(spec);
   }
 
   return {
@@ -1174,9 +1165,7 @@ export function filterDeadCode<T extends Candidate>(
       continue;
     }
     const path = c.file.replace(/(:\d+)+$/, "");
-    const file = clean(
-      isAbsolute(path) ? relative(resolve(root), path) : path,
-    );
+    const file = clean(isAbsolute(path) ? relative(resolve(root), path) : path);
     const symbol = rule === "dead_exports" ? c.symbol : null;
     const isUsed =
       rule === "unreferenced_files"
