@@ -635,14 +635,19 @@ describe("dev-task.md — Step 6.5 dispatch target", () => {
     expect(step).not.toContain("general-purpose");
   });
 
-  it("has the caller run the diff and pass it, since the subagent has no Bash", () => {
+  it("has the caller write the diff to a file and pass only its path", () => {
     const step = readFileSync(DEV_TASK_MD_PATH, "utf-8").match(
       /## Step 6\.5[\s\S]*?(?=\n## )/,
     )?.[0];
-    expect(step).toContain("given only the acceptance criteria and the diff.");
-    expect(step).toContain("Run `git diff origin/main...HEAD` yourself");
-    expect(step).toContain("paste the output into the prompt");
+    expect(step).toContain(
+      "given only the acceptance criteria and the path to the diff.",
+    );
+    expect(step).toContain("f=$(mktemp)");
+    expect(step).toContain('git diff origin/main...HEAD > "$f"');
+    expect(step).toContain("yourself in the worktree");
     expect(step).toContain("absolute path for the subagent to Read");
+    expect(step).toContain("never retype the diff into the prompt");
+    expect(step).not.toMatch(/paste/i);
     expect(step).toContain("The subagent has no Bash");
     expect(step).not.toContain("acceptance criteria and `git diff");
   });
