@@ -23,7 +23,7 @@ export type ReasonSource =
   | "self-reported"
   | "docs-skip";
 
-/** Reason text of a gate miss for a step the run stated nothing about. */
+/** Reason of a skipped step on a recorded run that has no line for it. */
 export const REASON_NO_REASON_GIVEN = "no reason given";
 
 /** One `[missed-step:<id>] <text>` line the run stated (parsed by the agent). */
@@ -136,7 +136,7 @@ export function statedIdMatchesStep(
 
 export interface ReasonEntry {
   reason: string;
-  /** Absent only for the "not recorded" fallback. */
+  /** Absent for the "no reason given" and "not recorded" answers. */
   source?: ReasonSource;
 }
 
@@ -161,8 +161,9 @@ export interface StoredReasonContext {
     statedReasons?: StatedReason[];
   } | null;
   /**
-   * Stated reasons recorded outside a gate record (patch: on the run's
-   * closing-message event). Self-reported, like the gate's.
+   * Stated reasons of the run's matched closing-message event, read after the
+   * gate record's (patch and merge have only these). Self-reported, like the
+   * gate's. Absent = no event matched; an empty list = an event with no line.
    */
   statedReasons?: StatedReason[];
   /** Task blockedReason / blockedReasonCode (the block-episode code). */
@@ -225,7 +226,8 @@ export function skippedStepReason(
   );
   if (stated) return { reason: stated.reason, source: "self-reported" };
   // A miss with no matching stated line reads "no reason given" (no source:
-  // nothing was reported, so there is nothing to attribute).
+  // nothing was reported, so there is nothing to attribute). It ranks above a
+  // task block, unlike the same answer for any other recorded run below.
   if (types.length > 0) return { reason: REASON_NO_REASON_GIVEN };
   if (ctx.blockedReason) {
     const code = ctx.blockedReasonCode ? ` [${ctx.blockedReasonCode}]` : "";
@@ -234,6 +236,9 @@ export function skippedStepReason(
       source: "task-blocked",
     };
   }
+  // The run has a gate record or a closing-message event with no line for the
+  // step: it gave no reason. With neither, nothing was recorded.
+  if (ctx.gate || ctx.statedReasons) return { reason: REASON_NO_REASON_GIVEN };
   return NOT_RECORDED;
 }
 

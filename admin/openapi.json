@@ -5097,6 +5097,14 @@
             "type": "integer",
             "description": "Skips with no reason given or not recorded. A reason the run stated itself counts in `skippedWithReason`, not here."
           },
+          "skippedNoReasonGiven": {
+            "type": "integer",
+            "description": "The part of `skippedNoReason` where the run has a gate record or a closing-message event and neither has a line for the step."
+          },
+          "skippedNotRecorded": {
+            "type": "integer",
+            "description": "The part of `skippedNoReason` where the run has neither a gate record nor a closing-message event. With `skippedNoReasonGiven` it sums to `skippedNoReason`."
+          },
           "skippedWithReasonBySource": {
             "type": "object",
             "additionalProperties": {
@@ -5115,6 +5123,8 @@
           "skipped",
           "skippedWithReason",
           "skippedNoReason",
+          "skippedNoReasonGiven",
+          "skippedNotRecorded",
           "skippedWithReasonBySource",
           "unmeasured"
         ]
@@ -5832,6 +5842,14 @@
           "noReason": {
             "type": "integer"
           },
+          "noReasonGiven": {
+            "type": "integer",
+            "description": "The part of `noReason` where the run has a gate record or a closing-message event and neither has a line for the step."
+          },
+          "notRecorded": {
+            "type": "integer",
+            "description": "The part of `noReason` where the run has neither. With `noReasonGiven` it sums to `noReason`."
+          },
           "noReasonShare": {
             "type": [
               "number",
@@ -5898,6 +5916,8 @@
         "required": [
           "bySource",
           "noReason",
+          "noReasonGiven",
+          "notRecorded",
           "noReasonShare",
           "examples"
         ],
@@ -13544,10 +13564,10 @@
               "type": "string",
               "minLength": 1,
               "example": "T-1.2",
-              "description": "Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, covering dev-task, review and patch runs unless `command` is set (then only that command's rows). Runs merge into one row only when they share a session id (a stalled run and its resume); separate review passes, patch runs, or a re-run in a new session each get their own row with their own `runId`, `startedAt`, `steps` and gate match. A step proven by the task or PR record as a whole (verification checks, PR-record completion) cannot be tied to one run, so on an item with several rows it reads `unmeasured`, never `skipped`. The rates, counts and gate totals still merge every run of an item as before. Rows are shaped as follows: with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`, `not recorded` when none is stored) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before."
+              "description": "Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, covering dev-task, review and patch runs unless `command` is set (then only that command's rows). Runs merge into one row only when they share a session id (a stalled run and its resume); separate review passes, patch runs, or a re-run in a new session each get their own row with their own `runId`, `startedAt`, `steps` and gate match. A step proven by the task or PR record as a whole (verification checks, PR-record completion) cannot be tied to one run, so on an item with several rows it reads `unmeasured`, never `skipped`. The rates, counts and gate totals still merge every run of an item as before. Rows are shaped as follows: with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`: with none stated or stored, `no reason given` when the run has a gate record or closing-message event and `not recorded` when it has neither) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before."
             },
             "required": false,
-            "description": "Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, covering dev-task, review and patch runs unless `command` is set (then only that command's rows). Runs merge into one row only when they share a session id (a stalled run and its resume); separate review passes, patch runs, or a re-run in a new session each get their own row with their own `runId`, `startedAt`, `steps` and gate match. A step proven by the task or PR record as a whole (verification checks, PR-record completion) cannot be tied to one run, so on an item with several rows it reads `unmeasured`, never `skipped`. The rates, counts and gate totals still merge every run of an item as before. Rows are shaped as follows: with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`, `not recorded` when none is stored) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before.",
+            "description": "Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, covering dev-task, review and patch runs unless `command` is set (then only that command's rows). Runs merge into one row only when they share a session id (a stalled run and its resume); separate review passes, patch runs, or a re-run in a new session each get their own row with their own `runId`, `startedAt`, `steps` and gate match. A step proven by the task or PR record as a whole (verification checks, PR-record completion) cannot be tied to one run, so on an item with several rows it reads `unmeasured`, never `skipped`. The rates, counts and gate totals still merge every run of an item as before. Rows are shaped as follows: with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`: with none stated or stored, `no reason given` when the run has a gate record or closing-message event and `not recorded` when it has neither) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before.",
             "name": "itemId",
             "in": "query"
           },
@@ -13625,7 +13645,7 @@
     "/agents/all/cron-runs/adherence-summary": {
       "get": {
         "summary": "Get the summarised, account-scoped adherence report",
-        "description": "Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window, not counting `notJudgedRuns`), `adherentRuns` (runs that followed every measured, mandatory step), `notJudgedRuns` (runs counted as neither adherent nor non-adherent because a run's record was lost (it never completed and has no skill usage, so its dispatches are unknown) or, for a review, because the reviewer list in force when it ran is not known (no recorded gate event and only some of the current reviewer types dispatched)) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState, selfReported or unmeasured) and the counts `followed`, `skipped` (split into `skippedWithReason`, with `skippedWithReasonBySource` giving the count per reason source, and `skippedNoReason`: no reason given or not recorded; the two sum to `skipped`. Reasons a run stated itself count as `self-reported`: they are read from task gate events for dev-task, PR closing-message events for patch and PR gate events for review) and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.",
+        "description": "Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window, not counting `notJudgedRuns`), `adherentRuns` (runs that followed every measured, mandatory step), `notJudgedRuns` (runs counted as neither adherent nor non-adherent because a run's record was lost (it never completed and has no skill usage, so its dispatches are unknown) or, for a review, because the reviewer list in force when it ran is not known (no recorded gate event and only some of the current reviewer types dispatched)) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState, selfReported or unmeasured) and the counts `followed`, `skipped` (split into `skippedWithReason`, with `skippedWithReasonBySource` giving the count per reason source, and `skippedNoReason`: no reason given or not recorded; the two sum to `skipped`. `skippedNoReason` is split again into `skippedNoReasonGiven` (a gate record or closing-message event matched the run and has no line for the step) and `skippedNotRecorded` (neither), which sum to it. Reasons a run stated itself count as `self-reported`: for dev-task and review they are read from the run's gate record first (task events for dev-task, PR events for review) and, when it has no line for the step, from the run's closing-message event; for patch from its PR closing-message event) and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.",
         "parameters": [
           {
             "schema": {
@@ -14038,7 +14058,7 @@
     "/agents/all/cron-runs/adherence-runs": {
       "get": {
         "summary": "List every adherence run on one task or PR",
-        "description": "Every dev-task, review and patch run on one task or PR (`itemId`: a task id or PR record id), oldest first, each with its required steps: `status` (`ran`, `skipped` or `unmeasured`), `proofKind` (`selfReported` when the step is proven by the run's own statement) and, for a skipped step, the stored `reason` (`not recorded` when none) with its `reasonSource`. Rows carry `runId`, `command`, `startedAt`, `pr` when known and `state` (`counted`, `did nothing` or `exempt`); did-nothing and exempt runs carry the stored `reason`. This is the per-item lookup of GET /agents/all/cron-runs/adherence (`itemId`), whose admin-only access rule is unchanged; this read returns just the runs, with no rates. Optional `command`, `from`/`to` and `accountId`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
+        "description": "Every dev-task, review and patch run on one task or PR (`itemId`: a task id or PR record id), oldest first, each with its required steps: `status` (`ran`, `skipped` or `unmeasured`), `proofKind` (`selfReported` when the step is proven by the run's own statement) and, for a skipped step, the stored `reason` with its `reasonSource` (with none, `no reason given` when the run has a gate record or closing-message event and `not recorded` when it has neither; a run's own stated line is read from its gate record first, then its closing-message event). Rows carry `runId`, `command`, `startedAt`, `pr` when known and `state` (`counted`, `did nothing` or `exempt`); did-nothing and exempt runs carry the stored `reason`. This is the per-item lookup of GET /agents/all/cron-runs/adherence (`itemId`), whose admin-only access rule is unchanged; this read returns just the runs, with no rates. Optional `command`, `from`/`to` and `accountId`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
         "parameters": [
           {
             "schema": {
@@ -14163,7 +14183,7 @@
     "/agents/all/cron-runs/adherence-compare": {
       "get": {
         "summary": "Compare one command's adherence across two periods",
-        "description": "Compares one `command` (default dev-task) over the period [`from`, `to`) and a baseline period (`baselineFrom`/`baselineTo`; default the period of the same length just before `from`). Returns each period's `runs`, `adherentRuns`, `notJudgedRuns` and `rate`, and their `change`. When either period has fewer than `minRuns` runs (default 20), `enoughData` is false and only those counts are returned. Otherwise `steps` lists every required step with its skipped count and skipped share (of measured results) per period, ordered by `contribution` (change in skipped count per run, largest first); a worsened step (contribution > 0) carries its current-period reasons grouped by source with counts, the share with no reason, and up to ten example runs. `splits` gives the rate per period by repo, agent, command variant and plugin version, over runs where the value is recorded, largest drop first. Optional filters: `repo` and `agent`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
+        "description": "Compares one `command` (default dev-task) over the period [`from`, `to`) and a baseline period (`baselineFrom`/`baselineTo`; default the period of the same length just before `from`). Returns each period's `runs`, `adherentRuns`, `notJudgedRuns` and `rate`, and their `change`. When either period has fewer than `minRuns` runs (default 20), `enoughData` is false and only those counts are returned. Otherwise `steps` lists every required step with its skipped count and skipped share (of measured results) per period, ordered by `contribution` (change in skipped count per run, largest first); a worsened step (contribution > 0) carries its current-period reasons grouped by source with counts, the number and share with no reason (`noReason`, split into `noReasonGiven` for runs with a gate record or closing-message event and `notRecorded` for runs with neither), and up to ten example runs. `splits` gives the rate per period by repo, agent, command variant and plugin version, over runs where the value is recorded, largest drop first. Optional filters: `repo` and `agent`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.",
         "parameters": [
           {
             "schema": {

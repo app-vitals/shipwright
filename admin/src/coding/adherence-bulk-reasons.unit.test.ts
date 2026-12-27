@@ -1,8 +1,8 @@
 /**
  * admin/src/coding/adherence-bulk-reasons.unit.test.ts
- * Stated dev-task and patch skip reasons in the summary reads: the real facts
- * fetcher over the in-memory GET /adherence-facts double, scored by the
- * summary, trend and comparison.
+ * Stated skip reasons in the summary reads: the real facts fetcher over the
+ * in-memory GET /adherence-facts double, scored by the summary, trend and
+ * comparison, plus their agreement with the per-run reads.
  */
 
 import { describe, expect, it } from "bun:test";
@@ -25,7 +25,7 @@ import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 interface Run {
   id: string;
   itemId: string;
-  phase: "dev-task" | "patch";
+  phase: "dev-task" | "patch" | "review";
   day?: string;
   /** Subagents the run dispatched. */
   agents?: string[];
@@ -58,12 +58,14 @@ function cronRuns(runs: Run[]) {
         where,
       }: {
         where: {
+          skipped: boolean;
           phaseCron: { name: string };
           startedAt?: { gte?: Date; lt?: Date };
         };
       }) =>
         rows.filter(
           (r) =>
+            !where.skipped &&
             r.phase === where.phaseCron.name &&
             (!where.startedAt?.gte || r.startedAt >= where.startedAt.gte) &&
             (!where.startedAt?.lt || r.startedAt < where.startedAt.lt),
@@ -431,5 +433,279 @@ describe("closing events without message text", () => {
         matchClosingEvent([closing("p1", { message, statedReasons })], ["p1"]),
       ).toBeNull();
     }
+  });
+});
+
+// ─── Gate record first, then the closing event; the no-reason split ──────────
+
+/** A gate record with the given outcome on a task or on PR o/r#7. */
+const gateEvent = (
+  owner: { taskId: string } | { repo: string; prNumber: number },
+  runId: string,
+  outcome: "pass" | "miss" | "exempt",
+  statedReasons?: { step: string; reason: string }[],
+) => ({
+  ...owner,
+  field: "gate",
+  method: "recordGate",
+  at: "2026-01-20T09:30:00.000Z",
+  newValue: JSON.stringify({
+    outcome,
+    runId,
+    ...(statedReasons ? { statedReasons } : {}),
+  }),
+});
+
+const closingFact = (
+  owner: { taskId: string } | { repo: string; prNumber: number },
+  runId: string,
+  statedReasons: { step: string; reason: string }[] = [],
+) => ({ ...owner, runId, statedReasons, stepsRan: [] });
+
+/** The per-run (task / PR event) reads over the same rows as the facts. */
+function perRunService(runs: Run[], facts: AdherenceFactRows) {
+  type Row = Record<string, unknown>;
+  const closingRow = (e: Row) => ({
+    field: "closingMessage",
+    method: "recordClosingMessage",
+    newValue: JSON.stringify({
+      runId: e.runId,
+      message: "done",
+      statedReasons: e.statedReasons,
+      stepsRan: e.stepsRan,
+    }),
+  });
+  const events = (gate: Row[] | undefined, mine: (e: Row) => boolean) =>
+    [
+      ...(gate ?? []).filter(mine),
+      ...(facts.closingEvents ?? []).filter(mine).map(closingRow),
+    ] as never;
+  return new AdherenceService(cronRuns(runs), REQUIRED_STEPS, {
+    getTask: async (id) =>
+      (facts.tasks.find((t) => t.id === id) as never) ?? null,
+    getPrByNumber: async (repo, pr) => ({
+      id: `${repo}#${pr}`,
+      commitsCiFix: null,
+    }),
+    getTaskEvents: async (id) =>
+      events(facts.taskGateEvents, (e) => e.taskId === id),
+    getPrEvents: async (id) =>
+      events(facts.gateEvents, (e) => `${e.repo}#${e.prNumber}` === id),
+  });
+}
+
+const PR = { repo: "o/r", prNumber: 7 };
+
+/** One item per record shape: its events, and what the skipped step reads. */
+interface Case {
+  name: string;
+  gate?: { outcome: "pass" | "miss" | "exempt"; line?: string };
+  closing?: { line?: string };
+  reason: string;
+  kind: "with" | "given" | "none";
+}
+
+const CASES: Case[] = [
+  {
+    name: "gate pass, closing line",
+    gate: { outcome: "pass" },
+    closing: { line: "from closing" },
+    reason: "from closing",
+    kind: "with",
+  },
+  {
+    name: "no gate record, closing line",
+    closing: { line: "from closing" },
+    reason: "from closing",
+    kind: "with",
+  },
+  {
+    name: "both carry a line",
+    gate: { outcome: "pass", line: "from gate" },
+    closing: { line: "from closing" },
+    reason: "from gate",
+    kind: "with",
+  },
+  {
+    name: "gate pass with no line",
+    gate: { outcome: "pass" },
+    reason: "no reason given",
+    kind: "given",
+  },
+  {
+    name: "closing event with no line",
+    closing: {},
+    reason: "no reason given",
+    kind: "given",
+  },
+  { name: "nothing recorded", reason: "not recorded", kind: "none" },
+];
+
+/** One run of `command` on one item with the case's records. */
+function caseFixture(command: "dev-task" | "review", c: Case, i = 0) {
+  const step = command === "dev-task" ? "5" : "11b";
+  const dev = command === "dev-task";
+  const runId = `${command}-${i}`;
+  const owner = dev ? { taskId: `T-${i}` } : { ...PR, prNumber: 100 + i };
+  const stated = (line?: string) =>
+    line ? [{ step, reason: line }] : undefined;
+  const run: Run = {
+    id: runId,
+    itemId: dev ? `T-${i}` : `o/r#${100 + i}`,
+    phase: command,
+  };
+  const gate = c.gate
+    ? [gateEvent(owner, runId, c.gate.outcome, stated(c.gate.line))]
+    : [];
+  return {
+    step,
+    run,
+    task: dev ? task(`T-${i}`) : undefined,
+    pr: dev ? undefined : { ...PR, prNumber: 100 + i },
+    gate,
+    closing: c.closing
+      ? [closingFact(owner, runId, stated(c.closing.line))]
+      : [],
+  };
+}
+
+function allCases(command: "dev-task" | "review") {
+  const fixtures = CASES.map((c, i) => caseFixture(command, c, i));
+  const gate = fixtures.flatMap((f) => f.gate);
+  const facts: AdherenceFactRows = {
+    tasks: fixtures.flatMap((f) => (f.task ? [f.task] : [])),
+    prs: fixtures.flatMap((f) => (f.pr ? [f.pr] : [])),
+    ...(command === "dev-task"
+      ? { taskGateEvents: gate }
+      : { gateEvents: gate }),
+    closingEvents: fixtures.flatMap((f) => f.closing),
+  };
+  return { facts, runs: fixtures.map((f) => f.run), step: fixtures[0].step };
+}
+
+const SPLIT = {
+  skipped: 6,
+  skippedWithReason: 3,
+  skippedNoReason: 3,
+  skippedNoReasonGiven: 2,
+  skippedNotRecorded: 1,
+  skippedWithReasonBySource: { "self-reported": 3 },
+};
+
+describe.each(["dev-task", "review"] as const)(
+  "%s: gate record first, then the closing event",
+  (command) => {
+    it.each(CASES)("$name", async (c) => {
+      const f = caseFixture(command, c);
+      const facts: AdherenceFactRows = {
+        tasks: f.task ? [f.task] : [],
+        prs: f.pr ? [f.pr] : [],
+        ...(command === "dev-task"
+          ? { taskGateEvents: f.gate }
+          : { gateEvents: f.gate }),
+        closingEvents: f.closing,
+      };
+
+      const summary = await summarise([f.run], taskStore(facts));
+      expect(stepOf(summary, command, f.step)).toMatchObject({
+        skipped: 1,
+        skippedWithReason: c.kind === "with" ? 1 : 0,
+        skippedNoReason: c.kind === "with" ? 0 : 1,
+        skippedNoReasonGiven: c.kind === "given" ? 1 : 0,
+        skippedNotRecorded: c.kind === "none" ? 1 : 0,
+      });
+
+      const report = await perRunService([f.run], facts).report(
+        undefined,
+        undefined,
+        undefined,
+        command,
+        { scope: ALL_ACCOUNTS, allItemRuns: true },
+      );
+      const row = report.itemRuns?.[0]?.steps.find(
+        (s) => s.stepNumber === f.step,
+      );
+      expect(row?.reason).toBe(c.reason);
+      expect(row?.reasonSource).toBe(
+        c.kind === "with" ? "self-reported" : undefined,
+      );
+
+      // The bulk text behind the comparison is the per-run row's.
+      const bulk = await service([f.run], taskStore(facts)).report(
+        undefined,
+        undefined,
+        undefined,
+        command,
+        { scope: ALL_ACCOUNTS, bulk: true },
+      );
+      expect(
+        bulk.runs[0]?.steps.find((s) => s.stepNumber === f.step),
+      ).toMatchObject({ status: "skipped", reason: c.reason });
+    });
+
+    it("splits no-reason the same way in every read", async () => {
+      const { facts, runs, step } = allCases(command);
+      const window = {
+        from: "2026-01-15T00:00:00.000Z",
+        to: "2026-01-29T00:00:00.000Z",
+        scope: ALL_ACCOUNTS,
+      };
+      const svc = service(runs, taskStore(facts));
+      const summary = await adherenceSummary(svc, window);
+      expect(stepOf(summary, command, step)).toMatchObject(SPLIT);
+
+      const trend = await adherenceTrend(svc, { ...window, command });
+      expect(
+        trend.commands[0]?.buckets[0]?.steps.find((s) => s.stepNumber === step),
+      ).toEqual(stepOf(summary, command, step));
+
+      for (const s of summary.commands.flatMap((c) => c.steps)) {
+        expect(s.skippedNoReasonGiven + s.skippedNotRecorded).toBe(
+          s.skippedNoReason,
+        );
+      }
+
+      // The per-run report's own series counts agree (no reason text kept).
+      const report = await perRunService(runs, facts).report(
+        undefined,
+        undefined,
+        undefined,
+        command,
+        { scope: ALL_ACCOUNTS },
+      );
+      expect(
+        report.overall.steps.find((s) => s.stepNumber === step),
+      ).toMatchObject(SPLIT);
+
+      // A baseline with no skips, so the step reads as worsened.
+      const baseline: Run = {
+        id: "base",
+        itemId: command === "dev-task" ? "T-base" : "o/r#999",
+        phase: command,
+        day: "2026-01-05",
+        agents: ["general-purpose"],
+      };
+      const compare = await adherenceCompare(
+        service([...runs, baseline], taskStore(facts)),
+        { ...window, command, minRuns: 1 },
+      );
+      expect(
+        compare.steps?.find((s) => s.stepNumber === step)?.reasons,
+      ).toMatchObject({ noReason: 3, noReasonGiven: 2, notRecorded: 1 });
+    });
+  },
+);
+
+describe("patch: the no-reason split", () => {
+  it("tells a closing event with no line from nothing recorded", async () => {
+    const summary = await summarise(
+      [patchRun, { id: "p2", itemId: "o/r#6", phase: "patch" }],
+      taskStore(patchFacts()),
+    );
+    expect(stepOf(summary, "patch", "5b")).toMatchObject({
+      skippedNoReason: 2,
+      skippedNoReasonGiven: 1,
+      skippedNotRecorded: 1,
+    });
   });
 });

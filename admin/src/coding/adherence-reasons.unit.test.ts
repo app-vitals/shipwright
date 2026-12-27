@@ -53,13 +53,17 @@ describe("skippedStepReason", () => {
         { gate },
       ),
     ).toEqual({ reason: "no reason given" });
-    // A different step with no matching missing type does not borrow it.
-    expect(
-      skippedStepReason(
-        { stepNumber: "6.5", dispatchTypes: () => [] },
-        { gate },
-      ),
-    ).toEqual(NOT_RECORDED);
+    // A different step with no matching missing type does not borrow its rank:
+    // a task block names that step, and only without one does the recorded run
+    // read as giving no reason.
+    const other = { stepNumber: "6.5", dispatchTypes: () => [] };
+    expect(skippedStepReason(other, { gate, blockedReason: "held" })).toEqual({
+      reason: "blocked: held",
+      source: "task-blocked",
+    });
+    expect(skippedStepReason(other, { gate })).toEqual({
+      reason: "no reason given",
+    });
   });
 
   it("gate miss: a stated reason matches by step number or dispatch type and is self-reported", () => {
@@ -218,6 +222,47 @@ describe("skippedStepReason with stated ids and docs skip", () => {
         },
       ).source,
     ).toBe("verification-check");
+  });
+});
+
+describe("skippedStepReason: closing-event fallback and records", () => {
+  const step = { stepNumber: "5" };
+  const line = (reason: string) => [{ step: "5", reason }];
+
+  it("falls back to the closing event when the gate record has no line", () => {
+    expect(
+      skippedStepReason(step, {
+        gate: { outcome: "pass" },
+        statedReasons: line("from closing"),
+      }),
+    ).toEqual({ reason: "from closing", source: "self-reported" });
+  });
+
+  it("prefers the gate record's line over the closing event's", () => {
+    expect(
+      skippedStepReason(step, {
+        gate: { outcome: "pass", statedReasons: line("from gate") },
+        statedReasons: line("from closing"),
+      }),
+    ).toEqual({ reason: "from gate", source: "self-reported" });
+  });
+
+  it("reads 'no reason given' for a run with a record and no line", () => {
+    for (const ctx of [{ gate: { outcome: "pass" } }, { statedReasons: [] }]) {
+      expect(skippedStepReason(step, ctx)).toEqual({
+        reason: "no reason given",
+      });
+    }
+  });
+
+  it("keeps a task block above 'no reason given' for a recorded run", () => {
+    expect(
+      skippedStepReason(step, {
+        gate: { outcome: "pass" },
+        statedReasons: [],
+        blockedReason: "waiting",
+      }),
+    ).toEqual({ reason: "blocked: waiting", source: "task-blocked" });
   });
 });
 

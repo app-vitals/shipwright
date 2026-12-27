@@ -7,10 +7,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
-import {
-  AdherenceService,
-  REQUIRED_STEPS,
-} from "./adherence.ts";
+import { AdherenceService, REQUIRED_STEPS } from "./adherence.ts";
 
 interface Row {
   id: string;
@@ -160,13 +157,10 @@ describe("per-item run rows", () => {
   it("keeps an exempt run's steps and counts it in the rates as before", async () => {
     const rows = [row("r1", "T-1", 5)];
     const opts = { itemId: "T-1", scope: ALL_ACCOUNTS };
-    const plain = await makeService(rows).report(
-      undefined,
-      undefined,
-      undefined,
-      "dev-task",
-      opts,
-    );
+    // Recorded too, so both runs read the same "no reason given".
+    const plain = await makeService(rows, {
+      getTaskEvents: async () => [gate("pass", { runId: "r1" })],
+    }).report(undefined, undefined, undefined, "dev-task", opts);
     const exempt = await makeService(rows, {
       getTaskEvents: async () => [
         gate("exempt", { reason: "silent", runId: "r1" }),
@@ -321,9 +315,9 @@ describe("stored skip reasons (adherence-reasons 4.1)", () => {
     const s85 = steps.find((s) => s.stepNumber === "8.5");
     expect(s85?.reason).toBe("no reason given");
     expect(s85?.reasonSource).toBeUndefined();
-    // A skipped step with nothing stored stays "not recorded".
+    // The run has a gate record with no line for 6.5: it gave no reason.
     const s65 = steps.find((s) => s.stepNumber === "6.5");
-    expect(s65?.reason).toBe("not recorded");
+    expect(s65?.reason).toBe("no reason given");
     expect(s65?.reasonSource).toBeUndefined();
   });
 

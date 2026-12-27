@@ -17,10 +17,7 @@ import {
   type CodingAdminApiDeps,
   createCodingAdminApiApp,
 } from "./agents-api-coding.ts";
-import type {
-  AdherenceCommand,
-  AdherenceReportOptions,
-} from "./adherence.ts";
+import type { AdherenceCommand, AdherenceReportOptions } from "./adherence.ts";
 
 const SESSION_SECRET = "test-admin-session-secret-32-bytes!";
 const URL_PATH = "/agents/all/cron-runs/adherence-summary";
@@ -124,6 +121,8 @@ describe("GET /agents/all/cron-runs/adherence-summary", () => {
         "proofKind",
         "skipped",
         "skippedNoReason",
+        "skippedNoReasonGiven",
+        "skippedNotRecorded",
         "skippedWithReason",
         "skippedWithReasonBySource",
         "stepNumber",
@@ -132,6 +131,9 @@ describe("GET /agents/all/cron-runs/adherence-summary", () => {
       ]);
       for (const s of c.steps) {
         expect(s.skippedWithReason + s.skippedNoReason).toBe(s.skipped);
+        expect(s.skippedNoReasonGiven + s.skippedNotRecorded).toBe(
+          s.skippedNoReason,
+        );
       }
       expect(c.runs_detail).toBeUndefined();
     }

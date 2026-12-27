@@ -78,6 +78,8 @@ describe("buildAdherenceSummary", () => {
       skipped: 1,
       skippedWithReason: 0,
       skippedNoReason: 1,
+      skippedNoReasonGiven: 0,
+      skippedNotRecorded: 1,
       skippedWithReasonBySource: {},
       unmeasured: 0,
     });
