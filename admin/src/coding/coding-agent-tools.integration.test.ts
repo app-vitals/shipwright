@@ -30,7 +30,6 @@ import {
   AgentTokenService,
   createAdminPrismaClient,
 } from "@app-vitals/agent-admin/services";
-import { SPECIALIST_TYPE } from "@app-vitals/agent-lib/specialist-type";
 import { Hono } from "hono";
 import { sign } from "hono/jwt";
 import { codingSpecialtyDefaults } from "./coding-specialty-defaults.ts";
@@ -87,16 +86,10 @@ const EXPECTED_EFFECTIVE_TOOLS = [
 ];
 
 /**
- * Mirrors SpecialtyTypes.tryGetType with SHIPWRIGHT_DEFAULT_AGENT_TYPE=coding
- * (specialty-types.ts): the platform's specialist type answers for "coding".
- * SpecialtyTypes is not on a public entrypoint, so it is restated here.
+ * No built-in type answers for "coding", as when SHIPWRIGHT_DEFAULT_AGENT_TYPE
+ * names something else: the seeded tools must come from the extension itself.
  */
-const CODING_TYPE_RESOLVER = {
-  tryGetType: (specialty: string) =>
-    specialty === SPECIALIST_TYPE.name || specialty === "coding"
-      ? SPECIALIST_TYPE
-      : undefined,
-};
+const NO_BUILT_IN_TYPE = { tryGetType: () => undefined };
 
 describeOrSkip(
   "coding agent creation seeds the effective tool set (integration)",
@@ -130,7 +123,7 @@ describeOrSkip(
                 update: { enabled: true, source: "custom" },
               }),
           },
-          specialtyRegistry: CODING_TYPE_RESOLVER,
+          specialtyRegistry: NO_BUILT_IN_TYPE,
           specialtyDefaults: codingSpecialtyDefaults,
           sessionSecret: SESSION_SECRET,
           prisma,
@@ -173,7 +166,7 @@ describeOrSkip(
             ...rows.filter((r) => r.enabled).map((r) => r.pattern),
           ]),
         ].sort();
-        expect(effective).toEqual([...EXPECTED_EFFECTIVE_TOOLS].sort());
+        expect(effective).toEqual(EXPECTED_EFFECTIVE_TOOLS);
       } finally {
         await prisma.$disconnect();
       }

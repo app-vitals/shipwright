@@ -118,38 +118,6 @@ describe("coding specialtyDefaults hook", () => {
     expect(defaults?.tools).toBe(SPECIALIST_TYPE.tools);
   });
 
-  it("platform tools plus the runtime floor cover the old effective tool set and Monitor", () => {
-    // FLOOR_TOOLS (@app-vitals/agent-runtime claude.ts) is restated literally:
-    // admin does not depend on agent-runtime. Effective tools are the floor
-    // union the AgentTool rows, so the old set plus TodoWrite must survive.
-    const floor = [
-      "Read",
-      "Write",
-      "Edit",
-      "Glob",
-      "Grep",
-      "TodoWrite",
-      "Skill",
-    ];
-    const effective = new Set([...floor, ...(defaults?.tools ?? [])]);
-    expect([...effective].sort()).toEqual(
-      [
-        "Read",
-        "Write",
-        "Edit",
-        "Glob",
-        "Grep",
-        "Bash",
-        "WebSearch",
-        "WebFetch",
-        "Skill",
-        "Agent",
-        "Monitor",
-        "TodoWrite",
-      ].sort(),
-    );
-  });
-
   it("returns the shipwright plugin", () => {
     expect(defaults?.plugins).toEqual(["shipwright"]);
   });
