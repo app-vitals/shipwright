@@ -383,8 +383,8 @@ export class AdherenceFactReadService implements AdherenceFactReadServiceLike {
         status: c.status,
         checkName: c.checkName,
         at: c.at,
-        reasonCategory: c.reasonCategory ?? null,
-        learnedFromCategory: c.learnedFromCategory ?? null,
+        reasonCategory: c.reasonCategory,
+        learnedFromCategory: c.learnedFromCategory,
       });
       byTask.set(c.taskId, list);
     }
