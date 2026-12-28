@@ -270,6 +270,42 @@ describe("PATROLS — task id to finding keys", () => {
     expect(plan.close).toEqual([]);
   });
 
+  test("entropy: a skipped pattern:* wildcard keeps pattern tasks but tooling tasks still close", () => {
+    const plan = planClose(
+      "entropy",
+      REPO,
+      {
+        scan: "entropy-scan",
+        outcome: "ok",
+        reported: [],
+        skipped: ["pattern:*"],
+      },
+      [
+        {
+          id: "entropy-pattern-acme-no-raw-sql-widget-2026-W52",
+          status: "pending",
+          source: "entropy-fix",
+          repo: REPO,
+        },
+        {
+          id: "entropy-tooling_pre_commit-widget-2026-W52",
+          status: "pending",
+          source: "entropy-fix",
+          repo: REPO,
+        },
+      ],
+    );
+    expect(plan.close.map((c) => c.id)).toEqual([
+      "entropy-tooling_pre_commit-widget-2026-W52",
+    ]);
+    expect(plan.keep).toEqual([
+      {
+        id: "entropy-pattern-acme-no-raw-sql-widget-2026-W52",
+        why: "not checked this run: pattern-acme-no-raw-sql",
+      },
+    ]);
+  });
+
   test("error: the issue id of a primary or companion task, plus cluster members", () => {
     expect(
       PATROLS.error.keysOf({ id: "error-4711", status: "pending" }, "widget"),
