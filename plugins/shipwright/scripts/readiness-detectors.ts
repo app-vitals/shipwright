@@ -722,7 +722,7 @@ export const detectTracingMetricsInstrumented: Detector = (r) =>
     /\b(opentelemetry[\w./@-]*|@opentelemetry\/[\w-]+|otel|prom-client|prometheus[\w_-]*|client_golang|dd-trace|ddtrace|dd-java-agent|dogstatsd|datadog-go|datadog-metrics|datadog-lambda|micrometer[\w-]*|statsd|newrelic(?![\w/-]*enricher|[-_]logg)|new_relic|honeycomb|elastic-apm)\b|^datadog\s*([=<>~!]|$)|\bgem\s+['"]datadog['"]|["']datadog\s*[=<>~!\[;"']/im,
     ({ fs, usage }) =>
       GRAFANA_TRACING_METRICS.test(usage) ||
-      (readsMatching(r, fs, /\.(alloy|river)$/, /\b(prometheus\.remote_write|otelcol\.exporter|pyroscope\.write)/)) ||
+      readsMatching(r, fs, /\.(alloy|river)$/, /\b(prometheus\.remote_write|otelcol\.exporter|pyroscope\.write)/) ||
       sendsSentryMetrics(r, fs),
     (fs) =>
       hasBase(fs, /^(otel[\w-]*collector[\w-]*|otel-config|prometheus)\.ya?ml$/) ||
