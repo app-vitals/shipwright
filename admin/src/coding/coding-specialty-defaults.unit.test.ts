@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { AgentCronJobService } from "@app-vitals/agent-admin/services";
+import { SPECIALIST_TYPE } from "@app-vitals/agent-lib/specialist-type";
 import { codingAdminExtension } from "./coding-admin-extension.ts";
 import {
   CODING_SPECIALTY_DEFAULTS,
@@ -113,20 +114,40 @@ describe("coding specialtyDefaults hook", () => {
     }
   });
 
-  it("returns the full tool set, in order", () => {
-    expect(defaults?.tools).toEqual([
+  it("takes its tools from the platform specialist type, not a hand-written list", () => {
+    expect(defaults?.tools).toBe(SPECIALIST_TYPE.tools);
+  });
+
+  it("platform tools plus the runtime floor cover the old effective tool set and Monitor", () => {
+    // FLOOR_TOOLS (@app-vitals/agent-runtime claude.ts) is restated literally:
+    // admin does not depend on agent-runtime. Effective tools are the floor
+    // union the AgentTool rows, so the old set plus TodoWrite must survive.
+    const floor = [
       "Read",
       "Write",
       "Edit",
       "Glob",
       "Grep",
-      "Bash",
-      "WebSearch",
-      "WebFetch",
+      "TodoWrite",
       "Skill",
-      "Agent",
-      "Monitor",
-    ]);
+    ];
+    const effective = new Set([...floor, ...(defaults?.tools ?? [])]);
+    expect([...effective].sort()).toEqual(
+      [
+        "Read",
+        "Write",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Bash",
+        "WebSearch",
+        "WebFetch",
+        "Skill",
+        "Agent",
+        "Monitor",
+        "TodoWrite",
+      ].sort(),
+    );
   });
 
   it("returns the shipwright plugin", () => {
