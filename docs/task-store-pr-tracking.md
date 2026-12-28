@@ -26,7 +26,7 @@ those three. Three call sites write these fields:
    successful claim (update or create branch), looks up whether a Task row links `(repo, prNumber)`
    and derives a `PrOrigin` via the pure `deriveOrigin()` helper (`task-store/src/pr-origin-derivation.ts`),
    then calls `stampOrigin()` atomically with the claim write. A task-row match or `hasShipwrightLabel` wins over any
-   author/branch-based signal — see [metrics.md](./metrics.md#origin-classification-rules) for
+   author/branch-based signal — see [metrics-api.md](./metrics-api.md#origin-classification-rules) for
    the exact precedence table `deriveOrigin()` implements.
 3. `POST /prs/census` — a batch upsert (`{repo, prNumber, origin?, authorLogin?, headRef?, title?,
    state?, mergedAt?, prCreatedAt?, commitCount?, commitsDocsRefresh?, commitsReviewPatch?,
