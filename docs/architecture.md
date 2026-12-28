@@ -29,7 +29,7 @@ Key surfaces (see `plugins/shipwright/README.md` and `plugins/shipwright/CLAUDE.
 `dev-task`, `command`, `review`, `patch`, and `merge` are item-addressed executors, not self-discovering
 standalone crons: each requires an explicit target (a task id for `dev-task` and `command`; an
 `org/repo#number` PR for the other three) and does no candidate scanning of its own.
-Candidate selection for the loop-driven phases — `dev-task`, `plan-session`, `command` (`/shipwright:dev-command`, opt-in via the `shipwright-command` cron toggle), `review`, `patch`, and `merge` — happens once, upstream, in the Shipwright agent's `shipwright-loop`
+Candidate selection for the loop-driven phases — `dev-task`, `plan-session`, `command` (`/shipwright:dev-command`, enabled by default on new agents and toggled via the `shipwright-command` cron), `review`, `patch`, and `merge` — happens once, upstream, in the Shipwright agent's `shipwright-loop`
 cron (artifact **C** — see [agent.md](./agent.md)), which is the sole supported driver for
 these phases; it merges candidates from `agent/src`'s per-phase qualification
 functions and dispatches the winning item's command with its id/PR embedded directly in the

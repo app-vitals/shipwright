@@ -69,16 +69,21 @@ describe("coding specialtyDefaults hook", () => {
     expect(byName("shipwright-merge")?.enabled).toBe(false);
   });
 
-  it("shipwright-command runs /shipwright:dev-command and ships disabled", () => {
+  it("shipwright-command runs /shipwright:dev-command and ships enabled", () => {
     expect(byName("shipwright-command")?.prompt).toBe(
       "/shipwright:dev-command",
     );
-    expect(byName("shipwright-command")?.enabled).toBe(false);
+    expect(byName("shipwright-command")?.enabled).toBe(true);
   });
 
-  it("only the dev-task, patch and review phases ship enabled", () => {
+  it("only the dev-task, patch, review and command crons ship enabled", () => {
     expect(crons.filter((c) => c.enabled !== false).map((c) => c.name)).toEqual(
-      ["shipwright-dev-task", "shipwright-patch", "shipwright-review"],
+      [
+        "shipwright-dev-task",
+        "shipwright-patch",
+        "shipwright-review",
+        "shipwright-command",
+      ],
     );
   });
 
