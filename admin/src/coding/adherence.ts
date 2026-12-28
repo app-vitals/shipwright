@@ -138,8 +138,9 @@
  * partial record). Its recorded dispatches count as ran. While the latest row
  * of a merged run, lost rows aside, is such a row, the run is scored like a
  * lost record, for every command; once a later run completes, missing steps
- * are judged as usual on all the rows. Per-item rows follow the same rules,
- * and for dev-task a run after one that never completed (lost or cut off)
+ * are judged as usual on all the rows. Per-item rows follow the same rules; a
+ * cut-off review or patch row also reads an unreached PR-record step (11b,
+ * 4c.5) unmeasured. For dev-task a run after one that never completed (lost or cut off)
  * reads its missing dispatch-proven steps unmeasured.
  *
  * Review dispatch (adherence-reasons 3.5): step 7 is judged against the
@@ -2893,9 +2894,16 @@ export class AdherenceService {
             // A later dev-task run of an item whose earlier run never
             // completed: its missing dispatch may belong to that run.
             const afterCut = afterUnfinished[i] && dispatchProven;
+            // A cut-off review or patch run never reached the PR-record step
+            // it lacks (11b, 4c.5). Dev-task's skipped step 8 is a recorded
+            // skip, so it stays.
+            const notReached =
+              rows[i].cutOff &&
+              command !== "dev-task" &&
+              wholeItemSteps.has(r.stepNumber);
             const s =
               (shared && wholeItemSteps.has(r.stepNumber)) ||
-              (afterCut && r.status === "skipped")
+              ((afterCut || notReached) && r.status === "skipped")
                 ? { ...r, status: "unmeasured" as const }
                 : r;
             const reasonCtx = (): [StepReasonInput, StoredReasonContext] => [

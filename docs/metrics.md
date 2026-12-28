@@ -129,7 +129,7 @@ The admin service computes the adherence figures the Quality tab shows (`admin/s
 
 - A **lost** run (no completion and no skill usage) says nothing: its missing dispatch-proven steps are not counted as skipped.
 - A **cut-off** run (recorded dispatches but no completion) counts those dispatches as ran. While it is the item's latest run (lost runs aside), missing dispatch-proven steps read unmeasured and the run is not judged, unless another mandatory step was skipped. Once a later run completes, missing steps are judged as usual across all the item's runs.
-- On the per-run list, a cut-off run's own missing dispatch-proven steps read unmeasured. For dev-task, so do those of any later run of the same task, since the unfinished run may have done them.
+- On the per-run list, a cut-off run's own missing dispatch-proven steps read unmeasured, as do the PR-record steps it did not reach (review 11b, patch 4c.5). In the rates, those two still count as skipped, as for a lost run. For dev-task, missing dispatch-proven steps of any later run of the same task also read unmeasured, since the unfinished run may have done them.
 
 ## Testing
 

@@ -11,6 +11,7 @@ import { describe, expect, it } from "bun:test";
 import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
   type AdherenceCommand,
+  type AdherenceFetchers,
   AdherenceService,
   buildAdherenceSummary,
   buildReport,
@@ -308,6 +309,7 @@ describe("cut-off run on the per-run list", () => {
   const itemRuns = async (
     command: AdherenceCommand,
     rows: (CronRunRow & { sessionId: string })[],
+    fetchers: AdherenceFetchers = {},
   ) => {
     const prisma = {
       agentCronRun: {
@@ -315,13 +317,14 @@ describe("cut-off run on the per-run list", () => {
           where.skipped ? [] : rows,
       },
     };
-    const report = await new AdherenceService(prisma as never).report(
-      undefined,
-      undefined,
-      undefined,
-      command,
-      { scope: ALL_ACCOUNTS, allItemRuns: true },
-    );
+    const report = await new AdherenceService(
+      prisma as never,
+      REQUIRED_STEPS,
+      fetchers,
+    ).report(undefined, undefined, undefined, command, {
+      scope: ALL_ACCOUNTS,
+      allItemRuns: true,
+    });
     return Object.fromEntries(
       (report.itemRuns ?? []).map((r) => [
         r.runId,
@@ -377,5 +380,34 @@ describe("cut-off run on the per-run list", () => {
       status: "unmeasured",
       reason: LOST_REASON,
     });
+  });
+
+  it("review and patch: PR-record steps a cut-off run did not reach read unmeasured", async () => {
+    // A PR record with no review result and no pushed patch.
+    const fetchers = {
+      getPrByNumber: async () => ({
+        id: "pr-1",
+        patchCycles: 0,
+        commitsCiFix: null,
+      }),
+    };
+    for (const [command, step] of [
+      ["review", "11b"],
+      ["patch", "4c.5"],
+    ] as const) {
+      const cut = await itemRuns(
+        command,
+        [inSession(partial("a", "o/r#1", [SKILL]), "s1")],
+        fetchers,
+      );
+      expect(cut.a[step].status).toBe("unmeasured");
+      // A lost run scores as before.
+      const gone = await itemRuns(
+        command,
+        [inSession(lost("a", "o/r#1"), "s1")],
+        fetchers,
+      );
+      expect(gone.a[step].status).toBe("skipped");
+    }
   });
 });
