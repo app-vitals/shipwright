@@ -238,7 +238,7 @@ describe("dashboard chart.js asset — session gated", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("application/javascript");
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400");
-    expect(await res.text()).toContain("Chart.js v4.6.3");
+    expect(await res.text()).toContain("Chart.js v4.6.4");
   });
 
   test("without a session → not served", async () => {
