@@ -536,7 +536,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "cron-max-open-tasks": {
     summary:
-      "The most unfinished tasks this cron should have open for one repository, counting ones waiting on a person. The default is 3; the value is saved, but nothing applies it yet.",
+      "The most unfinished tasks this cron should have open per repository, counting ones waiting on a person; the default is 3. Further findings wait for a later run, but critical and high security findings are filed regardless.",
     anchor: "cron-max-open-tasks",
   },
   "cron-title-template": {

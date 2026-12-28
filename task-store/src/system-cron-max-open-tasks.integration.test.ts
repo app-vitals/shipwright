@@ -3,7 +3,7 @@
  *
  * The per-cron max-open-tasks setting (real Postgres): the migration default,
  * the value each account reads, PATCH/create through the service and the HTTP
- * routes, and validation. The setting is stored only; nothing applies it yet.
+ * routes, and validation. The patrol fix skills apply it; the store only holds it.
  *
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */

@@ -402,7 +402,8 @@ After the repo has been processed, print one summary: which phases
 ran and, if a phase failed, the failed phase (number and name) and its error
 (or "skipped — all artifacts fresh" / "skipped — reuse-merge conflict, needs manual resolution" for
 the open-PR supersession case above), and the number of task-store tasks
-created or updated (from phase 5 output) for that repo. The reuse-merge
+created or updated (from phase 5 output) for that repo, plus the number of rows test-fix held
+back under the cron's open-task cap (its `capped` count), which a later run files. The reuse-merge
 conflict status is reported distinctly from "skipped — all artifacts
 fresh" — the two mean different things (blocked vs. nothing to do) and must
 not be folded together, so a human scanning the summary can immediately spot
@@ -455,7 +456,7 @@ The result file is `{ "outcome": "ok" | "no_op" | "failed", "metrics": {...} }`:
   `ok`.
 - `metrics`: numbers only — `phases_run`, `phases_failed`, the phases' own counts
   (`rows_added`, `rows_removed`, `rows_reverified`, bucket counts, roadmap task counts), test-fix's
-  `queued`, `auto`, `review`, `plan`, `skipped`, `flagged`, `suppressed`, `held`, and `docs_pr` (1 if a
+  `queued`, `auto`, `review`, `plan`, `skipped`, `flagged`, `suppressed`, `held`, `capped`, and `docs_pr` (1 if a
   docs PR was opened or updated), and the four Step 1.6 suite metrics `suite_wall_seconds`,
   `suite_budget_seconds`, `clean_checkout_pass` and `coverage_gate_pass`. Without `--publish`, phase 5 is a dry run and the queue counts
   are 0.

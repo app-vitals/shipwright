@@ -4378,7 +4378,7 @@ export const SystemCronDefinitionSchema = z
     maxOpenTasks: z.number().int().openapi({
       example: 3,
       description:
-        "Cap on unfinished tasks this cron may have filed per repo (default 3). Stored setting only: nothing applies it yet.",
+        "Cap on unfinished tasks this cron may have filed per repo (default 3). The patrol fix skills apply it when filing; the task store does not reject writes over it.",
     }),
     createdAt: z.string().datetime().nullable().openapi({
       example: "2026-11-14T00:00:00.000Z",

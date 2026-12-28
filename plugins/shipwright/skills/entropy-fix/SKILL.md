@@ -194,6 +194,8 @@ No tasks written to task store. No run recorded.
 Re-run without --dry-run to queue tasks.
 ```
 
+The open-task cap is applied only on a real run, so a preview lists every candidate.
+
 For `pattern:*` groups, take each task's id and route from `pattern-tasks.ts` (6.4), run without
 `--active` since a dry run does not query the task store.
 
@@ -446,18 +448,32 @@ The `{YYYY-Www}` suffix in the task ID uses ISO week format. Compute from the cu
 
 `short-description`: lowercase, hyphens, max 5 words from rule.description.
 
+Give every task object, built by hand or by `pattern-tasks.ts`, a `"capSeverity"` of
+`high`, `medium` or `low`: its rule's severity. The 6.5 cap step files the most severe first.
+
 ### 6.5 Write and Append
 
 1. Write all task objects to `/tmp/entropy-tasks-{unix-timestamp}.json` as a JSON array
-2. Run:
+2. **Apply the open-task cap.** The cron has a max-open-tasks number per repo; the shared script
+   writes only the tasks that fit the free slots, most severe first:
+   ```bash
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/patrol-task-cap.ts" --cron entropy-patrol --repo {org/repo} \
+     --tasks /tmp/entropy-tasks-{unix-timestamp}.json \
+     --out /tmp/entropy-selected-{unix-timestamp}.json
+   ```
+   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
+   `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
+   A held group is not stored anywhere: the next scan finds it again and a later run files it.
+3. Run:
    ```bash
    curl -sf -X POST \
      -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      -H "Content-Type: application/json" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" \
-     --data-binary @/tmp/entropy-tasks-{unix-timestamp}.json | jq .
+     --data-binary @/tmp/entropy-selected-{unix-timestamp}.json | jq .
    ```
-3. Delete the temp file after appending
+4. Delete both temp files after appending
 
 Count the tasks the store accepted per route: `auto`, `review`, `plan`.
 
@@ -469,6 +485,9 @@ ENTROPY FIX — QUEUED — {org/repo}
   QUEUED    {N} tasks   ({A} auto, {R} review, {P} plan)
   SKIPPED   {N} rule groups (already active)
   DEFERRED  {N} findings (referenced by pending/in-progress tasks)
+  HELD BACK {N} tasks (open-task cap)
+
+{The cap script's `summary` line}
 
 Tasks queued:
   entropy-{rule-id}-{repo-slug}-{YYYY-Www} — {rule.description}  [route: {auto|review|plan}]
@@ -504,14 +523,15 @@ result file from the handoff and the routing outcome:
   "outcome": "ok",
   "metrics": {
     "findings": 12, "suppressed": 2, "high": 1, "medium": 6, "low": 5,
-    "auto": 3, "review": 1, "plan": 1, "skipped": 0, "deferred": 0
+    "auto": 3, "review": 1, "plan": 1, "skipped": 0, "deferred": 0, "capped": 0
   }
 }
 ```
 
 `outcome` is `ok` when anything was queued or the scan found open items, `no_op` when the scan
 found nothing and nothing was queued, and `failed` when the run errored (include `"error": 1`
-in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per route.
+in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per route, and
+`capped` is the cap script's `heldCount`.
 When the handoff has `patternMetrics`, copy every key into `metrics` unchanged (each
 `patternBaseline.{id}` baseline size and `patternBaselineTotal`, all plain numbers) so readiness
 can trend them. Never nest an object in `metrics`: the run-record API rejects non-numbers.

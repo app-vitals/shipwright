@@ -37,7 +37,10 @@ over different repos without affecting each other.
   built-in. Deleting one also removes its trigger history; tasks it already filed stay. Built-in
   cards keep their name, schedule and templates read-only and cannot be deleted.
 - **Max open tasks.** Every cron card has a max-open-tasks number per repository, 3 unless changed,
-  saved per account. The value is stored, but nothing applies it yet.
+  saved per account. Each unfinished task the cron filed for the repository counts, including ones
+  waiting on a person; scan tasks do not. A patrol files only as many new tasks as there are free
+  places, most severe first, and a later run files the rest. Critical and high security findings
+  are filed even at the limit. Scans always run.
 - **Task ids.** Tasks queued for the store's bootstrap account keep the id
   `SC-{cron}-{slot}-{owner}-{repo}`. In any other account the account id is added after the slot.
 - **The stranded-cron banner.** Older installs may have crons enabled in the `default` account

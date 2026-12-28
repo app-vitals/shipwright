@@ -10126,7 +10126,7 @@ export interface components {
        */
       repos: string[];
       /**
-       * @description Cap on unfinished tasks this cron may have filed per repo (default 3). Stored setting only: nothing applies it yet.
+       * @description Cap on unfinished tasks this cron may have filed per repo (default 3). The patrol fix skills apply it when filing; the task store does not reject writes over it.
        * @example 3
        */
       maxOpenTasks: number;
