@@ -2011,6 +2011,21 @@ export const UnblockBodySchema = z
   })
   .openapi("UnblockBody");
 
+/** Most characters a close-unstarted reason may carry (it is stored as the task note). */
+export const MAX_CLOSE_REASON_LENGTH = 1000;
+
+/** patrol-self-cleanup-3.1: body of POST /tasks/:id/close-unstarted. */
+export const CloseUnstartedBodySchema = z
+  .object({
+    reason: z.string().trim().min(1).max(MAX_CLOSE_REASON_LENGTH).openapi({
+      description:
+        "Why the task is cancelled, stored as the task note. Name the scan that no longer reports the finding.",
+      example:
+        "patrol self-close: environments-scan no longer reports lockfile for org/repo",
+    }),
+  })
+  .openapi("CloseUnstartedBody");
+
 /** Optional self-reported reasons, shared by the gate and closing-message bodies. */
 export const StatedReasonsSchema = z
   .array(

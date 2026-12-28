@@ -75,6 +75,27 @@ handoff's `repo` differs from `--repo`, stop with an error.
 
 ---
 
+## Step 1.5: Close tasks whose rule no longer fires
+
+Skip under `--dry-run` or `--rule`, and skip unless `/entropy-scan` completed in this same session
+and wrote this handoff. Every rule still violated is in the handoff's `findings` (or its
+`publishedSurface`); `skippedRules` names the rules the scan could not check fully, and a handoff
+without that field closes nothing. Run the shared close rule, which cancels only an entropy task
+nobody has started:
+
+```bash
+jq '{scan: "entropy-scan", outcome: "ok",
+     reported: ([.findings[].ruleId] + [.publishedSurface[]?.rule_id]),
+     skipped: (.skippedRules // ["*"])}' .entropy-patrol/findings.json > /tmp/entropy-close.json
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/patrol-close.ts" --patrol entropy --repo {org}/{repo} \
+  --report /tmp/entropy-close.json
+```
+
+Count `closed` for the run metrics (`closed`, Step 7). A non-zero exit closed nothing: note it in
+the summary and carry on; it never fails the run.
+
+---
+
 ## Step 2: Load Principles
 
 Load the same principles file that the scan used, filtered the same way:
@@ -504,12 +525,12 @@ result file from the handoff and the routing outcome:
   "outcome": "ok",
   "metrics": {
     "findings": 12, "suppressed": 2, "high": 1, "medium": 6, "low": 5,
-    "auto": 3, "review": 1, "plan": 1, "skipped": 0, "deferred": 0
+    "auto": 3, "review": 1, "plan": 1, "skipped": 0, "deferred": 0, "closed": 0
   }
 }
 ```
 
-`outcome` is `ok` when anything was queued or the scan found open items, `no_op` when the scan
+`outcome` is `ok` when anything was queued or closed or the scan found open items, `no_op` when the scan
 found nothing and nothing was queued, and `failed` when the run errored (include `"error": 1`
 in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per route.
 When the handoff has `patternMetrics`, copy every key into `metrics` unchanged (each
@@ -553,7 +574,7 @@ never read, write or delete it directly.
 - **One task per rule** — never bundle multiple rule violations into one task.
 - **Three routes only** — every task is auto, review or plan per Step 6.1. Never `hitl: true` on a dev task; `hitl: true` only on a plan route `kind: "prd"` task.
 - **Stamp provenance** — every follow-on task carries `originKind: "cron"`, `originRef: "entropy-patrol"` and `repo`.
-- **Queue only** — this skill never opens PRs and never edits code. It only writes tasks to the task store; the actual fix lands later via the dev loop or a human plan.
+- **Queue only** — this skill never opens PRs and never edits code. It only writes tasks to the task store; the actual fix lands later via the dev loop or a human plan. The only task it changes is an unstarted task whose rule no longer fires, through `scripts/patrol-close.ts` (Step 1.5).
 - **Cross-check before deletion** — never enqueue a `dead_exports` / `unreferenced_files` /
   `commented_out_blocks` finding without running the 6.3 task-store cross-check first.
 - **Published surface never creates a task** — no `dead_exports` / `unreferenced_files` task without

@@ -199,6 +199,8 @@ function fakeTaskService(
     claimThrows?: Error;
     unblockThrows?: Error;
     onUnblock?: (id: string, opts?: { to?: string }) => void;
+    closeThrows?: Error;
+    onClose?: (id: string, reason: string) => void;
     listResult?: Task[];
     listReadyResult?: Task[];
     listBlockedResult?: Task[];
@@ -284,6 +286,11 @@ function fakeTaskService(
         claimedAt: null,
         heartbeatAt: null,
       });
+    },
+    async closeUnstarted(_principal: Principal, id: string, reason: string) {
+      opts.onClose?.(id, reason);
+      if (opts.closeThrows) throw opts.closeThrows;
+      return makeTask({ id, status: "cancelled", note: reason });
     },
     async bulk(principal: Principal, _tasks, _tx, options) {
       _tasks = await stampAndScopeAll(principal, _tasks, options);
@@ -1445,6 +1452,127 @@ describe("task-store API (smoke)", () => {
     });
 
     expect(res.status).toBe(409);
+  });
+
+  // ─── POST /tasks/:id/close-unstarted (patrol-self-cleanup-3.1) ─────────────
+
+  it("POST /tasks/:id/close-unstarted forwards the reason and returns the cancelled task", async () => {
+    const seen: Array<[string, string]> = [];
+    const app = makeApp({
+      taskService: fakeTaskService({
+        getResult: makeTask({ id: "task-1", status: "pending" }),
+        onClose: (id, reason) => seen.push([id, reason]),
+      }),
+    });
+    const res = await app.request("/tasks/task-1/close-unstarted", {
+      method: "POST",
+      headers: { ...auth(), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        reason: "environments-scan no longer reports it",
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(seen).toEqual([
+      ["task-1", "environments-scan no longer reports it"],
+    ]);
+    const body = (await res.json()) as Task;
+    expect(body.status).toBe("cancelled");
+    expect(body.note).toBe("environments-scan no longer reports it");
+  });
+
+  it("POST /tasks/:id/close-unstarted rejects a missing or blank reason (400) without calling the service", async () => {
+    for (const body of [{}, { reason: "   " }, { reason: 7 }]) {
+      let called = false;
+      const app = makeApp({
+        taskService: fakeTaskService({
+          getResult: makeTask({ id: "task-1", status: "pending" }),
+          onClose: () => {
+            called = true;
+          },
+        }),
+      });
+      const res = await app.request("/tasks/task-1/close-unstarted", {
+        method: "POST",
+        headers: { ...auth(), "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(400);
+      expect(called).toBe(false);
+    }
+  });
+
+  it("POST /tasks/:id/close-unstarted returns 409 when the task has been started", async () => {
+    const app = makeApp({
+      taskService: fakeTaskService({
+        getResult: makeTask({ id: "task-1", status: "in_progress" }),
+        closeThrows: new ConflictError("task has been started"),
+      }),
+    });
+    const res = await app.request("/tasks/task-1/close-unstarted", {
+      method: "POST",
+      headers: { ...auth(), "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "gone" }),
+    });
+    expect(res.status).toBe(409);
+  });
+
+  it("POST /tasks/:id/close-unstarted returns 404 when the task does not exist", async () => {
+    const app = makeApp({ taskService: fakeTaskService({ getResult: null }) });
+    const res = await app.request("/tasks/missing/close-unstarted", {
+      method: "POST",
+      headers: { ...auth(), "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "gone" }),
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it("POST /tasks/:id/close-unstarted lets an agent token close a task in its scope", async () => {
+    const app = makeApp({
+      tokenService: fakeAgentTokenService(),
+      taskService: fakeTaskService({
+        getResult: makeTask({
+          id: "task-1",
+          status: "pending",
+          assignee: "agent-1",
+        }),
+      }),
+    });
+    const res = await app.request("/tasks/task-1/close-unstarted", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${AGENT_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ reason: "gone" }),
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("POST /tasks/:id/close-unstarted returns 403 for an agent token on another agent's task", async () => {
+    let called = false;
+    const app = makeApp({
+      tokenService: fakeAgentTokenService(),
+      taskService: fakeTaskService({
+        getResult: makeTask({
+          id: "task-1",
+          status: "pending",
+          assignee: "agent-2",
+        }),
+        onClose: () => {
+          called = true;
+        },
+      }),
+    });
+    const res = await app.request("/tasks/task-1/close-unstarted", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${AGENT_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ reason: "gone" }),
+    });
+    expect(res.status).toBe(403);
+    expect(called).toBe(false);
   });
 
   it("POST /tasks/:id/unblock returns 403 when agent token tries to unblock a task owned by a different agent", async () => {

@@ -1638,6 +1638,97 @@
         }
       }
     },
+    "/tasks/{id}/close-unstarted": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Cancel a task nobody has started",
+        "description": "Cancels a task only while nobody has started it (patrol-self-cleanup-3.1): no `claimedBy`, no `startedAt`, no `pr`/`prUrl`, and status `pending` or `blocked` with a `blockedReason` starting `needs-review:` or `needs-plan:` (a task a patrol created blocked for review). Used by patrols to close the task filed for a finding a later successful scan no longer reports. The row is locked and checked in one transaction, so a concurrent claim either wins (this call returns `409`) or finds the task cancelled (the claim returns `409`). Sets `status: cancelled`, `cancelledAt` and `note` to `reason`, records a TaskEvent (method `closeUnstarted`) and fires `task.write`. Agent tokens may call it on tasks within their ownership/repo scope.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseUnstartedBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — missing or empty `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — the task is claimed, started, has a PR, is closed, or is blocked for a reason other than review; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tasks/{id}/gate": {
       "post": {
         "tags": [
@@ -9287,6 +9378,21 @@
             "description": "Target status. Omit to infer from task.pr and the PR record (never deployed/released)."
           }
         }
+      },
+      "CloseUnstartedBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Why the task is cancelled, stored as the task note. Name the scan that no longer reports the finding.",
+            "example": "patrol self-close: environments-scan no longer reports lockfile for org/repo"
+          }
+        },
+        "required": [
+          "reason"
+        ]
       },
       "GateBody": {
         "type": "object",

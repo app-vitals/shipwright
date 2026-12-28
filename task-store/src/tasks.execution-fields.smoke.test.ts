@@ -141,6 +141,9 @@ function fakeTaskService(
   storedTasks: Map<string, Task> = new Map(),
 ): TaskServiceLike {
   return {
+    async closeUnstarted() {
+      throw new Error("not implemented");
+    },
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },

@@ -66,6 +66,8 @@
  *   POST   /tasks/:id/unblock   atomic unblock (409 unless status='blocked') —
  *                              clears blockedReason/blockedAt/claimedBy/claimedAt/
  *                              heartbeatAt and resets skipCount/lastSkippedAt
+ *   POST   /tasks/:id/close-unstarted  cancel a task nobody started {reason} (409 when
+ *                              claimed, started, with a PR, closed, or blocked other than for review)
  *   POST   /tasks/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?, stepsRan?}
  *                              as a TaskEvent (field "closingMessage"); no other state changes
  *   POST   /tasks/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?, stepsRan?}
@@ -98,6 +100,7 @@ import {
   BulkInsertResponseSchema,
   ClaimBodySchema,
   ClosingMessageBodySchema,
+  CloseUnstartedBodySchema,
   CreateTaskBodySchema,
   DistinctResponseSchema,
   ErrorSchema,
@@ -1027,6 +1030,48 @@ const unblockRoute = createRoute({
   },
 });
 
+const closeUnstartedRoute = createRoute({
+  method: "post",
+  path: "/:id/close-unstarted",
+  tags: ["tasks"],
+  summary: "Cancel a task nobody has started",
+  description:
+    "Cancels a task only while nobody has started it (patrol-self-cleanup-3.1): no `claimedBy`, no `startedAt`, no `pr`/`prUrl`, and status `pending` or `blocked` with a `blockedReason` starting `needs-review:` or `needs-plan:` (a task a patrol created blocked for review). Used by patrols to close the task filed for a finding a later successful scan no longer reports. The row is locked and checked in one transaction, so a concurrent claim either wins (this call returns `409`) or finds the task cancelled (the claim returns `409`). Sets `status: cancelled`, `cancelledAt` and `note` to `reason`, records a TaskEvent (method `closeUnstarted`) and fires `task.write`. Agent tokens may call it on tasks within their ownership/repo scope.",
+  request: {
+    params: TaskIdParamSchema,
+    body: {
+      content: { "application/json": { schema: CloseUnstartedBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "Cancelled task",
+      content: { "application/json": { schema: TaskSchema } },
+    },
+    400: {
+      description: "Bad request — missing or empty `reason`",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    403: {
+      description: "Forbidden",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    404: {
+      description: "Not found",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    409: {
+      description:
+        "Conflict — the task is claimed, started, has a PR, is closed, or is blocked for a reason other than review; nothing changed",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
 const gateRoute = createRoute({
   method: "post",
   path: "/:id/gate",
@@ -1523,6 +1568,18 @@ export function createTasksRoutes(
       to = result.data.to;
     }
     const task = await taskService.unblock(principal, id, { to });
+    return c.json(task, 200);
+  });
+
+  // ─── Close unstarted (patrol-self-cleanup-3.1) ────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(closeUnstartedRoute, async (c): Promise<any> => {
+    const principal = principalFromContext(c);
+    const id = c.req.param("id");
+    // Ownership (404/403) is decided before the body is checked.
+    await taskService.get(principal, id);
+    const { reason } = c.req.valid("json");
+    const task = await taskService.closeUnstarted(principal, id, reason);
     return c.json(task, 200);
   });
 
