@@ -134,11 +134,19 @@
  * reason "run did not finish; no record"; for dev-task a later run of the same
  * task reads them unmeasured too (keeping a self-reported reason).
  *
+ * Cut-off runs: a row with completedAt null that does have skill usage (a
+ * partial record). Its recorded dispatches count as ran. While the latest row
+ * of a merged run, lost rows aside, is such a row, the run is scored like a
+ * lost record, for every command; once a later run completes, missing steps
+ * are judged as usual on all the rows. Per-item rows follow the same rules,
+ * and for dev-task a run after one that never completed (lost or cut off)
+ * reads its missing dispatch-proven steps unmeasured.
+ *
  * Review dispatch (adherence-reasons 3.5): step 7 is judged against the
  * reviewer list in force when the review ran, not the list configured now.
- * Each completed pass is matched (matchGateEvent) to the gate event recorded
+ * Each recorded pass is matched (matchGateEvent) to the gate event recorded
  * on the PR record when it ended. With a recorded pass or miss on any pass,
- * the types recorded missing and not dispatched in any completed pass of the
+ * the types recorded missing and not dispatched in any recorded pass of the
  * merged item are the misses (none = ran). With none recorded: every current
  * type dispatched = ran, no reviewer dispatched = skipped, otherwise
  * unmeasured (the list at the time is not known) and the run is notJudged.
@@ -752,11 +760,11 @@ interface RunAdherence {
   steps: RunStepResult[];
   /** True when every mandatory, dispatch-measurable step ran. */
   adherent: boolean;
-  /** True when the run's record was lost (see hasLostRecord). */
+  /** True when the run's record was lost or it was cut off (runLostRecord). */
   lostRecord?: true;
   /**
    * True when a mandatory dispatch-proven step is unmeasured only because the
-   * record was lost and nothing else was really skipped: the run is neither
+   * record was lost or cut off and nothing else was skipped: the run is neither
    * adherent nor non-adherent and is left out of the run counts and rates.
    */
   notJudged?: true;
@@ -917,7 +925,7 @@ interface RunCounts {
   mixedTasks: number;
   /** Patch and review commands: mixedTasks, where the item is a PR. */
   mixedPrs?: number;
-  /** Task-bearing runs not judged because a run's record was lost. */
+  /** Task-bearing runs not judged: a run's record was lost or cut off. */
   notJudgedRuns: number;
 }
 
@@ -1389,7 +1397,7 @@ export function missingReviewerTypes(
   );
 }
 
-/** One completed review pass: what a gate event is matched against. */
+/** One recorded review pass: what a gate event is matched against. */
 export interface ReviewPassKey {
   ids: string[];
   startedAt: Date | null;
@@ -1405,7 +1413,7 @@ export interface ReviewDispatchScore {
 
 /**
  * Review dispatch (step 7) judged against the reviewer list in force when the
- * review ran (adherence-reasons 3.5). Each completed pass is matched to the
+ * review ran (adherence-reasons 3.5). Each recorded pass is matched to the
  * gate event recorded when it ended, which was judged against that list.
  * With at least one recorded pass or miss, the types recorded missing on any
  * pass and not dispatched in any pass of the item are missing. With none
@@ -1511,6 +1519,8 @@ export interface CronRunRow {
   lostRecordRows?: number;
   /** Set by mergeRunRows: how many rows were merged into this one. */
   mergedRows?: number;
+  /** Set by mergeRunRows: the latest row with a record never completed. */
+  cutOff?: boolean;
 }
 
 /**
@@ -1583,6 +1593,8 @@ function mergeRunGroup(group: CronRunRow[]): CronRunRow {
     ...foldRunGroup(group),
     lostRecordRows: group.filter(hasLostRecord).length,
     mergedRows: group.length,
+    // A lost row says nothing either way, so the latest recorded one decides.
+    cutOff: group.filter((r) => !hasLostRecord(r)).at(-1)?.completedAt === null,
   };
 }
 
@@ -1652,15 +1664,17 @@ function sumUsage(rows?: ModelBreakdownRow[]): ModelBreakdownRow | null {
 }
 
 /**
- * Whether a merged run's record was lost for this command. dev-task: any row
+ * Whether a merged run's missing dispatches are unknown for this command. Any
+ * command: the run is cut off. Otherwise, for lost records, dev-task: any row
  * lost (the work may have been done there, and a later run found it done).
  * review and patch: every pass stands alone, so lost rows are ignored and the
  * item is lost only when all of its rows are.
  */
 function runLostRecord(
   command: AdherenceCommand,
-  run: { lostRecordRows?: number; mergedRows?: number },
+  run: { lostRecordRows?: number; mergedRows?: number; cutOff?: boolean },
 ): boolean {
+  if (run.cutOff) return true;
   const lostRows = run.lostRecordRows ?? 0;
   if (lostRows === 0) return false;
   return command === "dev-task" || lostRows === (run.mergedRows ?? lostRows);
@@ -1698,6 +1712,7 @@ export function buildRunAdherence(
     baselineContextTokens?: number | null;
     lostRecordRows?: number;
     mergedRows?: number;
+    cutOff?: boolean;
   },
   usage: SkillUsageRow[],
   enrichment?: RunEnrichment,
@@ -1705,7 +1720,7 @@ export function buildRunAdherence(
   /** phaseMethodology.review for the run's agent; review scoring only. */
   configuredReviewers?: string | null,
   /**
-   * Review only: the item's gate events and the completed passes they are
+   * Review only: the item's gate events and the recorded passes they are
    * matched to. Without it the run is its own single pass and no events are
    * known.
    */
@@ -1954,7 +1969,7 @@ function summarize(
   reviewGuardrails: ReviewGuardrails | undefined,
   command: AdherenceCommand = "dev-task",
 ): AdherenceSeries {
-  // Runs not judged (a lost record) are neither adherent nor non-adherent:
+  // Runs not judged (a lost or cut-off record) are neither adherent nor non-adherent:
   // they stay out of the run counts, but their other steps still count below.
   const judged = runs.filter((r) => !r.notJudged);
   const adherentRuns = judged.filter((r) => r.adherent).length;
@@ -2237,7 +2252,10 @@ export interface BulkFacts {
  * PR lookup takes the first row of the same list), a task's checks, and for
  * patch/review the PR named by the itemId (or by its task).
  */
-/** Completed passes among a review item's raw rows (lost records excluded). */
+/**
+ * Passes among a review item's raw rows that have a record, completed or cut
+ * off (lost records excluded).
+ */
 export function reviewPassKeys(rows: CronRunRow[]): ReviewPassKey[] {
   return rows
     .filter((r) => !hasLostRecord(r))
@@ -2789,14 +2807,17 @@ export class AdherenceService {
         rowsPerItem.set(r.itemId, (rowsPerItem.get(r.itemId) ?? 0) + 1);
     }
     const wholeItemSteps = itemProofSteps(command, steps);
-    // dev-task: rows after an earlier row of the same item that lost its record.
-    const afterLostRecord = rows.map(
+    // dev-task: rows after an earlier row of the same item holding a run that
+    // never completed (lost or cut off), even if its session later completed.
+    const afterUnfinished = rows.map(
       (r, i) =>
         command === "dev-task" &&
         r.itemId != null &&
-        rows
+        groups
           .slice(0, i)
-          .some((p) => p.itemId === r.itemId && (p.lostRecordRows ?? 0) > 0),
+          .some((g) =>
+            g.some((p) => p.itemId === r.itemId && p.completedAt === null),
+          ),
     );
     // Gate events per item, fetched with bounded concurrency: the all-runs
     // read (allItemRuns) covers the whole window.
@@ -2869,12 +2890,12 @@ export class AdherenceService {
               r.stepNumber,
               command,
             );
-            // A later dev-task run of an item whose earlier run lost its
-            // record: its missing dispatch may belong to that run.
-            const afterLost = afterLostRecord[i] && dispatchProven;
+            // A later dev-task run of an item whose earlier run never
+            // completed: its missing dispatch may belong to that run.
+            const afterCut = afterUnfinished[i] && dispatchProven;
             const s =
               (shared && wholeItemSteps.has(r.stepNumber)) ||
-              (afterLost && r.status === "skipped")
+              (afterCut && r.status === "skipped")
                 ? { ...r, status: "unmeasured" as const }
                 : r;
             const reasonCtx = (): [StepReasonInput, StoredReasonContext] => [
@@ -2905,7 +2926,7 @@ export class AdherenceService {
                 reason = reasonFields({ reason: REASON_LOST_RECORD });
               } else if (command === "review") {
                 reason = reasonFields({ reason: REASON_REVIEWER_LIST_UNKNOWN });
-              } else if (afterLost) {
+              } else if (afterCut) {
                 // Keep a reason the run itself stated; invent none.
                 const e = skippedStepReason(...reasonCtx());
                 if (e.source === "self-reported") reason = reasonFields(e);
@@ -3083,7 +3104,7 @@ export class AdherenceService {
       : undefined;
     const bulkFacts = bulkRead?.enrichments;
     const enrichments = new Map<string, RunEnrichment | undefined>();
-    // Review: the completed passes of each item, and its gate events.
+    // Review: the rows of each item's passes, and its gate events.
     const passRows = new Map<string, CronRunRow[]>();
     for (const r of rawRows) {
       if (!r.itemId) continue;
@@ -3312,7 +3333,7 @@ export interface AdherenceCommandSummary {
   runs: number;
   /** Runs that followed every measured, mandatory step. */
   adherentRuns: number;
-  /** Task-bearing runs not judged because a run's record was lost. */
+  /** Task-bearing runs not judged: a run's record was lost or cut off. */
   notJudgedRuns: number;
   steps: AdherenceSummaryStep[];
   /** Set only when the window's task-store facts hit their page cap. */

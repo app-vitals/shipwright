@@ -2,11 +2,16 @@
  * admin/src/coding/adherence-lost-record.unit.test.ts
  * Scoring rule for runs whose record was lost (a row with completedAt null
  * and no skill usage): their dispatch-proven steps read "unmeasured", never
- * "skipped", and a run held only by that is counted as not judged.
+ * "skipped", and a run held only by that is counted as not judged. The same
+ * holds for a cut-off run (partial record: dispatches but no completion) while
+ * it is the latest run of its item.
  */
 
 import { describe, expect, it } from "bun:test";
+import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
+  type AdherenceCommand,
+  AdherenceService,
   buildAdherenceSummary,
   buildReport,
   buildRunAdherence,
@@ -198,6 +203,179 @@ describe("lost run record scoring", () => {
       defaultN: 1,
       alternateN: 1,
       alternateValue: 1,
+    });
+  });
+});
+
+/** A cut-off run: it recorded dispatches but never completed. */
+const partial = (
+  id: string,
+  itemId: string,
+  skillUsage: SkillUsageRow[],
+): CronRunRow => ({ ...lost(id, itemId), skillUsage });
+
+const SKILL: SkillUsageRow = {
+  kind: "skill",
+  name: "shipwright:dev-task",
+  invocations: 1,
+};
+const ONE_DISPATCH = agent("general-purpose");
+
+describe("cut-off run scoring", () => {
+  it("dev-task: recorded dispatches count as ran, later dispatch steps unmeasured", () => {
+    const [r] = score([partial("a", "T-1", [ONE_DISPATCH])]);
+    expect(status(r, "5")).toBe("ran");
+    expect(status(r, "6.5")).toBe("unmeasured");
+    expect(status(r, "8.5")).toBe("unmeasured");
+    expect(r.missingSteps).toEqual([]);
+    expect(r.adherent).toBe(false);
+    expect(r.notJudged).toBe(true);
+  });
+
+  it("dev-task: a cut-off run that recorded every dispatch is judged adherent", () => {
+    const [r] = score([
+      partial("a", "T-1", [IMPLEMENTER, agent("shipwright:docs-refresher")]),
+    ]);
+    expect(status(r, "5")).toBe("ran");
+    expect(status(r, "6.5")).toBe("ran");
+    expect(status(r, "8.5")).toBe("ran");
+    expect(r.adherent).toBe(true);
+    expect(r.notJudged).toBeUndefined();
+  });
+
+  it("dev-task: a latest run that never completed leaves the item not judged", () => {
+    const [r] = score([done("a", "T-1", []), partial("b", "T-1", [SKILL])]);
+    expect(status(r, "5")).toBe("unmeasured");
+    expect(status(r, "6.5")).toBe("unmeasured");
+    expect(r.missingSteps).toEqual([]);
+    expect(r.notJudged).toBe(true);
+  });
+
+  it("dev-task: once a later run completes, missing steps read skipped", () => {
+    const [r] = score([partial("a", "T-1", [SKILL]), done("b", "T-1", [])]);
+    expect(status(r, "5")).toBe("skipped");
+    expect(status(r, "6.5")).toBe("skipped");
+    expect(r.missingSteps).toContain("5");
+    expect(r.notJudged).toBeUndefined();
+    expect(r.lostRecord).toBeUndefined();
+  });
+
+  it("dev-task: a lost row after a cut-off one does not count as completion", () => {
+    const [r] = score([partial("a", "T-1", [SKILL]), lost("b", "T-1")]);
+    expect(status(r, "5")).toBe("unmeasured");
+    expect(r.notJudged).toBe(true);
+  });
+
+  it("review: a cut-off latest pass holds step 7, a later completed one does not", () => {
+    const [cut] = score(
+      [done("a", "o/r#1", []), partial("b", "o/r#1", [SKILL])],
+      "review",
+    );
+    expect(status(cut, "7")).toBe("unmeasured");
+    expect(cut.notJudged).toBe(true);
+    expect(cut.missingReviewerTypes).toBeUndefined();
+    const [completed] = score(
+      [
+        partial("a", "o/r#1", [SKILL]),
+        done("b", "o/r#1", []),
+        lost("c", "o/r#1"),
+      ],
+      "review",
+    );
+    expect(status(completed, "7")).toBe("skipped");
+    expect(completed.notJudged).toBeUndefined();
+  });
+
+  it("patch: a cut-off latest run holds the fix dispatch, a later completed one does not", () => {
+    const [cut] = score(
+      [done("a", "o/r#2", []), partial("b", "o/r#2", [SKILL])],
+      "patch",
+    );
+    expect(status(cut, "5b")).toBe("unmeasured");
+    expect(cut.notJudged).toBe(true);
+    const [completed] = score(
+      [partial("a", "o/r#2", [SKILL]), done("b", "o/r#2", [])],
+      "patch",
+    );
+    expect(status(completed, "5b")).toBe("skipped");
+    expect(completed.notJudged).toBeUndefined();
+  });
+});
+
+describe("cut-off run on the per-run list", () => {
+  const LOST_REASON = "run did not finish; no record";
+
+  const itemRuns = async (
+    command: AdherenceCommand,
+    rows: (CronRunRow & { sessionId: string })[],
+  ) => {
+    const prisma = {
+      agentCronRun: {
+        findMany: async ({ where }: { where: { skipped: boolean } }) =>
+          where.skipped ? [] : rows,
+      },
+    };
+    const report = await new AdherenceService(prisma as never).report(
+      undefined,
+      undefined,
+      undefined,
+      command,
+      { scope: ALL_ACCOUNTS, allItemRuns: true },
+    );
+    return Object.fromEntries(
+      (report.itemRuns ?? []).map((r) => [
+        r.runId,
+        Object.fromEntries(r.steps.map((s) => [s.stepNumber, s])),
+      ]),
+    );
+  };
+  const inSession = (row: CronRunRow, sessionId: string) => ({
+    ...row,
+    sessionId,
+  });
+
+  it("dev-task: its own missing steps read unmeasured, and so do a later run's", async () => {
+    const runs = await itemRuns("dev-task", [
+      inSession(partial("a", "T-1", [ONE_DISPATCH]), "s1"),
+      inSession(done("b", "T-1", []), "s2"),
+    ]);
+    expect(runs.a["5"].status).toBe("ran");
+    expect(runs.a["6.5"]).toMatchObject({
+      status: "unmeasured",
+      reason: LOST_REASON,
+    });
+    expect(runs.b["5"].status).toBe("unmeasured");
+    expect(runs.b["6.5"].status).toBe("unmeasured");
+  });
+
+  it("dev-task: a session resumed to completion still holds the next run's steps", async () => {
+    const runs = await itemRuns("dev-task", [
+      inSession(partial("a", "T-1", [SKILL]), "s1"),
+      inSession(done("b", "T-1", []), "s1"),
+      inSession(done("c", "T-1", []), "s2"),
+    ]);
+    // The session's own row completed, so it is judged as usual.
+    expect(runs.b["5"].status).toBe("skipped");
+    expect(runs.c["5"].status).toBe("unmeasured");
+  });
+
+  it("review: a cut-off run reads as unfinished, not as an unknown reviewer list", async () => {
+    const runs = await itemRuns("review", [
+      inSession(partial("a", "o/r#1", [agent("example:other-reviewer")]), "s1"),
+    ]);
+    expect(runs.a["7"]).toMatchObject({
+      status: "unmeasured",
+      reason: LOST_REASON,
+    });
+  });
+
+  it("patch: a cut-off run's fix dispatch reads unmeasured", async () => {
+    const runs = await itemRuns("patch", [
+      inSession(partial("a", "o/r#2", [SKILL]), "s1"),
+    ]);
+    expect(runs.a["5b"]).toMatchObject({
+      status: "unmeasured",
+      reason: LOST_REASON,
     });
   });
 });

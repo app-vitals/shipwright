@@ -41,7 +41,7 @@ export interface SkippedStepRow {
 
 /**
  * One row per skipped step, plus one per unmeasured step that carries a
- * reason (a run whose record was lost), in run then step order.
+ * reason (a run whose record was lost or cut off), in run then step order.
  */
 export function skippedStepRows(
   runs: readonly SkippedRunLike[],

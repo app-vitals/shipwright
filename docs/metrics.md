@@ -123,6 +123,14 @@ Every task-store read the provider makes goes through one `CoalescingCache` (`me
 
 The dashboard fetches its summary and trends concurrently (`fetchConcurrent` in `app.js`), and each staged section loads on its own through the section loader. Because of this sharing, the parallel calls do not multiply task-store traffic.
 
+## Adherence: runs that did not finish
+
+The admin service computes the adherence figures the Quality tab shows (`admin/src/coding/adherence.ts`). For dev-task, review and patch:
+
+- A **lost** run (no completion and no skill usage) says nothing: its missing dispatch-proven steps are not counted as skipped.
+- A **cut-off** run (recorded dispatches but no completion) counts those dispatches as ran. While it is the item's latest run (lost runs aside), missing dispatch-proven steps read unmeasured and the run is not judged, unless another mandatory step was skipped. Once a later run completes, missing steps are judged as usual across all the item's runs.
+- On the per-run list, a cut-off run's own missing dispatch-proven steps read unmeasured. For dev-task, so do those of any later run of the same task, since the unfinished run may have done them.
+
 ## Testing
 
 Unit + integration + smoke layers (`cd metrics && bun test`). Integration tests for the task-store backend inject `RecordedTaskStoreClient` + `RecordedAdminMetricsClient` doubles (from `metrics/src/providers/task-store-recorded.ts`) over canned cassettes and a fixed clock — pre-recorded sample results, no network calls; smoke tests drive the Hono app via `app.request()`. The suite stays fully offline with no external service URLs configured.
