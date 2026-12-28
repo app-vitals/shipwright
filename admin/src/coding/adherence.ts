@@ -319,7 +319,7 @@ export interface AdherenceFactsInput {
     repo: string;
     prNumber: number;
   })[];
-  checks: { taskId: string | null; status: string }[];
+  checks: (StoredCheck & { taskId: string | null })[];
   /**
    * Gate events of PR records (GET /adherence-facts), keyed by repo and number.
    * Absent or empty when the task store has none.
@@ -2363,7 +2363,7 @@ export function enrichmentsFromFacts(
     const key = `${p.repo}#${p.prNumber}`;
     if (!prs.has(key)) prs.set(key, p);
   }
-  const checks = new Map<string, { status: string }[]>();
+  const checks = new Map<string, StoredCheck[]>();
   for (const c of facts.checks) {
     if (!c.taskId) continue;
     const list = checks.get(c.taskId) ?? [];

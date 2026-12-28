@@ -15779,12 +15779,30 @@
           },
           "at": {
             "type": "string"
+          },
+          "reasonCategory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "The check's environmental reason category, set alongside status skipped or timed_out."
+          },
+          "learnedFromCategory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "Only set alongside reasonCategory learned_skip: the original category that triggered the learned classification."
           }
         },
         "required": [
           "status",
           "checkName",
-          "at"
+          "at",
+          "reasonCategory",
+          "learnedFromCategory"
         ]
       },
       "AdherenceFactGateEvent": {

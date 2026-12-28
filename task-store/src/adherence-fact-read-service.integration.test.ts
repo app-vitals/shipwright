@@ -11,7 +11,14 @@
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */
 
-import { afterAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import { type Principal, SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import {
   AdherenceFactReadService,
@@ -118,8 +125,13 @@ describeOrSkip("AdherenceFactReadService (integration)", () => {
       minutes,
     );
 
-  beforeEach(async () => {
+  // One client for the file: a client per test leaves its pooled connections
+  // open, and the shared CI Postgres runs out of them in later files.
+  beforeAll(() => {
     prisma = createPrismaClient(TEST_DB as string);
+  });
+
+  beforeEach(async () => {
     await prisma.verificationCheck.deleteMany();
     await prisma.pullRequestEvent.deleteMany();
     await prisma.prFinding.deleteMany();
@@ -226,6 +238,42 @@ describeOrSkip("AdherenceFactReadService (integration)", () => {
     expect(prs.find((p) => p.prNumber === 7)?.gateEvents).toHaveLength(1);
     expect(prs.find((p) => p.prNumber === 8)?.gateEvents).toHaveLength(1);
     expect(prs.find((p) => p.prNumber === 9)?.gateEvents).toEqual([]);
+  });
+
+  it("returns each check's reasonCategory and learnedFromCategory, null when unset", async () => {
+    await prisma.verificationCheck.create({
+      data: {
+        accountId: ACCT_A,
+        taskId: "af-t2",
+        repo: REPO_IN,
+        checkName: "unit",
+        status: "skipped",
+        reasonCategory: "learned_skip",
+        learnedFromCategory: "missing_tool",
+        at: "2026-12-01T00:00:00.000Z",
+      },
+    });
+
+    const pages = await walk(agentA);
+
+    expect(taskOf(pages, "af-t2")?.checks).toEqual([
+      {
+        status: "skipped",
+        checkName: "unit",
+        at: "2026-12-01T00:00:00.000Z",
+        reasonCategory: "learned_skip",
+        learnedFromCategory: "missing_tool",
+      },
+    ]);
+    expect(
+      taskOf(pages, "af-t1")?.checks.map((c) => [
+        c.reasonCategory,
+        c.learnedFromCategory,
+      ]),
+    ).toEqual([
+      [null, null],
+      [null, null],
+    ]);
   });
 
   it("returns a task's gate events on its row, oldest first", async () => {

@@ -180,6 +180,65 @@ const stepOf = (summary: Summary, command: string, stepNumber: string) =>
 const summarise = (runs: Run[], store: ReturnType<typeof taskStore>) =>
   adherenceSummary(service(runs, store), { scope: ALL_ACCOUNTS });
 
+describe("summary: verification-check skip reasons", () => {
+  const stepEightFacts = (
+    fields: Record<string, string | null>,
+  ): AdherenceFactRows => ({
+    tasks: [task("T-1")],
+    checks: [
+      { taskId: "T-1", status: "skipped", checkName: "lint", ...fields },
+    ],
+  });
+
+  it("counts a step 8 skip with a check reason as verification-check", async () => {
+    const summary = await summarise(
+      [devRun],
+      taskStore(stepEightFacts({ reasonCategory: "missing_tool" })),
+    );
+    const step = stepOf(summary, "dev-task", "8");
+    expect(step?.skipped).toBe(1);
+    expect(step?.skippedWithReason).toBe(1);
+    expect(step?.skippedWithReasonBySource["verification-check"]).toBe(1);
+    expect(step?.skippedNoReason).toBe(0);
+  });
+
+  it("keeps the learned category on a learned skip without changing the count", async () => {
+    const store = taskStore(
+      stepEightFacts({
+        reasonCategory: "learned_skip",
+        learnedFromCategory: "missing_tool",
+      }),
+    );
+    const summary = await summarise([devRun], store);
+    const step = stepOf(summary, "dev-task", "8");
+    expect(step?.skipped).toBe(1);
+    expect(step?.skippedWithReasonBySource["verification-check"]).toBe(1);
+
+    // The counts need only reasonCategory; the reason text needs both fields.
+    const bulk = await service([devRun], store).report(
+      undefined,
+      undefined,
+      undefined,
+      "dev-task",
+      { scope: ALL_ACCOUNTS, bulk: true },
+    );
+    expect(
+      bulk.runs[0]?.steps.find((s) => s.stepNumber === "8"),
+    ).toMatchObject({
+      status: "skipped",
+      reason: "learned_skip (learned from missing_tool)",
+    });
+  });
+
+  it("reads a store that predates the category fields as before", async () => {
+    const summary = await summarise([devRun], taskStore(stepEightFacts({})));
+    const step = stepOf(summary, "dev-task", "8");
+    expect(step?.skipped).toBe(1);
+    expect(step?.skippedWithReasonBySource["verification-check"] ?? 0).toBe(0);
+    expect(step?.skippedNoReason).toBe(1);
+  });
+});
+
 describe("summary: stated dev-task and patch skip reasons", () => {
   it("counts a task gate miss's stated reason for step 5 as self-reported", async () => {
     const summary = await summarise(
