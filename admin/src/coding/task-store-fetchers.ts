@@ -70,6 +70,8 @@ export interface TaskLifecycle {
   ciFixAttempts: number | null;
   /** Simplify fix count recorded at Step 10 (proves Step 6 ran). */
   simplifyTotal?: number | null;
+  /** Hand-off CI gate value stored at Step 10 (proves Step 10 ran); null when unrecorded. */
+  ciGateResult?: string | null;
 }
 
 /** A task/PR audit event row (GET /tasks|prs/:id/events). */
