@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { AgentCronJobService } from "@app-vitals/agent-admin/services";
+import { SPECIALIST_TYPE } from "@app-vitals/agent-lib/specialist-type";
 import { codingAdminExtension } from "./coding-admin-extension.ts";
 import {
   CODING_SPECIALTY_DEFAULTS,
@@ -113,20 +114,8 @@ describe("coding specialtyDefaults hook", () => {
     }
   });
 
-  it("returns the full tool set, in order", () => {
-    expect(defaults?.tools).toEqual([
-      "Read",
-      "Write",
-      "Edit",
-      "Glob",
-      "Grep",
-      "Bash",
-      "WebSearch",
-      "WebFetch",
-      "Skill",
-      "Agent",
-      "Monitor",
-    ]);
+  it("takes its tools from the platform specialist type, not a hand-written list", () => {
+    expect(defaults?.tools).toBe(SPECIALIST_TYPE.tools);
   });
 
   it("returns the shipwright plugin", () => {

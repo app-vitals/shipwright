@@ -11,6 +11,7 @@ import type {
   SpecialtyDefaultCron,
   SpecialtyDefaults,
 } from "@app-vitals/agent-admin/boot";
+import { SPECIALIST_TYPE } from "@app-vitals/agent-lib/specialist-type";
 import { loopCronHelp } from "./loop-cron-docs.ts";
 
 export const CODING_SPECIALTY_NAME = "coding";
@@ -97,19 +98,12 @@ const CODING_CRONS: readonly SpecialtyDefaultCron[] = [
 
 export const CODING_SPECIALTY_DEFAULTS: SpecialtyDefaults = {
   crons: CODING_CRONS.map(withHelp),
-  tools: [
-    "Read",
-    "Write",
-    "Edit",
-    "Glob",
-    "Grep",
-    "Bash",
-    "WebSearch",
-    "WebFetch",
-    "Skill",
-    "Agent",
-    "Monitor",
-  ],
+  // Taken from the platform's specialist type, not a hand-written list. Omitting
+  // this field would seed zero tools whenever SHIPWRIGHT_DEFAULT_AGENT_TYPE
+  // overrides the name "coding", because the platform only falls back to the
+  // specialist type for that name (tryGetType), and scripts/seed-dev-agent.ts
+  // reads `defaults.tools ?? []` directly.
+  tools: SPECIALIST_TYPE.tools,
   plugins: ["shipwright"],
 };
 
