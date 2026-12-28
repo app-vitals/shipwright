@@ -1620,6 +1620,10 @@ function foldRunGroup(group: CronRunRow[]): CronRunRow {
       ],
       turns: sumKnown(prev.turns, row.turns),
       durationMs: sumKnown(prev.durationMs, rowDurationMs(row)),
+      // The run starts with its first row and ends with its latest one; a
+      // latest row that never completed leaves completedAt null.
+      startedAt: prev.startedAt,
+      completedAt: row.completedAt,
       // The first row holds the true first turn; resumed rows report null.
       baselineContextTokens:
         prev.baselineContextTokens ?? row.baselineContextTokens ?? null,

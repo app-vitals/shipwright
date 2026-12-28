@@ -384,6 +384,50 @@ describe("dev-task adherence", () => {
       expect(merged).toHaveLength(1);
       expect(merged[0].contextFingerprint).toBe("fp");
     });
+
+    it("keeps the first row's startedAt and the latest row's completedAt", () => {
+      const started1 = new Date("2026-01-05T09:00:00Z");
+      const started2 = new Date("2026-01-13T09:00:00Z");
+      const completed2 = new Date("2026-01-13T09:30:00Z");
+      const [m] = mergeRunRows([
+        {
+          ...base,
+          id: "a",
+          startedAt: started1,
+          completedAt: new Date("2026-01-05T09:30:00Z"),
+          skillUsage: [],
+        },
+        {
+          ...base,
+          id: "b",
+          startedAt: started2,
+          completedAt: completed2,
+          skillUsage: [],
+        },
+      ]);
+      expect(m.startedAt).toEqual(started1);
+      expect(m.completedAt).toEqual(completed2);
+    });
+
+    it("gives a null completedAt when the latest row never completed, not an earlier one", () => {
+      const [m] = mergeRunRows([
+        {
+          ...base,
+          id: "a",
+          startedAt: new Date("2026-01-05T09:00:00Z"),
+          completedAt: new Date("2026-01-05T09:30:00Z"),
+          skillUsage: [],
+        },
+        {
+          ...base,
+          id: "b",
+          startedAt: new Date("2026-01-13T09:00:00Z"),
+          completedAt: null,
+          skillUsage: [],
+        },
+      ]);
+      expect(m.completedAt).toBeNull();
+    });
   });
 
   describe("AdherenceService enrichment fetching", () => {
