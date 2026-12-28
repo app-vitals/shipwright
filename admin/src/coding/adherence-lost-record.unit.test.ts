@@ -398,6 +398,22 @@ describe("cut-off run on the per-run list", () => {
     expect(statuses).not.toContain("skipped");
   });
 
+  it("dev-task: a cut-off run keeps a recorded step-8 skip", async () => {
+    const runs = await itemRuns(
+      "dev-task",
+      [inSession(partial("a", "T-1", [SKILL]), "s1")],
+      {
+        getTask: async () => ({
+          startedAt: null,
+          pr: null,
+          prCreatedAt: null,
+        }),
+        getVerificationChecks: async () => [{ status: "skipped" }],
+      },
+    );
+    expect(runs.a["8"].status).toBe("skipped");
+  });
+
   it("review and patch: PR-record steps a cut-off run did not reach read unmeasured", async () => {
     // A PR record with no review result and no pushed patch.
     const fetchers = {
