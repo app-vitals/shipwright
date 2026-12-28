@@ -102,7 +102,11 @@ import {
 } from "./session-owner.ts";
 import { SessionService } from "./session-service.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
-import { classifyTaskState, type TaskState } from "./task-state.ts";
+import {
+  classifyTaskState,
+  isUnstartedTask,
+  type TaskState,
+} from "./task-state.ts";
 
 export type { TaskColumn };
 
@@ -976,6 +980,16 @@ export interface TaskServiceLike {
     principal: Principal,
     id: string,
     opts?: { to?: UnblockTarget },
+  ): Promise<Task>;
+  /**
+   * Cancel a task nobody has started (isUnstartedTask), recording `reason`
+   * as its note (patrol-self-cleanup-3.1). 409 (ConflictError) when the task
+   * is started, has a PR or is closed; 404 when missing.
+   */
+  closeUnstarted(
+    principal: Principal,
+    id: string,
+    reason: string,
   ): Promise<Task>;
   /**
    * Record one required-dispatch gate outcome (review-dispatch-gate-3.3):
@@ -2187,6 +2201,53 @@ export class TaskService implements TaskServiceLike {
   ): Promise<Task> {
     const task = await this.loadAccessible(principal, id);
     return withSessionOwner(this.prisma, await this.unblockRow(task.id, opts));
+  }
+
+  /**
+   * Cancel a task nobody has started, for a patrol whose finding is gone
+   * (patrol-self-cleanup-3.1). The row is locked (SELECT ... FOR UPDATE) and
+   * re-read before isUnstartedTask decides, so a concurrent claim either
+   * lands first (this call then 409s) or waits and finds the task cancelled
+   * (claim's conditional UPDATE then 409s): a claimed task is never cancelled.
+   * Sets status `cancelled`, `cancelledAt` and `note` = reason, with a
+   * TaskEvent (method "closeUnstarted") and the task.write webhook.
+   */
+  async closeUnstarted(
+    principal: Principal,
+    id: string,
+    reason: string,
+  ): Promise<Task> {
+    const { id: taskId } = await this.loadAccessible(principal, id);
+    const now = this.clock.now().toISOString();
+    const task = await this.transact(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${taskId} FOR UPDATE`;
+      const before = await tx.task.findUnique({ where: { id: taskId } });
+      if (!before) throw new NotFoundError("task not found");
+      if (!isUnstartedTask(before)) {
+        throw new ConflictError(
+          "task has been started, has a PR or is closed; it is left unchanged",
+        );
+      }
+      const after = await tx.task.update({
+        where: { id: taskId },
+        data: {
+          status: "cancelled",
+          cancelledAt: now,
+          note: reason,
+          blockedReasonCode: null,
+        },
+      });
+      await this.recordTaskTransition(
+        tx,
+        before,
+        after,
+        "closeUnstarted",
+        principal.agentId ?? "system",
+      );
+      await this.webhookDispatcher("task.write", [after]);
+      return after;
+    }, WEBHOOK_TX_OPTIONS);
+    return withSessionOwner(this.prisma, task);
   }
 
   /**
