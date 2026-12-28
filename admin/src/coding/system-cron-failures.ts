@@ -32,14 +32,15 @@ function time(iso: string | null | undefined): number {
 }
 
 /**
- * The repos `cronId` is failing for, by name. A repo recovers when its latest
- * run did not fail and finished after the newest block; with no run history it
- * stays failing for as long as a task is blocked. Repos match ignoring case.
+ * The repos `cronId` is failing for, by name. `latestRuns` holds the newest run
+ * per repo: a repo recovers when that run did not fail and finished after the
+ * newest block. With no run it stays failing for as long as a task is blocked.
+ * Repos match ignoring case.
  */
 export function cronFailures(
   cronId: string,
   blocked: readonly BlockedSystemCronTask[],
-  runs: readonly RepoRunSummary[] = [],
+  latestRuns: readonly RepoRunSummary[] = [],
 ): CronRepoFailure[] {
   const byRepo = new Map<string, BlockedSystemCronTask[]>();
   for (const task of blocked) {
@@ -54,7 +55,8 @@ export function cronFailures(
       (a, b) => time(b.blockedAt) - time(a.blockedAt),
     );
     const newest = newestFirst[0] as BlockedSystemCronTask;
-    const latestRun = runs
+    // Runs are newest per exact name, so two casings can give two.
+    const latestRun = latestRuns
       .filter((r) => r.repo.toLowerCase() === key)
       .sort((a, b) => time(b.finishedAt) - time(a.finishedAt))[0];
     const blockedMs = time(newest.blockedAt);
@@ -65,11 +67,11 @@ export function cronFailures(
       time(latestRun.finishedAt) > blockedMs
     )
       continue;
-    const times = newestFirst.filter((t) => Number.isFinite(time(t.blockedAt)));
+    const dated = newestFirst.filter((t) => Number.isFinite(time(t.blockedAt)));
     failures.push({
       repo: newest.repo as string,
       reason: newest.blockedReason?.trim() || NO_REASON,
-      since: times.at(-1)?.blockedAt ?? null,
+      since: dated.at(-1)?.blockedAt ?? null,
     });
   }
   return failures.sort((a, b) => a.repo.localeCompare(b.repo));

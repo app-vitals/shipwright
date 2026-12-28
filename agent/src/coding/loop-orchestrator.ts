@@ -2059,6 +2059,20 @@ export function createLoopOrchestrator(
   }
 
   /**
+   * Runs reportSystemCronBlocked, outside dispatchScoped's Sentry fork so the
+   * capture carries no item_type/item_id tags. Never throws.
+   */
+  async function reportCommandBlocked(taskId: string): Promise<void> {
+    try {
+      await reportSystemCronBlocked?.(taskId);
+    } catch (err) {
+      console.warn(
+        `[loop-orchestrator] system-cron blocked report failed for ${taskId}: ${String(err)} — swallowing`,
+      );
+    }
+  }
+
+  /**
    * PHS-3.1 — wraps dispatchScoped() for patch dispatches with the state-based
    * outcome check: snapshot the PR's candidacy before, run the dispatch, and
    * on every non-throwing exit (a throw propagates unchanged and skips the
@@ -2079,10 +2093,7 @@ export function createLoopOrchestrator(
     commandArgs?: string,
     prAuthor?: string,
   ): Promise<void> {
-    if (phase === "command" && reportSystemCronBlocked) {
-      // Outside dispatchScoped's Sentry fork, so the capture carries no
-      // item_type/item_id tags. `finally` also covers a thrown dispatch, after
-      // its recordSkip may have auto-blocked the task.
+    if (phase !== "patch" || itemType !== "pr" || !patchOutcome) {
       try {
         return await dispatchScoped(
           phase,
@@ -2094,25 +2105,10 @@ export function createLoopOrchestrator(
           commandArgs,
         );
       } finally {
-        try {
-          await reportSystemCronBlocked(itemId);
-        } catch (err) {
-          console.warn(
-            `[loop-orchestrator] system-cron blocked report failed for ${itemId}: ${String(err)} — swallowing`,
-          );
-        }
+        // `finally` also covers a thrown dispatch, after its recordSkip may
+        // have auto-blocked the task.
+        if (phase === "command") await reportCommandBlocked(itemId);
       }
-    }
-    if (phase !== "patch" || itemType !== "pr" || !patchOutcome) {
-      return dispatchScoped(
-        phase,
-        phaseId,
-        itemType,
-        itemId,
-        recordId,
-        preClaimMarker,
-        commandArgs,
-      );
     }
     const before = await patchOutcome.snapshot(itemId, prAuthor);
     patchLiveBefore.set(itemId, { before, prAuthor });

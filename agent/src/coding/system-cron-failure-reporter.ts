@@ -9,7 +9,7 @@ import { scrubSecrets, type Task } from "./check-helpers.ts";
 /** Longest block reason put in the captured message, in characters. */
 const REASON_LIMIT = 300;
 
-export interface SystemCronFailureReporterDeps {
+interface SystemCronFailureReporterDeps {
   getTask: (taskId: string) => Promise<Task | null>;
   /** Undefined when Sentry is not configured. */
   sentryClient?: {
