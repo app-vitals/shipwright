@@ -59,6 +59,8 @@ export interface AdherenceFactCheck {
   status: string;
   checkName: string;
   at: string;
+  reasonCategory: string | null;
+  learnedFromCategory: string | null;
 }
 
 export interface AdherenceFactGateEvent {
@@ -377,7 +379,13 @@ export class AdherenceFactReadService implements AdherenceFactReadServiceLike {
     for (const c of checks) {
       if (!c.taskId) continue;
       const list = byTask.get(c.taskId) ?? [];
-      list.push({ status: c.status, checkName: c.checkName, at: c.at });
+      list.push({
+        status: c.status,
+        checkName: c.checkName,
+        at: c.at,
+        reasonCategory: c.reasonCategory ?? null,
+        learnedFromCategory: c.learnedFromCategory ?? null,
+      });
       byTask.set(c.taskId, list);
     }
     const events = page.length

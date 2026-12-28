@@ -109,7 +109,12 @@ export const ADHERENCE_FACTS_PAGE_LIMIT = 1000;
 interface AdherenceFactsPage {
   tasks?: (AdherenceFactTask &
     AdherenceFactRowEvents & {
-      checks?: { status: string; checkName?: string }[];
+      checks?: {
+        status: string;
+        checkName?: string;
+        reasonCategory?: string | null;
+        learnedFromCategory?: string | null;
+      }[];
     })[];
   prs?: (AdherenceFactPr & AdherenceFactRowEvents)[];
   nextCursor?: string | null;
@@ -137,6 +142,9 @@ export interface AdherenceFactCheck {
   taskId: string | null;
   status: string;
   checkName?: string;
+  /** Absent from a task store that predates the category fields. */
+  reasonCategory?: string | null;
+  learnedFromCategory?: string | null;
 }
 
 /** A gate event as joined onto a row of the bulk adherence read. */
@@ -360,6 +368,8 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
               taskId: task.id,
               status: c.status,
               checkName: c.checkName,
+              reasonCategory: c.reasonCategory,
+              learnedFromCategory: c.learnedFromCategory,
             });
         }
         for (const { gateEvents, closingEvents, ...pr } of body.prs ?? []) {

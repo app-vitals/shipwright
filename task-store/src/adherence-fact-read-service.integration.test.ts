@@ -228,6 +228,42 @@ describeOrSkip("AdherenceFactReadService (integration)", () => {
     expect(prs.find((p) => p.prNumber === 9)?.gateEvents).toEqual([]);
   });
 
+  it("returns each check's reasonCategory and learnedFromCategory, null when unset", async () => {
+    await prisma.verificationCheck.create({
+      data: {
+        accountId: ACCT_A,
+        taskId: "af-t2",
+        repo: REPO_IN,
+        checkName: "unit",
+        status: "skipped",
+        reasonCategory: "learned_skip",
+        learnedFromCategory: "missing_tool",
+        at: "2026-12-01T00:00:00.000Z",
+      },
+    });
+
+    const pages = await walk(agentA);
+
+    expect(taskOf(pages, "af-t2")?.checks).toEqual([
+      {
+        status: "skipped",
+        checkName: "unit",
+        at: "2026-12-01T00:00:00.000Z",
+        reasonCategory: "learned_skip",
+        learnedFromCategory: "missing_tool",
+      },
+    ]);
+    expect(
+      taskOf(pages, "af-t1")?.checks.map((c) => [
+        c.reasonCategory,
+        c.learnedFromCategory,
+      ]),
+    ).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+  });
+
   it("returns a task's gate events on its row, oldest first", async () => {
     const gate = (runId: string, minutes: number) =>
       taskEvent(

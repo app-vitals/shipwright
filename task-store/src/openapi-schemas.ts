@@ -5220,6 +5220,16 @@ export const AdherenceFactCheckSchema = z
     status: z.string().openapi({ example: "ran_passed" }),
     checkName: z.string().openapi({ example: "lint" }),
     at: z.string(),
+    reasonCategory: z.string().nullable().openapi({
+      example: null,
+      description:
+        "The check's environmental reason category, set alongside status skipped or timed_out.",
+    }),
+    learnedFromCategory: z.string().nullable().openapi({
+      example: null,
+      description:
+        "Only set alongside reasonCategory learned_skip: the original category that triggered the learned classification.",
+    }),
   })
   .openapi("AdherenceFactCheck");
 

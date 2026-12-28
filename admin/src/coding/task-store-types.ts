@@ -9704,6 +9704,10 @@ export interface components {
       /** @example lint */
       checkName: string;
       at: string;
+      /** @example null */
+      reasonCategory: string | null;
+      /** @example null */
+      learnedFromCategory: string | null;
     };
     AdherenceFactGateEvent: {
       id: string;
