@@ -2159,6 +2159,8 @@ export class TaskService implements TaskServiceLike {
         if (streak.blocked) {
           skipData.status = "blocked";
           skipData.blockedReason = streak.blockedReason;
+          // The reaped task was in_progress, so this enters `blocked`.
+          skipData.blockedAt = at;
         }
         const skipUpdated = await tx.task.update({
           where: { id: returned.id },
@@ -2821,6 +2823,19 @@ export class TaskService implements TaskServiceLike {
           }
         }
 
+        // A PATCH that moves the task into `blocked` stamps blockedAt, so views
+        // keyed off it see when the block started. A caller-supplied value
+        // wins; a stale value left by an earlier block is replaced; a task
+        // that was already blocked keeps its own.
+        if (
+          existing &&
+          patch.status === "blocked" &&
+          existing.status !== "blocked" &&
+          patch.blockedAt === undefined
+        ) {
+          data.blockedAt = this.clock.now().toISOString();
+        }
+
         // Lifting a block drops its code unless the caller sets one in the same write.
         if (
           patch.status !== undefined &&
@@ -3165,6 +3180,9 @@ export class TaskService implements TaskServiceLike {
         if (streak.blocked) {
           data.status = "blocked";
           data.blockedReason = streak.blockedReason;
+          // Entering `blocked` stamps the block time; an already-blocked
+          // task keeps its own.
+          if (before.status !== "blocked") data.blockedAt = now;
         }
         const updated = await tx.task.update({ where: { id }, data });
         // Actor is the claim holder if any; recordSkip can fire on unclaimed
