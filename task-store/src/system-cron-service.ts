@@ -18,10 +18,10 @@
  *      below cannot race.
  *   0b. Drop repos that already have an open scan task: a task in this
  *      account with source 'system-cron', this cron's originRef and status
- *      pending, in_progress or blocked. At most one open scan task exists
- *      per (account, cron, repo); tasks from downstream skills
- *      (security-fix, error-fix, ...) share originRef but have a different
- *      source and do not count.
+ *      pending or in_progress. A blocked scan task does not hold its repo; it
+ *      stays as the failure notice until a later one finishes (scan-task.ts).
+ *      Tasks from downstream skills (security-fix, error-fix, ...) share
+ *      originRef but have a different source and do not count.
  *   1. INSERT the SystemCronTrigger row with ON CONFLICT DO NOTHING
  *      (createMany + skipDuplicates) on the [accountId, cronId, scheduledFor] unique key.
  *      Under Postgres's default READ COMMITTED, a concurrent fire for the same
@@ -72,6 +72,7 @@ import type {
 } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import type { OriginKind } from "./origin-kinds.ts";
+import { SYSTEM_CRON_TASK_SOURCE } from "./scan-task.ts";
 import { assertValidCronSchedule } from "./system-cron-schedule.ts";
 import {
   formatSlot,
@@ -92,9 +93,6 @@ export const MAX_FIRE_REPOS = MAX_BULK_TASKS;
 export const DEFAULT_MAX_OPEN_TASKS = 3;
 /** Largest value the Postgres int4 column holds. */
 const MAX_OPEN_TASKS_CEILING = 2_147_483_647;
-
-/** `source` stamped on every task a system cron creates. */
-export const SYSTEM_CRON_TASK_SOURCE = "system-cron";
 
 /**
  * The code-owned fields of a built-in system cron. They are always read from
@@ -929,7 +927,7 @@ export class SystemCronService implements SystemCronServiceLike {
               accountId: def.accountId,
               source: SYSTEM_CRON_TASK_SOURCE,
               originRef: def.id,
-              status: { in: ["pending", "in_progress", "blocked"] },
+              status: { in: ["pending", "in_progress"] },
               repo: { in: repos },
             },
             select: { repo: true },
