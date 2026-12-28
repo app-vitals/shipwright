@@ -169,7 +169,7 @@ blocked-PR item, exactly like a PR-only record: parse the PR's `blockedReason` a
 `POST /prs/:id/unblock` (Step 6b). `POST /tasks/:id/unblock` would return `409` for its
 tasks, since they are not blocked.
 
-**Note on automatically-cleared blocks:** Patch-phase blocks are automatically cleared when a PR is merged (see the "Automatic block clearing on terminal PR states" section in `docs/task-store-pr-tracking.md`). Merge-phase blocks (Post-merge CI failed, Deploy stage failed, etc.) persist. So a merged PR with only a patch-phase block (merge-conflict, CI-fix blocked, etc.) will not appear in the blocked list — it was already unblocked automatically. If you expect to see a block but do not, check whether the PR was already merged and had a patch-phase reason.
+**Note on automatically-cleared blocks:** Patch-phase blocks are automatically cleared when a PR is merged (see the "Automatic block clearing on terminal PR states" section in `docs/task-store-dispatch-guards.md`). Merge-phase blocks (Post-merge CI failed, Deploy stage failed, etc.) persist. So a merged PR with only a patch-phase block (merge-conflict, CI-fix blocked, etc.) will not appear in the blocked list — it was already unblocked automatically. If you expect to see a block but do not, check whether the PR was already merged and had a patch-phase reason.
 
 If both `BLOCKED_TASKS` and `BLOCKED_PRS` are empty after dedup, print and stop:
 
