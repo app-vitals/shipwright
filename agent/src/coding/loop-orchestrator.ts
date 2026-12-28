@@ -274,9 +274,10 @@ export interface LoopOrchestratorDeps {
    * The claude runner — sends a one-shot slash-command message. The optional
    * second `onProgress` param (CSU-1.1) is fired as each new assistant turn
    * completes, with a fresh accumulated per-model usage snapshot — wired to
-   * cronRunReporter.recordProgress (debounced) inside dispatch() so token
-   * totals survive an agent-process kill mid-run, not just a clean
-   * completion.
+   * cronRunReporter.recordProgress inside dispatch() so token totals and skill
+   * usage survive an agent-process kill mid-run, not just a clean completion.
+   * Token-only updates are debounced; a new Skill/Agent dispatch is pushed at
+   * once (see TelemetryProgressCallback below).
    *
    * DTW-1.3 widened the signature with two optional trailing params:
    *   - `sessionKey` — the resume identity. The underlying runner
@@ -825,15 +826,26 @@ function readPositiveIntEnv(name: string, fallback: number): number {
 const PR_REDISPATCH_COOLDOWN_MS = 25 * 60 * 1000;
 
 /**
- * Debounce window for onProgress → cronRunReporter.recordProgress pushes
- * within a single dispatch. A chatty run can fire onProgress on every
+ * Debounce window for token-only onProgress → cronRunReporter.recordProgress
+ * pushes within a single dispatch. A chatty run can fire onProgress on every
  * assistant turn; without this, each turn would PATCH the admin API,
- * hammering it on long multi-turn runs. A push that fires less than this
- * many ms after the last one that actually went through is skipped — the
- * next progress snapshot (or the final completeRun) carries the up-to-date
- * totals instead.
+ * hammering it on long multi-turn runs. A token-only update less than this
+ * many ms after the last push that carried tokens is skipped — the next
+ * progress snapshot (or the final completeRun) carries the up-to-date totals
+ * instead. A new Skill/Agent dispatch is never debounced.
  */
 const PROGRESS_PUSH_DEBOUNCE_MS = 5000;
+
+/**
+ * The ProgressCallback as the runtime calls it: `telemetry` is passed only when
+ * a new Skill or Agent dispatch appears on the stream, and `modelUsage` is
+ * empty if no usage has arrived yet.
+ */
+type TelemetryProgressCallback = (
+  modelUsage: Parameters<ProgressCallback>[0],
+  phase?: Parameters<ProgressCallback>[1],
+  telemetry?: RunTelemetry,
+) => void;
 
 /**
  * DTW-1.3 — how many times a single dispatch may auto-resume its own session
@@ -1316,30 +1328,45 @@ export function createLoopOrchestrator(
 
       // Progress push (CSU-3.1): fired as each new assistant turn completes so
       // token totals survive an agent-process OOM/deploy-kill mid-run, not just
-      // a clean completion. Debounced against PROGRESS_PUSH_DEBOUNCE_MS (via the
-      // injected clock, not Date.now(), to stay deterministic under
-      // FixedClock) to avoid hammering the admin API on a chatty multi-turn
-      // run. recordProgress is fire-and-forget per its own doc comment — a
-      // rejection must not crash dispatch(), so it's awaited with the
-      // rejection caught and swallowed (a transient admin-API blip here isn't
-      // worth losing the dispatch over).
+      // a clean completion. Token-only updates are debounced against
+      // PROGRESS_PUSH_DEBOUNCE_MS (via the injected clock, not Date.now(), to
+      // stay deterministic under FixedClock) to avoid hammering the admin API
+      // on a chatty multi-turn run. A new Skill/Agent dispatch (the only fire
+      // carrying telemetry) skips the debounce so a run cut off right after it
+      // still records what it invoked. recordProgress is fire-and-forget per
+      // its own doc comment — it isn't awaited, and a rejection is caught and
+      // swallowed (a transient admin-API blip here isn't worth losing the
+      // dispatch over).
       let lastProgressPushAt: number | undefined;
-      const onProgress: ProgressCallback = (modelUsage) => {
-        const { modelBreakdown } = buildTokenPayload(undefined, modelUsage);
-        if (!modelBreakdown || modelBreakdown.length === 0) return;
+      const onProgress: TelemetryProgressCallback = (
+        modelUsage,
+        _progressPhase,
+        telemetry,
+      ) => {
+        const { modelBreakdown = [], skillUsage } = buildTokenPayload(
+          undefined,
+          modelUsage,
+          { telemetry },
+        );
+        const isDispatch = telemetry !== undefined;
+        const hasTokens = modelBreakdown.length > 0;
+        if (!isDispatch && !hasTokens) return;
 
         const now = clock.now();
         const nowMs = now.getTime();
         if (
+          !isDispatch &&
           lastProgressPushAt !== undefined &&
           nowMs - lastProgressPushAt < PROGRESS_PUSH_DEBOUNCE_MS
         ) {
           return;
         }
-        lastProgressPushAt = nowMs;
+        // Only a push that carried tokens starts the window: a dispatch ahead
+        // of any usage must not hold back the first token update.
+        if (hasTokens) lastProgressPushAt = nowMs;
 
         cronRunReporter
-          .recordProgress(loopCronId, runId, modelBreakdown, now)
+          .recordProgress(loopCronId, runId, modelBreakdown, now, skillUsage)
           .catch((err) => {
             console.warn(
               `[loop-orchestrator] recordProgress failed for run ${runId}: ${String(err)} — swallowing`,
