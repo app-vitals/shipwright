@@ -42,7 +42,11 @@ export interface MoveFetchers {
   ) => Promise<{ systemCrons: SystemCronItem[] }>;
   patchSystemCron: (
     id: string,
-    patch: { repoScope?: "all" | "selected"; repos?: string[] },
+    patch: {
+      repoScope?: "all" | "selected";
+      repos?: string[];
+      maxOpenTasks?: number;
+    },
     accountId: string,
   ) => Promise<unknown>;
   setSystemCronEnabled: (
@@ -61,6 +65,7 @@ export interface MoveFetchers {
       descriptionTemplate: string;
       repoScope?: "all" | "selected";
       repos?: string[];
+      maxOpenTasks?: number;
     },
     accountId: string,
   ) => Promise<unknown>;
@@ -105,12 +110,17 @@ export async function moveStranded(
     }
     try {
       const repoScope = cron.repoScope ?? "all";
+      const cap =
+        cron.maxOpenTasks === undefined
+          ? {}
+          : { maxOpenTasks: cron.maxOpenTasks };
       if (builtIn) {
         await f.patchSystemCron(
           cron.id,
           {
             repoScope,
             ...(repoScope === "selected" ? { repos: cron.repos ?? [] } : {}),
+            ...cap,
           },
           targetId,
         );
@@ -129,6 +139,7 @@ export async function moveStranded(
             descriptionTemplate: cron.descriptionTemplate,
             repoScope,
             ...(repoScope === "selected" ? { repos: cron.repos ?? [] } : {}),
+            ...cap,
             enabled: true,
           },
           targetId,

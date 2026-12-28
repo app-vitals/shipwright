@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { collectCronForm, collectScopeForm } from "./system-cron-form.ts";
+import {
+  collectCronForm,
+  collectMaxOpenTasksForm,
+  collectScopeForm,
+} from "./system-cron-form.ts";
 
 describe("collectScopeForm", () => {
   it("returns undefined when the form carried no scope", () => {
@@ -55,4 +59,26 @@ describe("collectCronForm", () => {
   it("omits the id in edit mode", () => {
     expect("id" in collectCronForm(raw, { mode: "edit" })).toBe(false);
   });
+});
+
+describe("collectMaxOpenTasksForm", () => {
+  it("returns undefined when the form carried no value", () => {
+    expect(collectMaxOpenTasksForm(undefined)).toBeUndefined();
+  });
+
+  it.each([
+    ["5", 5],
+    [" 12 ", 12],
+    ["0", 0],
+  ])("reads plain digits %j as a number", (raw, value) => {
+    expect(collectMaxOpenTasksForm(raw)).toBe(value);
+  });
+
+  // Passed through as submitted so the service refuses it (422).
+  it.each([[""], ["abc"], ["3.5"], ["1e2"], ["-1"], ["0x10"], ["1 000"]])(
+    "never turns %j into a number",
+    (raw) => {
+      expect(collectMaxOpenTasksForm(raw) as unknown).toBe(raw);
+    },
+  );
 });

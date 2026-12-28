@@ -660,16 +660,17 @@ The settings page where an admin or account owner turns per-repo system crons on
 1. The **Account** selector, which picks the account whose crons are listed. Platform admins only; owners have no selector.
 2. The **Field guide** card, which holds the tooltips for the terms below.
 3. One card per system cron, closed until you open it. Every account lists all the built-in crons. The closed card shows the cron's name, an info tooltip for the default crons, a [Built-in](#cron-built-in) or [Custom](#cron-custom) marker, and an **Enabled** or **Disabled** badge.
-4. Inside an open card: the **Enable** or **Disable** button, a line giving the Account, Schedule and Scope, the **Title template** and **Description template** fields, the **Repositories** choice, and **Save**.
+4. Inside an open card: the **Enable** or **Disable** button, a line giving the Account, Schedule and Scope, the **Title template** and **Description template** fields, the **Repositories** choice, the **Max open tasks per repository** number, and **Save**.
 5. Under the form: **Recent runs**, the last five times the cron fired with the number of tasks each one created, then **Run history by repository**, a table of the latest run on each repository in scope.
 
 **What you can do here:** the page and every action on it are for platform admins and account owners; account members who are not owners, and users with no account, get a not-found page.
 
 - **Enable** or **Disable** a cron. An enabled cron fires at its next scheduled time, never for times that passed before you enabled it. Disabling stops new fires; tasks it already queued stay in the queue.
 - **Add a custom cron** from the card at the top: an [Id](#cron-id), a [Name](#cron-name), a schedule, the two templates and the repositories. The cron is created disabled in the account the page shows, its schedule is read in UTC, and there is no timezone field. The id must be lowercase letters, digits and hyphens (at most 63 characters), must not match a built-in cron, and must not already be used in the account; another account can use the same id. A rejected form shows its errors and saves nothing.
-- Edit a custom cron's name, schedule and templates, then **Save**. All must be non-empty and the schedule a valid five-field cron expression; the id cannot change. Built-in crons show these as read-only text and only take the repository choice.
+- Edit a custom cron's name, schedule and templates, then **Save**. All must be non-empty and the schedule a valid five-field cron expression; the id cannot change. Built-in crons show these as read-only text and only take the repository choice and the max open tasks number.
 - **Delete** a custom cron after the browser asks you to confirm ([Delete cron](#cron-delete)). Its record of past fires goes with it; the tasks it already filed stay. Built-in crons have no delete control.
 - Choose **All repositories** or **Only select repositories** and tick the ones you want, at least one and at most 500. The checklist has a search box.
+- Set [Max open tasks](#cron-max-open-tasks) to a whole number of at least 1, then **Save**.
 - Filter, search and sort the run history table. It opens on **Has run**, newest first; **Never run** and **All** bring back the repositories it hides.
 
 A built-in cron's schedule is shown on its card but not edited. The next run time is shown in your timezone.
@@ -719,6 +720,10 @@ A one-line summary of which repositories the job covers: all of them, or the num
 <h3 id="cron-repositories">Repositories</h3>
 
 Whether the job runs against every repository this account has, including ones added later, or only the repositories you tick. Without the GitHub lookup App, they come from this account's agents; with it, archived ones are skipped.
+
+<h3 id="cron-max-open-tasks">Max open tasks</h3>
+
+The most unfinished tasks this cron should have open per repository, counting ones waiting on a person; the default is 3. Further findings wait for a later run, but critical and high security findings are filed regardless.
 
 <h3 id="cron-title-template">Title template</h3>
 

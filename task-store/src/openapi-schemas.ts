@@ -4390,6 +4390,11 @@ export const SystemCronDefinitionSchema = z
       description:
         "org/repo list used when repoScope is 'selected'; always [] when 'all'.",
     }),
+    maxOpenTasks: z.number().int().openapi({
+      example: 3,
+      description:
+        "Cap on unfinished tasks this cron may have filed per repo (default 3). The patrol fix skills apply it when filing; the task store does not reject writes over it.",
+    }),
     createdAt: z.string().datetime().nullable().openapi({
       example: "2026-11-14T00:00:00.000Z",
       description:
@@ -4403,7 +4408,7 @@ export const SystemCronDefinitionSchema = z
     builtIn: z.boolean().openapi({
       example: false,
       description:
-        "True for a built-in cron: name, schedule, timezone and both templates always come from code; the account stores only enabled, enabledAt, repoScope and repos.",
+        "True for a built-in cron: name, schedule, timezone and both templates always come from code; the account stores only enabled, enabledAt, repoScope, repos and maxOpenTasks.",
     }),
   })
   .openapi("SystemCronDefinition");
@@ -4448,6 +4453,17 @@ export const SystemCronListResponseSchema = z
   })
   .openapi("SystemCronListResponse");
 
+/**
+ * Documented as an integer but unchecked here: the service validates it, so a
+ * bad value is a 422 like every other field rule.
+ */
+const maxOpenTasksBodyField = z.unknown().optional().openapi({
+  type: "integer",
+  minimum: 1,
+  maximum: 2147483647,
+  example: 3,
+});
+
 /** Request body for POST /system-crons */
 export const CreateSystemCronBodySchema = z
   .object({
@@ -4478,6 +4494,9 @@ export const CreateSystemCronBodySchema = z
         description:
           "org/repo list; required non-empty when repoScope is 'selected', ignored when 'all'. De-duplicated; capped at 500.",
       }),
+    maxOpenTasks: maxOpenTasksBodyField.openapi({
+      description: "Positive integer; defaults to 3.",
+    }),
   })
   .openapi("CreateSystemCronBody");
 
@@ -4502,6 +4521,9 @@ export const PatchSystemCronBodySchema = z
     }),
     repoScope: z.enum(["all", "selected"]).optional(),
     repos: z.array(z.string()).optional(),
+    maxOpenTasks: maxOpenTasksBodyField.openapi({
+      description: "Positive integer; omitted leaves it unchanged.",
+    }),
   })
   .openapi("PatchSystemCronBody");
 
