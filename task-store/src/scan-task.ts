@@ -15,7 +15,7 @@ import { classifyTaskState } from "./task-state.ts";
 export const SYSTEM_CRON_TASK_SOURCE = "system-cron";
 
 /** A cancelled notice before and after the write, for the audit trail. */
-export interface ReplacedScanNotice {
+interface ReplacedScanNotice {
   before: Task;
   after: Task;
 }
