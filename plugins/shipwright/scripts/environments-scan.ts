@@ -231,7 +231,7 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
     out.push({
       id: "tracing-metrics",
       title: "No tracing or metrics",
-      why: "no OpenTelemetry, Prometheus or StatsD client is a dependency",
+      why: "no OpenTelemetry, Prometheus or StatsD client is a dependency, and no Sentry metric is sent",
       route: "plan",
       priority: 5,
       paths: manifests.slice(0, 3),

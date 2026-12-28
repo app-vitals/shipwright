@@ -77,7 +77,8 @@ lockfile and manifest recognition (`references/toolchain-patterns.md`). The outp
 - **structured-logging** — no structured logging library (route: review)
 - **error-tracking** — no error-tracking SDK; the finding lists provider choices for a human
   to pick (route: review)
-- **tracing-metrics** — no OpenTelemetry, Prometheus or StatsD client (route: plan)
+- **tracing-metrics** — no OpenTelemetry, Prometheus or StatsD client, and no Sentry metrics
+  (route: plan)
 - **staged-canary** — no staged or canary deploy (route: plan)
 
 Each finding's doc entry and planned task renders the four guidance sections (Why, To pass, Fit to

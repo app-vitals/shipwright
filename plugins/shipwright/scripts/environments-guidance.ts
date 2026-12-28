@@ -119,7 +119,7 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
   "tracing-metrics": {
     why: "Traces and metrics show how the system behaves under real load, so slowdowns and failures are found from data rather than guesses.",
     toPass:
-      "A tracing or metrics client is declared in a dependency manifest: OpenTelemetry (opentelemetry*, @opentelemetry/*), prom-client or another Prometheus client, StatsD, Datadog APM or DogStatsD (dd-trace, ddtrace, dd-java-agent; @datadog/browser-* RUM does not count), Micrometer, New Relic, Honeycomb or Elastic APM; or an otel collector, prometheus.yml, Tempo, Mimir, Pyroscope or Alloy (prometheus.remote_write, otelcol.exporter) config is committed. PostHog never counts.",
+      "A tracing or metrics client is declared in a dependency manifest: OpenTelemetry (opentelemetry*, @opentelemetry/*), prom-client or another Prometheus client, StatsD, Datadog APM or DogStatsD (dd-trace, ddtrace, dd-java-agent; @datadog/browser-* RUM does not count), Micrometer, New Relic, Honeycomb or Elastic APM; or an otel collector, prometheus.yml, Tempo, Mimir, Pyroscope or Alloy (prometheus.remote_write, otelcol.exporter) config is committed; or a Sentry server SDK (@sentry/node, @sentry/bun and the other server packages, sentry-sdk, sentry-go, sentry-ruby, sentry-rails, io.sentry or the sentry crate) is declared and non-test source sends a Sentry metric (count, gauge or distribution). A Sentry SDK with no metric call does not count, and neither do browser or mobile packages such as @sentry/browser or @sentry/react. PostHog never counts.",
     criteria: [
       "dependency manifest",
       "OpenTelemetry",
@@ -129,10 +129,12 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
       "dd-trace",
       "Tempo",
       "Pyroscope",
+      "Sentry server SDK",
+      "count, gauge or distribution",
       "PostHog never counts",
     ],
     fitToRepo:
-      "Start with the smallest instrumentation that exports to a backend the team already runs: OpenTelemetry for traces, a Prometheus client for request metrics.",
+      "Start with the smallest instrumentation that exports to a backend the team already runs: OpenTelemetry for traces, a Prometheus client for request metrics. A repo that already runs a Sentry server SDK can send Sentry metrics instead.",
     waiver: waiver("tracing-metrics"),
   },
   "staged-canary": {

@@ -684,6 +684,33 @@ export const detectLargeFilesWithinLimit: Detector = (r) => {
 const GRAFANA_TRACING_METRICS =
   /pyroscope|grafana-agent|grafana\/(tempo|mimir|alloy)|(tempo|mimir)-distributed|\bgrafana-(tempo|mimir)\b/i;
 
+// Sentry server SDKs only, matched per manifest so each name is exact: browser and mobile
+// packages (@sentry/browser, @sentry/react, @sentry/react-native, sentry-android, ...) are absent.
+const SENTRY_SERVER_SDKS: readonly (readonly [manifest: RegExp, dependency: RegExp])[] = [
+  [
+    /^package\.json$/,
+    /"@sentry\/(node|node-core|bun|deno|nestjs|nextjs|serverless|aws-serverless|google-cloud-serverless|cloudflare|vercel-edge|remix|sveltekit|nuxt|astro|solidstart|react-router|tanstackstart-react|hono|elysia)"\s*:/,
+  ],
+  [/^(requirements[\w.-]*\.txt|pyproject\.toml|Pipfile)$/, /(^|["'])sentry[-_]sdk(?![\w-])/im],
+  [/^go\.mod$/, /github\.com\/getsentry\/sentry-go(?![\w-])/],
+  [/^Gemfile$/, /\bgem\s+['"]sentry-(ruby|rails)['"]/],
+  [
+    /^(pom\.xml|build\.gradle(\.kts)?)$/,
+    /io\.sentry(:|\s*<\/groupId>\s*<artifactId>\s*)sentry(?!-android|-compose)|io\.sentry\.jvm\.gradle/,
+  ],
+  [/^Cargo\.toml$/, /^\s*sentry\s*(\.\w+\s*)?=|^\[[^\]\n]*dependencies\.sentry\]/m],
+];
+
+// A count, gauge or distribution sent through a Sentry SDK: `metrics.<kind>(` with an argument
+// (JS, Python, Ruby; Java's `metrics().<kind>(`), Rust's `metrics::<kind>(` and Go's meter methods.
+const SENTRY_METRIC_CALL =
+  /\bmetrics(\(\))?\s*\??\.\s*(count|gauge|distribution)\s*(\?\.)?\(\s*[^\s)]|\bmetrics::(counter|gauge|distribution)\(|[Mm]eter(\([^()\n]*\))?\.(Count|Gauge|Distribution)\(/;
+
+/** A Sentry server SDK is declared and non-test source sends a metric; the SDK alone sends none. */
+const sendsSentryMetrics = (r: ReadinessReader, fs: string[]): boolean =>
+  SENTRY_SERVER_SDKS.some(([manifest, dependency]) => readsMatching(r, fs, manifest, dependency)) &&
+  fs.some((f) => isSource(f) && !isTestFile(r, f) && SENTRY_METRIC_CALL.test(r.read(f) ?? ""));
+
 export const detectTracingMetricsInstrumented: Detector = (r) =>
   observabilityCheck(
     r,
@@ -695,7 +722,8 @@ export const detectTracingMetricsInstrumented: Detector = (r) =>
     /\b(opentelemetry[\w./@-]*|@opentelemetry\/[\w-]+|otel|prom-client|prometheus[\w_-]*|client_golang|dd-trace|ddtrace|dd-java-agent|dogstatsd|datadog-go|datadog-metrics|datadog-lambda|micrometer[\w-]*|statsd|newrelic(?![\w/-]*enricher|[-_]logg)|new_relic|honeycomb|elastic-apm)\b|^datadog\s*([=<>~!]|$)|\bgem\s+['"]datadog['"]|["']datadog\s*[=<>~!\[;"']/im,
     ({ fs, usage }) =>
       GRAFANA_TRACING_METRICS.test(usage) ||
-      (readsMatching(r, fs, /\.(alloy|river)$/, /\b(prometheus\.remote_write|otelcol\.exporter|pyroscope\.write)/)),
+      (readsMatching(r, fs, /\.(alloy|river)$/, /\b(prometheus\.remote_write|otelcol\.exporter|pyroscope\.write)/)) ||
+      sendsSentryMetrics(r, fs),
     (fs) =>
       hasBase(fs, /^(otel[\w-]*collector[\w-]*|otel-config|prometheus)\.ya?ml$/) ||
       hasBase(fs, /^(tempo|mimir|pyroscope)[\w.-]*\.ya?ml$/),
@@ -890,8 +918,8 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     "n/a": "no source files to measure",
   },
   "tracing-metrics-instrumented": {
-    pass: "tracing or metrics library or provider configuration found",
-    fail: "no tracing or metrics library found",
+    pass: "tracing or metrics library, provider configuration or Sentry metrics found",
+    fail: "no tracing or metrics library found, and no Sentry server SDK with a metric call",
     "n/a": "no recognised toolchain, so the tracing/metrics check does not apply",
   },
   "staged-canary-deploy": {

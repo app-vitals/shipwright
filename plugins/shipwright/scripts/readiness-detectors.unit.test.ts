@@ -1194,3 +1194,191 @@ describe("pattern checks in the catalogue", () => {
     }
   });
 });
+
+// ---------- Sentry metrics ----------
+
+const metricsCheck = (tree: Tree) => run("tracing-metrics-instrumented", tree);
+
+const SEND = 'Sentry.metrics.count("widgets_built", 1);\n';
+
+/** A Node repo declaring one dependency and holding one source file. */
+const sentryNode = (
+  dep: string,
+  source = SEND,
+  path = "src/a.ts",
+): Tree => ({
+  "package.json": pkgWith({ [dep]: "11" }),
+  [path]: source,
+});
+
+describe("Sentry metrics count as metrics instrumentation", () => {
+  const passes: Record<string, Tree> = {
+    "count on Sentry.metrics": sentryNode("@sentry/node"),
+    "gauge on an injected metrics slice": sentryNode(
+      "@sentry/bun",
+      'const metrics = client?.metrics;\nmetrics.gauge("queue_depth", n);\n',
+    ),
+    "distribution through optional chaining": sentryNode(
+      "@sentry/bun",
+      'deps.sentryClient?.metrics?.distribution?.("http_request_ms", ms, {\n  unit: "millisecond",\n});\n',
+    ),
+    "a wrapper passing the metric name": sentryNode(
+      "@sentry/node",
+      "export const bump = (name: string) => Sentry.metrics.count(name, 1);\n",
+    ),
+    python: {
+      "requirements.txt": "sentry-sdk[flask]>=2.44\n",
+      "app.py": 'sentry_sdk.metrics.count(\n    "widgets_built", 1\n)\n',
+    },
+    "python pyproject": {
+      "pyproject.toml": '[project]\ndependencies = ["sentry-sdk>=2.44"]\n',
+      "app.py": 'sentry_sdk.metrics.gauge("queue_depth", 3)\n',
+    },
+    ruby: {
+      Gemfile: 'gem "sentry-ruby"\n',
+      "app.rb": 'Sentry.metrics.distribution("latency_ms", 12)\n',
+    },
+    go: {
+      "go.mod": "module x\n\nrequire github.com/getsentry/sentry-go v0.42.0\n",
+      "main.go": 'meter := sentry.NewMeter(ctx)\nmeter.Count("requests", 1)\n',
+    },
+    "go chained meter": {
+      "go.mod": "module x\n\nrequire github.com/getsentry/sentry-go v0.42.0\n",
+      "main.go": 'sentry.NewMeter(ctx).Gauge("queue_depth", 7)\n',
+    },
+    "java gradle": {
+      "build.gradle": 'implementation "io.sentry:sentry:8.30.0"\n',
+      "src/main/java/A.java": 'Sentry.metrics().count("button_click", 1.0);\n',
+    },
+    "java maven": {
+      "pom.xml":
+        "<dependency>\n  <groupId>io.sentry</groupId>\n  <artifactId>sentry-spring-boot-starter-jakarta</artifactId>\n</dependency>\n",
+      "src/main/java/A.java":
+        'Sentry.metrics().gauge("queue_depth", 42.0);\n',
+    },
+    rust: {
+      "Cargo.toml": '[dependencies]\nsentry = "0.48"\n',
+      "src/main.rs": 'metrics::counter("http.requests", 1).capture();\n',
+    },
+    "rust dependency table": {
+      "Cargo.toml": '[dependencies.sentry]\nversion = "0.48"\n',
+      "src/main.rs":
+        'sentry::metrics::distribution("response_ms", 1.5).capture();\n',
+    },
+  };
+  for (const [name, tree] of Object.entries(passes)) {
+    test(`passes: ${name}`, () => {
+      expect(metricsCheck(tree)).toBe("pass");
+    });
+  }
+
+  test("passes for each server SDK package", () => {
+    for (const pkg of [
+      "node",
+      "node-core",
+      "bun",
+      "deno",
+      "nestjs",
+      "nextjs",
+      "serverless",
+      "aws-serverless",
+      "google-cloud-serverless",
+      "cloudflare",
+      "vercel-edge",
+      "remix",
+      "sveltekit",
+      "nuxt",
+      "astro",
+      "solidstart",
+      "react-router",
+      "tanstackstart-react",
+      "hono",
+      "elysia",
+    ]) {
+      expect([pkg, metricsCheck(sentryNode(`@sentry/${pkg}`))]).toEqual([
+        pkg,
+        "pass",
+      ]);
+    }
+  });
+
+  test("fails: a Sentry SDK with no metric call", () => {
+    expect(
+      metricsCheck(
+        sentryNode("@sentry/node", "Sentry.captureException(err);\n"),
+      ),
+    ).toBe("fail");
+  });
+
+  test("fails: a metric-like call with no Sentry SDK", () => {
+    expect(metricsCheck(sentryNode("express"))).toBe("fail");
+  });
+
+  test("fails: a call that is not a Sentry metric", () => {
+    for (const source of [
+      "const n = metrics.count();\n",
+      'items.count("a");\n',
+      'metrics.record("a", 1);\n',
+    ]) {
+      expect(metricsCheck(sentryNode("@sentry/node", source))).toBe("fail");
+    }
+  });
+
+  test("fails: the metric call appears only in tests, Markdown or config", () => {
+    for (const path of [
+      "src/a.test.ts",
+      "tests/a.ts",
+      "README.md",
+      "docs/metrics.md",
+      "config/metrics.yml",
+    ]) {
+      expect([
+        path,
+        metricsCheck(sentryNode("@sentry/node", SEND, path)),
+      ]).toEqual([path, "fail"]);
+    }
+  });
+
+  test("fails: browser-only, mobile-only and look-alike packages", () => {
+    for (const dep of [
+      "@sentry/browser",
+      "@sentry/react",
+      "@sentry/vue",
+      "@sentry/angular",
+      "@sentry/svelte",
+      "@sentry/react-native",
+      "@sentry/node-native",
+      "@sentry/nextjs-plugin",
+      "@sentry/cli",
+      "sentry",
+    ]) {
+      expect([dep, metricsCheck(sentryNode(dep))]).toEqual([dep, "fail"]);
+    }
+  });
+
+  test("fails: Android-only Java artifacts and look-alike manifest entries", () => {
+    const java = 'Sentry.metrics().count("button_click", 1.0);\n';
+    expect(
+      metricsCheck({
+        "build.gradle": 'implementation "io.sentry:sentry-android:8.30.0"\n',
+        "src/main/java/A.java": java,
+      }),
+    ).toBe("fail");
+    expect(
+      metricsCheck({
+        "Cargo.toml": '[dependencies]\nsentry-types = "0.48"\n',
+        "src/main.rs": 'metrics::counter("http.requests", 1).capture();\n',
+      }),
+    ).toBe("fail");
+    expect(
+      metricsCheck({
+        "requirements.txt": "sentry-sdk-stubs==1\n",
+        "app.py": 'sentry_sdk.metrics.count("widgets_built", 1)\n',
+      }),
+    ).toBe("fail");
+  });
+
+  test("n/a: no recognised toolchain", () => {
+    expect(metricsCheck({ "a.ts": SEND })).toBe("n/a");
+  });
+});
