@@ -15,7 +15,10 @@ import {
 import {
   bucketTaskColumn,
   classifyTaskState,
+  isUnstartedTask,
+  REVIEW_BLOCK_PREFIXES,
   type TaskStateLike,
+  type UnstartedTaskLike,
 } from "./task-state.ts";
 
 type Task = TaskStateLike & { id: string; title: string };
@@ -312,4 +315,109 @@ describe("classifyTaskState agrees with computeSessionRollup", () => {
     ]);
     expect(computeSessionRollup(tasks, new Set(), clock).state).toBe("active");
   });
+});
+
+// ─── isUnstartedTask (patrol-self-cleanup-3.1) ──────────────────────────────
+// The close rule's task half: only work nobody has started may be cancelled
+// when a patrol's finding goes away.
+
+describe("isUnstartedTask", () => {
+  const PENDING: UnstartedTaskLike = {
+    status: "pending",
+    claimedBy: null,
+    startedAt: null,
+    pr: null,
+    prUrl: null,
+    blockedReason: null,
+  };
+
+  test("a pending, unclaimed task with no PR is unstarted", () => {
+    expect(isUnstartedTask(PENDING)).toBe(true);
+  });
+
+  test("a pending task waiting on a dependency or a human is still unstarted", () => {
+    expect(
+      isUnstartedTask({
+        ...PENDING,
+        hitl: true,
+        blockedBy: [{ type: "hitl" }],
+      }),
+    ).toBe(true);
+  });
+
+  test.each([...REVIEW_BLOCK_PREFIXES])(
+    "a task created blocked for review (%s) is unstarted",
+    (prefix) => {
+      expect(
+        isUnstartedTask({
+          ...PENDING,
+          status: "blocked",
+          blockedReason: `${prefix} pick a provider`,
+        }),
+      ).toBe(true);
+    },
+  );
+
+  test("a task blocked for any other reason is started", () => {
+    expect(
+      isUnstartedTask({
+        ...PENDING,
+        status: "blocked",
+        blockedReason: "gate: dev-task missing tests",
+      }),
+    ).toBe(false);
+    expect(
+      isUnstartedTask({ ...PENDING, status: "blocked", blockedReason: null }),
+    ).toBe(false);
+  });
+
+  test("a review-blocked task a run already started is started", () => {
+    expect(
+      isUnstartedTask({
+        ...PENDING,
+        status: "blocked",
+        blockedReason: "needs-review: retry after the run failed",
+        startedAt: "2026-12-01T00:00:00.000Z",
+      }),
+    ).toBe(false);
+  });
+
+  test("a claimed task is started", () => {
+    expect(isUnstartedTask({ ...PENDING, claimedBy: "agent-1" })).toBe(false);
+  });
+
+  test("a task with a startedAt stamp is started", () => {
+    expect(
+      isUnstartedTask({ ...PENDING, startedAt: "2026-12-01T00:00:00.000Z" }),
+    ).toBe(false);
+  });
+
+  test("a task with a PR is started", () => {
+    expect(isUnstartedTask({ ...PENDING, pr: 12 })).toBe(false);
+    expect(
+      isUnstartedTask({ ...PENDING, prUrl: "https://example.test/pull/12" }),
+    ).toBe(false);
+    expect(
+      isUnstartedTask({
+        ...PENDING,
+        status: "blocked",
+        blockedReason: "needs-review: q",
+        pr: 12,
+      }),
+    ).toBe(false);
+  });
+
+  test.each(["in_progress", "pr_open", "approved"] as const)(
+    "status %s is started",
+    (status) => {
+      expect(isUnstartedTask({ ...PENDING, status })).toBe(false);
+    },
+  );
+
+  test.each(["merged", "done", "deployed", "released", "cancelled"] as const)(
+    "closed status %s is never closed again",
+    (status) => {
+      expect(isUnstartedTask({ ...PENDING, status })).toBe(false);
+    },
+  );
 });

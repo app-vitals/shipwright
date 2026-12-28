@@ -777,6 +777,38 @@ Findings are upserted by fingerprint, so a re-run in the same week is idempotent
 
 ---
 
+## Step 8.5: Close Tasks Whose Rule No Longer Fires
+
+Runs after a scan that reached Step 8 (pass `--dry-run` through to the script under `--dry-run`,
+which then only lists what would close). `/security-fix` files one task per rule
+(`security-{rule}-{repo-slug}-{YYYY-Www}`), so the key is the **rule**, not the weekly
+fingerprint: a rule still firing this week keeps last week's task open. Write the scan report
+outside the repo:
+
+- `reported`: the `detail.rule` of every Step 6 record of this run.
+- `skipped`: always `gitleaks-secret` and `hardcoded-credential` (a leaked credential still needs
+  rotating after it is gone from the code), plus the rules of every check that did not run to
+  completion this run, so their tasks stay open. A Tier 1 tool in `tools_skipped`: gitleaks → `gitleaks-secret`, grype → `grype-cve`,
+  zizmor → `zizmor-lint`, syft → `posture-sbom-missing`; a skipped or unreadable artifact: Step
+  3.6 → `image-cve`, `posture-image-scan-*`; Step 3.7 (including no `dependency-scan.yml`) →
+  `osv-cve`, `posture-cve-scan-*`; Step 3.8 → `sast-finding`, `posture-sast-scan-*`. A Tier 2
+  check switched off by a principle or skipped by the contract assessor → its rules
+  (`hardcoded-credential`, `secret-weak-compare`, `authz-*`, `access-control-*`). Any posture
+  check left **inconclusive** → its rule. When unsure whether a check ran fully, list its rule;
+  `["*"]` closes nothing.
+
+```bash
+CLOSE="$(mktemp -d)/security-close.json"
+# {"scan": "security-scan", "outcome": "ok", "reported": [...rules], "skipped": [...rules]}
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/patrol-close.ts" --patrol security --repo "$REPO" --report "$CLOSE"
+```
+
+The script cancels only a security task nobody has started (never a claimed, in-progress or
+PR-open one) and prints `closed`. A non-zero exit closed nothing: note it in the summary and carry
+on; it never fails the scan. Delete the temp file.
+
+---
+
 ## Step 9: Print Summary
 
 Print a summary only — no file is written. Cron runs post this to a channel where nobody can
@@ -786,7 +818,7 @@ and a hint. The full detail stays in the store's PatrolFindings — never repeat
 ```
 SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (suppressed: {N})
 Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped: {list})
-{If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
+{If tasks closed: "Closed {N} unstarted tasks whose rule no longer fires."}  {If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
 {If expired suppressions: "Expired suppressions: {N}."}
 {If a contract check was skipped: "Contract: {missing | incomplete | invalid}; skipped checks: {list}."}
 {If --dry-run: "Dry run — nothing recorded."}  {Else: "Recorded to the task store."}

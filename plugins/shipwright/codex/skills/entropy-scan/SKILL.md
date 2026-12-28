@@ -350,6 +350,7 @@ never committed:
   "staleExemptions": [{"pattern": "no-raw-sql", "file": "src/x.ts"}],
   "expired": [{"file": "...", "symbol": "...", "expires": "YYYY-MM-DD"}],
   "publishedSurface": [{"rule_id": "dead_exports", "file": "src/api.ts", "symbol": "bar"}],
+  "skippedRules": ["dead_exports", "unreferenced_files"],
   "findings": [
     {"ruleId": "dead_exports", "severity": "high|medium|low", "category": "dead_code",
      "file": "src/x.ts", "line": 12, "symbol": "foo",
@@ -365,6 +366,13 @@ never part of `findings`.
 
 A pattern finding also carries `route`, `baseline` and `locations`: copy them from Step 2.5's
 output into the handoff unchanged, because `/entropy-fix` builds the fix task from them.
+
+`skippedRules` lists every rule this run did not check completely, so `/entropy-fix` never reads
+its absence as "fixed" (`[]` when every rule ran fully): each rule of a category whose scan was
+capped ("Scan capped — partial results"), `pattern:*` when `pattern-check` exited 2,
+`dead_exports` and `unreferenced_files` when `publishedSurfaceError` is set, each principle linked
+to a pattern in Step 2.5 (its rule id), and any rule whose detection could not run. When unsure,
+list the rule; `["*"]` means nothing may close.
 
 **4.2 The docs file.** The run writes **exactly one file under `docs/patrols/`**:
 `docs/patrols/entropy.md`. It is readable detail for anyone working in the repo: current open

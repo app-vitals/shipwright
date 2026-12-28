@@ -62,6 +62,9 @@ import type { VerificationCheckServiceLike } from "./verification-check-service.
 // ─── Stub deps — only route definitions matter for spec generation ────────────
 
 const stubTaskService: TaskServiceLike = {
+  async closeUnstarted() {
+    throw new Error("not implemented");
+  },
   async markMergedByPr() {
     return { updated: [], unchanged: [], skipped: [] };
   },

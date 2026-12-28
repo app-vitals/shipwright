@@ -123,6 +123,9 @@ function fakeTaskService(
 ): TaskServiceLike {
   const allTasks = opts.allTasks ?? [];
   return {
+    async closeUnstarted() {
+      throw new Error("not implemented");
+    },
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
