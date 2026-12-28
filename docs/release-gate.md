@@ -30,7 +30,7 @@ A breaking change ships as a semver major. Minor and patch releases auto-bump as
 
 A consumer **adoption task** owns the whole major bump: the pin, the `docs/platform/` snapshot, and the code changes the major needs. It runs through the normal dev-task, review and patch pipeline on `chore/platform-release`.
 
-- `chore/platform-release` is listed as unbundled in `.shipwright/branches.json` (see [unbundled branches](./task-store-pr-tracking.md#unbundled-branches-shipwrightbranchesjson)). Same-branch tasks do not bundle, so adoption tasks run one at a time, each with its own PR. The exclusivity guard serializes them.
+- `chore/platform-release` is listed as unbundled in `.shipwright/branches.json` (see [unbundled branches](./task-store-dispatch-guards.md#unbundled-branches-shipwrightbranchesjson)). Same-branch tasks do not bundle, so adoption tasks run one at a time, each with its own PR. The exclusivity guard serializes them.
 - For a **major**, any open task on the branch holds it: pending (even with unmet dependencies, since an adoption task that depends on `<id>@released` can become ready minutes after the release is tagged), in progress, or `pr_open`.
 - For a **minor or patch**, a pending task with unmet dependencies does **not** hold the branch; one that is in progress, `pr_open`, or pending with its dependencies met does, and the bump is deferred behind it.
 - A failed task lookup fails closed for every release.

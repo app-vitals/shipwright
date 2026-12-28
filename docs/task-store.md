@@ -23,9 +23,8 @@ Those rules are split by topic:
 ## See also
 
 - [`task-store-telemetry.md`](./task-store-telemetry.md) — coverage and readiness snapshots, repo cron runs, patrol findings, block episodes and their reads
-- [`task-store-pr-tracking.md`](./task-store-pr-tracking.md) — PR origin metrics, verification checks, skip tracking, same-branch guard, session archive sweep
-- [`task-store-ci-results.md`](./task-store-ci-results.md) — CI workflow results, verdicts, base-red and the list and summary reads
-- [`task-store-block-episodes.md`](./task-store-block-episodes.md) — the block episode record, reason codes and how episodes are recorded
+- [`task-store-pr-tracking.md`](./task-store-pr-tracking.md) — PR origin metrics, verification checks, expanding `GET /prs/:id`, CI workflow results (verdicts, base-red and the list and summary reads)
+- [`task-store-dispatch-guards.md`](./task-store-dispatch-guards.md) — skip tracking, same-branch guard, session archive sweep, block reason codes, unbundled branches, block episodes and the blocked summary
 - [`task-store-quality-recording.md`](./task-store-quality-recording.md) — commits after open, linked defects, quality verdict and review passes
 
 ---

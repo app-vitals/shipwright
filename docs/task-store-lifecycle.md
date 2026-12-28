@@ -68,7 +68,7 @@ When `GET /tasks?ready=true` evaluates whether a task is eligible to run, it che
 
 1. **Terminal status** — the dependency's `status` is `merged`, `done`, `deployed`, `released`, or `cancelled`. These statuses indicate the dependency is complete and no longer blocking.
 
-2. **Same-branch bundled** — the dependency has `status = pr_open` or `status = approved` AND its `branch` field equals the requesting task's `branch` AND its `repo` equals the requesting task's `repo`. This indicates both tasks are part of the same feature branch and their PRs are bundled together in the queue (reviewed/approved as a unit). Not applied when the branch is listed as `unbundled` in the repo's `.shipwright/branches.json` — see [Unbundled branches](./task-store-pr-tracking.md#unbundled-branches-shipwrightbranchesjson); there the dependency must be merged, as in rule 3.
+2. **Same-branch bundled** — the dependency has `status = pr_open` or `status = approved` AND its `branch` field equals the requesting task's `branch` AND its `repo` equals the requesting task's `repo`. This indicates both tasks are part of the same feature branch and their PRs are bundled together in the queue (reviewed/approved as a unit). Not applied when the branch is listed as `unbundled` in the repo's `.shipwright/branches.json` — see [Unbundled branches](./task-store-dispatch-guards.md#unbundled-branches-shipwrightbranchesjson); there the dependency must be merged, as in rule 3.
 
 3. **Cross-branch merged PR** — the dependency has `status = pr_open` AND its `pr` field is set (not null) AND the referenced GitHub PR number is merged in the repository. This indicates a dependency from another branch whose work has landed.
 
@@ -87,7 +87,7 @@ An edge can require a specific deployment stage instead of the default rules abo
 
 ## PR tracking & dispatch guards
 
-PR origin metrics, verification checks, review passes, skip tracking (reason-aware auto-block), the same-branch exclusivity guard, and the session archive sweep are documented in [`task-store-pr-tracking.md`](./task-store-pr-tracking.md).
+PR origin metrics and verification checks are documented in [`task-store-pr-tracking.md`](./task-store-pr-tracking.md), review passes in [`task-store-quality-recording.md`](./task-store-quality-recording.md#review-passes), and skip tracking (reason-aware auto-block), the same-branch exclusivity guard, and the session archive sweep in [`task-store-dispatch-guards.md`](./task-store-dispatch-guards.md).
 
 `GET /verification-checks/summary?from=&to=` returns verification checks counted by check name and status in one request: `{ from, to, checks: [{ checkName, status, count }] }` over `at` in `[from, to)`. Both bounds are required ISO timestamps (`400` if malformed or inverted). Agent tokens see only their account and token repos; admin tokens may narrow with `?accountId=`. It is off the MCP surface.
 
