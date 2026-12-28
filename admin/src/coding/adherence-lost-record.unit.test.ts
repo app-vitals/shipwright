@@ -382,6 +382,22 @@ describe("cut-off run on the per-run list", () => {
     });
   });
 
+  it("dev-task: a cut-off run with an empty task record never reads skipped", async () => {
+    const runs = await itemRuns(
+      "dev-task",
+      [inSession(partial("a", "T-1", [SKILL]), "s1")],
+      {
+        getTask: async () => ({
+          startedAt: null,
+          pr: null,
+          prCreatedAt: null,
+        }),
+      },
+    );
+    const statuses = Object.values(runs.a).map((s) => s.status);
+    expect(statuses).not.toContain("skipped");
+  });
+
   it("review and patch: PR-record steps a cut-off run did not reach read unmeasured", async () => {
     // A PR record with no review result and no pushed patch.
     const fetchers = {
