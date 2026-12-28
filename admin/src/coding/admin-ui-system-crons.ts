@@ -58,7 +58,11 @@ import {
   type CronRepoFailure,
   cronFailures,
 } from "./system-cron-failures.ts";
-import { collectCronForm, collectScopeForm } from "./system-cron-form.ts";
+import {
+  collectCronForm,
+  collectMaxOpenTasksForm,
+  collectScopeForm,
+} from "./system-cron-form.ts";
 import {
   resolveAccountRepos,
   resolveCronScope,
@@ -108,6 +112,8 @@ export interface SystemCronItem {
   /** CRS-1.1; absent on older stores, which means 'all'. */
   repoScope?: "all" | "selected";
   repos?: string[];
+  /** Cap on unfinished tasks per repo; absent on older stores (no input shown). */
+  maxOpenTasks?: number;
 }
 
 /** Structural match for the platform's GithubLookupService (listRepositories). */
@@ -184,6 +190,7 @@ export interface SystemCronsFetchers {
       descriptionTemplate?: string;
       repoScope?: "all" | "selected";
       repos?: string[];
+      maxOpenTasks?: number;
     },
     accountId: string,
   ) => Promise<unknown>;
@@ -199,6 +206,7 @@ export interface SystemCronsFetchers {
       descriptionTemplate: string;
       repoScope?: "all" | "selected";
       repos?: string[];
+      maxOpenTasks?: number;
     },
     accountId: string,
   ) => Promise<unknown>;
@@ -326,6 +334,7 @@ interface PageOpts {
     schedule?: string;
     titleTemplate?: string;
     descriptionTemplate?: string;
+    maxOpenTasks?: string;
     /** Validation errors, shown on the form they belong to. */
     error?: string;
   };
@@ -411,6 +420,16 @@ function renderScopeControl(
       <div style="max-height:200px;overflow:auto;margin-top:6px">${rows || emptyRows}</div>
     </div>
   </fieldset>`;
+}
+
+/** The cap input; nothing when the store reports no value, so none is sent back. */
+function renderMaxOpenTasks(
+  c: SystemCronItem,
+  draft: PageOpts["draft"],
+): string {
+  const value = draft?.maxOpenTasks ?? c.maxOpenTasks;
+  if (value === undefined) return "";
+  return `<div class="form-group"><label class="form-label">Max open tasks per repository <input class="form-input" type="number" name="maxOpenTasks" min="1" max="2147483647" step="1" required value="${escapeHtml(String(value))}" /></label></div>`;
 }
 
 const SCOPE_SCRIPT = `<script>
@@ -604,6 +623,7 @@ const FIELD_HELP: ReadonlyArray<readonly [id: string, label: string]> = [
   ["cron-schedule", "Schedule"],
   ["cron-scope", "Scope"],
   ["cron-repositories", "Repositories"],
+  ["cron-max-open-tasks", "Max open tasks"],
   ["cron-title-template", "Title template"],
   ["cron-description-template", "Description template"],
   ["cron-delete", "Delete"],
@@ -784,6 +804,7 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
       ${renderFormError(draft?.error)}
       ${custom ? renderCronInputs({ name: c.name, schedule: c.schedule, titleTemplate: c.titleTemplate, descriptionTemplate: c.descriptionTemplate, ...draft }, "edit") : ""}
       ${renderScopeControl(c, draft, opts.repoListing)}
+      ${renderMaxOpenTasks(c, draft)}
       <button type="submit" class="btn btn-primary">Save</button>
     </form>
     ${
@@ -1182,6 +1203,7 @@ export function registerSystemCronsRoutes(
       "titleTemplate",
       "descriptionTemplate",
       "repoScope",
+      "maxOpenTasks",
     ] as const) {
       const v = str(form, k);
       if (v !== undefined) draft[k] = v;
@@ -1384,8 +1406,8 @@ export function registerSystemCronsRoutes(
         repoScope: str(form, "repoScope"),
         repos: form.getAll("repos").map((r) => r.toString()),
       };
-      // Built-ins take scope only; a custom cron's form also carries its fields
-      // (a post without them is a scope-only save).
+      // Built-ins take settings only (scope, cap); a custom cron's form also
+      // carries its fields (a post without them is a settings-only save).
       const editFields = [
         "name",
         "schedule",
@@ -1404,6 +1426,8 @@ export function registerSystemCronsRoutes(
               { mode: "edit" },
             )
           : { ...collectScopeForm(rawScope) };
+      const maxOpenTasks = collectMaxOpenTasksForm(str(form, "maxOpenTasks"));
+      if (maxOpenTasks !== undefined) patch.maxOpenTasks = maxOpenTasks;
       try {
         const updated = await deps.patchSystemCron(id, patch, w.accountId);
         if (updated === null) return fail(w.accountId, "not_found");

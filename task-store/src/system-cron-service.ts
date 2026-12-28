@@ -88,6 +88,11 @@ import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
 /** Max repos per fire — the same cap (and tx budget) as POST /tasks/bulk. */
 export const MAX_FIRE_REPOS = MAX_BULK_TASKS;
 
+/** The max-open-tasks value of a cron whose account never set one. */
+export const DEFAULT_MAX_OPEN_TASKS = 3;
+/** Largest value the Postgres int4 column holds. */
+const MAX_OPEN_TASKS_CEILING = 2_147_483_647;
+
 /** `source` stamped on every task a system cron creates. */
 export const SYSTEM_CRON_TASK_SOURCE = "system-cron";
 
@@ -108,10 +113,11 @@ export interface BuiltInSystemCron {
  * The built-in system crons (SCR-1.3, per account since SCPA-1.3). Every
  * account has each of them: name, schedule, timezone and both templates come
  * from this list on every read (a stored row's copies of those columns are
- * never read), while an account stores only enabled, enabledAt, repoScope and
- * repos for a built-in. An account with no stored row for a built-in has it
- * disabled with scope all; enabling, disabling or scoping it creates the row.
- * Nothing is seeded at boot. The PATCH API accepts only repoScope/repos for
+ * never read), while an account stores only enabled, enabledAt, repoScope,
+ * repos and maxOpenTasks for a built-in. An account with no stored row for a
+ * built-in has it disabled with scope all and the default maxOpenTasks;
+ * enabling, disabling or changing a setting creates the row. Nothing is seeded
+ * at boot. The PATCH API accepts only repoScope/repos/maxOpenTasks for
  * these ids (422 otherwise); to customize one, create your own definition via
  * POST /system-crons.
  * Schedules match the agent-level crons they replace.
@@ -201,6 +207,8 @@ export interface CreateSystemCronInput {
   repoScope?: string;
   /** org/repo list; only meaningful (and required) when repoScope is 'selected'. */
   repos?: unknown;
+  /** Positive integer (default DEFAULT_MAX_OPEN_TASKS). */
+  maxOpenTasks?: unknown;
 }
 
 export type UpdateSystemCronInput = Partial<
@@ -229,8 +237,8 @@ export interface FireSystemCronResult {
 /**
  * A system cron as one account sees it (SCPA-1.3). For a built-in the
  * code-owned fields come from DEFAULT_SYSTEM_CRONS and only enabled,
- * enabledAt, repoScope and repos from the account's stored row; createdAt and
- * updatedAt are null while the account has no stored row for it.
+ * enabledAt, repoScope, repos and maxOpenTasks from the account's stored row;
+ * createdAt and updatedAt are null while the account has no stored row for it.
  */
 export type ResolvedSystemCron = Omit<
   SystemCronDefinition,
@@ -305,8 +313,9 @@ export function builtInSystemCron(id: string): BuiltInSystemCron | undefined {
  * Combines a built-in (or undefined for a custom id) with one account's
  * stored row (or null) into the cron that account sees. Pure.
  *   - built-in: name, schedule, timezone and templates from `builtIn`
- *     always; enabled, enabledAt, repoScope and repos from `row`, or
- *     disabled / scope all when the account has no row.
+ *     always; enabled, enabledAt, repoScope, repos and maxOpenTasks from
+ *     `row`, or disabled / scope all / the default when the account has no
+ *     row.
  *   - custom: the stored row unchanged; null when there is no row.
  */
 export function resolveSystemCron(
@@ -327,6 +336,7 @@ export function resolveSystemCron(
     enabledAt: row?.enabledAt ?? null,
     repoScope: row?.repoScope ?? "all",
     repos: row?.repos ?? [],
+    maxOpenTasks: row?.maxOpenTasks ?? DEFAULT_MAX_OPEN_TASKS,
     createdAt: row?.createdAt ?? null,
     updatedAt: row?.updatedAt ?? null,
     builtIn: true,
@@ -457,9 +467,9 @@ const SYSTEM_OWNED_FIELDS = [
 
 /**
  * Definitions whose id is in DEFAULT_SYSTEM_CRONS are owned by the platform:
- * operators may only change repoScope/repos (and enable/disable via their own
- * routes). Any system-owned field in a PATCH for such an id is a 422 naming the
- * field. Ids created via POST keep their editable fields.
+ * operators may only change repoScope/repos/maxOpenTasks (and enable/disable
+ * via their own routes). Any system-owned field in a PATCH for such an id is a
+ * 422 naming the field. Ids created via POST keep their editable fields.
  */
 export function assertPatchAllowed(
   id: string,
@@ -469,7 +479,7 @@ export function assertPatchAllowed(
   for (const field of SYSTEM_OWNED_FIELDS) {
     if (patch[field] !== undefined) {
       throw new UnprocessableEntityError(
-        `${field} is managed by the platform for system cron '${id}' and cannot be changed; only repoScope and repos are editable`,
+        `${field} is managed by the platform for system cron '${id}' and cannot be changed; only repoScope, repos and maxOpenTasks are editable`,
       );
     }
   }
@@ -487,6 +497,21 @@ export function validateTimezone(value: unknown): "UTC" {
     );
   }
   return "UTC";
+}
+
+/** A whole number from 1 to the int4 ceiling; 422 otherwise (never coerced). */
+function validateMaxOpenTasks(value: unknown): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > MAX_OPEN_TASKS_CEILING
+  ) {
+    throw new UnprocessableEntityError(
+      `Max open tasks must be a whole number from 1 to ${MAX_OPEN_TASKS_CEILING}.`,
+    );
+  }
+  return value;
 }
 
 /** Validates and de-duplicates the repos list for /fire (400), first-seen order. */
@@ -667,6 +692,7 @@ export class SystemCronService implements SystemCronServiceLike {
     const enabled = data.enabled ?? true;
     // Every rule runs, so one 422 names every problem at once.
     let scope: { repoScope: RepoScope; repos: string[] } | undefined;
+    let maxOpenTasks = DEFAULT_MAX_OPEN_TASKS;
     allValid([
       () => {
         if (!idValid) {
@@ -685,6 +711,10 @@ export class SystemCronService implements SystemCronServiceLike {
       () => {
         scope = resolveRepoScope(data);
       },
+      () => {
+        if (data.maxOpenTasks !== undefined)
+          maxOpenTasks = validateMaxOpenTasks(data.maxOpenTasks);
+      },
     ]);
     if (!scope) throw new Error("unreachable: scope resolved by allValid");
     try {
@@ -701,6 +731,7 @@ export class SystemCronService implements SystemCronServiceLike {
           descriptionTemplate: data.descriptionTemplate as string,
           repoScope: scope.repoScope,
           repos: scope.repos,
+          maxOpenTasks,
         },
       });
       return { ...row, builtIn: false };
@@ -730,6 +761,10 @@ export class SystemCronService implements SystemCronServiceLike {
           data.repoScope = scope.repoScope;
           data.repos = scope.repos;
         }
+      },
+      () => {
+        if (patch.maxOpenTasks !== undefined)
+          data.maxOpenTasks = validateMaxOpenTasks(patch.maxOpenTasks);
       },
       () => {
         if (patch.name !== undefined)
@@ -1045,6 +1080,7 @@ export class SystemCronService implements SystemCronServiceLike {
           enabledAt: null,
           repoScope: "all",
           repos: [],
+          maxOpenTasks: DEFAULT_MAX_OPEN_TASKS,
         },
       ],
       skipDuplicates: true,

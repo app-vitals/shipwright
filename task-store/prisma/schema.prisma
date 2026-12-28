@@ -1064,6 +1064,9 @@ model SystemCronDefinition {
   // keeps today's behavior; 'selected' restricts to `repos` (org/repo).
   repoScope           String    @default("all")
   repos               String[]  @default([])
+  // Most unfinished tasks this cron may have filed per repo. Stored setting
+  // only: nothing applies it yet.
+  maxOpenTasks        Int       @default(3)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -63,10 +63,17 @@ function makeStore(seed: SystemCronItem[] = [makeCron({ builtIn: true })]) {
       patch: {
         repoScope?: "all" | "selected";
         repos?: string[];
+        maxOpenTasks?: number;
       },
       accountId: string,
     ) => {
       calls.push(`patch ${id} ${JSON.stringify(patch)}`);
+      const cap: unknown = patch.maxOpenTasks;
+      if (cap !== undefined && !(Number.isInteger(cap) && (cap as number) > 0))
+        throw Object.assign(new Error("task-store PATCH → 422"), {
+          status: 422,
+          detail: "Max open tasks must be a whole number.",
+        });
       if (patch.repoScope === "selected" && !patch.repos?.length)
         throw Object.assign(new Error("task-store PATCH → 422"), {
           status: 422,
@@ -931,6 +938,7 @@ describe("system cron settings help tooltips (admin-ui-tooltips-8.1)", () => {
     "cron-schedule",
     "cron-scope",
     "cron-repositories",
+    "cron-max-open-tasks",
     "cron-title-template",
     "cron-description-template",
     "cron-repo-archived",
@@ -2053,4 +2061,99 @@ describe("failing crons on the page", () => {
     expect(html).not.toContain("<script>alert(1)");
     expect(html).not.toContain("TAIL");
   });
+});
+
+describe("max open tasks setting", () => {
+  const seed = () =>
+    makeStore([
+      makeCron({ id: "built", builtIn: true, maxOpenTasks: 7 }),
+      makeCron({ id: "mine", builtIn: false, maxOpenTasks: 3 }),
+    ]);
+  const open = async (store: ReturnType<typeof makeStore>) => {
+    const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
+    const cookie = await adminCookie();
+    return {
+      get: async () =>
+        (await app.request(PATH, { headers: { Cookie: cookie } })).text(),
+      post: (id: string, fields: Record<string, string>) =>
+        app.request(`${PATH}/${id}${Q}`, {
+          method: "POST",
+          headers: {
+            Cookie: cookie,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams(fields).toString(),
+        }),
+    };
+  };
+  const card = (html: string, id: string) =>
+    html.split(`data-system-cron="${id}"`)[1]?.split("</details>")[0] ?? "";
+  const input = (html: string, id: string) =>
+    card(html, id).match(/<input[^>]*name="maxOpenTasks"[^>]*>/)?.[0] ?? "";
+  const CUSTOM_FIELDS = {
+    name: "Dependency audit",
+    schedule: "0 9 * * 1",
+    titleTemplate: "Audit: {repo}",
+    descriptionTemplate: "Audit {repo} deps.",
+    repoScope: "all",
+  };
+
+  it("shows each cron's stored value on its card", async () => {
+    const html = await (await open(seed())).get();
+    expect(input(html, "built")).toContain('value="7"');
+    expect(input(html, "mine")).toContain('value="3"');
+    expect(card(html, "built")).toContain("Max open tasks per repository");
+  });
+
+  it("renders no input when the store reports no value", async () => {
+    const html = await (await open(makeStore())).get();
+    expect(html).not.toContain('name="maxOpenTasks"');
+  });
+
+  it("saves the value of a built-in and of a custom cron", async () => {
+    const store = seed();
+    const page = await open(store);
+    const built = await page.post("built", {
+      repoScope: "all",
+      maxOpenTasks: "5",
+    });
+    expect(built.status).toBe(302);
+    expect(store.calls).toContain(
+      'patch built {"repoScope":"all","repos":[],"maxOpenTasks":5}',
+    );
+    const mine = await page.post("mine", {
+      ...CUSTOM_FIELDS,
+      maxOpenTasks: "11",
+    });
+    expect(mine.status).toBe(302);
+    expect(store.crons.map((c) => c.maxOpenTasks)).toEqual([5, 11]);
+    const html = await page.get();
+    expect(input(html, "built")).toContain('value="5"');
+    expect(input(html, "mine")).toContain('value="11"');
+  });
+
+  it("leaves the value alone when a post carries no such field", async () => {
+    const store = seed();
+    await (await open(store)).post("built", { repoScope: "all" });
+    expect(store.calls.join()).not.toContain("maxOpenTasks");
+    expect(store.crons[0]?.maxOpenTasks).toBe(7);
+  });
+
+  it.each([["0"], ["3.5"], ["1e2"], [""], ["abc"]])(
+    "shows the store's error for %j and keeps the typed value",
+    async (typed) => {
+      const store = seed();
+      const res = await (await open(store)).post("built", {
+        repoScope: "all",
+        maxOpenTasks: typed,
+      });
+      expect(res.status).toBe(400);
+      const html = await res.text();
+      expect(card(html, "built")).toContain(
+        "Max open tasks must be a whole number.",
+      );
+      expect(input(html, "built")).toContain(`value="${typed}"`);
+      expect(store.crons[0]?.maxOpenTasks).toBe(7);
+    },
+  );
 });

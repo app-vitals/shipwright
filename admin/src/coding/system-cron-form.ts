@@ -8,7 +8,8 @@
  * the cron rules (id format, built-in and taken ids, required fields,
  * schedule syntax, scope) and answers 422 with a message the page shows.
  * The only pre-checks kept here are syntactic: trim text, drop blank and
- * duplicate repo entries, and default an absent scope to "all".
+ * duplicate repo entries, default an absent scope to "all", and turn a
+ * max-open-tasks entry of plain digits into a number.
  */
 
 export type RepoScope = "all" | "selected";
@@ -57,6 +58,18 @@ export function collectScopeForm(raw: {
   // Cast only for the type: any value other than "all"/"selected" is
   // passed through as submitted and refused by the service (422).
   return { repoScope: String(raw.repoScope) as RepoScope, repos };
+}
+
+/**
+ * The max-open-tasks input: plain digits become a number, anything else
+ * ("3.5", "1e2", "") stays as typed for the service to refuse (422).
+ * `undefined` when the form carried no such field: leave the value as-is.
+ */
+export function collectMaxOpenTasksForm(raw: unknown): number | undefined {
+  if (raw === undefined) return undefined;
+  const value = text(raw);
+  // Cast only for the type, as for an unknown scope above.
+  return /^\d+$/.test(value) ? Number(value) : (raw as number);
 }
 
 /** The create (id + fields) or edit (fields only) form, trimmed, unvalidated. */

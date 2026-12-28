@@ -176,6 +176,7 @@ function cron(over: Partial<SystemCronDefinition>): SystemCronDefinition {
     descriptionTemplate: "d",
     repoScope: "all",
     repos: [],
+    maxOpenTasks: 3,
     createdAt: NOW,
     updatedAt: NOW,
     ...over,
