@@ -1,0 +1,1 @@
+the marketplace entries in `~/.codex/config.toml`

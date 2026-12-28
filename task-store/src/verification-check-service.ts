@@ -32,6 +32,7 @@
  * this.clock.now() when the caller omits it.
  */
 
+import type { Principal } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 import type {
@@ -68,17 +69,9 @@ const REASON_CATEGORY_ELIGIBLE_STATUSES: ReadonlySet<string> = new Set([
  * Caller scope (SSP-6.10). `repos: null` = admin (unrestricted); an array
  * restricts to those repos ([] = zero access). `accountId: null` = no account
  * restriction (admin); a string restricts to rows in that account.
- * Omitting the scope entirely is equivalent to unrestricted.
  */
-export interface VerificationCheckScope {
-  repos: string[] | null;
-  accountId: string | null;
-}
-
-const UNRESTRICTED_SCOPE: VerificationCheckScope = {
-  repos: null,
-  accountId: null,
-};
+/** Caller identity; the service applies its account and repo scope. */
+export type VerificationCheckScope = Principal;
 
 /** True when a parent task/PR row is visible under `scope`. */
 function inScope(
@@ -109,6 +102,41 @@ interface RecordVerificationCheckInput {
   at?: string;
 }
 
+/** Paging and reduction options shared by every list mode. */
+interface ListOpts {
+  limit?: number;
+  cursor?: string;
+  /**
+   * Reduce to the most recent row per checkName (sorted by checkName). Returns
+   * every name in one response: `limit` and `cursor` are ignored and
+   * `nextCursor` is null.
+   */
+  latest?: boolean;
+}
+
+/**
+ * Most recent check per checkName: max by `at` (compared as instants; on a tie
+ * the first row in input order wins), sorted by checkName with localeCompare.
+ * Served by `?latest=true` and rendered as-is by the admin detail cards.
+ */
+export function latestPerCheckName<
+  T extends { checkName: string; at: string | Date },
+>(checks: T[]): T[] {
+  const latestByName = new Map<string, T>();
+  for (const check of checks) {
+    const existing = latestByName.get(check.checkName);
+    if (
+      !existing ||
+      new Date(check.at).getTime() > new Date(existing.at).getTime()
+    ) {
+      latestByName.set(check.checkName, check);
+    }
+  }
+  return [...latestByName.values()].sort((a, b) =>
+    a.checkName.localeCompare(b.checkName),
+  );
+}
+
 /** Result from VerificationCheckService.listForTask/listForPr. */
 interface ListVerificationChecksResult {
   checks: VerificationCheck[];
@@ -129,21 +157,30 @@ export interface VerificationCheckSummaryResult {
   checks: VerificationCheckSummaryRow[];
 }
 
+/** Raw list filters; empty strings count as absent. */
+export interface VerificationCheckListQuery {
+  taskId?: string;
+  prId?: string;
+  repo?: string;
+  checkName?: string;
+  since?: string;
+}
+
 /** The subset of VerificationCheckService the routes depend on. */
 export interface VerificationCheckServiceLike {
   record(
     data: RecordVerificationCheckInput,
-    scope?: VerificationCheckScope,
+    scope: VerificationCheckScope,
   ): Promise<VerificationCheck>;
   listForTask(
     taskId: string,
-    opts?: { limit?: number; cursor?: string },
-    scope?: VerificationCheckScope,
+    opts: ListOpts | undefined,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   listForPr(
     prId: string,
-    opts?: { limit?: number; cursor?: string },
-    scope?: VerificationCheckScope,
+    opts: ListOpts | undefined,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   /**
    * LVB-4.4's history-walk mode: the last few outcomes for one check on one
@@ -156,8 +193,8 @@ export interface VerificationCheckServiceLike {
   listByRepoAndCheck(
     repo: string,
     checkName: string,
-    opts?: { limit?: number; cursor?: string },
-    scope?: VerificationCheckScope,
+    opts: ListOpts | undefined,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   /**
    * Window mode: every check recorded at or after `since` (on `at`), across
@@ -167,8 +204,18 @@ export interface VerificationCheckServiceLike {
    */
   listSince(
     since: string,
-    opts?: { limit?: number; cursor?: string },
-    scope?: VerificationCheckScope,
+    opts: ListOpts | undefined,
+    scope: VerificationCheckScope,
+  ): Promise<ListVerificationChecksResult>;
+  /**
+   * The list endpoint's entry point: enforces that exactly one of `taskId`,
+   * `prId`, (`repo` + `checkName`) or `since` is given (400 otherwise) and
+   * dispatches to the matching mode.
+   */
+  listByQuery(
+    query: VerificationCheckListQuery,
+    opts: ListOpts | undefined,
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult>;
   /**
    * Counts of verification checks recorded in `[from, to)` (on `at`), grouped
@@ -177,7 +224,7 @@ export interface VerificationCheckServiceLike {
    */
   summary(
     range: { from: string; to: string },
-    scope?: VerificationCheckScope,
+    scope: VerificationCheckScope,
   ): Promise<VerificationCheckSummaryResult>;
 }
 
@@ -202,7 +249,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
 
   async record(
     data: RecordVerificationCheckInput,
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    scope: VerificationCheckScope,
   ): Promise<VerificationCheck> {
     const taskId = normalizeId(data.taskId);
     const prId = normalizeId(data.prId);
@@ -328,10 +375,52 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
     return pr;
   }
 
+  async listByQuery(
+    query: VerificationCheckListQuery,
+    opts: ListOpts = {},
+    scope: VerificationCheckScope,
+  ): Promise<ListVerificationChecksResult> {
+    const { taskId, prId, repo, checkName, since } = query;
+    const hasTask = Boolean(taskId);
+    const hasPr = Boolean(prId);
+    const hasSince = Boolean(since);
+    const hasRepoCheck = Boolean(repo) && Boolean(checkName);
+    const hasPartialRepoCheck =
+      (Boolean(repo) || Boolean(checkName)) && !hasRepoCheck;
+
+    if (hasPartialRepoCheck) {
+      throw new BadRequestError(
+        "?repo= and ?checkName= must both be supplied together",
+      );
+    }
+    const modeCount = [hasTask, hasPr, hasRepoCheck, hasSince].filter(
+      Boolean,
+    ).length;
+    if (modeCount === 0) {
+      throw new BadRequestError(
+        "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — none was provided",
+      );
+    }
+    if (modeCount > 1) {
+      throw new BadRequestError(
+        "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — more than one was provided",
+      );
+    }
+    if (hasTask) return this.listForTask(taskId as string, opts, scope);
+    if (hasPr) return this.listForPr(prId as string, opts, scope);
+    if (hasSince) return this.listSince(since as string, opts, scope);
+    return this.listByRepoAndCheck(
+      repo as string,
+      checkName as string,
+      opts,
+      scope,
+    );
+  }
+
   async listForTask(
     taskId: string,
-    opts: { limit?: number; cursor?: string } = {},
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    opts: ListOpts = {},
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     await this.findScopedTask(taskId, scope);
     return this.list({ taskId }, opts, "asc");
@@ -339,8 +428,8 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
 
   async listForPr(
     prId: string,
-    opts: { limit?: number; cursor?: string } = {},
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    opts: ListOpts = {},
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     await this.findScopedPr(prId, scope);
     return this.list({ prRecordId: prId }, opts, "asc");
@@ -349,8 +438,8 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
   async listByRepoAndCheck(
     repo: string,
     checkName: string,
-    opts: { limit?: number; cursor?: string } = {},
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    opts: ListOpts = {},
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     if (!repo) {
       throw new BadRequestError("repo is required");
@@ -378,8 +467,8 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
 
   async listSince(
     since: string,
-    opts: { limit?: number; cursor?: string } = {},
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    opts: ListOpts = {},
+    scope: VerificationCheckScope,
   ): Promise<ListVerificationChecksResult> {
     const sinceDate = new Date(since);
     if (!since || Number.isNaN(sinceDate.getTime())) {
@@ -403,7 +492,7 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
 
   async summary(
     range: { from: string; to: string },
-    scope: VerificationCheckScope = UNRESTRICTED_SCOPE,
+    scope: VerificationCheckScope,
   ): Promise<VerificationCheckSummaryResult> {
     const from = parseRangeBound("from", range.from);
     const to = parseRangeBound("to", range.to);
@@ -448,9 +537,18 @@ export class VerificationCheckService implements VerificationCheckServiceLike {
           repo?: { in: string[] };
           accountId?: string;
         },
-    opts: { limit?: number; cursor?: string },
+    opts: ListOpts,
     order: "asc" | "desc",
   ): Promise<ListVerificationChecksResult> {
+    if (opts.latest) {
+      // Read ascending (the order admin reduces in) so ties resolve the same.
+      const rows = await this.prisma.verificationCheck.findMany({
+        where,
+        orderBy: [{ at: "asc" }, { id: "asc" }],
+      });
+      const checks = latestPerCheckName(rows);
+      return { checks, total: checks.length, nextCursor: null };
+    }
     const limit = opts.limit ?? 50;
     const pageWhere =
       opts.cursor !== undefined

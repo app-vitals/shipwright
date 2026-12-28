@@ -13,29 +13,39 @@
 
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { AdherenceFactReadServiceLike } from "./adherence-fact-read-service.ts";
 import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
+import type { BlockedSummaryServiceLike } from "./blocked-summary-service.ts";
 import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import type { EditedAfterPlanningServiceLike } from "./edited-after-planning-service.ts";
+import { NotFoundError } from "./errors.ts";
+import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
+import type { ReviewFindingSummaryServiceLike } from "./review-finding-summary-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
+import { createAdherenceFactsRoutes } from "./routes/adherence-facts.ts";
+import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
+import { createBlockedSummaryRoutes } from "./routes/blocked-summary.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
+import { createGateEventsRoutes } from "./routes/gate-events.ts";
 import { createPatrolFindingsRoutes } from "./routes/patrol-findings.ts";
 import { createPrsRoutes } from "./routes/prs.ts";
 import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
 import { createReviewFindingsRoutes } from "./routes/review-findings.ts";
+import { createReviewPassSiblingUsageRoutes } from "./routes/review-pass-sibling-usage.ts";
 import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
 import { createSystemCronsRoutes } from "./routes/system-crons.ts";
@@ -68,7 +78,7 @@ const stubTaskService: TaskServiceLike = {
     return { sessions: [], repos: [], orgs: [] };
   },
   async get() {
-    return null;
+    throw new NotFoundError("task not found");
   },
   async create() {
     return {} as never;
@@ -141,7 +151,7 @@ const stubPrService: PullRequestServiceLike = {
     return [];
   },
   async get() {
-    return null;
+    throw new NotFoundError("task not found");
   },
   async update() {
     return {} as never;
@@ -204,7 +214,7 @@ const stubSessionService: SessionServiceLike = {
     return { sessions: [], total: 0, limit: 50 };
   },
   async get() {
-    return null;
+    throw new NotFoundError("task not found");
   },
   async update() {
     throw new Error("not implemented");
@@ -218,6 +228,9 @@ const stubSessionService: SessionServiceLike = {
 };
 
 const stubDocumentService: DocumentServiceLike = {
+  async create() {
+    return {} as never;
+  },
   async register() {
     return {} as never;
   },
@@ -243,6 +256,9 @@ const stubVerificationCheckService: VerificationCheckServiceLike = {
     return { checks: [], total: 0 };
   },
   async listSince() {
+    return { checks: [], total: 0 };
+  },
+  async listByQuery() {
     return { checks: [], total: 0 };
   },
   async summary() {
@@ -301,6 +317,43 @@ const stubReviewFindingReadService: ReviewFindingReadServiceLike = {
   },
 };
 
+const stubReviewFindingSummaryService: ReviewFindingSummaryServiceLike = {
+  async summary(_scope, filter) {
+    return {
+      groupBy: filter.groupBy,
+      bucket: filter.bucket ?? null,
+      groups: [],
+      total: 0,
+    };
+  },
+};
+
+const stubBlockedSummaryService: BlockedSummaryServiceLike = {
+  async summary() {
+    return {
+      totals: { tasks: 0, prs: 0 },
+      byReasonCode: [],
+      bySession: [],
+      byRepo: [],
+      items: [],
+      limit: 100,
+      nextCursor: null,
+    };
+  },
+};
+
+const stubAdherenceFactReadService: AdherenceFactReadServiceLike = {
+  async list() {
+    return { phase: "tasks", tasks: [], prs: [], nextCursor: null };
+  },
+};
+
+const stubGateEventReadService: GateEventReadServiceLike = {
+  async list() {
+    return { events: [], nextCursor: null };
+  },
+};
+
 const stubBlockEpisodeService: BlockEpisodeReadServiceLike = {
   async list() {
     return { episodes: [], total: 0, nextCursor: null };
@@ -341,6 +394,7 @@ const stubPatrolFindingService: PatrolFindingServiceLike = {
 };
 
 const stubSystemCronService: SystemCronServiceLike = {
+  assertCanWrite() {},
   async list() {
     return [];
   },
@@ -409,6 +463,24 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const ciResultReadApp = createCiResultReadRoutes(stubCiResultReadService);
   const reviewFindingsApp = createReviewFindingsRoutes(
     stubReviewFindingReadService,
+    stubReviewFindingSummaryService,
+  );
+  const advisorySiblingFindingsApp = createAdvisorySiblingFindingsRoutes({
+    async list() {
+      return { findings: [], total: 0, nextCursor: null };
+    },
+  });
+  const reviewPassSiblingUsageApp = createReviewPassSiblingUsageRoutes({
+    async list() {
+      return { rows: [], nextCursor: null };
+    },
+  });
+  const gateEventsApp = createGateEventsRoutes(stubGateEventReadService);
+  const blockedSummaryApp = createBlockedSummaryRoutes(
+    stubBlockedSummaryService,
+  );
+  const adherenceFactsApp = createAdherenceFactsRoutes(
+    stubAdherenceFactReadService,
   );
   const reviewPassSummaryApp = createReviewPassSummaryRoutes(
     stubReviewPassSummaryService,
@@ -442,8 +514,17 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const readinessSummarySpec =
     readinessSummaryApp.getOpenAPI31Document(innerDocInfo);
   const ciResultReadSpec = ciResultReadApp.getOpenAPI31Document(innerDocInfo);
+  const gateEventsSpec = gateEventsApp.getOpenAPI31Document(innerDocInfo);
+  const blockedSummarySpec =
+    blockedSummaryApp.getOpenAPI31Document(innerDocInfo);
+  const adherenceFactsSpec =
+    adherenceFactsApp.getOpenAPI31Document(innerDocInfo);
   const reviewFindingsSpec =
     reviewFindingsApp.getOpenAPI31Document(innerDocInfo);
+  const advisorySiblingFindingsSpec =
+    advisorySiblingFindingsApp.getOpenAPI31Document(innerDocInfo);
+  const reviewPassSiblingUsageSpec =
+    reviewPassSiblingUsageApp.getOpenAPI31Document(innerDocInfo);
   const reviewPassSummarySpec =
     reviewPassSummaryApp.getOpenAPI31Document(innerDocInfo);
   const cronRunsSpec = cronRunsApp.getOpenAPI31Document(innerDocInfo);
@@ -533,6 +614,38 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       "/review-findings",
     ),
     ...prefixPaths(
+      (advisorySiblingFindingsSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/review-findings/advisory-siblings",
+    ),
+    ...prefixPaths(
+      (reviewPassSiblingUsageSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/review-passes/sibling-usage",
+    ),
+    ...prefixPaths(
+      (gateEventsSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
+      "/gate-events",
+    ),
+    ...prefixPaths(
+      (blockedSummarySpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/blocked-summary",
+    ),
+    ...prefixPaths(
+      (adherenceFactsSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/adherence-facts",
+    ),
+    ...prefixPaths(
       (reviewPassSummarySpec.paths ?? {}) as Record<
         string,
         Record<string, unknown>
@@ -582,6 +695,11 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         ...(readinessCatalogueSpec.components?.schemas ?? {}),
         ...(ciResultReadSpec.components?.schemas ?? {}),
         ...(reviewFindingsSpec.components?.schemas ?? {}),
+        ...(advisorySiblingFindingsSpec.components?.schemas ?? {}),
+        ...(reviewPassSiblingUsageSpec.components?.schemas ?? {}),
+        ...(gateEventsSpec.components?.schemas ?? {}),
+        ...(adherenceFactsSpec.components?.schemas ?? {}),
+        ...(blockedSummarySpec.components?.schemas ?? {}),
         ...(reviewPassSummarySpec.components?.schemas ?? {}),
         ...(cronRunsSpec.components?.schemas ?? {}),
         ...(patrolFindingsSpec.components?.schemas ?? {}),

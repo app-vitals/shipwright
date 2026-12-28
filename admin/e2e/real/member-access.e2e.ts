@@ -34,6 +34,9 @@ const OUTSIDE_IDS = {
 
 const REFUSED = [403, 404];
 
+/** Admin enforces a same-origin check on console writes; Playwright's request context sends neither Origin nor Sec-Fetch-Site. */
+const SAME_ORIGIN = { Origin: ADMIN_URL };
+
 /** Seeded agent ids (seed.ts): the member belongs to A1; A2 is in the same account. */
 const AGENTS = {
   a1: { id: "e2e-agent-a1" },
@@ -108,7 +111,7 @@ test.describe("member with a repo-scoped agent", () => {
     for (const action of ["follow", "unfollow"]) {
       const res = await context.request.post(
         `${ADMIN_URL}/admin/sessions/${OUTSIDE_IDS.session}/${action}`,
-        { maxRedirects: 0 },
+        { headers: SAME_ORIGIN, maxRedirects: 0 },
       );
       expect(res.status(), action).toBe(404);
     }
@@ -168,6 +171,7 @@ test.describe("member with a repo-scoped agent", () => {
     for (const url of writes) {
       const res = await context.request.post(`${ADMIN_URL}${url}`, {
         form: { title: "hijacked" },
+        headers: SAME_ORIGIN,
         maxRedirects: 0,
       });
       expect(REFUSED, url).toContain(res.status());
@@ -193,7 +197,7 @@ test.describe("member with a repo-scoped agent", () => {
     const post = (agentId: string, subagentType: string) =>
       context.request.post(
         `${ADMIN_URL}/admin/agents/${agentId}/phase-methodology/review`,
-        { form: { subagentType }, maxRedirects: 0 },
+        { form: { subagentType }, headers: SAME_ORIGIN, maxRedirects: 0 },
       );
     const own = await post(AGENTS.a1.id, "shipwright:code-reviewer");
     expect(own.status()).toBe(302);

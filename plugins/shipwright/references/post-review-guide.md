@@ -143,7 +143,7 @@ that cannot be deleted or dismissed via the API.
 
 ## APPROVE vs COMMENT Rule
 
-**The event/verdict decision is mechanical, not freehand** — `commands/review.md` Step 10
+**The event/verdict decision is mechanical, not freehand** — `skills/review/SKILL.md` Step 10
 computes it by invoking `scripts/compute-review-verdict.ts` with three booleans, rather than
 by narrative severity judgment:
 
@@ -158,7 +158,7 @@ the API, a prior unaddressed finding exists, or a fresh blocking finding was fou
 otherwise `APPROVE`. The body's `Verdict: ...` label reflects the actual quality verdict:
 `COMMENT` whenever `unaddressedFindings` or `currentPassHasBlockingFindings` is `true`,
 `APPROVE` otherwise — regardless of why `event` was forced to `COMMENT`. See
-`commands/review.md` Step 10's full 8-row truth table and worked example.
+`skills/review/SKILL.md` Step 10's full 8-row truth table and worked example.
 
 APPROVE means the PR is clean enough to merge: no unresolved prior findings and no
 important/critical finding surfaced in this pass. If there is anything blocking or

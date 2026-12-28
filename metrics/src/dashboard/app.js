@@ -1061,8 +1061,29 @@
 
   // One model per command, always in the fixed order. The rate is
   // adherentRuns/runs; a command with no runs reads "not available". Rows are
-  // step, title, proof, followed, skipped, unmeasured. No skip reasons (not
+  // step, title, proof, followed, skipped (with its reason split), unmeasured. No reasons text (not
   // recorded) and no run-list link (no run list exists to link to).
+  // Skipped count with its split: "3 (2 with reason, 1 no reason: 1 gave none,
+  // 0 nothing recorded)". An older admin service sends no split, so the bare
+  // count shows; one without the no-reason split stops at "no reason".
+  function fmtSkipped(s) {
+    const n = fmtInt(s.skipped);
+    if (
+      s.skippedWithReason == null ||
+      s.skippedNoReason == null ||
+      !s.skipped
+    ) {
+      return n;
+    }
+    const noReasonSplit =
+      s.skippedNoReason &&
+      s.skippedNoReasonGiven != null &&
+      s.skippedNotRecorded != null
+        ? `: ${fmtInt(s.skippedNoReasonGiven)} gave none, ${fmtInt(s.skippedNotRecorded)} nothing recorded`
+        : "";
+    return `${n} (${fmtInt(s.skippedWithReason)} with reason, ${fmtInt(s.skippedNoReason)} no reason${noReasonSplit})`;
+  }
+
   function buildAdherenceModel(data) {
     return ADHERENCE_COMMANDS.map((command) => {
       const c = (data?.commands ?? []).find((x) => x.command === command);
@@ -1074,16 +1095,18 @@
             ? NOT_AVAILABLE
             : fmtPlanRate({ pass: c.adherentRuns ?? 0, known: runs }),
         truncated: c?.truncated === true,
-        rows: runs === 0
-          ? []
-          : (c.steps ?? []).map((s) => [
-              String(s.stepNumber),
-              s.title,
-              s.proofKind,
-              fmtInt(s.followed),
-              fmtInt(s.skipped),
-              fmtInt(s.unmeasured),
-            ]),
+        notJudged: c?.notJudgedRuns ?? 0,
+        rows:
+          runs === 0
+            ? []
+            : (c.steps ?? []).map((s) => [
+                String(s.stepNumber),
+                s.title,
+                s.proofKind,
+                fmtInt(s.followed),
+                fmtSkipped(s),
+                fmtInt(s.unmeasured),
+              ]),
       };
     });
   }
@@ -1098,6 +1121,16 @@
       if (!tbody) continue;
       if (rate) rate.textContent = m.rate;
       if (note) note.style.display = m.truncated ? "" : "none";
+      const notJudged = document.getElementById(
+        `adherence-${m.command}-notjudged`,
+      );
+      if (notJudged) {
+        notJudged.textContent =
+          m.notJudged > 0
+            ? `${fmtInt(m.notJudged)} ${m.notJudged === 1 ? "run" : "runs"} not judged: run did not finish, or the reviewer list at the time is not known`
+            : "";
+        notJudged.style.display = m.notJudged > 0 ? "" : "none";
+      }
       if (table) table.style.display = m.rows.length === 0 ? "none" : "";
       if (empty) empty.style.display = m.rows.length === 0 ? "" : "none";
       tbody.innerHTML = "";
@@ -1734,6 +1767,8 @@
         level: r.level,
         barPct: Math.round((r.level / READINESS_MAX_LEVEL) * 100),
         stale: r.stale === true,
+        rescorePending: r.rescorePending === true,
+        catalogueVersion: r.catalogueVersion ?? null,
         arrow: fmtLevelChange(r.levelChange),
         failingChecks: r.failingChecks || [],
         crons: (r.crons || []).map((c) => ({
@@ -2009,7 +2044,13 @@
       arrow.title = `Level change over the last ${windowDays} ${windowDays === 1 ? "day" : "days"}`;
       toggle.appendChild(arrow);
     }
-    if (row.stale) {
+    if (row.rescorePending) {
+      const badge = document.createElement("span");
+      badge.className = "coverage-stale-badge readiness-rescore-badge";
+      badge.textContent = "rescore pending";
+      badge.title = `Last scored under catalogue v${row.catalogueVersion ?? "?"}; not counted until it is re-scored`;
+      toggle.appendChild(badge);
+    } else if (row.stale) {
       const badge = document.createElement("span");
       badge.className = "coverage-stale-badge";
       badge.textContent = "stale";
@@ -2054,6 +2095,44 @@
     return item;
   }
 
+  // Weekly trend chips: weeks holding an older-catalogue snapshot are labeled
+  // with their catalogue version(s) so a catalogue bump reads as a change, not
+  // a regression.
+  function buildReadinessTrendChips(trend) {
+    return (trend || [])
+      .filter((t) => t.repoCount > 0)
+      .map((t) => ({
+        week: String(t.weekStart).slice(0, 10),
+        pct: t.percentAtOrAboveFloor,
+        repoCount: t.repoCount,
+        catalogueChange: t.catalogueChange === true,
+        versions: t.catalogueVersions || [],
+      }));
+  }
+
+  function renderReadinessTrend(trend) {
+    const el = document.getElementById("readiness-trend");
+    if (!el) return;
+    el.innerHTML = "";
+    const chips = buildReadinessTrendChips(trend);
+    el.style.display = chips.length === 0 ? "none" : "";
+    for (const c of chips) {
+      const chip = document.createElement("span");
+      chip.className = "readiness-trend-point";
+      chip.dataset.week = c.week;
+      const pct = c.pct === null ? "n/a" : `${c.pct}%`;
+      chip.textContent = `${c.week} ${pct}`;
+      if (c.catalogueChange) {
+        chip.classList.add("readiness-trend-point--catalogue-change");
+        const label = document.createElement("em");
+        label.className = "readiness-catalogue-change";
+        label.textContent = ` catalogue change (v${c.versions.join(", v")})`;
+        chip.appendChild(label);
+      }
+      el.appendChild(chip);
+    }
+  }
+
   function updateReadiness(res) {
     const contentEl = document.getElementById("readiness-content");
     const emptyEl = document.getElementById("readiness-empty");
@@ -2065,6 +2144,7 @@
       isAdmin: window.__IS_ADMIN__ === true,
     });
     listEl.innerHTML = "";
+    renderReadinessTrend(data?.trend);
     if (rows.length === 0) {
       contentEl.style.display = "none";
       if (emptyEl) emptyEl.style.display = "";
@@ -2696,6 +2776,10 @@
       buildPlanOutcomeRows(res.byComplexity, "None set"),
     );
     fillPlanTable(
+      "plan-entry-point-tbody",
+      buildPlanOutcomeRows(res.byEntryPoint, "Unknown"),
+    );
+    fillPlanTable(
       "plan-model-tbody",
       buildPlanOutcomeRows(res.byModel, "None set"),
     );
@@ -3148,6 +3232,7 @@
       buildCoverageTrend,
       fmtCoverageDelta,
       buildReadinessRows,
+      buildReadinessTrendChips,
       deriveCronStatus,
       filterReadinessBlockers,
       buildLevelPopoverContent,

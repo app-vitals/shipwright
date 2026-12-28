@@ -11,7 +11,7 @@
  *                                    computes every pct from the counts.
  *                                    201 created / 200 updated
  *   GET  /coverage-snapshots         ?repo=&since=&limit=&cursor=, newest first
- *   GET  /coverage-snapshots/latest  newest snapshot per repo
+ *   GET  /coverage-snapshots/latest  ?repo=&repo= (repeatable), newest snapshot per repo
  *
  * A snapshot has no parent task/PR, so its account comes from the caller:
  * agent tokens write to (and read from) their own account only, and may write
@@ -23,10 +23,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import {
-  resolveAccountScope,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type {
   CoverageSnapshotScope,
@@ -110,7 +107,7 @@ const latestRoute = createRoute({
   tags: ["Coverage Snapshots"],
   summary: "Latest coverage snapshot per repo",
   description:
-    "Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller. Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.",
+    "Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller, optionally narrowed to one or more `repo` params (repeat `repo` for several; repos outside the caller's scope are ignored, so the response only ever holds visible repos). Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.",
   request: { query: CoverageSnapshotLatestQuerySchema },
   responses: {
     200: {
@@ -123,11 +120,6 @@ const latestRoute = createRoute({
 });
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
-
-/** Caller scope: repos null = admin; accountId null = admin without ?accountId=. */
-function callerScope(c: Context<TaskStoreAuthEnv>): CoverageSnapshotScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
 
 function parseIntParam(raw: string | undefined): number | undefined {
   return raw !== undefined ? Number.parseInt(raw, 10) || undefined : undefined;
@@ -147,13 +139,13 @@ export function createCoverageSnapshotsRoutes(
     // validation, not a silent coercion, rejects them with a 400.
     const num = (v: unknown) => (v === undefined || v === null ? undefined : v);
 
-    // Agent tokens are pinned to their account; admins pick one (body, then
-    // ?accountId=) — none is a 422, never the default account.
-    const accountId = resolveWriteAccountId(c, body.accountId);
+    // The service resolves the write account from the principal; the body's
+    // accountId is only an admin override.
+    const accountOverride = str(body.accountId) || undefined;
 
     const { snapshot, created } = await service.record(
       {
-        accountId,
+        accountId: accountOverride,
         repo: str(body.repo),
         branch: str(body.branch),
         commitSha: str(body.commitSha),
@@ -167,7 +159,7 @@ export function createCoverageSnapshotsRoutes(
         runUrl: str(body.runUrl) || undefined,
         measuredAt: str(body.measuredAt) || undefined,
       },
-      callerScope(c),
+      principalFromContext(c),
     );
 
     return c.json(snapshot, created ? 201 : 200);
@@ -190,7 +182,7 @@ export function createCoverageSnapshotsRoutes(
         limit,
         cursor,
       },
-      callerScope(c),
+      principalFromContext(c),
     );
 
     return c.json(
@@ -207,7 +199,9 @@ export function createCoverageSnapshotsRoutes(
   // ─── Latest per repo ───────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(latestRoute, async (c): Promise<any> => {
-    const snapshots = await service.latest(callerScope(c));
+    const snapshots = await service.latest(principalFromContext(c), {
+      repos: (c.req.queries("repo") ?? []).filter((r) => r !== ""),
+    });
     return c.json({ snapshots }, 200);
   });
 

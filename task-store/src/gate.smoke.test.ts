@@ -15,7 +15,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { assertCanAccessPullRequest, type Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { NotFoundError } from "./errors.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { GateOutcomeInput } from "./gate.ts";
 import type { PullRequest, Task } from "./index.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
@@ -86,22 +89,41 @@ function makeApp() {
   const taskCalls: GateCall[] = [];
 
   const pullRequestService = notImplemented<PullRequestServiceLike>({
-    async get(id: string) {
-      return prs.find((p) => p.id === id) ?? null;
+    async get(principal: Principal, id: string) {
+      const row = prs.find((p) => p.id === id) ?? null;
+      if (row) assertCanAccessPullRequest(principal, row);
+      return row;
     },
-    async recordGate(id: string, input: GateOutcomeInput, actor: string) {
+    async recordGate(
+      principal: Principal,
+      id: string,
+      input: GateOutcomeInput,
+      actor: string,
+    ) {
+      const row = prs.find((p) => p.id === id);
+      if (!row) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, row);
       prCalls.push({ id, input, actor });
       return prs.find((p) => p.id === id) as PullRequest;
     },
   });
+  const taskGet = ownedGet(async (id: string, principal) => {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return null;
+    if (principal.accountId !== null && task.accountId !== principal.accountId)
+      return null;
+    return { ...task, blockedBy: [] };
+  });
   const taskService = notImplemented<TaskServiceLike>({
-    async get(id: string, accountId?: string | null) {
-      const task = tasks.find((t) => t.id === id);
-      if (!task) return null;
-      if (accountId != null && task.accountId !== accountId) return null;
-      return { ...task, blockedBy: [] };
-    },
-    async recordGate(id: string, input: GateOutcomeInput, actor: string) {
+    get: taskGet,
+    async recordGate(
+      principal: Principal,
+      id: string,
+      input: GateOutcomeInput,
+      actor: string,
+    ) {
+      // The real service resolves the task through loadAccessible (404/403).
+      await taskGet(principal, id);
       taskCalls.push({ id, input, actor });
       return tasks.find((t) => t.id === id) as Task;
     },
@@ -204,6 +226,23 @@ for (const target of TARGETS) {
       const bare = await post(app, `${target.base}/${target.ownId}/gate`, MISS);
       expect(bare.status).toBe(200);
       expect(calls[1]?.input).not.toHaveProperty("statedReasons");
+    });
+
+    it("accepts and passes stepsRan through; rejects an over-long result", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      const stepsRan = [{ step: "9.5", result: "no unaddressed findings" }];
+      const res = await post(app, `${target.base}/${target.ownId}/gate`, {
+        ...MISS,
+        stepsRan,
+      });
+      expect(res.status).toBe(200);
+      const calls = target.name === "PR" ? prCalls : taskCalls;
+      expect(calls[0]?.input).toMatchObject({ stepsRan });
+      const bad = await post(app, `${target.base}/${target.ownId}/gate`, {
+        ...MISS,
+        stepsRan: [{ step: "s", result: "x".repeat(301) }],
+      });
+      expect(bad.status).toBe(400);
     });
 
     it("rejects an over-long stated reason", async () => {

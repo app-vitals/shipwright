@@ -1,6 +1,6 @@
 ---
 name: leak-scan
-description: Scan this agent's Claude Code transcripts for the exact values of its own secret env vars and file one HITL rotation task per leaked variable. Per-agent patrol; no repo files, no code changes, never prints a secret value.
+description: "Scan this agent's Claude Code transcripts for the exact values of its own secret env vars and file one HITL rotation task per leaked variable. Agent-scoped (repo-less tasks assigned to the agent); never prints a secret value. Flags: --cron ID, --dry-run (scan and report, file nothing)."
 ---
 
 # Leak Scan
@@ -15,6 +15,14 @@ changes.
 The logic lives in `scripts/leak-scan/patrol.ts` (scanner core: `scripts/leak-scan/scanner.ts`).
 The ledger is task metadata: each task carries `metadata.leakPatrol = { agentId, envVar,
 firstSeen, sessions[] }`. There are no PatrolFinding rows.
+
+## Patrol contract
+
+- **Goal:** `leak-patrol`: no agent secret left in transcripts.
+- **Scan:** `leak-scan`. Changes no code.
+- **Fix:** Files human rotation tasks (`hitl: true`) in the same run as the scan.
+- **Ratchet metric:** None.
+- **Readiness check:** None.
 
 ---
 
@@ -57,9 +65,10 @@ The script:
    `SHIPWRIGHT_CHAT_SERVICE_TOKEN`) hold a placeholder in the session env, so the scan cannot
    match their real values and they are not reported as leaked.
 2. Scans transcripts for lines newer than `SINCE` (`scanTranscripts`; the cron run-log lookup above).
-3. Groups findings per env var (earliest `firstSeen`, unique `sessions`).
-4. Dedups against active leak tasks (see below).
-5. Files the survivors with `POST /tasks/bulk`, and refuses to post if a payload contains any
+3. Runs the gitleaks sweep (`scripts/leak-scan/gitleaks.ts`) when `gitleaks` is on PATH: `gitleaks dir --redact` over the transcripts, filtered per line to the since window (by the line's `timestamp`), mapped to rule/file/line/session id only. If absent it logs `gitleaks not found on PATH; skipping the gitleaks sweep` and continues; if gitleaks fails it logs `gitleaks sweep failed; env-var scan continues` and files env-var tasks as usual. One HITL task per rule (`metadata.leakPatrol.rule`), deduped on rule plus location: a finding is skipped only when an active task for its rule already lists that file:line in `metadata.leakPatrol.locations`; new locations of an already-active rule file a new task carrying only those locations.
+4. Groups findings per env var (earliest `firstSeen`, unique `sessions`).
+5. Dedups against active leak tasks (see below).
+6. Files the survivors with `POST /tasks/bulk`, and refuses to post if a payload contains any
    secret value.
 
 ### Dedup

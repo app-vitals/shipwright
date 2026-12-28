@@ -127,6 +127,7 @@ import {
   getReviewCandidates,
 } from "./check-review.ts";
 import { startClaimHeartbeat } from "./claim-heartbeat.ts";
+import { computeQuotaResumeAt, isClaudeQuotaError } from "./claude-quota.ts";
 import {
   type ClosingMessageRecorder,
   createClosingMessageRecorder,
@@ -140,6 +141,7 @@ import {
   type GateAgentConfig,
   type GateRecorder,
 } from "./dispatch-gate-recorder.ts";
+import type { RateLimitMetricsClient } from "./gh-auth-guard.ts";
 import {
   type CronJobLike,
   LOOP_PHASE_JOB_NAMES,
@@ -355,7 +357,7 @@ export interface LoopOrchestratorDeps {
    * DTW-1.3 — renews this dispatch's claim on a task (POST
    * /tasks/{id}/heartbeat) immediately before each auto-resume attempt.
    *
-   * `agent/src/coding/claim-ttl.ts`'s DEFAULT_CLAIM_TTL_MS (session timeout + 5min buffer)
+   * task-store's DEFAULT_CLAIM_TTL_MS (`task-store/src/claim-ttl.ts`) (session timeout + 5min buffer)
    * is sized on the assumption that a claim spans exactly ONE Claude session,
    * so "a claim isn't reaped mid-session". The auto-resume loop breaks that
    * assumption: one dispatch can issue up to 1 + MAX_AUTO_RESUMES sequential
@@ -477,6 +479,12 @@ export interface LoopOrchestratorDeps {
    */
   releasePr?: (prId: string) => Promise<void>;
   /**
+   * Releases a claimed task record (POST /tasks/{id}/release). Called
+   * best-effort when a dispatch fails on Claude weekly-quota exhaustion so
+   * the claim does not sit until its TTL. Errors are swallowed.
+   */
+  releaseTask?: (taskId: string) => Promise<void>;
+  /**
    * Clears a persisted session-store entry by key. Called (best-effort) when a
    * dispatch's resume loop exits — but WHEN it's called differs per phase,
    * matching the two sessionKey shapes described on `runner` above:
@@ -566,7 +574,7 @@ export interface LoopOrchestratorDeps {
    * unscoped when either `sentryClient` or `sentryClient.withScope` is
    * absent.
    */
-  sentryClient?: ErrorCapturingClient;
+  sentryClient?: QuotaSentryClient;
   /**
    * DTA-1.3 — random source for the per-run command variant draw, returning
    * a float in [0, 1). Optional: defaults to Math.random. Injected so tests
@@ -576,7 +584,7 @@ export interface LoopOrchestratorDeps {
   /**
    * DTA-1.3 — validates that a configured alternate slash command exists
    * before it is dispatched. Optional: defaults to checking the shipwright
-   * plugin's commands directory (`/shipwright:<name>` → `<name>.md`). A
+   * plugin's skills directory (`/shipwright:<name>` → `skills/<name>/SKILL.md`). A
    * command that fails the check falls back to the default command.
    */
   commandExists?: (command: string) => boolean;
@@ -604,19 +612,13 @@ type CommandVariant = "default" | "alternate";
 
 /**
  * Default existence check for a configured alternate command: it must be a
- * `/shipwright:<name>` slash command backed by a `<name>.md` file in the
- * plugin's commands directory.
+ * `/shipwright:<name>` slash command backed by a `<name>/SKILL.md` skill.
  */
 function pluginCommandExists(command: string): boolean {
   const match = /^\/shipwright:([a-z0-9-]+)$/.exec(command);
   if (!match) return false;
-  return existsSync(
-    join(
-      import.meta.dir,
-      "../../../plugins/shipwright/commands",
-      `${match[1]}.md`,
-    ),
-  );
+  const pluginDir = join(import.meta.dir, "../../../plugins/shipwright");
+  return existsSync(join(pluginDir, "skills", match[1] as string, "SKILL.md"));
 }
 
 /**
@@ -688,7 +690,7 @@ function readBooleanEnv(name: string): boolean {
 /**
  * Builds the plan phase's command arguments:
  * `{repo} {session} --autonomous {task-id}`, matching
- * plugins/shipwright/commands/plan-session.md's argument contract (repo
+ * plugins/shipwright/skills/plan-session/SKILL.md's argument contract (repo
  * first, session second, then the `--autonomous {task-id}` flag). Returns
  * null when the candidate lacks either field, which check-plan.ts already
  * filters out — kept here as a typed guard so an injected/foreign candidate
@@ -707,6 +709,10 @@ function buildPlanCommandArgs(task: WorkTaskCandidate): string | null {
  * times in a row, a console.warn is emitted to signal a potential infinite loop.
  */
 const SPIN_DETECTION_THRESHOLD = 3;
+
+/** ErrorCapturingClient plus the optional metrics surface used for quota episodes. */
+export type QuotaSentryClient = ErrorCapturingClient &
+  Pick<RateLimitMetricsClient, "metrics">;
 
 /**
  * PHS-3.3: skip-reason recorded when dispatch()'s runner throws (crash,
@@ -870,7 +876,7 @@ function prDispatchCooldownKey(pr: WorkPrCandidate): string {
  * A PR item should be excluded from this tick's candidate pool when it was
  * already dispatched at this exact commitSha, in this same phase, within the
  * cooldown window — nothing new to act on since the last dispatch. (A
- * hitl:true PR is excluded further upstream, at the candidate-collector
+ * blocked-task PR is excluded further upstream, at the candidate-collector
  * level — see check-patch.ts and check-review.ts — so it never reaches this
  * function in the first place.)
  *
@@ -942,6 +948,7 @@ export function createLoopOrchestrator(
     patchOutcome,
     heartbeatPr,
     releasePr,
+    releaseTask,
     clearSessionKey,
     cleanupWorktree,
     isCleanupEnabled,
@@ -981,6 +988,12 @@ export function createLoopOrchestrator(
   // persistence needed since a process restart naturally clears any backoff.
   let consecutiveEmptyTicks = 0;
   let backoffUntil: Date | null = null;
+
+  // Claude weekly-quota backoff: set when a dispatch fails with the 429
+  // weekly-limit signature; ticks are skipped before candidate collection
+  // until it elapses. In-memory only (a restart clears it, then one probe
+  // dispatch re-establishes it).
+  let quotaBackoffUntil: Date | null = null;
 
   // Redispatch-cooldown state (CBD-2.2): tracks the commitSha and timestamp
   // of each PR item's most recent dispatch, persisted across ticks — see
@@ -1443,7 +1456,11 @@ export function createLoopOrchestrator(
         // captureException, since that catch swallows-and-continues rather
         // than rethrowing out of the tick) — this is a genuinely new Sentry
         // Issue capture point, not a duplicate of cron-failure-reporter.ts's.
-        reportClaudeError(sentryClient, err);
+        if (isClaudeQuotaError(err)) {
+          await startQuotaBackoff(err, itemType, recordId);
+        } else {
+          reportClaudeError(sentryClient, err);
+        }
         // PHS-3.3: a runner error (crash, timeout, throw) is a skip-streak
         // input too, so a deterministically crashing item hits the existing
         // SKIP_BLOCK_THRESHOLD auto-block instead of only tripping spin
@@ -1500,6 +1517,7 @@ export function createLoopOrchestrator(
             recordId: itemType === "pr" ? recordId : itemId,
             telemetry: runResult.telemetry,
             runId: runId ?? undefined,
+            message: runResult.result,
             madeProgress: isSilent && madeProgress,
             markers: markers.flatMap((m) =>
               m.type === "silent"
@@ -2111,6 +2129,57 @@ export function createLoopOrchestrator(
   }
 
   /**
+   * Starts (or, inside an active window, leaves alone) a Claude weekly-quota
+   * backoff. The 429 is expected operational state, so it is deliberately not
+   * sent to Sentry as an exception: one warning, one metric count and one
+   * skipped cron run are recorded per episode. Never throws.
+   */
+  async function startQuotaBackoff(
+    err: ClaudeRunError,
+    itemType: "task" | "pr",
+    recordId: string,
+  ): Promise<void> {
+    const now = clock.now();
+    const alreadyBackedOff =
+      quotaBackoffUntil !== null && now < quotaBackoffUntil;
+    // Best-effort claim release so the item is retried after the backoff
+    // instead of waiting out its claim TTL.
+    try {
+      if (itemType === "task") await releaseTask?.(recordId);
+      else await releasePr?.(recordId);
+    } catch (releaseErr) {
+      console.warn(
+        `[loop-orchestrator] release after Claude quota failure failed for ${recordId}: ${String(releaseErr)} — swallowing`,
+      );
+    }
+    if (alreadyBackedOff) return;
+
+    quotaBackoffUntil = new Date(
+      computeQuotaResumeAt(err.message, now.getTime(), random),
+    );
+    const until = quotaBackoffUntil.toISOString();
+    try {
+      console.warn(
+        `[loop-orchestrator] claude quota exhausted: backing off loop ticks until ${until}: ${err.message}`,
+      );
+    } catch {}
+    try {
+      sentryClient?.metrics?.count("claude_quota_exhausted", 1, {
+        attributes: { agent_id: agentId ?? "unknown" },
+      });
+    } catch {}
+    try {
+      const runId = await cronRunReporter.createRun(loopCronId, now);
+      await cronRunReporter.skipRun(
+        loopCronId,
+        runId,
+        now,
+        `claude:quota-exhausted until ${until}`,
+      );
+    } catch {}
+  }
+
+  /**
    * PRL-1.3 — after a silent patch dispatch, releases the pre-claim only if it
    * is still held by this agent (a completed run releases via /patch; a claim
    * held by a sibling is not ours to release). Best-effort: never throws.
@@ -2187,6 +2256,21 @@ export function createLoopOrchestrator(
       busy = false;
       busySince = null;
       return;
+    }
+
+    // Claude weekly-quota backoff: checked before any candidate collection so
+    // a tick inside the window makes no GitHub or task-store calls.
+    if (quotaBackoffUntil !== null) {
+      if (clock.now() < quotaBackoffUntil) {
+        const remainingMs = quotaBackoffUntil.getTime() - clock.now().getTime();
+        console.log(
+          `[loop-orchestrator] tick skipped: Claude quota backoff active — ${remainingMs}ms remaining until ${quotaBackoffUntil.toISOString()}`,
+        );
+        busy = false;
+        busySince = null;
+        return;
+      }
+      quotaBackoffUntil = null;
     }
 
     // Read fresh every tick (never cached) so an operator's env change takes
@@ -2567,6 +2651,9 @@ export function createLoopOrchestrator(
             `Dispatch failed for ${item.type} ${itemId}, skipping for this tick: ` +
               `${err instanceof Error ? err.message : String(err)}`,
           );
+          // Quota exhausted: every further dispatch this tick would fail the
+          // same way — stop draining.
+          if (isClaudeQuotaError(err)) break;
           continue;
         }
         // Not re-marking candidatesSeenThisTick here — a successful dispatch
@@ -2891,6 +2978,7 @@ async function createProductionLoopOrchestrator(
     // "stop resuming".
     heartbeatPr: (id) => taskStoreClient.heartbeatPr(id),
     releasePr: (id) => taskStoreClient.releasePr(id),
+    releaseTask: (id) => taskStoreClient.releaseTask(id),
     clearSessionKey: opts.clearSessionKey,
     isCleanupEnabled: () => readCleanupMergedWorktrees(resolveWorkspacePath()),
     cleanupWorktree: async ({ itemType, recordId, itemId }) => {

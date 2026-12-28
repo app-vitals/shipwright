@@ -12,7 +12,7 @@
  *   - agent token, out-of-scope repo -> 403 on both write and read
  *   - a different in-scope agent (same account) reads another agent's rows;
  *     other accounts' rows are invisible
- *   - GET filters by cronId/repo/status and emits nextCursor
+ *   - GET filters by cronId/repo/status/severity/olderThan and emits nextCursor
  */
 
 import { describe, expect, it } from "bun:test";
@@ -101,7 +101,14 @@ function makePrismaDouble() {
   function matches(r: Row, where: Record<string, unknown>): boolean {
     for (const [k, v] of Object.entries(where)) {
       if (k === "AND") continue; // cursor paging is covered by the integration test
-      if (v && typeof v === "object" && "in" in v) {
+      if (v && typeof v === "object" && "path" in v) {
+        const { path, equals } = v as { path: string[]; equals: unknown };
+        const d = r[k] as Record<string, unknown> | null;
+        if (d?.[path[0] as string] !== equals) return false;
+      } else if (v && typeof v === "object" && "lt" in v) {
+        const t = (r[k] as Date).getTime();
+        if (!(t < (v as { lt: Date }).lt.getTime())) return false;
+      } else if (v && typeof v === "object" && "in" in v) {
         if (!(v as { in: string[] }).in.includes(r[k] as string)) return false;
       } else if (r[k] !== v) return false;
     }
@@ -353,6 +360,59 @@ describe("/patrol-findings routes (smoke)", () => {
         await ids("?cronId=duplication-patrol&repo=org/repo&status=open"),
       ).toEqual(["b"]);
       expect(await ids("?cronId=other")).toEqual(["fp-1"]);
+    });
+
+    it("filters by severity and olderThan, composing with other filters", async () => {
+      const { app } = makeApp();
+      await upsert(
+        app,
+        validBody({
+          observedAt: "2026-11-01T00:00:00.000Z",
+          findings: [
+            {
+              fingerprint: "old-high",
+              status: "open",
+              detail: { severity: "high" },
+            },
+            {
+              fingerprint: "old-low",
+              status: "open",
+              detail: { severity: "low" },
+            },
+            { fingerprint: "no-detail", status: "open" },
+          ],
+        }),
+      );
+      await upsert(
+        app,
+        validBody({
+          observedAt: "2026-11-20T00:00:00.000Z",
+          findings: [
+            {
+              fingerprint: "new-high",
+              status: "open",
+              detail: { severity: "high" },
+            },
+          ],
+        }),
+      );
+      const ids = async (q: string) =>
+        ((await (await get(app, q)).json()) as { findings: Finding[] }).findings
+          .map((f) => f.fingerprint)
+          .sort();
+      expect(await ids("?severity=high")).toEqual(["new-high", "old-high"]);
+      expect(await ids("?olderThan=2026-11-10T00:00:00.000Z")).toEqual([
+        "no-detail",
+        "old-high",
+        "old-low",
+      ]);
+      expect(
+        await ids(
+          "?severity=high&status=open&olderThan=2026-11-10T00:00:00.000Z",
+        ),
+      ).toEqual(["old-high"]);
+      expect(await ids("")).toHaveLength(4);
+      expect((await get(app, "?olderThan=nope")).status).toBe(400);
     });
 
     it("returns total/limit and a nextCursor when more rows remain", async () => {

@@ -38,13 +38,22 @@ The three tiers are:
 > never Trivy. Do not reintroduce Trivy here without an explicit
 > security review.
 
+## Patrol contract
+
+- **Goal:** `security-patrol`: no open secrets, vulnerabilities or posture gaps.
+- **Scan:** `security-scan`. Changes no code.
+- **Fix:** `security-fix` queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `no-critical-security-findings`, `no-high-security-finding-stale`.
+- **Suppressions:** Step 5.5 drops findings matched in `.shipwright/suppressions.yml`.
+
 ---
 
 ## Setup: Parse Arguments
 
 - `--repo org/repo` — **required** (see Step 2; a usage error is printed without it)
 - `--cron ID` — the system-cron id for the recorded run (default `security-patrol`)
-- `--init` — copy the default security-scan principles file to the project and exit (no scan)
+- `--init` — write a starter `.shipwright/security-principles.yml` to the project and exit (no scan)
 - `--summary` — print counts only
 - `--dry-run` — run the full scan and diff but record nothing; print what would be recorded
 
@@ -54,12 +63,10 @@ The three tiers are:
 
 If the `--init` flag was passed:
 
-1. Check if `.claude/shipwright/security-principles.md` already exists in the project root.
-   - If it exists, print: "Config already exists at `.claude/shipwright/security-principles.md`. Edit it to customize security checks for this project." and stop.
-2. If it does not exist, create the directory and copy the default principles file:
-   - Source: `references/principles.md` (relative to the plugin root — the plugin's own shared security principles file)
-   - Destination: `.claude/shipwright/security-principles.md` in the project root
-3. Print: "Created `.claude/shipwright/security-principles.md`. Edit it to customize security checks for this project. Re-run `/security-scan` to start scanning."
+1. Check whether `.shipwright/security-principles.yml` or the deprecated `.claude/shipwright/security-principles.md` already exists in the project root.
+   - If either exists, print: "Config already exists at `<that path>`. Edit it to customize security checks for this project." and stop. If only the legacy file exists, also print: "Deprecated: `.claude/shipwright/security-principles.md` is read as a fallback. Move it to `.shipwright/security-principles.yml`."
+2. If neither exists, create `.shipwright/` and write `.shipwright/security-principles.yml` in the project root: an empty `principles:` list plus a comment showing how to override a principle by id, disable one with a reason, or add one (shape: `references/principles-pattern.md`, "Resolution"). Never write under `.claude/shipwright` — agents cannot write there.
+3. Print: "Created `.shipwright/security-principles.yml`. Edit it to customize security checks for this project. Re-run `/security-scan` to start scanning."
 4. Stop — do not run the scan.
 
 See `references/principles-pattern.md` (relative to the plugin root) for the canonical
@@ -90,6 +97,33 @@ Derive `repo-slug`: **the last path segment, lowercased** — e.g. `app-vitals/s
 `{rule}-{YYYY-Www}`. This avoids the known `entropy-fix` task-ID **collision** bug: when an
 ID is built from rule + week only, the same rule firing in two repos in the same ISO week
 produces an identical ID, and the second repo's run silently no-ops.
+
+---
+
+## Step 2.5: Load Security Principles
+
+Resolve the project's security principles per `references/principles-pattern.md` ("Resolution"),
+from the repo root (read-only):
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --name security-principles --default "${CLAUDE_PLUGIN_ROOT}/references/principles.yml" --legacy-dir ".claude/shipwright" "$PWD"
+```
+
+It prints JSON (`source`, `path`, `notices`, `principles`, `disabled`): `.shipwright/security-principles.yml`
+merged by id over the plugin default, else the deprecated `.claude/shipwright/security-principles.md` in
+full, else the plugin default `references/principles.yml`.
+
+1. Print every `notices` entry (the `Deprecated:` line when the legacy file is read or ignored) and the
+   source used.
+2. If it exits non-zero, print its stderr (each error names the file and field) and stop: do not scan
+   with a half-applied config. Record nothing.
+3. Keep the `security`-domain entries of `principles`. Their `statement` and `detection` text is the
+   project's guidance for the Tier 2 judgment checks (Step 4), and an overridden `severity` replaces
+   the default severity of the findings that check records.
+4. A disabled principle switches off the check it drives: `hardcoded_secrets` skips Step 4 item 2
+   (`hardcoded-credential`), and `authn_authz_boundary` skips Step 4 item 1 (the access-control
+   review). List each disabled id with its reason in the Step 9 summary. Tier 1 tools and Tier 3
+   posture checks are not principle-driven and always run.
 
 ---
 
@@ -307,8 +341,9 @@ by the workflow's pinned Grype).
    `vulnerability.severity` is `High` or `Critical` **and** `vulnerability.fix.state` is
    `"fixed"` (a fix exists). Unfixed/`not-fixed`/`wont-fix`/`unknown` matches and lower
    severities are not recorded — nothing actionable. Each match becomes one entry
-   `{file: <image>, line: 0, description: "<CVE id> <package>@<version> (fixed in <fix.versions>)"}`,
-   deduped by CVE, package and image: only true repeats (the same CVE in the same package of
+   `{file: <image>, line: 0, description: "<CVE id> (<alias>, ...) <package>@<version> (fixed in <fix.versions>)"}`
+   (the parenthesised alias list is the match's related ids, e.g. GHSA ids from grype's
+   `relatedVulnerabilities[]`; omit it when there are none), deduped by CVE, package and image: only true repeats (the same CVE in the same package of
    the same image, e.g. across layers) collapse to one entry. The same CVE in two packages of
    one image (e.g. `libssl` and `libcrypto`) is two entries, and the same CVE in two images is
    two entries, so every entry carries a real package for Step 5.5's `cve` + `package`
@@ -355,10 +390,14 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
    every vulnerability in `results[].packages[]` whose severity is `High` or `Critical`
    (`groups[].max_severity` / `database_specific.severity`) **and** that has a fixed version
    (`affected[].ranges[].events[].fixed`) becomes one entry
-   `{file: <lockfile path>, line: 0, description: "<CVE id> <package>@<version> (fixed in <fixed version>)"}`.
+   `{file: <lockfile path>, line: 0, description: "<CVE id> (<alias>, ...) <package>@<version> (fixed in <fixed version>)"}`,
+   e.g. `CVE-2026-139877 (GHSA-f763-mv98-7rv9) mysql2@3.24.4 (fixed in 3.25.0)`; the parenthesised
+   list holds the vulnerability's `id` plus its `aliases[]`, minus the chosen CVE id (so
+   `{id: GHSA-x, aliases: [CVE-y]}` yields `CVE-y (GHSA-x) ...`), and is omitted when that leaves none.
    Unfixable and lower-severity vulnerabilities are not recorded. The CVE id is the `CVE-*` entry of
    the vulnerability's `aliases` (fall back to its `id` when none), so every entry carries a
-   real CVE and package for Step 5.5's `cve` + `package` match.
+   real CVE and package for Step 5.5's `cve` + `package` match; the other aliases ride along in
+   the description so a suppression keyed on any of those ids still matches.
 4. **Record** them as rule `osv-cve` (tier 1) via Step 6. Diff/resolve is Step 7, per rule record.
 5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails (token lacks
    `actions: read`, 403/404, no successful run yet, artifact expired or missing
@@ -381,6 +420,50 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
 > confidence beyond what osv-cve already reports; absence of a matching grype-cve finding
 > means nothing about a real CVE's presence, since grype is undercounting, not disagreeing.
 
+### 3.8 SAST artifact — static-analysis results (`sast-finding`)
+
+A repo's CI may run a recognised SAST tool (CodeQL, Semgrep, ...) and upload its SARIF 2.1.0
+output as a named artifact. This step reads that artifact; no scanner binary is downloaded. The
+"recognised tool and named SARIF artifact" decision lives only in the shared pure function
+`detectSastInCi` in `scripts/sast-detect.ts` (the recognised-tool list is there and nowhere
+else); this step and Step 5's `posture-sast-scan-missing` both use it.
+
+1. **Find the workflow and its latest successful run.** Pass the repo's `.github/workflows/*.y*ml`
+   text to `detectSastInCi` one file at a time: join the files with a line holding only `---`
+   between each pair, so the tool and the named SARIF upload must sit in the same workflow file
+   (a CodeQL workflow plus a separate Trivy SARIF upload is not SAST). When it returns false, skip this
+   step quietly (Step 5 handles the posture side). Otherwise take the workflow file that uploads
+   the SARIF artifact and its artifact `name:`:
+   Pin the listing to the default branch: a diff-aware PR-branch run covers only changed files, so
+   ingesting it would let Step 7 resolve open `sast-finding` records for code it never scanned.
+   ```bash
+   DEFAULT_BRANCH=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
+   gh run list --repo "$REPO" --workflow "$SAST_WORKFLOW" --branch "$DEFAULT_BRANCH" \
+     --status success --limit 1 --json databaseId,createdAt,conclusion
+   ```
+2. **Download the artifact into a temp dir** — never in the repo:
+   ```bash
+   SAST_DIR="$TOOLS_DIR/sast-report"
+   gh run download "$RUN_ID" --repo "$REPO" --name "$SAST_ARTIFACT" --dir "$SAST_DIR"
+   ```
+3. **Ingest.** Run `bun "${CLAUDE_PLUGIN_ROOT}/scripts/sast-ingest.ts" "$SAST_DIR" "$SCAN_ROOT"`. It
+   prints `{status, reason?, findings[], droppedBelowTier}`. Each SARIF result is mapped to a catalog
+   class (`references/security-class-catalog.yml`) by its rule's CWE tags, then by OWASP tags
+   against `sast-mapped` classes. A contract `sast_class_overrides` entry (tool rule id to class id)
+   wins over tag mapping. An unmapped result falls back to the generic class `sast-unmapped`
+   and keeps the tool's own rule id. Severity is the tool's own (`security-severity` score, else
+   SARIF `level`); the scan never rescales it. A result whose class is below the default
+   precision tier (`medium` and `opt-in` classes) is dropped unless the contract lists the class
+   under `precision_opt_in`.
+4. **Record** the entries as rule `sast-finding` (tier 1) via Step 6, each
+   `{file, line, description: "<tool rule id>: <message> [<class id>]"}`. Diff/resolve is Step 7.
+5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails (token lacks
+   `actions: read`, 403/404, no successful run yet, artifact expired or missing, unparseable SARIF,
+   `status: "skipped"` from the script), count it in `tools_skipped`, name it in the Step 9 skipped
+   list (`sast artifact`), set an **inconclusive** note for Step 5's SAST posture check, and
+   continue. A skipped read produces no `sast-finding` entries and must **not** resolve existing
+   ones: carry the prior `sast-finding` record forward unchanged (omit it from the Step 7 resolve set).
+
 ---
 
 ## Step 4: Tier 2 — LLM-Driven authn/authz + Hardcoded-Credential Checks
@@ -389,18 +472,67 @@ These are judgment-based Read/Grep passes — no binaries. Keep this tier lightw
 Read for common anti-patterns that Tier 1's tools do not catch, and record each finding in the
 same finding-record shape (Step 6).
 
-1. **authn/authz (authorization) anti-patterns.** Look for sensitive routes/handlers missing
-   an authorization check, role/permission checks that are commented out or trivially bypassed,
-   and weak/timing-unsafe comparison of secrets or tokens (e.g. `==` / `===` on a secret
-   instead of a constant-time compare). Read the surrounding handler to confirm the check is
-   genuinely absent before recording — do not flag on a bare keyword match.
+**Security contract (run first).** Before any check below, run the contract assessor from the
+repo root (the Step 2 working directory; read-only):
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/security-contract-gaps.ts" "$PWD"
+```
+It prints JSON (`status`, `usingDefaults`, `findings`, `skippedChecks`, `errors`). Keep it for
+Step 5 item 6. When `status` is `valid`, run the checks below with the contract's declarations
+and skip every check named in `skippedChecks`. The `access-control review (...)` entries name a
+limited input, not the whole review: still run item 1, using discovered route files when
+`auth.route_sources` is absent and exempting no route when `auth.public_routes` is absent, and list
+those entries in the Step 9 summary. Otherwise run **every** check with best-practice
+defaults from `references/security-class-catalog.yml` (routes require authentication unless
+declared public; cookies carry `Secure`, `HttpOnly` and `SameSite`; secret handling is not
+lenient on decrypt failure). Never abort on contract content.
+
+1. **Access-control review (OWASP A01, contract-driven).** Replaces the old single
+   `authz-missing-check` heuristic. Run the review helper from the repo root (read-only):
+   ```bash
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/security-access-control.ts" "$PWD"
+   ```
+   It prints JSON: `severity` (`high` when the contract declares `auth.model`, `medium` when only
+   defaults drove the check), `defaultPolicy`, `routeSources` (the contract's `auth.route_sources`, else
+   discovered route files), `routeFiles`, `candidates` (best-effort route declarations, a hint and
+   never a verdict), `publicRoutes`, `findings` (decided mechanically), `customRulePrompts` and
+   `sweepAdoptionProposal`. With no contract the best-practice default applies (deny unless declared
+   public) and the missing-contract finding from the assessor is also recorded.
+
+   Route enumeration cannot be fully mechanical across frameworks, so **read each route-source file
+   against the contract**: for each route, decide what authentication or authorization applies (shared
+   middleware, decorator, per-handler check) and compare it with `auth.model` and `auth.public_routes`.
+   - **`access-control-undeclared-route`**: a route that is neither covered by the declared auth model
+     nor listed in `auth.public_routes`. **Verify every claim before recording it** (the pre-filing
+     verification pattern `security-fix` uses; see `references/pre-filing-verification.md`):
+     ```bash
+     bun "${CLAUDE_PLUGIN_ROOT}/scripts/security-access-control.ts" --verify "$PWD" "<file>" "<route>" "<line>"
+     ```
+     Exit 0 means the file is a route source, the route is declared there and it is not public. A claim
+     that exits non-zero is dropped, never recorded. Read the surrounding handler and middleware to
+     confirm the check is genuinely absent; never flag on a bare keyword match.
+   - **`access-control-sweep-missing`**: when the contract lists `auth.sweep_tests`, each route module with
+     no sweep test beside it (helper `findings`). When none are listed, record no finding and offer
+     `sweepAdoptionProposal` as a fix option on the other access-control findings.
+   - **`access-control-custom-rule`**: evaluate each `customRulePrompts` entry as a free-text review
+     prompt against the route sources; record each violation as a review-routed finding.
+
+   Every finding carries the catalog class (`access-control-gap`), evidence (file and route), the class's
+   `fix_options` from `references/security-class-catalog.yml` with a recommended option, and the severity
+   above. Route model-judged findings `review`; never mark one `auto` unless the catalog marks the chosen
+   fix option mechanical. Also record `secret-weak-compare`: weak or timing-unsafe comparison of secrets
+   or tokens (`==` / `===` on a secret instead of a constant-time compare).
+
+   **`authz-missing-check` compatibility.** The legacy id stays valid: existing open findings and
+   suppressions keyed on it keep working, `security-fix` still routes it, and new access-control findings
+   use the `access-control-*` ids above. Do not record new `authz-missing-check` findings.
 2. **Hardcoded credentials.** Grep for hardcoded-credential patterns gitleaks may miss:
    credentials assembled from concatenated fragments, non-standard secret variable names,
    default/example passwords left in non-test code, and connection strings with inline
    passwords. Exclude test fixtures, examples, and vendored/generated paths.
 
-Record each Tier 2 finding with `rule` values like `authz-missing-check`,
-`secret-weak-compare`, or `hardcoded-credential`.
+Record each Tier 2 finding with `rule` values like `access-control-undeclared-route`,
+`access-control-sweep-missing`, `secret-weak-compare`, or `hardcoded-credential`.
 
 ---
 
@@ -409,7 +541,10 @@ Record each Tier 2 finding with `rule` values like `authz-missing-check`,
 Presence/configuration checks, each recorded as a finding when **absent/misconfigured**:
 
 1. **`SECURITY.md` present.** Check for `SECURITY.md` at the repo root (or `.github/SECURITY.md`).
-   If absent, record a finding (`rule: posture-security-md-missing`).
+   If absent, record a finding (`rule: posture-security-md-missing`). If present, also verify
+   it contains both a `## Security model` heading and a `## Not vulnerabilities` heading
+   (case-insensitive match); if either is missing, record the same finding
+   (`rule: posture-security-md-missing`) naming the missing section(s) in its detail.
 2. **SBOM present.** Confirm Tier 1's syft step produced `sbom.cyclonedx.json`. If syft was
    skipped (fallback) or produced no SBOM, record a finding (`rule: posture-sbom-missing`),
    noting whether the cause was a syft download failure.
@@ -455,7 +590,7 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      bun -e 'const [root, plugin] = process.argv.slice(1);
        const {dirReader} = await import(`${plugin}/scripts/agent-readiness-scorer.ts`);
        const {detectCveScanCi} = await import(`${plugin}/scripts/readiness-detectors.ts`);
-       console.log(detectCveScanCi(dirReader(root)))' "$SCAN_ROOT" "$CLAUDE_PLUGIN_ROOT"
+       console.log(detectCveScanCi(dirReader(root)))' "$SCAN_ROOT" "${CLAUDE_PLUGIN_ROOT}"
      ```
      Record the finding only on `fail`. A repo that scans dependencies another way (the detector
      passes) gets no finding.
@@ -464,6 +599,34 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      run. Use `gh run list --repo "$REPO" --workflow dependency-scan.yml --limit 5 --json databaseId,createdAt,conclusion,status`.
      Note which applied. If the listing fails or Step 3.7 was skipped as unreadable, record an
      **inconclusive** posture note instead — never a confirmed finding when you couldn't check.
+
+6. **Security contract.** The assessor already ran at the top of Step 4 (read-only; the starter
+   it proposes is text for the finding and is never written to the repo). Use its output here.
+   - **`posture-security-contract-missing`** (low): no `.shipwright/security.yml`, **or** the file
+     is invalid (list the validation `errors` in the description and treat it as no contract).
+     Record **one** finding per repo per run whose detail contains the proposed starter contract
+     (route-source globs found and the apparent auth mechanism per route group).
+   - **`posture-security-contract-incomplete`** (low, routed `review`): a valid contract lacks a
+     key a check needs. Name each missing key and the check it limits (for example
+     `auth.public_routes` limits the access-control review). Skip only the dependent checks, and list
+     each skipped check in the Step 9 summary.
+7. **SAST posture.** Uses the same shared predicate as Step 3.8, never a second pattern: write the
+   repo's `.github/workflows/*.y*ml` text to `$WORKFLOW_TEXT_FILE` with a line holding only `---`
+   between each file (the predicate checks each file on its own) and run
+   ```bash
+   bun -e 'const {detectSastInCi} = await import(`${process.argv[1]}/scripts/sast-detect.ts`);
+     console.log(detectSastInCi(await Bun.stdin.text()))' "${CLAUDE_PLUGIN_ROOT}" < "$WORKFLOW_TEXT_FILE"
+   ```
+   - **`posture-sast-scan-missing`**: the predicate returns false, so CI either runs no recognised
+     SAST tool or runs one without uploading a named SARIF artifact. A repo that runs a tool but
+     uploads no named SARIF artifact gets the same verdict as the readiness `sast-scan-ci` detector,
+     which calls the same function.
+   - **`posture-sast-scan-stale`**: the predicate passes but the artifact workflow's latest successful
+     run is older than **14 days**, there is no completed successful run, or the latest completed run
+     failed. Use `gh run list --repo "$REPO" --workflow "$SAST_WORKFLOW" --branch "$DEFAULT_BRANCH" --limit 5 --json databaseId,createdAt,conclusion,status`.
+     If the listing fails or Step 3.8 was skipped as unreadable, record an **inconclusive** posture
+     note instead of a confirmed finding.
+   `posture-security-md-missing` (item 1) is unchanged and independent of these rules.
 
 ---
 
@@ -475,7 +638,8 @@ the **scanned repo** (schema: `references/suppressions-schema.md`). This is in a
 not a replacement for, the tool-native handling that already ran: `.gitleaksignore`
 (gitleaks) and `.github/zizmor.yml` (Step 3.5a) are unchanged.
 
-1. **Build the candidate list.** For each finding from grype, the image-scan artifact (Step 3.6), the dependency-scan artifact (Step 3.7) and the Tier 3
+1. **Build the candidate list.** For each finding from grype, the image-scan artifact (Step 3.6), the dependency-scan artifact (Step 3.7), the Tier 2
+   access-control findings (Step 4), the Step 3.8 SAST results and the Tier 3
    posture checks, emit one object with the suppression `rule` and its match-key fields
    (never a line number):
 
@@ -485,21 +649,29 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
    | `grype-cve` | `grype` | `cve`, `package` |
    | `image-cve` | `grype` | `cve`, `package` |
    | `posture-*` | `posture` | `path` |
+   | `access-control-*`, `sast-finding` | `contract` | `class` (catalog class id), `path` |
 
    `osv-cve` entries (Step 3.7) use the `osv` rule and `cve` + `package`
    keys, so one `osv` suppression covers every lockfile entry for that CVE and package.
+
+   **Aliases.** Put the advisory's other ids in each candidate's `aliases` array: osv
+   `{id} ∪ aliases[]` minus the candidate's `cve` (the `id` is usually the GHSA or GO id, so
+   never drop it); grype `relatedVulnerabilities[].id` minus `cve`; for `image-cve` the same
+   related ids. For `osv` and `grype` an entry's `cve` matches the candidate's `cve` or any alias
+   (case-insensitive), so an entry keyed on a CVE id also hides the same advisory reported
+   as a GHSA or GO id, and vice versa. `package` stays an exact compare.
 
    `image-cve` has no schema of its own; the `grype` rule (same Grype CVE + package match
    key) is reused, so one `grype` entry suppresses the CVE+package in both the filesystem
    scan and published images. Each deduped image-cve entry (one per CVE + package + image) is its own candidate,
    so suppressing one package never hides the same CVE in another package.
 
-   Findings from rules with no suppression schema (gitleaks, zizmor, authn/authz,
+   Findings from rules with no suppression schema (gitleaks, zizmor,
    hardcoded-credential) are not candidates and pass through unchanged.
 2. **Filter.** Write the candidates to a temp JSON array and run the shared script from the
    repo being scanned:
    ```bash
-   bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
    ```
    It prints `{kept, suppressed, expired}`. A missing suppressions file is valid (nothing
    suppressed). A non-zero exit means the file is invalid — print the error, treat it as
@@ -528,7 +700,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   "fingerprint": "security-{rule}-{repo-slug}-{YYYY-Www}",
   "status": "open",
   "detail": {
-    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | ...>",
+    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | access-control-undeclared-route | access-control-sweep-missing | access-control-custom-rule | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
     "tier": "1 | 2 | 3",
     "severity": "critical | high | medium | low",
     "count": 0,
@@ -536,6 +708,12 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   }
 }
 ```
+
+For CVE rules (`osv-cve`, `grype-cve`, `image-cve`) the description is
+`<CVE id> (<alias>, ...) <package>@<version> (fixed in <fixed version>)`, e.g.
+`CVE-2026-139877 (GHSA-f763-mv98-7rv9) mysql2@3.24.4 (fixed in 3.25.0)`. The task store keeps
+the ids only here, and `/security-fix` Step 3.5 parses the parenthesised aliases back out. Omit
+the parentheses when the advisory has no aliases.
 
 The `fingerprint` is **repo-namespaced** (`security-{rule}-{repo-slug}-{YYYY-Www}`) exactly as
 described in Step 2 — it is the collision-safe finding identifier and `/security-fix` reuses
@@ -561,7 +739,7 @@ cron. Classify each Step 6 record by its `fingerprint`:
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
   lands here too; so does an `image-cve` record whose CVEs have all vanished from a later
-  `image-scan-report`, but not when Step 3.6 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`). Re-send it with `status: "resolved"` so the next run can detect a regression.
+  `image-scan-report`, but not when Step 3.6 was skipped; a `sast-finding` record is likewise kept when Step 3.8 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`). Re-send it with `status: "resolved"` so the next run can detect a regression.
 
 ### One-time legacy import (the only place the legacy state files are touched)
 
@@ -607,9 +785,10 @@ and a hint. The full detail stays in the store's PatrolFindings — never repeat
 
 ```
 SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (suppressed: {N})
-Tools run: {N} / 6 incl. image-scan and dependency-scan artifacts (skipped: {list})
+Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped: {list})
 {If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
 {If expired suppressions: "Expired suppressions: {N}."}
+{If a contract check was skipped: "Contract: {missing | incomplete | invalid}; skipped checks: {list}."}
 {If --dry-run: "Dry run — nothing recorded."}  {Else: "Recorded to the task store."}
 ```
 
@@ -634,6 +813,8 @@ Tools run: {N} / 6 incl. image-scan and dependency-scan artifacts (skipped: {lis
   resolve existing `image-cve` findings.
 - **A failed dependency-scan artifact read never aborts the scan.** Same rules as the image-scan
   read: a skip, an inconclusive posture note, and no resolving of existing findings.
+- **A failed SAST artifact read never aborts the scan.** Same rules as the other artifact reads: a
+  skip, an inconclusive posture note, and no resolving of existing `sast-finding` findings.
 - **No tool aborts the scan.** Every Tier 1 tool has a per-tool fallback: a failed download or
   checksum skips only that tool's findings, notes the gap in the summary, and the scan
   continues.

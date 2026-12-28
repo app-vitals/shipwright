@@ -1,0 +1,3 @@
+interface:
+  display_name: "Test Debt"
+  short_description: "Post-execution analysis"

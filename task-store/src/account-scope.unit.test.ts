@@ -14,6 +14,7 @@ import type { Context } from "hono";
 import type { AccountLookup } from "./account-lookup.ts";
 import {
   isAccountScoped,
+  principalFromContext,
   resolveCreateAccountId,
   resolveSessionAccountId,
   resolveWriteAccountId,
@@ -179,5 +180,64 @@ describe("resolveSessionAccountId", () => {
     await expectAccountRequiredAsync(
       resolveSessionAccountId(ctx(null), "s", undefined),
     );
+  });
+});
+
+/** A request context carrying the full auth identity, for principalFromContext. */
+function authCtx(
+  auth: {
+    agentId: string | null;
+    repos: string[] | null;
+    accountId: string | null;
+  },
+  query: Record<string, string> = {},
+): Context<TaskStoreAuthEnv> {
+  return {
+    get: (key: string) => (auth as Record<string, unknown>)[key],
+    req: { query: (key: string) => query[key] },
+  } as unknown as Context<TaskStoreAuthEnv>;
+}
+
+describe("principalFromContext", () => {
+  it("pins an agent to its own account and ignores ?accountId=", () => {
+    const principal = principalFromContext(
+      authCtx(
+        { agentId: "agent-1", repos: ["org/a"], accountId: "acct-1" },
+        { accountId: "acct-other" },
+      ),
+    );
+    expect(principal.agentId).toBe("agent-1");
+    expect(principal.accountId).toBe("acct-1");
+    expect(principal.repos).toEqual(["org/a"]);
+  });
+
+  it("leaves an admin unrestricted with no ?accountId=", () => {
+    const principal = principalFromContext(
+      authCtx({ agentId: null, repos: null, accountId: null }),
+    );
+    expect(principal.agentId).toBeNull();
+    expect(principal.accountId).toBeNull();
+  });
+
+  it("narrows an admin to ?accountId= without making it an agent", () => {
+    const principal = principalFromContext(
+      authCtx(
+        { agentId: null, repos: null, accountId: null },
+        { accountId: "acct-x" },
+      ),
+    );
+    expect(principal.agentId).toBeNull();
+    expect(principal.accountId).toBe("acct-x");
+  });
+
+  it("keeps the no-access sentinel for an agent with no account", () => {
+    const principal = principalFromContext(
+      authCtx(
+        { agentId: "agent-1", repos: [], accountId: NO_ACCESS_ACCOUNT_ID },
+        { accountId: "acct-x" },
+      ),
+    );
+    expect(principal.agentId).toBe("agent-1");
+    expect(principal.accountId).toBe(NO_ACCESS_ACCOUNT_ID);
   });
 });

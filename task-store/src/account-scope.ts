@@ -16,6 +16,7 @@
  */
 
 import type { Context } from "hono";
+import { type Principal, principalFromAuth } from "./access-policy.ts";
 import { type AccountLookup, chooseAccountForRepos } from "./account-lookup.ts";
 import { NO_ACCESS_ACCOUNT_ID, type TaskStoreAuthEnv } from "./auth.ts";
 import {
@@ -43,6 +44,24 @@ export function resolveAccountScope(
   if (callerAccountId !== null) return callerAccountId;
   const requested = c.req.query("accountId");
   return requested ? requested : null;
+}
+
+/**
+ * The caller's Principal for service calls. An admin token is unrestricted,
+ * but an admin `?accountId=` narrows it to that account (resolveAccountScope),
+ * so the unrestricted SYSTEM_PRINCIPAL is widened only by account, never by
+ * owner. Services apply every account/repo rule against it.
+ */
+export function principalFromContext(c: Context<TaskStoreAuthEnv>): Principal {
+  const accountId = resolveAccountScope(c);
+  const principal = principalFromAuth({
+    agentId: c.get("agentId"),
+    repos: c.get("repos"),
+    accountId,
+  });
+  return principal.agentId === null && accountId !== null
+    ? { ...principal, accountId }
+    : principal;
 }
 
 /**
@@ -80,6 +99,44 @@ export function resolveWriteAccountId(
 }
 
 /**
+ * Context-free core of resolveWriteAccountId, driven by the Principal: an
+ * agent principal stamps its own account (the NO_ACCESS sentinel is a 403);
+ * an admin principal stamps the explicit `override` (a body `accountId`),
+ * else the account its `?accountId=` narrowed it to, else a 422
+ * (accountRequiredError) — never the default account. The override is
+ * ignored for agents.
+ */
+export function resolveWriteAccount(
+  principal: Principal,
+  override?: unknown,
+): string {
+  if (principal.agentId !== null) {
+    if (principal.accountId === NO_ACCESS_ACCOUNT_ID) {
+      throw new ForbiddenError("account scope unavailable");
+    }
+    return principal.accountId as string;
+  }
+  if (typeof override === "string" && override) return override;
+  if (principal.accountId) return principal.accountId;
+  throw accountRequiredError();
+}
+
+/**
+ * Context-free core of resolveAccountScope, driven by the Principal: a
+ * scoped principal (an agent, whose NO_ACCESS sentinel "" matches no rows, or
+ * an admin narrowed by `?accountId=`) is pinned to its own account; an
+ * unrestricted admin may pass an explicit `override`, else sees every
+ * account (null).
+ */
+export function resolveReadAccount(
+  principal: Principal,
+  override?: string | null,
+): string | null {
+  if (principal.accountId !== null) return principal.accountId;
+  return override ? override : null;
+}
+
+/**
  * multi-account-3.2: the account an admin-created task, plan or planning
  * document is written to.
  *
@@ -99,10 +156,28 @@ export async function resolveCreateAccountId(
   repos: readonly unknown[],
   lookup: AccountLookup | undefined,
 ): Promise<string> {
-  const callerAccountId = c.get("accountId");
+  return resolveCreateAccount(
+    c.get("accountId"),
+    c.req.query("accountId"),
+    repos,
+    lookup,
+  );
+}
+
+/**
+ * Context-free core of resolveCreateAccountId, driven by data: the caller's
+ * account scope (null = unrestricted admin), an optional admin account
+ * override, the repos being written and the account lookup. Used by
+ * TaskService.create/bulk so routes only parse the override.
+ */
+export async function resolveCreateAccount(
+  callerAccountId: string | null,
+  override: string | undefined,
+  repos: readonly unknown[],
+  lookup: AccountLookup | undefined,
+): Promise<string> {
   if (callerAccountId !== null) return callerAccountId;
-  const requested = c.req.query("accountId");
-  if (requested) return requested;
+  if (override) return override;
   if (!lookup) throw accountRequiredError();
   const named = repos.filter(
     (r): r is string => typeof r === "string" && r.length > 0,

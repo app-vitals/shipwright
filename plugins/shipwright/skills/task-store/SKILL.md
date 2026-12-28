@@ -205,7 +205,7 @@ curl -sf -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks" \
-  -d '{"id": "TSS-X.1", "title": "...", "status": "pending", "repo": "...", "branch": "feat/tss-x-1-..."}' | jq .
+  -d '{"id": "TSS-X.1", "title": "...", "status": "pending", "repo": "...", "branch": "feat/tss-x-1-...", "originKind": "human"}' | jq .
 # 201 → inserted, 409 → already exists (skip)
 ```
 
@@ -218,6 +218,10 @@ curl -sf -X POST \
 | `status` | Must be `"pending"` on creation |
 | `repo` | Routes `dev-task` to the correct worktree |
 | `branch` | `dev-task` creates the worktree from this; absent → task is skipped |
+
+`originKind` is required in practice: a task created by hand (including from Slack) sends
+`originKind: "human"`; a skill sends `originKind: "skill"` with `originRef` = the skill name;
+crons and plans stamp their own (below). A task sent with no origin reads `unknown` in metrics.
 
 `assignee` is optional — omit it to leave the task unassigned in the repo pool (claimable
 by any agent with repo access), or set it explicitly to pre-assign the task to a specific
@@ -260,10 +264,11 @@ Human-only dev tasks are the exception and keep `hitl: true` (run via `/shipwrig
 ## `?ready=true` semantics
 
 When `?ready=true` is set, `?status` and `?id` filters are ignored. Only
-`?session` applies as a post-filter.
+`?session` (plus `?idPrefix` and `?q`, below) applies as a post-filter.
 
 - Unlike the general repo-pool visibility described above, `?ready=true` is already scoped: it returns your own tasks plus *unassigned* pool tasks in your repo scope — never another agent's already-assigned pending task. No `?assignee=` needed here.
 - `?session` — filter by planning session slug. Omit to return ready tasks across all sessions.
+- `?idPrefix` / `?q` — also apply to ready and blocked results (id startsWith / case-insensitive title substring).
 
 A task is ready when **all** of the following are true:
 - `status === "pending"`, AND
@@ -416,7 +421,7 @@ Example phrases that trigger these recipes:
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/tasks` | List tasks (`?status`, `?session`, `?assignee`, `?ready=true`) |
+| `GET` | `/tasks` | List tasks (`?status` — comma-separated any-of, e.g. `?status=pending,blocked`; `?idPrefix` id startsWith; `?q` case-insensitive title substring; `?session`, `?assignee`, `?ready=true`) |
 | `POST` | `/tasks` | Create a task (409 if `id` exists) |
 | `POST` | `/tasks/bulk` | Create many tasks atomically (409 if any `id` exists); used by the fix skills |
 | `GET` | `/sessions` | List session rollups (`?state`, `?org`, `?repo`, `?owner`, `?ownerId`, `?q`, `?agentId`, `?sort`, `?limit`, `?cursor`); see [`GET /sessions`](#get-sessions--session-rollups-and-waiting-on-a-human) |

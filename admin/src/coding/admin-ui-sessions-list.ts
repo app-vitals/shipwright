@@ -35,10 +35,7 @@ import {
   type SelectableAccount,
   withAccountParam,
 } from "./account-selector.ts";
-import {
-  renderRepoOrgFilterFields,
-  resolveAgentNameFilterAndPaginate,
-} from "./admin-ui-work-item-pages.ts";
+import { renderRepoOrgFilterFields } from "./admin-ui-work-item-pages.ts";
 import {
   applyCursorState,
   type CursorPagination,
@@ -62,7 +59,7 @@ import {
   isSessionVisible,
   type VisibilityScope,
 } from "./session-scope.ts";
-import type { RoleViewScope } from "./view-scope.ts";
+import { type RoleViewScope, resolveRoleViewScope } from "./view-scope.ts";
 
 const SESSIONS_LIST_PATH = "/admin/sessions";
 
@@ -636,11 +633,17 @@ export function registerSessionsListRoutes(
     // owners/members are pinned, and a mismatched `?account=` is a 403.
     let selectedAccountId: string | null = null;
     let accountChoices: SelectableAccount[] = [];
-    const viewScope: RoleViewScope = isAdmin
-      ? { kind: "all" }
-      : pinnedAccountId
-        ? { kind: "account", accountId: pinnedAccountId, agentIds: [] }
-        : { kind: "none" };
+    const viewScope: RoleViewScope = await resolveRoleViewScope(
+      isAdmin,
+      userEmail,
+      {
+        callerScopeResolver:
+          deps.callerScopeResolver ??
+          memberOnlyCallerScopeResolver(deps.agentMemberService),
+        listAgentRepos: async (ids) =>
+          (await deps.agentService.listByIds(ids)).map((a) => a.repos ?? []),
+      },
+    );
     if (isAdmin && deps.listAccounts) {
       try {
         accountChoices = await deps.listAccounts();
@@ -740,50 +743,48 @@ export function registerSessionsListRoutes(
       degraded = true;
     } else {
       try {
-        // `agentId` (from the `agent` query param) is actually the agent's
-        // display *name* — it's what the filter form's datalist suggests
-        // (agentService.listOptions() returns names, not ids) — while the
-        // task-store's GET /sessions ?agentId filter matches against real
-        // agent ids (rollup.agentIds). resolveAgentNameFilterAndPaginate
-        // resolves the name to its matching id set via searchByName() and
-        // filters/re-paginates client-side, the same flow the Tasks page
-        // uses for its own name-based agent filter (admin-ui.ts).
-        const [result, distinct] = await Promise.all([
-          resolveAgentNameFilterAndPaginate<Session>({
-            agentName: agentId,
-            searchByName: (name) => deps.agentService.searchByName(name),
-            limit,
-            cursor: cursorState.cursor,
-            matches: (session, matchedAgentIds) =>
-              session.agentIds.some((id) => matchedAgentIds.has(id)),
-            fetchPage: async (fetchLimit, fetchCursor) => {
-              const params = new URLSearchParams();
-              // state=all/archived (never the default-omitted filter) —
-              // the three main sections are bucketed client-side from the
-              // full, unfiltered set so Waiting/Active/Closed can all
-              // render from one request.
-              params.set("state", archived ? "archived" : "all");
-              params.set("sort", sort);
-              for (const r of repo) params.append("repo", r);
-              for (const o of org) params.append("org", o);
-              if (q) params.set("q", q);
-              if (scope.repoOnly) params.set("repos", scope.repos.join(","));
-              if (ownerView.mode !== "all")
-                params.set("ownerId", ownerView.owner);
-              params.set("limit", String(fetchLimit));
-              if (fetchCursor) params.set("cursor", fetchCursor);
-              const fetched = await fetchTaskStoreSessions(params, accountId);
-              return {
-                items: fetched.sessions,
-                total: fetched.total,
-                nextCursor: fetched.nextCursor,
-              };
-            },
-          }),
+        // `agentId` (from the `agent` query param) is the agent's display
+        // *name* (the datalist suggests names). It can match several
+        // agents, so it is resolved to ids and sent as a repeatable
+        // any-of `agentId`, letting the task-store filter, total and page.
+        let agentIdsFilter: string[] | null = null;
+        if (agentId) {
+          agentIdsFilter = (await deps.agentService.searchByName(agentId)).map(
+            (a) => a.id,
+          );
+        }
+        const fetchSessionsPage = async () => {
+          // A name matching no agent has no sessions; never fall through to
+          // an unfiltered fetch.
+          if (agentIdsFilter && agentIdsFilter.length === 0) return null;
+          const params = new URLSearchParams();
+          // state=all/archived (never the default-omitted filter) —
+          // the three main sections are bucketed client-side from the
+          // full, unfiltered set so Waiting/Active/Closed can all
+          // render from one request.
+          params.set("state", archived ? "archived" : "all");
+          params.set("sort", sort);
+          for (const id of agentIdsFilter ?? []) params.append("agentId", id);
+          for (const r of repo) params.append("repo", r);
+          for (const o of org) params.append("org", o);
+          if (q) params.set("q", q);
+          if (scope.repoOnly) params.set("repos", scope.repos.join(","));
+          if (ownerView.mode !== "all") params.set("ownerId", ownerView.owner);
+          params.set("limit", String(limit));
+          if (cursorState.cursor) params.set("cursor", cursorState.cursor);
+          return fetchTaskStoreSessions(params, accountId);
+        };
+        const [fetched, distinct] = await Promise.all([
+          fetchSessionsPage(),
           deps.fetchDistinctTaskValues
             ? deps.fetchDistinctTaskValues(accountId).catch(() => null)
             : Promise.resolve(null),
         ]);
+        const result = {
+          items: fetched?.sessions ?? [],
+          total: fetched?.total ?? 0,
+          nextCursor: fetched?.nextCursor ?? null,
+        };
         sessions = result.items;
         total = result.total;
         nextCursor = result.nextCursor;

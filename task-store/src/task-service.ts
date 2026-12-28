@@ -12,8 +12,22 @@
  * application contract; only createdAt/updatedAt are DateTime columns.
  */
 
-import { isAccountScoped } from "./account-scope.ts";
-import { type BlockedByEntry, computeBlockedBy } from "./blocked-by.ts";
+import {
+  agentScopeFromPrincipal,
+  assertCanAccessTask,
+  assertCanMarkMergedByPr,
+  assertCanUpdateTaskFields,
+  isAdmin,
+  type Principal,
+  scopeTaskCreates,
+} from "./access-policy.ts";
+import type { AccountLookup } from "./account-lookup.ts";
+import { isAccountScoped, resolveCreateAccount } from "./account-scope.ts";
+import {
+  type BlockedByEntry,
+  blockedByResolver,
+  computeBlockedBy,
+} from "./blocked-by.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import {
   CLOSING_MESSAGE_EVENT_FIELD,
@@ -26,6 +40,7 @@ import { dependencyIds } from "./dependency.ts";
 import {
   BadRequestError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   WebhookDeliveryError,
 } from "./errors.ts";
@@ -49,6 +64,7 @@ import {
   type TaskEvent,
   type TaskKind,
 } from "./index.ts";
+import { isoStringRangeVariants } from "./iso-range.ts";
 import {
   cursorWhere,
   decodeCursor,
@@ -61,8 +77,13 @@ import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { isJsonObject, mergePatch } from "./merge-patch.ts";
 import type { OriginKind } from "./origin-kinds.ts";
-import { type PrincipalLookup, resolveOwnerFilter } from "./owner-sync.ts";
-import { DEFAULT_PRIORITY } from "./priority.ts";
+import {
+  type OwnerLookupStatus,
+  type PrincipalLookup,
+  resolveOwnerFilter,
+  resolveOwnerFilterWithStatus,
+} from "./owner-sync.ts";
+import { DEFAULT_PRIORITY, normalizePriority } from "./priority.ts";
 import {
   type PrKey,
   type PrOriginStamper,
@@ -80,6 +101,7 @@ import {
 } from "./session-owner.ts";
 import { SessionService } from "./session-service.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
+import { classifyTaskState, type TaskState } from "./task-state.ts";
 
 export type { TaskColumn };
 
@@ -323,6 +345,39 @@ function parseUpdatedSince(value: string): Date {
   return date;
 }
 
+/**
+ * Builds the where clause for the task window anchor
+ * `completedAt ?? mergedAt ?? startedAt ?? createdAt` falling in the inclusive
+ * [anchorFrom, anchorTo] range. The first three are ISO-string columns
+ * (compared lexically against the normalized `toISOString()` form) and
+ * createdAt is a DateTime, so the coalesce is an OR of "earlier anchors null,
+ * this one in range" clauses.
+ */
+function taskAnchorWhere(
+  anchorFrom: string | undefined,
+  anchorTo: string | undefined,
+): Prisma.TaskWhereInput {
+  const from = anchorFrom ? parseCreatedBound("anchorFrom", anchorFrom) : null;
+  const to = anchorTo ? parseCreatedBound("anchorTo", anchorTo) : null;
+  const date = {
+    ...(from ? { gte: from } : {}),
+    ...(to ? { lte: to } : {}),
+  };
+  const inRange = (
+    field: "completedAt" | "mergedAt" | "startedAt",
+  ): Prisma.TaskWhereInput => ({
+    OR: isoStringRangeVariants(from, to).map((v) => ({ [field]: v })),
+  });
+  return {
+    OR: [
+      inRange("completedAt"),
+      { AND: [{ completedAt: null }, inRange("mergedAt")] },
+      { AND: [{ completedAt: null, mergedAt: null }, inRange("startedAt")] },
+      { completedAt: null, mergedAt: null, startedAt: null, createdAt: date },
+    ],
+  };
+}
+
 /** Parses a `createdFrom`/`createdTo` bound; an unparseable value is a 400. */
 function parseCreatedBound(name: string, value: string): Date {
   const date = new Date(value);
@@ -367,6 +422,23 @@ function matchesRepoOrg(
   }
 
   return true;
+}
+
+/**
+ * The raw agentId/repos/accountId scope the ready/blocked/distinct reads
+ * filter on, derived from the caller's Principal: an admin principal is
+ * unrestricted (agentId/repos undefined), an agent principal is always scoped.
+ */
+function taskReadScope(principal: Principal): {
+  agentId: string | undefined;
+  repos: string[] | undefined;
+  accountId: string | null;
+} {
+  return {
+    agentId: principal.agentId ?? undefined,
+    repos: principal.repos ?? undefined,
+    accountId: principal.accountId,
+  };
 }
 
 /**
@@ -424,9 +496,98 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
   if (filters.originRef !== undefined && task.originRef !== filters.originRef)
     return false;
   if (filters.hitl !== undefined && task.hitl !== filters.hitl) return false;
+  if (filters.hasPr !== undefined && (task.pr != null) !== filters.hasPr)
+    return false;
+  if (
+    filters.agentIds !== undefined &&
+    !(
+      (task.assignee !== null && filters.agentIds.includes(task.assignee)) ||
+      (task.claimedBy !== null && filters.agentIds.includes(task.claimedBy))
+    )
+  )
+    return false;
+  if (filters.idPrefix && !task.id.startsWith(filters.idPrefix)) return false;
+  if (filters.q && !task.title.toLowerCase().includes(filters.q.toLowerCase()))
+    return false;
   if (filters.kind !== undefined && task.kind !== filters.kind) return false;
+  if (
+    filters.excludeKind !== undefined &&
+    filters.kind === undefined &&
+    task.kind === filters.excludeKind
+  )
+    return false;
+  if (
+    filters.blockedReasonCode !== undefined &&
+    task.blockedReasonCode !== filters.blockedReasonCode
+  )
+    return false;
+  if (
+    filters.repoIn !== undefined &&
+    (task.repo === null || !filters.repoIn.includes(task.repo))
+  )
+    return false;
   if (!matchesRepoOrg(task, filters.repo, filters.org)) return false;
   return true;
+}
+
+const VALID_STATUSES = new Set<string>([...OPEN_STATUSES, ...CLOSED_STATUSES]);
+
+/**
+ * Parse a `status` filter: a comma-separated string (or list) of statuses,
+ * any-of. One value stays a plain string so the query shape is unchanged for
+ * single-status callers; an empty list or unknown status is a 400. An empty
+ * array is left alone (no filter), as before.
+ */
+function parseStatusFilter(
+  raw: string | string[],
+): string | string[] | undefined {
+  if (Array.isArray(raw) && raw.length === 0) return raw;
+  const list = (Array.isArray(raw) ? raw : raw.split(","))
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (list.length === 0) {
+    throw new BadRequestError(`invalid status: '${String(raw)}'`);
+  }
+  for (const s of list) {
+    if (!VALID_STATUSES.has(s))
+      throw new BadRequestError(`invalid status: '${s}'`);
+  }
+  return list.length === 1 ? list[0] : list;
+}
+
+/**
+ * Keyset-pages an already-resolved ready/blocked array by (createdAt, id) in
+ * `sort` order, reusing the opaque cursor of TaskService.list. With neither
+ * `limit` nor `cursor` the rows are returned as-is (same order, same array),
+ * so unpaged callers see no change. `total` is the full match count.
+ */
+export function paginateKeyset<T extends { createdAt: Date; id: string }>(
+  rows: T[],
+  opts: { limit?: number; cursor?: string; sort?: "asc" | "desc" },
+): { rows: T[]; total: number; nextCursor: string | null } {
+  const total = rows.length;
+  if (opts.limit === undefined && opts.cursor === undefined) {
+    return { rows, total, nextCursor: null };
+  }
+  const dir = opts.sort === "desc" ? -1 : 1;
+  const cmp = (a: T, b: T): number =>
+    dir *
+    (a.createdAt.getTime() - b.createdAt.getTime() ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  let ordered = [...rows].sort(cmp);
+  if (opts.cursor !== undefined) {
+    const pos = decodeCursor(opts.cursor);
+    const after = { createdAt: pos.createdAt, id: pos.id } as T;
+    ordered = ordered.filter((r) => cmp(r, after) > 0);
+  }
+  const limit = opts.limit ?? ordered.length;
+  const page = ordered.slice(0, limit);
+  const last = page[page.length - 1];
+  const nextCursor =
+    ordered.length > limit && last
+      ? encodeCursor({ createdAt: last.createdAt, id: last.id })
+      : null;
+  return { rows: page, total, nextCursor };
 }
 
 /** UBL-1.1: statuses `POST /tasks/:id/unblock` may land a task in. */
@@ -438,11 +599,6 @@ export const UNBLOCK_TARGETS = [
   "released",
 ] as const;
 export type UnblockTarget = (typeof UNBLOCK_TARGETS)[number];
-
-/** Keeps only the rows in `accountId` — dependencies never cross accounts. */
-function sameAccount(tasks: Task[], accountId: string): Task[] {
-  return tasks.filter((t) => t.accountId === accountId);
-}
 
 /**
  * Partitions tasks by accountId, preserving each partition's input order, so
@@ -459,6 +615,23 @@ function groupByAccount(tasks: Task[]): Map<string, Task[]> {
   return groups;
 }
 
+/**
+ * computeBlockedBy over a pool that may span accounts. Each task resolves only
+ * within its own account (SSP-6.5); each account's id lookup is built once.
+ */
+function accountBlockedByResolver(
+  pool: Task[],
+): (task: Task) => BlockedByEntry[] {
+  const resolvers = new Map(
+    [...groupByAccount(pool)].map(([accountId, rows]) => [
+      accountId,
+      blockedByResolver(rows),
+    ]),
+  );
+  const nothingToResolve = blockedByResolver([]);
+  return (task) => (resolvers.get(task.accountId) ?? nothingToResolve)(task);
+}
+
 /** P2002 = Prisma unique-constraint violation (here: Task.id already exists). */
 function isUniqueViolation(err: unknown): boolean {
   return (
@@ -469,17 +642,39 @@ function isUniqueViolation(err: unknown): boolean {
   );
 }
 
-/** A Task augmented with a computed blockedBy array. */
-export type TaskWithBlockedBy = Task & { blockedBy: BlockedByEntry[] };
+/**
+ * A Task augmented with its computed blockedBy array and the derived `state`
+ * (classifyTaskState) — the single source the admin UI renders from.
+ */
+export type TaskWithBlockedBy = Task & {
+  blockedBy: BlockedByEntry[];
+  /** Always set by TaskService; optional so hand-built test doubles still type. */
+  state?: TaskState;
+};
+
+/** A Task carrying the derived `state` (classifyTaskState). */
+export type TaskWithState = Task & { state?: TaskState };
+
+/** Attach `blockedBy` and the `state` derived from it. */
+function withBlockedByAndState<T extends Task>(
+  task: T,
+  blockedBy: BlockedByEntry[],
+): T & { blockedBy: BlockedByEntry[]; state: TaskState } {
+  return {
+    ...task,
+    blockedBy,
+    state: classifyTaskState({ ...task, blockedBy }),
+  };
+}
 
 /**
  * Filters shared by TaskService.listReady() and TaskService.listBlocked(),
  * applied as an in-memory post-filter over the already-resolved
  * ready/blocked array (see listReady()/listBlocked() below) — never folded
  * into the initial findMany(), since both dependency resolution and
- * computeBlockedBy need the complete task graph (a filtered-out task may
- * still be a dependency of an in-scope task, and must still contribute a
- * blockedBy entry for it).
+ * computeBlockedBy need the unfiltered open tasks and their dependencies (a
+ * filtered-out task may still be a dependency of an in-scope task, and must
+ * still contribute a blockedBy entry for it).
  *
  * Deliberately excludes status/state/limit/sort/updatedSince/
  * agentScope: the ready/blocked sets' status semantics are structural (see
@@ -518,16 +713,56 @@ interface TaskListPostFilters {
   /** SCM-2.2: exact match on Task.originRef (cron id for cron tasks). */
   originRef?: string;
   hitl?: boolean;
+  /** true: `pr` is set; false: it is not. */
+  hasPr?: boolean;
+  /** Agent-id any-of post-filter (assignee OR claimedBy), same meaning as TaskListFilters.agentIds. */
+  agentIds?: string[];
+  /** Id prefix (startsWith) post-filter, same meaning as TaskListFilters.idPrefix. */
+  idPrefix?: string;
+  /** Case-insensitive title substring post-filter, same meaning as TaskListFilters.q. */
+  q?: string;
   /** TaskKind narrowing (TKD-1.1). Note `kind: "prd"` always yields an empty
    * ready set — ready.ts excludes that slice structurally. */
   kind?: TaskKind;
+  /** Drop tasks of this kind; ignored when `kind` is set. */
+  excludeKind?: TaskKind;
+  /** Exact match on Task.blockedReasonCode (an open string). */
+  blockedReasonCode?: string;
+  /**
+   * ACM-7.6 admin narrowing: only tasks whose repo is in this set (empty =
+   * none). Same meaning as TaskListFilters.repoIn; ANDed with every other
+   * filter.
+   */
+  repoIn?: string[];
 }
 
 /** Filters accepted by TaskService.list. */
+/**
+ * Admin-only multi-agent visibility scope shared by the list and the single
+ * read: a task matches iff its `assignee` is in `agentIds` OR its `repo` is in
+ * `repos`. An empty scope matches nothing.
+ */
+export interface TaskReadScope {
+  agentIds: string[];
+  repos: string[];
+}
+
 export interface TaskListFilters {
-  status?: string;
-  /** High-level lifecycle filter: "open" | "closed" | "in_progress". */
-  state?: "open" | "closed" | "in_progress";
+  /**
+   * One status, or a list matching any of them (`where.status = { in }`).
+   * Takes precedence over `state`. A string may be a comma-separated list;
+   * every value is validated (400 on an unknown status) by TaskService.list.
+   */
+  status?: string | string[];
+  /** Task id startsWith match (case-sensitive). */
+  idPrefix?: string;
+  /** Case-insensitive title substring match. */
+  q?: string;
+  /**
+   * High-level lifecycle filter: "open" | "closed" | "in_progress", or the
+   * whole-graph "ready" | "blocked" sets (see TaskService.list).
+   */
+  state?: "open" | "closed" | "in_progress" | "ready" | "blocked";
   source?: string;
   session?: string;
   /**
@@ -545,6 +780,12 @@ export interface TaskListFilters {
   org?: string | string[];
   assignee?: string;
   claimedBy?: string;
+  /**
+   * Agent-id any-of filter: a task matches iff its `assignee` OR `claimedBy`
+   * is in the list. An empty list matches nothing; undefined is no filter.
+   * Narrows only (ANDed with everything else), so it is safe for any token.
+   */
+  agentIds?: string[];
   pr?: number;
   branch?: string;
   owner?: string;
@@ -552,11 +793,17 @@ export interface TaskListFilters {
   originKind?: OriginKind;
   originRef?: string;
   hitl?: boolean;
+  /** `?hasPr=true` → `pr` is set; `?hasPr=false` → `pr` is null. */
+  hasPr?: boolean;
   /** TaskKind narrowing (TKD-1.1) — `?kind=dev` / `?kind=prd`. */
   kind?: TaskKind;
+  /** Drop tasks of this kind; ignored when `kind` is set. */
+  excludeKind?: TaskKind;
+  /** Exact match on Task.blockedReasonCode (an open string, e.g. `main_red`). */
+  blockedReasonCode?: string;
   /**
    * TPG-1.3: board-column membership, computed server-side so it matches the
-   * admin board's bucketTaskColumn exactly (see applyColumnFilter).
+   * bucketTaskColumn (task-state.ts) exactly (see columnWhere).
    */
   column?: TaskColumn;
   limit?: number;
@@ -587,38 +834,34 @@ export interface TaskListFilters {
   /** SCM-8.3: only tasks with createdAt <= this ISO timestamp (inclusive). */
   createdTo?: string;
   /**
-   * Repo-scoped visibility for agent tokens.
-   * When set, replaces the simple `assignee` filter with an OR clause:
-   *   - tasks explicitly assigned to this agent, OR
-   *   - any pool task whose repo is in the agent's scope (regardless of assignee)
-   * A separate `?repo=X` filter still applies as an additional AND condition.
+   * Window anchor lower bound (inclusive): only tasks whose anchor
+   * (`completedAt ?? mergedAt ?? startedAt ?? createdAt`) is >= this ISO
+   * timestamp. Mirrors the metrics client's taskAnchor/inWindow.
    */
-  agentScope?: { agentId: string; repos: string[] };
+  anchorFrom?: string;
+  /** Window anchor upper bound (inclusive): anchor <= this ISO timestamp. */
+  anchorTo?: string;
   /**
    * Admin multi-agent visibility scope. A task matches iff its `assignee` is in
    * `agentIds` OR its `repo` is in `repos` (assignee only — not claimedBy,
-   * mirroring agentScope). An empty scope matches nothing. ANDed with every
-   * other filter; combines with agentScope/repo-org ORs under `where.AND`.
+   * mirroring the principal's agent scope). An empty scope matches nothing. ANDed with every
+   * other filter; combines with the agent-scope/repo-org ORs under `where.AND`.
    */
-  scope?: { agentIds: string[]; repos: string[] };
+  scope?: TaskReadScope;
   /** ACM-7.6 admin narrowing: only tasks whose repo is in this set (empty = none). ANDed with every other filter. */
   repoIn?: string[];
-  /**
-   * Account (tenant) scope (SSP-6.5). A string restricts the result to rows
-   * with that accountId; null/undefined is unrestricted (admin token without
-   * `?accountId=`). Applied as an AND condition on top of every other
-   * filter, including agentScope.
-   */
-  accountId?: string | null;
 }
 
 /** Paginated list result from TaskService.list. */
 export interface TaskListResult {
   tasks: TaskWithBlockedBy[];
   total: number;
-  limit: number;
+  /** The page size; absent for state=ready|blocked (unpaged unless limit/cursor sent). */
+  limit?: number;
   /** Cursor for the next page; null on the last page. TaskService always sets it; test doubles may omit (route coerces to null). */
   nextCursor?: string | null;
+  /** Set only when an `owner` filter was sent: whether it resolved to a principal. */
+  ownerLookup?: OwnerLookupStatus;
 }
 
 /** Result from TaskService.getEvents. */
@@ -629,70 +872,135 @@ interface GetTaskEventsResult {
   nextCursor?: string | null;
 }
 
+/**
+ * A create/bulk input. `accountId` is optional and always IGNORED by
+ * TaskService.create()/bulk(): the account comes from the Principal (scoped)
+ * or `TaskCreateOptions.accountOverride` / the account lookup (unscoped).
+ */
+export type TaskCreateData = Omit<Prisma.TaskCreateInput, "accountId"> & {
+  accountId?: string;
+};
+
+/** Data a create/bulk caller passes for account resolution. */
+export interface TaskCreateOptions {
+  /**
+   * Admin's explicit `?accountId=` override (edge-parsed from the query
+   * string, or an internal caller's already-resolved account); ignored for
+   * scoped principals. The only way an unscoped principal names an account:
+   * an `accountId` carried on the create input itself is always ignored.
+   */
+  accountOverride?: string;
+  /** Resolves an unscoped create's account by repo when no override is given. */
+  accountLookup?: AccountLookup;
+}
+
 /** The subset of TaskService the routes depend on. */
 export interface TaskServiceLike {
-  list(filters?: TaskListFilters): Promise<TaskListResult>;
+  list(
+    principal: Principal,
+    filters?: TaskListFilters,
+  ): Promise<TaskListResult>;
+  /**
+   * Resolve an `owner` email filter to `ownerId` once, plus the lookup
+   * outcome, so the ready/blocked routes can report `ownerLookup` (their
+   * service calls return bare arrays). Optional: without it the route passes
+   * `owner` through and listReady/listBlocked resolve it themselves.
+   */
+  resolveOwner?(filters: { owner?: string; ownerId?: string }): Promise<{
+    filters: { ownerId?: string };
+    ownerLookup?: OwnerLookupStatus;
+  }>;
   listReady(
-    agentId?: string,
-    repos?: string[],
+    principal: Principal,
     filters?: TaskListPostFilters,
-    accountId?: string | null,
-  ): Promise<Task[]>;
+  ): Promise<TaskWithState[]>;
   listBlocked(
-    agentId?: string,
-    repos?: string[],
+    principal: Principal,
     sort?: "asc" | "desc",
     filters?: TaskListPostFilters,
-    accountId?: string | null,
+    select?: Prisma.TaskSelect,
   ): Promise<TaskWithBlockedBy[]>;
   distinct(
-    agentId?: string,
-    scopeRepos?: string[],
-    accountId?: string | null,
+    principal: Principal,
   ): Promise<{ sessions: string[]; repos: string[]; orgs: string[] }>;
-  get(id: string, accountId?: string | null): Promise<TaskWithBlockedBy | null>;
-  create(data: Prisma.TaskCreateInput): Promise<Task>;
+  /**
+   * Account-scoped, ownership-checked read. Throws NotFoundError (missing or
+   * out-of-account) / ForbiddenError (not owned) per assertCanAccessTask.
+   */
+  get(
+    principal: Principal,
+    id: string,
+    scope?: TaskReadScope,
+  ): Promise<TaskWithBlockedBy>;
+  create(
+    principal: Principal,
+    data: TaskCreateData,
+    options?: TaskCreateOptions,
+  ): Promise<Task>;
   bulk(
-    tasks: Prisma.TaskCreateInput[],
+    principal: Principal,
+    tasks: TaskCreateData[],
     tx?: BulkTxClient,
+    options?: TaskCreateOptions,
   ): Promise<{ inserted: number; updated: number; skipped: string[] }>;
-  markMergedByPr(params: {
-    repo: string;
-    prNumbers: number[];
-    status: ByPrTargetStatus;
-    /** ISO timestamp for deployedAt/releasedAt; defaults to now. */
-    at?: string;
-    /** Account scope: string restricts to that account, null/undefined is unrestricted. */
-    accountId?: string | null;
-  }): Promise<MarkMergedByPrResult>;
-  update(id: string, data: Prisma.TaskUpdateInput): Promise<Task>;
-  remove(id: string): Promise<void>;
-  claim(id: string, claimedBy: string): Promise<Task>;
-  heartbeat(id: string): Promise<Task>;
-  complete(id: string): Promise<Task>;
-  fail(id: string, reason?: string, reasonCode?: string): Promise<Task>;
-  release(id: string): Promise<Task>;
-  recordSkip(id: string, reason?: string): Promise<Task>;
-  resetSkip(id: string): Promise<Task>;
-  unblock(id: string, opts?: { to?: UnblockTarget }): Promise<Task>;
+  markMergedByPr(
+    principal: Principal,
+    params: {
+      repo: string;
+      prNumbers: number[];
+      status: ByPrTargetStatus;
+      /** ISO timestamp for deployedAt/releasedAt; defaults to now. */
+      at?: string;
+    },
+  ): Promise<MarkMergedByPrResult>;
+  update(
+    principal: Principal,
+    id: string,
+    data: Prisma.TaskUpdateInput,
+  ): Promise<Task>;
+  remove(principal: Principal, id: string): Promise<void>;
+  claim(principal: Principal, id: string, claimedBy?: string): Promise<Task>;
+  heartbeat(principal: Principal, id: string): Promise<Task>;
+  complete(principal: Principal, id: string): Promise<Task>;
+  fail(
+    principal: Principal,
+    id: string,
+    reason?: string,
+    reasonCode?: string,
+  ): Promise<Task>;
+  release(principal: Principal, id: string): Promise<Task>;
+  recordSkip(principal: Principal, id: string, reason?: string): Promise<Task>;
+  resetSkip(principal: Principal, id: string): Promise<Task>;
+  unblock(
+    principal: Principal,
+    id: string,
+    opts?: { to?: UnblockTarget },
+  ): Promise<Task>;
   /**
    * Record one required-dispatch gate outcome (review-dispatch-gate-3.3):
    * appends a TaskEvent with field "gate" and returns the task. Report mode
    * changes no other state; enforce mode also applies the gate transition
    * (see gate.ts). 404 (NotFoundError) when the task is missing.
    */
-  recordGate(id: string, input: GateOutcomeInput, actor: string): Promise<Task>;
+  recordGate(
+    principal: Principal,
+    id: string,
+    input: GateOutcomeInput,
+    actor: string,
+  ): Promise<Task>;
   /**
    * Record a run's closing message (adherence-reasons-5.3): appends one
    * TaskEvent (field "closingMessage") and changes nothing else. 404
    * (NotFoundError) when the task is missing.
    */
   recordClosingMessage(
+    principal: Principal,
     id: string,
     input: ClosingMessageInput,
     actor: string,
   ): Promise<Task>;
   getEvents(
+    principal: Principal,
     id: string,
     opts?: { limit?: number; cursor?: string },
   ): Promise<GetTaskEventsResult>;
@@ -712,6 +1020,67 @@ type QueuedTransition = [Task | null, Task, string, string | null];
 function nullJsonToDbNull(data: object): void {
   const d = data as Record<string, unknown>;
   if (d.specComplianceResult === null) d.specComplianceResult = Prisma.DbNull;
+}
+
+/**
+ * The columns reapStale()'s UPDATE ... RETURNING reports — the only columns
+ * that can possibly have changed, since the SET clause touches nothing else.
+ */
+interface ReapedTaskRow {
+  id: string;
+  status: Task["status"];
+  claimedBy: Task["claimedBy"];
+  claimedAt: Task["claimedAt"];
+  heartbeatAt: Task["heartbeatAt"];
+  startedAt: Task["startedAt"];
+}
+
+/** Generic id-collision message for account-scoped callers (SSP-6.5). */
+export const TASK_ID_UNAVAILABLE = "task id unavailable";
+
+/**
+ * Task.id is a global primary key (Phase 1 limitation), so a create can
+ * collide with a task in another account. For an account-scoped (agent) principal any
+ * ConflictError is replaced with one fixed body so the response never reveals
+ * whether, or in which account, the id exists. Admin principals keep the
+ * detailed message, including an admin narrowed by `?accountId=` (keyed on
+ * agentId, not accountId, to match the pre-service route behavior).
+ */
+export async function withGenericIdConflict<T>(
+  principal: Principal,
+  fn: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof ConflictError && principal.agentId !== null) {
+      throw new ConflictError(TASK_ID_UNAVAILABLE);
+    }
+    throw err;
+  }
+}
+
+/**
+ * For an unscoped principal, resolves the ONE account for the whole call
+ * (`options.accountOverride`, else the account lookup by repo) and stamps it
+ * on copies, discarding any `accountId` the input carries. Scoped principals
+ * pass through unchanged — scopeTaskCreates stamps their own account.
+ */
+export async function stampCreateAccounts(
+  principal: Principal,
+  inputs: TaskCreateData[],
+  options: TaskCreateOptions,
+): Promise<Prisma.TaskCreateInput[]> {
+  // Scoped: scopeTaskCreates stamps the principal's own account right after.
+  if (principal.accountId !== null) return inputs as Prisma.TaskCreateInput[];
+  if (inputs.length === 0) return [];
+  const accountId = await resolveCreateAccount(
+    null,
+    options.accountOverride,
+    inputs.map((t) => (t as { repo?: unknown }).repo),
+    options.accountLookup,
+  );
+  return inputs.map((t) => ({ ...t, accountId }));
 }
 
 export class TaskService implements TaskServiceLike {
@@ -752,11 +1121,140 @@ export class TaskService implements TaskServiceLike {
 
   // ─── Reads ─────────────────────────────────────────────────────────────────
 
-  async list(rawFilters: TaskListFilters = {}): Promise<TaskListResult> {
-    const filters = await resolveOwnerFilter(rawFilters, this.lookupPrincipal);
+  async resolveOwner(filters: { owner?: string; ownerId?: string }): Promise<{
+    filters: { ownerId?: string };
+    ownerLookup?: OwnerLookupStatus;
+  }> {
+    return resolveOwnerFilterWithStatus(filters, this.lookupPrincipal);
+  }
+
+  /**
+   * The GET /tasks read. `filters.state` ready|blocked resolves the whole
+   * task graph (listReady/listBlocked), then keyset-pages the result only when
+   * `limit`/`cursor` are sent; an `owner` email is resolved once so
+   * `ownerLookup` is reported. Every other state (or none) is the paged
+   * Prisma-filtered list. `status`, `fields`, `column`, `scope` and the date
+   * bounds apply to the paged branch only.
+   */
+  async list(
+    principal: Principal,
+    filters: TaskListFilters = {},
+  ): Promise<TaskListResult> {
+    if (filters.state !== "ready" && filters.state !== "blocked") {
+      return this.listPage(
+        principal,
+        filters.status === undefined
+          ? filters
+          : { ...filters, status: parseStatusFilter(filters.status) },
+      );
+    }
+    const {
+      state,
+      owner: ownerRaw,
+      ownerId: ownerIdRaw,
+      limit,
+      cursor,
+      sort,
+    } = filters;
+    // The ready/blocked arrays can't report ownerLookup themselves, so
+    // resolve the owner email here and hand them the resolved ownerId.
+    let owner = ownerRaw;
+    let ownerId = ownerIdRaw;
+    let ownerLookup: OwnerLookupStatus | undefined;
+    if (ownerRaw !== undefined) {
+      const resolved = await this.resolveOwner({
+        owner: ownerRaw,
+        ownerId: ownerIdRaw,
+      });
+      owner = undefined;
+      ownerId = resolved.filters.ownerId;
+      ownerLookup = resolved.ownerLookup;
+    }
+    const post: TaskListPostFilters = {
+      session: filters.session,
+      source: filters.source,
+      repo: filters.repo,
+      org: filters.org,
+      claimedBy: filters.claimedBy,
+      pr: filters.pr,
+      branch: filters.branch,
+      assignee: filters.assignee,
+      ...(filters.agentIds && filters.agentIds.length > 0
+        ? { agentIds: filters.agentIds }
+        : {}),
+      idPrefix: filters.idPrefix,
+      q: filters.q,
+      owner,
+      ownerId,
+      originKind: filters.originKind,
+      originRef: filters.originRef,
+      hitl: filters.hitl,
+      hasPr: filters.hasPr,
+      kind: filters.kind,
+      excludeKind: filters.excludeKind,
+      blockedReasonCode: filters.blockedReasonCode,
+      repoIn: filters.repoIn,
+    };
+    const ownerStatus = ownerLookup !== undefined ? { ownerLookup } : {};
+    if (state === "ready") {
+      const page = paginateKeyset(await this.listReady(principal, post), {
+        limit,
+        cursor,
+      });
+      return {
+        // Ready rows carry `state` but no blockedBy (they are unblocked by
+        // definition) — the response shape predates TaskListResult.
+        tasks: page.rows.map((t) => ({
+          ...t,
+          priority: normalizePriority(t.priority),
+        })) as unknown as TaskWithBlockedBy[],
+        total: page.total,
+        nextCursor: page.nextCursor,
+        ...ownerStatus,
+      };
+    }
+    const dir = sort === "desc" ? "desc" : "asc";
+    const page = paginateKeyset(
+      await this.listBlocked(
+        principal,
+        sort === "desc" ? "desc" : undefined,
+        post,
+      ),
+      { limit, cursor, sort: dir },
+    );
+    return {
+      tasks: page.rows,
+      total: page.total,
+      nextCursor: page.nextCursor,
+      ...ownerStatus,
+    };
+  }
+
+  private async listPage(
+    principal: Principal,
+    rawFilters: TaskListFilters,
+  ): Promise<TaskListResult> {
+    // Multi-agent scope is admin-only: enforced here, not in the route, so
+    // every caller of the service gets the same rule.
+    if (rawFilters.scope !== undefined && !isAdmin(principal)) {
+      throw new BadRequestError(
+        "scopeAgentIds/scopeRepos are admin-token only",
+      );
+    }
+    const { filters, ownerLookup } = await resolveOwnerFilterWithStatus(
+      rawFilters,
+      this.lookupPrincipal,
+    );
+    const accountId = principal.accountId;
+    const ownerStatus = ownerLookup !== undefined ? { ownerLookup } : {};
     const where: Prisma.TaskWhereInput = {};
-    if (filters.status) {
+    if (Array.isArray(filters.status) && filters.status.length > 0) {
       // status takes precedence over state when both are provided
+      where.status =
+        filters.status.length === 1
+          ? (filters.status[0] as Task["status"])
+          : { in: filters.status as Task["status"][] };
+    } else if (typeof filters.status === "string" && filters.status) {
       where.status = filters.status as Task["status"];
     } else if (filters.state === "open") {
       where.status = { in: [...OPEN_STATUSES] };
@@ -766,6 +1264,8 @@ export class TaskService implements TaskServiceLike {
       where.status = { in: ["in_progress", "pr_open", "approved"] };
     }
     if (filters.source) where.source = filters.source;
+    if (filters.idPrefix) where.id = { startsWith: filters.idPrefix };
+    if (filters.q) where.title = { contains: filters.q, mode: "insensitive" };
     if (filters.session)
       where.session = { equals: filters.session, mode: "insensitive" };
     if (filters.claimedBy) where.claimedBy = filters.claimedBy;
@@ -773,12 +1273,16 @@ export class TaskService implements TaskServiceLike {
     if (filters.branch !== undefined) where.branch = filters.branch;
     if (filters.hitl !== undefined) where.hitl = filters.hitl;
     if (filters.kind !== undefined) where.kind = filters.kind;
+    else if (filters.excludeKind !== undefined)
+      where.kind = { not: filters.excludeKind };
+    if (filters.blockedReasonCode !== undefined)
+      where.blockedReasonCode = filters.blockedReasonCode;
     if (hasOwnerFilter(filters)) {
       // ACM-8.6: the owner is the session's, matched within the task's account.
       const ownerWhere = await sessionOwnerWhere(
         this.prisma,
         filters,
-        filters.accountId,
+        accountId,
       );
       where.AND = [
         ...(Array.isArray(where.AND)
@@ -805,13 +1309,20 @@ export class TaskService implements TaskServiceLike {
       };
     }
 
-    if (filters.agentScope) {
+    // Agent tokens with a repo scope see the OR union of assigned + pool
+    // tasks; agents without repos fall back to an assignee-only filter (their
+    // own id always wins over a caller-supplied assignee); admin principals
+    // use the caller-supplied assignee unrestricted.
+    const agentScope = agentScopeFromPrincipal(principal);
+    const useAgentScope =
+      agentScope !== undefined && agentScope.repos.length > 0;
+    if (agentScope && useAgentScope) {
       // Repo-scoped visibility: include tasks explicitly assigned to the agent,
       // OR any task whose repo is in the agent's scope (regardless of assignee).
       // Write access is still enforced separately via requireOwnership.
       where.OR = [
-        { assignee: filters.agentScope.agentId },
-        { repo: { in: filters.agentScope.repos } },
+        { assignee: agentScope.agentId },
+        { repo: { in: agentScope.repos } },
       ];
     }
     // A ?repo=X or ?assignee=X filter still applies as an additional AND
@@ -843,8 +1354,13 @@ export class TaskService implements TaskServiceLike {
         Object.assign(where, repoOrgWhere);
       }
     }
-    if (filters.assignee) where.assignee = filters.assignee;
-    if (isAccountScoped(filters.accountId)) where.accountId = filters.accountId;
+    // Under the agent scope an explicit caller assignee further narrows the
+    // already-visible OR set; without repos the token's own agentId wins.
+    const assignee = useAgentScope
+      ? filters.assignee
+      : (principal.agentId ?? filters.assignee);
+    if (assignee) where.assignee = assignee;
+    if (isAccountScoped(accountId)) where.accountId = accountId;
     if (filters.repoIn) {
       const existingAnd = where.AND
         ? Array.isArray(where.AND)
@@ -853,6 +1369,30 @@ export class TaskService implements TaskServiceLike {
         : [];
       where.AND = [...existingAnd, { repo: { in: filters.repoIn } }];
     }
+    if (filters.hasPr !== undefined) {
+      // Appended after the repo/org block, which can reassign where.AND.
+      // Under AND so it composes with an explicit `pr` filter, not overwrites it.
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        { pr: filters.hasPr ? { not: null } : null },
+      ];
+    }
+    if (filters.anchorFrom || filters.anchorTo) {
+      // Appended after the repo/org block, which can reassign where.AND.
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        taskAnchorWhere(filters.anchorFrom, filters.anchorTo),
+      ];
+    }
+
     if (filters.scope) {
       const branches: Prisma.TaskWhereInput[] = [];
       if (filters.scope.agentIds.length > 0) {
@@ -869,14 +1409,29 @@ export class TaskService implements TaskServiceLike {
         : [];
       where.AND = [...existingAnd, { OR: branches }];
     }
+    if (filters.agentIds) {
+      const existingAnd = where.AND
+        ? Array.isArray(where.AND)
+          ? where.AND
+          : [where.AND]
+        : [];
+      where.AND = [
+        ...existingAnd,
+        {
+          // An empty list stays empty: `in: []` matches no row, whereas a bare
+          // `OR: []` nested under AND is not treated as "match nothing".
+          OR: [
+            { assignee: { in: filters.agentIds } },
+            { claimedBy: { in: filters.agentIds } },
+          ],
+        },
+      ];
+    }
     if (filters.column) {
       // ANDed in (never spread onto where.OR/where.AND wholesale) so it can't
       // clobber agentScope's OR or the repo/org fragment. `total` and the
       // page query both see it, so per-column totals are exact.
-      const columnWhere = await this.columnWhere(
-        filters.column,
-        filters.accountId,
-      );
+      const columnWhere = await this.columnWhere(filters.column, accountId);
       const existing = where.AND
         ? Array.isArray(where.AND)
           ? where.AND
@@ -946,7 +1501,7 @@ export class TaskService implements TaskServiceLike {
       ) {
         rows = await withSessionOwners(this.prisma, rows);
       }
-      if (fields.derived.has("blockedBy")) {
+      if (fields.derived.has("blockedBy") || fields.derived.has("state")) {
         const projDepIds = [
           ...new Set(rows.flatMap((t) => dependencyIds(t.dependencies))),
         ];
@@ -955,16 +1510,17 @@ export class TaskService implements TaskServiceLike {
               where: { id: { in: projDepIds } },
             })
           : [];
-        rows = rows.map((t) => ({
-          ...t,
-          blockedBy: computeBlockedBy(t, sameAccount(projDeps, t.accountId)),
-        })) as typeof rows;
+        const blockedByOf = accountBlockedByResolver(projDeps);
+        rows = rows.map((t) =>
+          withBlockedByAndState(t, blockedByOf(t)),
+        ) as typeof rows;
       }
       return {
         tasks: rows as unknown as TaskWithBlockedBy[],
         total,
         limit,
         nextCursor,
+        ...ownerStatus,
       };
     }
 
@@ -980,17 +1536,17 @@ export class TaskService implements TaskServiceLike {
     // describe) the dependency (SSP-6.5).
     // ACM-8.6: owners come from the sessions, resolved in one batched query.
     const pageWithOwners = await withSessionOwners(this.prisma, pageTasks);
-    const tasks: TaskWithBlockedBy[] = pageWithOwners.map((t) => ({
-      ...t,
-      blockedBy: computeBlockedBy(t, sameAccount(allTasks, t.accountId)),
-    }));
+    const blockedByOf = accountBlockedByResolver(allTasks);
+    const tasks: TaskWithBlockedBy[] = pageWithOwners.map((t) =>
+      withBlockedByAndState(t, blockedByOf(t)),
+    );
 
-    return { tasks, total, limit, nextCursor };
+    return { tasks, total, limit, nextCursor, ...ownerStatus };
   }
 
   /**
-   * Prisma where-fragment selecting exactly the tasks the admin board's
-   * bucketTaskColumn (admin/src/coding/admin-ui-work-item-pages.ts) places in
+   * Prisma where-fragment selecting exactly the tasks task-state.ts's
+   * bucketTaskColumn places in
    * `column`. Precedence mirrors it: closed → kind initiative/idea → blocked
    * (status blocked | hitl | unmet dependency | joined PR blocked) →
    * in-flight → unclaimed pending.
@@ -1026,12 +1582,9 @@ export class TaskService implements TaskServiceLike {
     const depRows = depIds.length
       ? await this.prisma.task.findMany({ where: { id: { in: depIds } } })
       : [];
+    const blockedByOf = accountBlockedByResolver(depRows);
     const depBlockedIds = withDeps
-      .filter((t: Task) =>
-        computeBlockedBy(t, sameAccount(depRows, t.accountId)).some(
-          (b) => b.type === "dependency",
-        ),
-      )
+      .filter((t: Task) => blockedByOf(t).some((b) => b.type === "dependency"))
       .map((t: Task) => t.id);
 
     const blockedPrs = await this.prisma.pullRequest.findMany({
@@ -1117,36 +1670,44 @@ export class TaskService implements TaskServiceLike {
    * deterministic selection regardless of insertion order.
    */
   async listReady(
-    agentId?: string,
-    repos?: string[],
+    principal: Principal,
     rawFilters?: TaskListPostFilters,
-    accountId?: string | null,
-  ): Promise<Task[]> {
+  ): Promise<TaskWithState[]> {
+    const { agentId, repos, accountId } = taskReadScope(principal);
     const filters = rawFilters
       ? await resolveOwnerFilter(rawFilters, this.lookupPrincipal)
       : undefined;
-    // Load the caller's whole account graph (or every account, for an
-    // unrestricted admin caller) so dependency resolution sees every task it
-    // could depend on, then filter the result set to the caller's agent if
-    // one is specified. The accountId filter is applied BEFORE resolution
-    // (SSP-6.5) — and an unrestricted load is still resolved per account —
-    // so one tenant's task ids can never satisfy another tenant's
-    // dependencies or same-branch exclusivity check.
-    const tasks = await this.prisma.task.findMany({
-      where: isAccountScoped(accountId) ? { accountId } : {},
-      orderBy: { createdAt: "asc" },
-    });
-    const readyIds = new Set<string>();
-    for (const accountTasks of groupByAccount(tasks).values()) {
+    // Load the open tasks of the caller's account (or of every account, for
+    // an unrestricted admin caller) plus the tasks they depend on, then filter
+    // the result set to the caller's agent if one is specified. The accountId
+    // filter is applied BEFORE resolution (SSP-6.5) — and an unrestricted load
+    // is still resolved per account — so one tenant's task ids can never
+    // satisfy another tenant's dependencies or same-branch exclusivity check.
+    const tasks = await this.findOpenTasks(accountId, "asc");
+    const dependencies = await this.findDependencies(tasks, accountId);
+    const readyState = new Map<string, TaskState>();
+    const pool = [...tasks, ...dependencies];
+    for (const accountTasks of groupByAccount(pool).values()) {
+      const blockedByOf = blockedByResolver(accountTasks);
       const accountReady = await resolveReadyTasks(
         accountTasks,
         async () => false,
         () => this.clock.now(),
       );
-      for (const t of accountReady) readyIds.add(t.id);
+      for (const t of accountReady) {
+        // Same classifier as every other task read, so `state` here can
+        // never disagree with GET /tasks or GET /tasks/:id.
+        readyState.set(
+          t.id,
+          classifyTaskState({ ...t, blockedBy: blockedByOf(t) }),
+        );
+      }
     }
     // Re-derive from `tasks` to keep the global ascending createdAt order.
-    const ready = tasks.filter((t) => readyIds.has(t.id));
+    const ready: TaskWithState[] = tasks.flatMap((t) => {
+      const state = readyState.get(t.id);
+      return state ? [{ ...t, state }] : [];
+    });
     const scoped = agentId
       ? ready.filter(
           (t) =>
@@ -1176,12 +1737,13 @@ export class TaskService implements TaskServiceLike {
    * signal at any open status too, not silently drop it. Terminal statuses
    * (CLOSED_STATUSES) are always excluded even if blockedBy is non-empty.
    *
-   * Loads the full task graph so computeBlockedBy can resolve all dependency IDs.
+   * Loads the open tasks plus the tasks they depend on, so computeBlockedBy can
+   * resolve all dependency IDs; closed history nothing depends on is not read.
    *
    * Agent tokens are scoped to their own tasks: pass agentId to filter by assignee.
    *
    * `filters` (session/source/repo/org/claimedBy/pr/branch/assignee) is
-   * applied as an additional AND condition, strictly *after* the full task
+   * applied as an additional AND condition, strictly *after* the dependency
    * graph is loaded and computeBlockedBy has resolved it — see
    * TaskListPostFilters' doc comment for why this can't be folded into the
    * initial findMany(). repo/org matching mirrors buildRepoOrgWhere's
@@ -1190,31 +1752,31 @@ export class TaskService implements TaskServiceLike {
    * objects rather than built as a Prisma where-clause.
    */
   async listBlocked(
-    agentId?: string,
-    repos?: string[],
+    principal: Principal,
     sort?: "asc" | "desc",
     rawFilters?: TaskListPostFilters,
-    accountId?: string | null,
+    select?: Prisma.TaskSelect,
   ): Promise<TaskWithBlockedBy[]> {
+    const { agentId, repos, accountId } = taskReadScope(principal);
     const filters = rawFilters
       ? await resolveOwnerFilter(rawFilters, this.lookupPrincipal)
       : undefined;
     // accountId narrows the graph BEFORE computeBlockedBy (SSP-6.5); an
     // unrestricted load still resolves each task within its own account.
-    const allTasks = await this.prisma.task.findMany({
-      where: isAccountScoped(accountId) ? { accountId } : {},
-      orderBy: { createdAt: sort ?? "asc" },
-    });
-    const byAccount = groupByAccount(allTasks);
+    // `select` narrows the columns read (every open task is loaded, so a
+    // caller that needs a few columns should not pay for every text column).
+    // It must name everything the dependency graph, the post-filters and the
+    // caller read: id, accountId, status, session, repo, branch, pr, kind,
+    // hitl, dependencies, claimedBy, assignee, source, originKind/Ref, title,
+    // blockedReason, blockedReasonCode, releasedAt, deployedAt, createdAt.
+    const tasks = await this.findOpenTasks(accountId, sort ?? "asc", select);
+    const dependencies = await this.findDependencies(tasks, accountId, select);
+    const blockedByOf = accountBlockedByResolver([...tasks, ...dependencies]);
     const useRepoScope =
       agentId !== undefined && repos !== undefined && repos.length > 0;
-    const closedStatuses = new Set<string>(CLOSED_STATUSES);
     const effective = effectiveFilters(agentId, repos, filters);
-    const blocked = allTasks
-      .map((t: Task) => ({
-        ...t,
-        blockedBy: computeBlockedBy(t, byAccount.get(t.accountId) ?? []),
-      }))
+    const blocked = tasks
+      .map((t: Task) => withBlockedByAndState(t, blockedByOf(t)))
       .filter((t: TaskWithBlockedBy) => {
         if (agentId) {
           const ownedByAssignee = t.assignee === agentId;
@@ -1223,11 +1785,49 @@ export class TaskService implements TaskServiceLike {
           if (!ownedByAssignee && !inRepoScope) return false;
         }
         if (effective && !matchesTaskFilters(t, effective)) return false;
-        if (t.status === "blocked") return true;
-        if (closedStatuses.has(t.status)) return false;
+        // status "blocked" always carries its own blockedBy entry.
         return t.blockedBy.length > 0;
       });
     return this.withOwnersFiltered(blocked, filters);
+  }
+
+  /** Every non-closed task the account scope can see, in createdAt order. */
+  private async findOpenTasks(
+    accountId: string | null | undefined,
+    order: "asc" | "desc",
+    select?: Prisma.TaskSelect,
+  ): Promise<Task[]> {
+    return (await this.prisma.task.findMany({
+      where: {
+        ...(isAccountScoped(accountId) ? { accountId } : {}),
+        status: { notIn: [...CLOSED_STATUSES] },
+      },
+      orderBy: { createdAt: order },
+      ...(select ? { select } : {}),
+    })) as Task[];
+  }
+
+  /**
+   * The tasks `tasks` depend on that are not among them (closed ones, when
+   * `tasks` is the open set). For dependency lookup only, never for results.
+   */
+  private async findDependencies(
+    tasks: Task[],
+    accountId: string | null | undefined,
+    select?: Prisma.TaskSelect,
+  ): Promise<Task[]> {
+    const loaded = new Set(tasks.map((t) => t.id));
+    const missing = [
+      ...new Set(tasks.flatMap((t) => dependencyIds(t.dependencies))),
+    ].filter((id) => !loaded.has(id));
+    if (missing.length === 0) return [];
+    return (await this.prisma.task.findMany({
+      where: {
+        id: { in: missing },
+        ...(isAccountScoped(accountId) ? { accountId } : {}),
+      },
+      ...(select ? { select } : {}),
+    })) as Task[];
   }
 
   /**
@@ -1248,10 +1848,9 @@ export class TaskService implements TaskServiceLike {
   }
 
   async distinct(
-    agentId?: string,
-    scopeRepos?: string[],
-    accountId?: string | null,
+    principal: Principal,
   ): Promise<{ sessions: string[]; repos: string[]; orgs: string[] }> {
+    const { agentId, repos: scopeRepos, accountId } = taskReadScope(principal);
     const useRepoScope =
       agentId !== undefined &&
       scopeRepos !== undefined &&
@@ -1295,26 +1894,58 @@ export class TaskService implements TaskServiceLike {
   }
 
   /**
-   * `accountId` (SSP-6.5): when set, a task in any other account is reported
-   * as missing (null → 404 at the route), never as forbidden, so its
-   * existence isn't revealed. null/undefined = unrestricted (admin).
+   * The bare task row for `id`, account-scoped and ownership-checked for
+   * `principal` (see get()). The shared first step of every single-record op.
+   * STI-1.3: ids resolve case-insensitively (backed by STI-1.1's lower(id)
+   * unique index, so at most one row can match); callers use the returned
+   * row's canonical `id` for any follow-up write.
    */
-  async get(
+  private async loadAccessible(
+    principal: Principal,
     id: string,
-    accountId?: string | null,
-  ): Promise<TaskWithBlockedBy | null> {
-    // findUnique on the id PK plus a non-unique accountId filter (Prisma's
-    // extended unique where) — a row in another account reads as missing.
-    // STI-1.3: ids resolve case-insensitively (backed by STI-1.1's lower(id)
-    // unique index, so at most one row can match); callers should use the
-    // returned task's canonical `id` for any follow-up write.
+  ): Promise<Task> {
+    const accountId = principal.accountId;
+    // A row in another account reads as missing (filtered in the query).
     const task = await this.prisma.task.findFirst({
       where: {
         id: { equals: id, mode: "insensitive" },
         ...(isAccountScoped(accountId) ? { accountId } : {}),
       },
     });
-    if (!task) return null;
+    if (!task) throw new NotFoundError("task not found");
+    assertCanAccessTask(principal, task);
+    return task;
+  }
+
+  /**
+   * Account-scoped, ownership-checked read (SSP-6.5). A task outside the
+   * principal's account reads as missing (NotFoundError), never forbidden, so
+   * its existence isn't revealed; a task in scope but not owned is a
+   * ForbiddenError. SYSTEM_PRINCIPAL is unrestricted.
+   */
+  async get(
+    principal: Principal,
+    id: string,
+    scope?: TaskReadScope,
+  ): Promise<TaskWithBlockedBy> {
+    // Same admin-only rule as the list's scope, enforced here for every caller.
+    if (scope !== undefined && !isAdmin(principal)) {
+      throw new BadRequestError(
+        "scopeAgentIds/scopeRepos are admin-token only",
+      );
+    }
+    const task = await this.loadAccessible(principal, id);
+    // Out of scope reads as the same not-found as a missing task. An empty
+    // scope matches nothing (mirrors the list's `OR: []`).
+    if (
+      scope !== undefined &&
+      !(
+        (task.assignee !== null && scope.agentIds.includes(task.assignee)) ||
+        (task.repo !== null && scope.repos.includes(task.repo))
+      )
+    ) {
+      throw new NotFoundError("task not found");
+    }
     // Scope the dependency lookup to only the IDs this task depends on —
     // avoids a full-table scan when GET /tasks/:id is called frequently.
     const allTasks = task.dependencies?.length
@@ -1326,51 +1957,235 @@ export class TaskService implements TaskServiceLike {
         })
       : [];
     const withOwner = await withSessionOwner(this.prisma, task);
-    return { ...withOwner, blockedBy: computeBlockedBy(task, allTasks) };
+    return withBlockedByAndState(withOwner, computeBlockedBy(task, allTasks));
   }
 
   // ACM-8.6: single-task responses carry the owner of the task's session.
-  async create(input: Prisma.TaskCreateInput): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.createRow(input));
+  /**
+   * The repo must be inside the principal's scope (400), a no-access agent
+   * cannot create (403), and an account-scoped principal's account is
+   * stamped over whatever the body carries. An unrestricted principal's
+   * account is the `options.accountOverride`, else resolved by repo via
+   * the account lookup (422 when unclear, 503 on a failed lookup) — never
+   * taken from the input. An account-scoped principal's ConflictError is
+   * masked as a generic "task id unavailable".
+   */
+  async create(
+    principal: Principal,
+    input: TaskCreateData,
+    options: TaskCreateOptions = {},
+  ): Promise<Task> {
+    return withGenericIdConflict(principal, async () => {
+      const [stamped] = await stampCreateAccounts(principal, [input], options);
+      const [scoped] = scopeTaskCreates(principal, [
+        stamped as Prisma.TaskCreateInput,
+      ]);
+      return withSessionOwner(
+        this.prisma,
+        await this.createRow(scoped as Prisma.TaskCreateInput),
+      );
+    });
   }
 
-  async update(id: string, data: Prisma.TaskUpdateInput): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.updateRow(id, data));
+  async update(
+    principal: Principal,
+    id: string,
+    data: Prisma.TaskUpdateInput,
+  ): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    assertCanUpdateTaskFields(principal, data as Record<string, unknown>);
+    if (principal.agentId !== null) {
+      // Only admin/system callers may move a task between accounts.
+      if ("accountId" in data) {
+        throw new BadRequestError("agent tokens cannot set 'accountId'");
+      }
+      // Prevent agent tokens from reassigning tasks outside their ownership
+      // scope. Only force-assign when the acting agent is the explicit
+      // assignee or claimedBy. Skip when access is purely via repo scope — the
+      // task may belong to a different agent and we must not silently steal it.
+      if (
+        task.assignee !== null &&
+        (task.assignee === principal.agentId ||
+          task.claimedBy === principal.agentId)
+      ) {
+        data = { ...data, assignee: principal.agentId };
+      }
+    }
+    return withSessionOwner(this.prisma, await this.updateRow(task.id, data));
   }
 
-  async claim(id: string, claimedBy: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.claimRow(id, claimedBy));
+  /**
+   * An agent principal's claimedBy is pinned to its own agentId (the argument
+   * is ignored); an admin/system principal must supply `claimedBy`.
+   */
+  async claim(
+    principal: Principal,
+    id: string,
+    claimedBy?: string,
+  ): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    const claimer = principal.agentId ?? claimedBy;
+    if (typeof claimer !== "string" || !claimer) {
+      throw new BadRequestError("claimedBy is required");
+    }
+    return withSessionOwner(this.prisma, await this.claimRow(task.id, claimer));
   }
 
-  async heartbeat(id: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.heartbeatRow(id));
+  async heartbeat(principal: Principal, id: string): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(this.prisma, await this.heartbeatRow(task.id));
   }
 
-  async complete(id: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.completeRow(id));
+  async complete(principal: Principal, id: string): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(this.prisma, await this.completeRow(task.id));
   }
 
-  async fail(id: string, reason?: string, reasonCode?: string): Promise<Task> {
+  async fail(
+    principal: Principal,
+    id: string,
+    reason?: string,
+    reasonCode?: string,
+  ): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
     return withSessionOwner(
       this.prisma,
-      await this.failRow(id, reason, reasonCode),
+      await this.failRow(task.id, reason, reasonCode),
     );
   }
 
-  async release(id: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.releaseRow(id));
+  async release(principal: Principal, id: string): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(this.prisma, await this.releaseRow(task.id));
   }
 
-  async recordSkip(id: string, reason?: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.recordSkipRow(id, reason));
+  async recordSkip(
+    principal: Principal,
+    id: string,
+    reason?: string,
+  ): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(
+      this.prisma,
+      await this.recordSkipRow(task.id, reason),
+    );
   }
 
-  async resetSkip(id: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.resetSkipRow(id));
+  /**
+   * Bulk-reset stale in_progress claims back to pending (StaleClaimReaper's
+   * task half; TCS-1.3 / SRB-1.1). A claim is stale when its heartbeatAt is
+   * older than `cutoffIso`, or — never having beaten — its claimedAt is.
+   * System-only: requires the unrestricted principal.
+   *
+   * Everything runs in ONE transaction so no row can be claimed or change
+   * shape mid-reap: pre-select the candidates (the audit "before"),
+   * `UPDATE ... RETURNING` the same rows (the claim-reset "after"), then per
+   * reaped row feed the reason-aware skip-streak counter recordSkip() uses
+   * (`computeSkipStreak` with `NO_PROGRESS_SKIP_REASON`) and write the TaskEvent
+   * audit rows via `writeTaskEvents` (method "reap", no actor, stamped `at`).
+   * Transitions fire to `onTransition` only after the commit.
+   *
+   * Returns the number of tasks reaped.
+   */
+  async reapStale(
+    principal: Principal,
+    cutoffIso: string,
+    at: string,
+  ): Promise<number> {
+    if (!isAdmin(principal)) {
+      throw new ForbiddenError("reapStale requires an unrestricted principal");
+    }
+    return this.transact(async (tx) => {
+      const staleTasks = await tx.task.findMany({
+        where: {
+          status: "in_progress",
+          OR: [
+            { heartbeatAt: { not: null, lt: cutoffIso } },
+            { heartbeatAt: null, claimedAt: { not: null, lt: cutoffIso } },
+          ],
+        },
+      });
+
+      if (staleTasks.length === 0) return 0;
+
+      const beforeById = new Map<string, Task>(
+        staleTasks.map((task) => [task.id, task]),
+      );
+
+      const reapedTasks = await tx.$queryRaw<ReapedTaskRow[]>`
+        UPDATE "Task"
+        SET status = 'pending',
+            "claimedBy" = NULL,
+            "claimedAt" = NULL,
+            "heartbeatAt" = NULL,
+            "startedAt" = NULL,
+            "updatedAt" = now()
+        WHERE status = 'in_progress'
+          AND (
+            ("heartbeatAt" IS NOT NULL AND "heartbeatAt" < ${cutoffIso})
+            OR
+            ("heartbeatAt" IS NULL AND "claimedAt" IS NOT NULL AND "claimedAt" < ${cutoffIso})
+          )
+        RETURNING id, status, "claimedBy", "claimedAt", "heartbeatAt", "startedAt"
+      `;
+
+      for (const returned of reapedTasks) {
+        const before = beforeById.get(returned.id) ?? null;
+        // RETURNING only reports the 5 SET columns, not the full Task shape —
+        // computeTaskTransitionDiff diffs every TASK_AUDITED_FIELDS entry, so
+        // a bare `returned` would read `undefined` for every other field and
+        // misreport them as changed. Overlay the returned columns onto the
+        // full `before` row: untouched fields compare equal.
+        let after: Task = before
+          ? { ...before, ...returned }
+          : ({ ...returned } as Task);
+
+        // SRB-1.1: the same reason-aware skip streak recordSkip() uses, with
+        // the fixed reason NO_PROGRESS_SKIP_REASON. `skipCountUpdate` is an
+        // atomic `{ increment: 1 }` (or a literal 1 on reset) so a concurrent
+        // recordSkip() can't lost-update this write under Read Committed.
+        const streak = computeSkipStreak(
+          {
+            skipCount: before?.skipCount ?? 0,
+            lastSkipReason: before?.lastSkipReason ?? null,
+          },
+          NO_PROGRESS_SKIP_REASON,
+        );
+        const skipData: Prisma.TaskUpdateInput = {
+          skipCount: streak.skipCountUpdate,
+          lastSkippedAt: at,
+          lastSkipReason: streak.lastSkipReason,
+        };
+        if (streak.blocked) {
+          skipData.status = "blocked";
+          skipData.blockedReason = streak.blockedReason;
+        }
+        const skipUpdated = await tx.task.update({
+          where: { id: returned.id },
+          data: skipData,
+        });
+        after = { ...after, ...skipUpdated };
+
+        await writeTaskEvents(tx, before, after, "reap", null, at);
+        this.queueTransition(tx, before, after, "reap", null);
+      }
+
+      return reapedTasks.length;
+    });
   }
 
-  async unblock(id: string, opts: { to?: UnblockTarget } = {}): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.unblockRow(id, opts));
+  async resetSkip(principal: Principal, id: string): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(this.prisma, await this.resetSkipRow(task.id));
+  }
+
+  async unblock(
+    principal: Principal,
+    id: string,
+    opts: { to?: UnblockTarget } = {},
+  ): Promise<Task> {
+    const task = await this.loadAccessible(principal, id);
+    return withSessionOwner(this.prisma, await this.unblockRow(task.id, opts));
   }
 
   /**
@@ -1393,10 +2208,12 @@ export class TaskService implements TaskServiceLike {
    * Mirrors PullRequestService.recordGate().
    */
   async recordClosingMessage(
-    id: string,
+    principal: Principal,
+    requestedId: string,
     input: ClosingMessageInput,
     actor: string,
   ): Promise<Task> {
+    const { id } = await this.loadAccessible(principal, requestedId);
     return await this.transact(async (tx) => {
       const found = await tx.task.findUnique({ where: { id } });
       if (!found) throw new NotFoundError("task not found");
@@ -1416,10 +2233,12 @@ export class TaskService implements TaskServiceLike {
   }
 
   async recordGate(
-    id: string,
+    principal: Principal,
+    requestedId: string,
     input: GateOutcomeInput,
     actor: string,
   ): Promise<Task> {
+    const { id } = await this.loadAccessible(principal, requestedId);
     const task = await this.transact(async (tx) => {
       const enforce = input.mode === "enforce";
       if (enforce) {
@@ -1686,9 +2505,30 @@ export class TaskService implements TaskServiceLike {
    * mode, because the rows are not committed when bulk() returns.
    */
   async bulk(
-    tasks: Prisma.TaskCreateInput[],
+    principal: Principal,
+    inputs: TaskCreateData[],
     tx?: BulkTxClient,
+    options: TaskCreateOptions = {},
   ): Promise<{ inserted: number; updated: number; skipped: string[] }> {
+    // With a caller-owned `tx` the caller (e.g. the plan write) owns error
+    // shaping, so the scoped-principal id-conflict masking applies only to
+    // bulk()'s own transaction.
+    if (tx) return this.bulkRows(principal, inputs, tx, options);
+    return withGenericIdConflict(principal, () =>
+      this.bulkRows(principal, inputs, undefined, options),
+    );
+  }
+
+  private async bulkRows(
+    principal: Principal,
+    inputs: TaskCreateData[],
+    tx: BulkTxClient | undefined,
+    options: TaskCreateOptions,
+  ): Promise<{ inserted: number; updated: number; skipped: string[] }> {
+    const tasks = scopeTaskCreates(
+      principal,
+      await stampCreateAccounts(principal, inputs, options),
+    );
     // Rejected before the transaction opens: an over-cap batch is a caller
     // error, and answering 400 up front is strictly better than opening a
     // transaction whose budget we've deliberately declined to extend that
@@ -1784,14 +2624,18 @@ export class TaskService implements TaskServiceLike {
    * A concurrent status change between the lookup and an update (the update
    * is guarded on status='merged') aborts the whole call with 409.
    */
-  async markMergedByPr(params: {
-    repo: string;
-    prNumbers: number[];
-    status: ByPrTargetStatus;
-    at?: string;
-    accountId?: string | null;
-  }): Promise<MarkMergedByPrResult> {
-    const { repo, prNumbers, status, accountId } = params;
+  async markMergedByPr(
+    principal: Principal,
+    params: {
+      repo: string;
+      prNumbers: number[];
+      status: ByPrTargetStatus;
+      at?: string;
+    },
+  ): Promise<MarkMergedByPrResult> {
+    const { repo, prNumbers, status } = params;
+    assertCanMarkMergedByPr(principal, repo);
+    const accountId = principal.accountId;
     if (prNumbers.length === 0) {
       throw new BadRequestError("prNumbers must not be empty");
     }
@@ -1893,7 +2737,12 @@ export class TaskService implements TaskServiceLike {
         // below must not interleave with another writer's: each writer owns
         // one top-level key, so merges commute only if serialized) or
         // causedByPr is being written (first-write-wins, see below).
-        if (patch.metadata !== undefined || patch.causedByPr !== undefined) {
+        if (
+          patch.metadata !== undefined ||
+          patch.causedByPr !== undefined ||
+          patch.pluginVersion !== undefined ||
+          patch.stampModel !== undefined
+        ) {
           await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${id} FOR UPDATE`;
         }
         const existing = await tx.task.findUnique({ where: { id } });
@@ -1902,6 +2751,16 @@ export class TaskService implements TaskServiceLike {
         // above makes two concurrent first writes serialize.
         if (patch.causedByPr !== undefined && existing?.causedByPr != null) {
           delete data.causedByPr;
+        }
+        // The plugin stamp is first-write-wins as a unit: a task that already
+        // holds a stamp keeps it (the rest of the PATCH still applies).
+        if (
+          (patch.pluginVersion !== undefined ||
+            patch.stampModel !== undefined) &&
+          (existing?.pluginVersion != null || existing?.stampModel != null)
+        ) {
+          delete data.pluginVersion;
+          delete data.stampModel;
         }
         if (patch.metadata !== undefined) {
           if (!isJsonObject(patch.metadata)) {
@@ -2021,7 +2880,7 @@ export class TaskService implements TaskServiceLike {
           await this.pullRequestService.stampOrigin(
             resultingRepo,
             resultingPr,
-            { origin: "shipwright" },
+            { origin: "shipwright", taskId: record.id },
             tx,
             record.accountId,
           );
@@ -2050,11 +2909,12 @@ export class TaskService implements TaskServiceLike {
    * to send as `data: [task]`; a "this task was deleted" event is a
    * different, not-yet-specified event shape, not `task.write`.
    */
-  async remove(id: string): Promise<void> {
+  async remove(principal: Principal, id: string): Promise<void> {
+    const { id: taskId } = await this.loadAccessible(principal, id);
     try {
       await this.prisma.$transaction([
-        this.prisma.taskEvent.deleteMany({ where: { taskId: id } }),
-        this.prisma.task.delete({ where: { id } }),
+        this.prisma.taskEvent.deleteMany({ where: { taskId } }),
+        this.prisma.task.delete({ where: { id: taskId } }),
       ]);
     } catch (err: unknown) {
       throw this.translateNotFound(err, "task not found");
@@ -2543,16 +3403,11 @@ export class TaskService implements TaskServiceLike {
    * indistinguishable from "task exists but has zero events".
    */
   async getEvents(
-    id: string,
+    principal: Principal,
+    requestedId: string,
     opts: { limit?: number; cursor?: string } = {},
   ): Promise<GetTaskEventsResult> {
-    const existing = await this.prisma.task.findUnique({
-      where: { id },
-      select: { id: true },
-    });
-    if (!existing) {
-      throw new NotFoundError("task not found");
-    }
+    const { id } = await this.loadAccessible(principal, requestedId);
 
     const limit = opts.limit ?? 50;
     const pageWhere: Prisma.TaskEventWhereInput =

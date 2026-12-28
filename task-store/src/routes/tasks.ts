@@ -21,14 +21,14 @@
  *   - ready/blocked dependency resolution runs within one account's graph.
  *   - creates stamp accountId from the caller (agent → its account; admin →
  *     `?accountId=`, else the account lookup by the tasks' repos — see
- *     resolveCreateAccountId; unclear is a 422, a failed lookup a 503),
+ *     TaskService.create/bulk; unclear is a 422, a failed lookup a 503),
  *     ignoring any body value.
  *   - Task.id is still a GLOBAL primary key (Phase 1 limitation): an agent
  *     token's id collision gets a generic 409 "task id unavailable" that is
  *     identical whether the id is taken in its own account or another.
  *
  * Routes:
- *   GET    /tasks               list (?status, ?state=open|closed, ?session, ?assignee, ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
+ *   GET    /tasks               list (?status=a[,b...] (comma-separated, any-of), ?idPrefix (id startsWith), ?q (case-insensitive title substring), ?state=open|closed, ?session, ?assignee, ?agentId (repeatable; assignee or claimedBy any-of), ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?anchorFrom, ?anchorTo, ?pr, ?branch, ?hitl=true|false, ?hasPr=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
  *                              returns { tasks, total, limit, nextCursor, scopeDegraded } — scopeDegraded
  *                              nextCursor is an opaque keyset cursor (createdAt,id) for the next
  *                              page, null on the last page (and always null for ?ready/?state=blocked);
@@ -66,9 +66,9 @@
  *   POST   /tasks/:id/unblock   atomic unblock (409 unless status='blocked') —
  *                              clears blockedReason/blockedAt/claimedBy/claimedAt/
  *                              heartbeatAt and resets skipCount/lastSkippedAt
- *   POST   /tasks/:id/closing-message  record a run's closing message {runId, phase?, message}
+ *   POST   /tasks/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?, stepsRan?}
  *                              as a TaskEvent (field "closingMessage"); no other state changes
- *   POST   /tasks/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?}
+ *   POST   /tasks/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?, stepsRan?}
  *                              as a TaskEvent (field "gate"); report mode changes no other state
  *   GET    /tasks/:id/events    fetch a TaskEvent audit trail (?limit, ?cursor; returns nextCursor)
  */
@@ -77,22 +77,11 @@ import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AccountLookup } from "../account-lookup.ts";
-import {
-  resolveAccountScope,
-  resolveCreateAccountId,
-} from "../account-scope.ts";
-import {
-  adminReposNarrowing,
-  NO_ACCESS_ACCOUNT_ID,
-  type TaskStoreAuthEnv,
-} from "../auth.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
+import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
+import { resolveClaimTtlMs, withClaimState } from "../claim-state.ts";
 import { validateDependencyEntry } from "../dependency.ts";
-import {
-  BadRequestError,
-  ConflictError,
-  ForbiddenError,
-  NotFoundError,
-} from "../errors.ts";
+import { BadRequestError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
 import type { Prisma, TaskKind } from "../index.ts";
 import {
@@ -119,11 +108,13 @@ import {
   SkipBodySchema,
   TaskEventsQuerySchema,
   TaskEventsResponseSchema,
+  TaskGetQuerySchema,
   TaskIdParamSchema,
   TaskListQuerySchema,
   TaskListResponseSchema,
   TaskSchema,
   UnblockBodySchema,
+  UpdatedTaskSchema,
   UpdateTaskBodySchema,
   WriteAccountQuerySchema,
 } from "../openapi-schemas.ts";
@@ -132,12 +123,15 @@ import {
   ORIGIN_KINDS,
   type OriginKind,
 } from "../origin-kinds.ts";
+import type { OwnerLookupStatus } from "../owner-sync.ts";
 import { normalizePriority, PRIORITIES } from "../priority.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES } from "../statuses.ts";
 import {
   MAX_BULK_TASKS,
   MAX_PATCH_BY_PR_NUMBERS,
+  paginateKeyset,
   type TaskColumn,
+  type TaskListFilters,
   type TaskServiceLike,
   UNBLOCK_TARGETS,
   type UnblockTarget,
@@ -145,22 +139,11 @@ import {
 import {
   causedByPrError,
   isOrgRepo,
+  normalizeHandoffFields,
   normalizePr,
   specComplianceResultError,
 } from "../validate.ts";
 import { moveReasonCode } from "./reason-code-field.ts";
-
-// Fields that gate task claim ownership. Agent tokens must go through the
-// dedicated /claim and /release routes to change these — never generic PATCH.
-// requireOwnership() grants PATCH access via repo scope alone (not just
-// assignee/claimant match), so without this guard a repo-scoped agent token
-// could overwrite an actively claimed task's status back to "pending",
-// making it immediately re-claimable by a different agent while the
-// original session still holds it (TaskService.claim()'s atomic UPDATE now
-// also gates on claimedBy IS NULL, but a PATCH bypassing /claim or /release
-// could still directly clear claimedBy/status, defeating that protection
-// outside the atomic claim path).
-const LIFECYCLE_GUARD_KEYS = ["claimedBy", "claimedAt", "heartbeatAt"] as const;
 
 // The full set of valid `TaskStatus` enum values (task-store/prisma/schema.prisma),
 // derived from the two existing single-source-of-truth exports rather than a
@@ -170,27 +153,6 @@ const LIFECYCLE_GUARD_KEYS = ["claimedBy", "claimedAt", "heartbeatAt"] as const;
 // Prisma's `where: { status: ... }` throws a PrismaClientValidationError,
 // which is not an ApiError and surfaces as a raw 500 (Sentry 7603167547).
 const VALID_STATUSES = new Set<string>([...OPEN_STATUSES, ...CLOSED_STATUSES]);
-
-// admin tokens (agentId === null) are unrestricted, mirroring the existing
-// admin-bypass convention already used by requireOwnership.
-function assertNoLifecycleFieldWrite(
-  body: Record<string, unknown>,
-  agentId: string | null,
-): void {
-  if (agentId === null) return;
-  for (const key of LIFECYCLE_GUARD_KEYS) {
-    if (key in body) {
-      throw new BadRequestError(
-        `agent tokens cannot set '${key}' via PATCH — use /claim or /release`,
-      );
-    }
-  }
-  if (body.status === "pending") {
-    throw new BadRequestError(
-      "agent tokens cannot set status: 'pending' via PATCH — use /release to unclaim (or /claim to reclaim)",
-    );
-  }
-}
 
 // Fields that were removed from the Task model and must never reach
 // prisma.task.update() — Prisma throws an "unknown argument" validation error
@@ -271,6 +233,8 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "docsSkipReason",
   "specComplianceResult",
   "ciGateResult",
+  "pluginVersion",
+  "stampModel",
   "skipCount",
   "lastSkippedAt",
   "lastSkipReason",
@@ -387,7 +351,12 @@ export function assertTaskFieldTypes(body: Record<string, unknown>): void {
     if (err) throw new BadRequestError(err);
   }
   // dev-task hand-off fields: free strings (or null) plus a validated JSON array.
-  for (const f of ["docsSkipReason", "ciGateResult"] as const) {
+  for (const f of [
+    "docsSkipReason",
+    "ciGateResult",
+    "pluginVersion",
+    "stampModel",
+  ] as const) {
     const v = body[f];
     if (v != null && typeof v !== "string") bad(f, "a string or null");
   }
@@ -426,28 +395,21 @@ function normalizePrField(body: Record<string, unknown>): void {
   body.pr = result.value;
 }
 
-// repos === null means admin token — bypass scope check; still enforce format.
-function validateRepo(repo: unknown, repos: string[] | null): void {
+// Shape only: repo scope is the service's job (TaskService.create/bulk/update).
+function validateRepoFormat(repo: unknown): void {
   if (repo === undefined || repo === null) return;
   if (typeof repo !== "string" || !isOrgRepo(repo)) {
     throw new BadRequestError(`repo '${repo}' must be in org/repo format`);
-  }
-  if (repos !== null && !repos.includes(repo)) {
-    throw new BadRequestError(`repo '${repo}' is not in this agent's scope`);
   }
 }
 
 /**
  * Per-item validation shared by POST /tasks/bulk and POST
  * /sessions/{slug}/plan (PWE-3.1): status/repo presence and format, field
- * types and pr normalization. Mutates each task in place. `repos` is the
- * agent's scope (null = admin, unrestricted). The accountId is stamped
- * separately (stampAccountId) once the valid batch's account is resolved.
+ * types and pr normalization. Mutates each task in place. Shape only: repo
+ * scope and account stamping are TaskService.bulk()'s job.
  */
-export function validateBulkTasks(
-  tasks: Record<string, unknown>[],
-  repos: string[] | null,
-): void {
+export function validateBulkTasks(tasks: Record<string, unknown>[]): void {
   for (const task of tasks) {
     stripRemovedFields(task);
     if (typeof task.status !== "string" || !task.status) {
@@ -461,100 +423,10 @@ export function validateBulkTasks(
         "repo key is required (null is valid for unscoped tasks)",
       );
     }
-    validateRepo(task.repo, repos);
+    validateRepoFormat(task.repo);
     normalizePrField(task);
     assertTaskFieldTypes(task);
   }
-}
-
-/** Stamp the resolved account on every task of a validated batch. */
-export function stampAccountId(
-  tasks: Record<string, unknown>[],
-  accountId: string,
-): void {
-  for (const task of tasks) task.accountId = accountId;
-}
-
-/** ACM-7.6: post-filter an unpaginated task list to an admin `?repos=` set. */
-function narrowToRepos<T extends { repo: string | null }>(
-  tasks: T[],
-  repos: string[] | undefined,
-): T[] {
-  if (repos === undefined) return tasks;
-  return tasks.filter((t) => t.repo !== null && repos.includes(t.repo));
-}
-
-/**
- * The accountId a create should stamp (SSP-6.5, multi-account-3.2). Agent
- * tokens always get their resolved account; an agent whose scope resolution
- * failed (NO_ACCESS_ACCOUNT_ID) can't create at all. Admin tokens use
- * `?accountId=`, else the account lookup by the work's repos
- * (resolveCreateAccountId) — never a body-supplied value.
- */
-export async function accountIdForCreate(
-  c: Context<TaskStoreAuthEnv>,
-  repos: readonly unknown[],
-  accountLookup: AccountLookup | undefined,
-): Promise<string> {
-  if (c.get("accountId") === NO_ACCESS_ACCOUNT_ID) {
-    throw new ForbiddenError("account scope unavailable — cannot create tasks");
-  }
-  return resolveCreateAccountId(c, repos, accountLookup);
-}
-
-/** Generic id-collision message for account-scoped callers (SSP-6.5). */
-const TASK_ID_UNAVAILABLE = "task id unavailable";
-
-/**
- * Task.id is a global primary key (Phase 1 limitation), so a create can
- * collide with a task in another account. For account-scoped (agent) tokens,
- * any ConflictError is replaced with one fixed body so the response never
- * reveals whether — or in which account — the id exists. Admin tokens keep
- * the detailed message.
- */
-async function withGenericIdConflict<T>(
-  c: Context<TaskStoreAuthEnv>,
-  fn: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    if (err instanceof ConflictError && c.get("accountId") !== null) {
-      throw new ConflictError(TASK_ID_UNAVAILABLE);
-    }
-    throw err;
-  }
-}
-
-/** Fetch a task and enforce account scope + agent ownership. Throws 404 or 403 as appropriate.
- *
- * A task outside `accountId` (non-null = account-scoped caller) is a 404,
- * exactly like a missing id — never a 403 (SSP-6.5).
- *
- * Ownership is granted when any of:
- *   1. agentId is null (admin token — unrestricted)
- *   2. task.assignee === agentId (explicitly assigned)
- *   3. task.claimedBy === agentId (claimed pool task)
- *   4. task.repo is in repos (repo-scoped token with matching repo)
- */
-async function requireOwnership(
-  taskService: TaskServiceLike,
-  id: string,
-  agentId: string | null,
-  repos: string[],
-  accountId: string | null,
-) {
-  const task = await taskService.get(id, accountId);
-  if (!task) throw new NotFoundError("task not found");
-  if (agentId !== null) {
-    const ownedByAssignee = task.assignee === agentId;
-    const ownedByClaim = task.claimedBy === agentId;
-    const inRepoScope = task.repo !== null && repos.includes(task.repo);
-    if (!ownedByAssignee && !ownedByClaim && !inRepoScope) {
-      throw new ForbiddenError("task belongs to a different agent");
-    }
-  }
-  return task;
 }
 
 /**
@@ -573,9 +445,19 @@ export const TASK_FIELDS_SPEC: FieldsSpec = {
       "dependencies",
       "branch",
     ],
+    state: [
+      "accountId",
+      "status",
+      "hitl",
+      "blockedReason",
+      "dependencies",
+      "branch",
+    ],
     owner: ["accountId", "session"],
     ownerId: ["accountId", "session"],
     ownerType: ["accountId", "session"],
+    claimState: ["claimedAt", "heartbeatAt"],
+    claimExpiresAt: ["claimedAt", "heartbeatAt"],
   },
   always: ["id"],
   sortFields: ["createdAt", "id"],
@@ -586,9 +468,17 @@ function projectTasks<T extends object>(
   tasks: T[],
   projection: FieldsProjection | undefined,
 ): T[] {
-  return projection
-    ? (tasks.map((t) => projectRecord(t, projection)) as T[])
-    : tasks;
+  // claimState / claimExpiresAt are server-computed on every read; under
+  // `?fields=` they are computed only when named (like the other derived fields).
+  const now = new Date();
+  const ttlMs = resolveClaimTtlMs();
+  if (!projection) return tasks.map((t) => withClaimState(t, now, ttlMs));
+  const wantsClaim =
+    projection.derived.has("claimState") ||
+    projection.derived.has("claimExpiresAt");
+  return tasks.map((t) =>
+    projectRecord(wantsClaim ? withClaimState(t, now, ttlMs) : t, projection),
+  ) as T[];
 }
 
 // ─── Route definitions ────────────────────────────────────────────────────────
@@ -766,9 +656,10 @@ const getOneRoute = createRoute({
   tags: ["tasks"],
   summary: "Get a task by ID",
   description:
-    "Fetches a single task by its ID. Returns `404` if the task doesn't exist or belongs to another account (never `403`, so existence isn't revealed); `403` if it's in the caller's account but outside the agent token's ownership/repo scope.",
+    "Fetches a single task by its ID. Returns `404` if the task doesn't exist or belongs to another account (never `403`, so existence isn't revealed); `403` if it's in the caller's account but outside the agent token's ownership/repo scope. Admin tokens may pass `scopeAgentIds`/`scopeRepos` (same semantics as the list): a task outside that scope is the same `404` as a missing one. Agent tokens sending them get a `400`.",
   request: {
     params: TaskIdParamSchema,
+    query: TaskGetQuerySchema,
   },
   responses: {
     200: {
@@ -777,6 +668,10 @@ const getOneRoute = createRoute({
     },
     401: {
       description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    400: {
+      description: "Bad request — an agent token sent scopeAgentIds/scopeRepos",
       content: { "application/json": { schema: ErrorSchema } },
     },
     403: {
@@ -805,8 +700,9 @@ const updateRoute = createRoute({
   },
   responses: {
     200: {
-      description: "Updated task",
-      content: { "application/json": { schema: TaskSchema } },
+      description:
+        "Updated task; `ignoredFields` names any malformed reporting field that was ignored",
+      content: { "application/json": { schema: UpdatedTaskSchema } },
     },
     400: {
       description: "Bad request",
@@ -1138,7 +1034,7 @@ const gateRoute = createRoute({
   summary:
     "Record a required-dispatch gate outcome for a dev-task run — report mode writes only an event; enforce mode also applies block transitions",
   description:
-    'Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons? }` for the task as a `TaskEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task.',
+    'Records one gate outcome `{ phase, outcome, missing, mode, reason?, runId?, statedReasons?, stepsRan? }` for the task as a `TaskEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task.',
   request: {
     params: TaskIdParamSchema,
     body: {
@@ -1178,7 +1074,7 @@ const closingMessageRoute = createRoute({
   summary:
     "Record a run's closing message as one TaskEvent — no other state changes",
   description:
-    'Records the final message of a dev-task, review or patch dispatch as one `TaskEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task unchanged.',
+    'Records the final message of a dev-task, review or patch dispatch as one `TaskEvent` row with `field: "closingMessage"`, `method: "recordClosingMessage"` and `{ runId, phase?, message, statedReasons?, stepsRan? }` as JSON in `newValue`. The caller scrubs secret patterns and caps the message; the route only bounds its length. Transcripts are not stored. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task unchanged.',
   request: {
     params: TaskIdParamSchema,
     body: {
@@ -1255,10 +1151,8 @@ export function createTasksRoutes(
   app.openapi(listRoute, async (c): Promise<any> => {
     // PLU-1.1: a filter we don't recognise must 400, never silently widen.
     rejectUnknownQuery(c, TaskListQuerySchema);
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = principalFromContext(c);
     const scopeDegraded = c.get("scopeDegraded");
-    const accountId = resolveAccountScope(c);
     // ACM-7.6: admin-only ?repos= narrowing (agent tokens: undefined).
     const narrowedRepos = adminReposNarrowing(c);
     const fields = parseFieldsParam(c.req.query("fields"), TASK_FIELDS_SPEC);
@@ -1271,135 +1165,47 @@ export function createTasksRoutes(
         : c.req.query("hitl") === "false"
           ? false
           : undefined;
-    // TKD-1.1. The zod query schema already rejects anything outside the enum
-    // with a 400, so a present value is always a TaskKind here.
+    const hasPr =
+      c.req.query("hasPr") === "true"
+        ? true
+        : c.req.query("hasPr") === "false"
+          ? false
+          : undefined;
+    // TKD-1.1 / TPG-1.3 / PLU-2.5: the zod query schema already rejects
+    // values outside the enums with a 400, so a present value is valid here.
     const kind = c.req.query("kind") as TaskKind | undefined;
-    // TPG-1.3: the zod enum already 400s unknown columns.
+    const excludeKind = c.req.query("excludeKind") as TaskKind | undefined;
     const column = c.req.query("column") as TaskColumn | undefined;
-    // PLU-2.5: same registered-list guarantee for originKind.
-    const owner = c.req.query("owner");
-    const ownerId = c.req.query("ownerId");
     const originKind = c.req.query("originKind") as OriginKind | undefined;
-    const originRef = c.req.query("originRef");
-
-    // Note: ?updatedSince and ?limit are intentionally NOT
-    // threaded into listReady()/listBlocked() below (?sort applies only to
-    // the ?state=blocked branch). Both are convenience endpoints computed
-    // over the *entire* task graph (dependency resolution needs every task,
-    // not a recency-windowed or paginated subset). session/source/repo/org/
-    // claimedBy/pr/branch/assignee/hitl DO apply to
-    // both listReady() (TRF-1.1) and listBlocked() (ATB-1.2, HTF-1.1) — same
-    // parsing as the fallback branch below, just also forwarded here.
-    // ?ready=true is the legacy spelling; ?state=ready is the new form.
-    if (c.req.query("ready") === "true" || stateRaw === "ready") {
-      // Pass repos to listReady for repo-scoped agent tokens.
-      const readyAll = await taskService.listReady(
-        agentId ?? undefined,
-        repos ?? undefined,
-        {
-          session: c.req.query("session"),
-          source: c.req.query("source"),
-          repo: c.req.queries("repo"),
-          org: c.req.queries("org"),
-          claimedBy: c.req.query("claimedBy"),
-          pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
-          branch: c.req.query("branch"),
-          assignee: c.req.query("assignee"),
-          owner,
-          ownerId,
-          originKind,
-          originRef,
-          hitl,
-          kind,
-        },
-        accountId,
-      );
-      const tasks = projectTasks(
-        narrowToRepos(readyAll, narrowedRepos).map((t) => ({
-          ...t,
-          priority: normalizePriority(t.priority),
-        })),
-        fields,
-      );
-      return c.json(
-        { tasks, total: tasks.length, nextCursor: null, scopeDegraded },
-        200,
-      );
-    }
-
-    // ?state=blocked delegates to listBlocked().
-    if (stateRaw === "blocked") {
-      const blockedAll = await taskService.listBlocked(
-        agentId ?? undefined,
-        repos !== null ? repos : undefined,
-        c.req.query("sort") === "desc" ? "desc" : undefined,
-        {
-          session: c.req.query("session"),
-          source: c.req.query("source"),
-          repo: c.req.queries("repo"),
-          org: c.req.queries("org"),
-          claimedBy: c.req.query("claimedBy"),
-          pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
-          branch: c.req.query("branch"),
-          assignee: c.req.query("assignee"),
-          owner,
-          ownerId,
-          originKind,
-          originRef,
-          hitl,
-          kind,
-        },
-        accountId,
-      );
-      const tasks = projectTasks(
-        narrowToRepos(blockedAll, narrowedRepos),
-        fields,
-      );
-      return c.json(
-        { tasks, total: tasks.length, nextCursor: null, scopeDegraded },
-        200,
-      );
-    }
-
-    const limitRaw = c.req.query("limit");
-    const state =
-      stateRaw === "open" || stateRaw === "closed" || stateRaw === "in_progress"
+    // ?ready=true is the legacy spelling of ?state=ready.
+    const isReady = c.req.query("ready") === "true" || stateRaw === "ready";
+    const state: TaskListFilters["state"] = isReady
+      ? "ready"
+      : stateRaw === "blocked" ||
+          stateRaw === "open" ||
+          stateRaw === "closed" ||
+          stateRaw === "in_progress"
         ? stateRaw
         : undefined;
-
-    // Agent tokens with a repos scope use agentScope (OR union of assigned + pool tasks).
-    // Agent tokens without repos (repos=[]) fall back to simple assignee filter.
-    // Admin tokens (repos=null) use caller-supplied ?assignee with no restriction.
-    const useAgentScope =
-      agentId !== null && repos !== null && repos.length > 0;
-
-    const statusRaw = c.req.query("status");
-    if (statusRaw !== undefined && !VALID_STATUSES.has(statusRaw)) {
-      throw new BadRequestError(`invalid status: '${statusRaw}'`);
-    }
-
-    const cursor = c.req.query("cursor");
-
-    // Multi-agent scope is admin-token only; an agent token must never widen
-    // its own visibility with it.
-    const scopeAgentIdsRaw = c.req.query("scopeAgentIds");
-    const scopeReposRaw = c.req.query("scopeRepos");
-    const scopeRequested =
-      scopeAgentIdsRaw !== undefined || scopeReposRaw !== undefined;
-    if (scopeRequested && agentId !== null) {
-      throw new BadRequestError(
-        "scopeAgentIds/scopeRepos are admin-token only",
-      );
-    }
     const splitCsv = (v: string | undefined): string[] =>
       (v ?? "")
         .split(",")
         .map((x) => x.trim())
         .filter(Boolean);
+    // ?agentId= is repeatable and each value may be comma-separated; blank
+    // values are dropped, so an absent/blank param is no filter at all.
+    const agentIds = (c.req.queries("agentId") ?? []).flatMap(splitCsv);
+    const limitRaw = c.req.query("limit");
+    const scopeAgentIdsRaw = c.req.query("scopeAgentIds");
+    const scopeReposRaw = c.req.query("scopeRepos");
+    const prNum = prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined;
 
-    const result = await taskService.list({
+    // Ready/blocked/paged branching, owner resolution, agent scope and the
+    // admin-only scope check all live in TaskService.list.
+    const result = await taskService.list(principal, {
+      blockedReasonCode: c.req.query("blockedReasonCode") || undefined,
       repoIn: narrowedRepos,
-      ...(scopeRequested
+      ...(scopeAgentIdsRaw !== undefined || scopeReposRaw !== undefined
         ? {
             scope: {
               agentIds: splitCsv(scopeAgentIdsRaw),
@@ -1407,22 +1213,27 @@ export function createTasksRoutes(
             },
           }
         : {}),
-      status: statusRaw,
-      cursor,
+      status: c.req.query("status"),
+      idPrefix: c.req.query("idPrefix") || undefined,
+      q: c.req.query("q") || undefined,
+      cursor: c.req.query("cursor"),
       state,
       source: c.req.query("source"),
       session: c.req.query("session"),
       repo: c.req.queries("repo"),
       org: c.req.queries("org"),
       claimedBy: c.req.query("claimedBy"),
-      pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
+      ...(agentIds.length > 0 ? { agentIds } : {}),
+      pr: prNum,
       branch: c.req.query("branch"),
-      owner,
-      ownerId,
+      owner: c.req.query("owner"),
+      ownerId: c.req.query("ownerId"),
       originKind,
-      originRef,
+      originRef: c.req.query("originRef"),
       hitl,
+      hasPr,
       kind,
+      excludeKind,
       column,
       fields,
       limit:
@@ -1433,22 +1244,9 @@ export function createTasksRoutes(
       updatedSince: c.req.query("updatedSince"),
       createdFrom: c.req.query("createdFrom"),
       createdTo: c.req.query("createdTo"),
-      accountId,
-      // Use agentScope for repo-scoped agent tokens; otherwise use assignee filter.
-      // Under agentScope, an explicit caller-supplied ?assignee= further narrows
-      // the already-visible OR set (assigned-to-me OR in-my-repo-pool) — safe,
-      // since it can only ever return a subset of what agentScope already
-      // permits seeing. This differs from the non-scoped case below, where the
-      // agent has no broader visible set to narrow from, so the token's own
-      // agentId always wins over any caller-supplied ?assignee=.
-      ...(useAgentScope
-        ? {
-            agentScope: { agentId: agentId as string, repos },
-            ...(c.req.query("assignee")
-              ? { assignee: c.req.query("assignee") }
-              : {}),
-          }
-        : { assignee: agentId ?? c.req.query("assignee") }),
+      anchorFrom: c.req.query("anchorFrom"),
+      anchorTo: c.req.query("anchorTo"),
+      assignee: c.req.query("assignee"),
     });
     return c.json(
       {
@@ -1464,8 +1262,7 @@ export function createTasksRoutes(
   // ─── Create ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(createTaskRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = principalFromContext(c);
     const body = await readJson(c);
     stripRemovedFields(body);
     if (typeof body.title !== "string" || !body.title) {
@@ -1479,16 +1276,16 @@ export function createTasksRoutes(
         "repo key is required (null is valid for unscoped tasks)",
       );
     }
-    validateRepo(body.repo, agentId !== null ? repos : null);
+    validateRepoFormat(body.repo);
     normalizePrField(body);
     assertTaskFieldTypes(body);
-    body.accountId = await accountIdForCreate(
-      c,
-      [body.repo],
-      opts.accountLookup,
-    );
-    const created = await withGenericIdConflict(c, () =>
-      taskService.create(body as Prisma.TaskCreateInput),
+    const created = await taskService.create(
+      principal,
+      body as Prisma.TaskCreateInput,
+      {
+        accountOverride: c.req.query("accountId"),
+        accountLookup: opts.accountLookup,
+      },
     );
     return c.json(created, 201);
   });
@@ -1496,8 +1293,7 @@ export function createTasksRoutes(
   // ─── Bulk insert ───────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(bulkRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
+    const principal = principalFromContext(c);
     let body: unknown;
     try {
       body = await c.req.json();
@@ -1508,17 +1304,15 @@ export function createTasksRoutes(
       throw new BadRequestError("body must be a JSON array of tasks");
     }
     const tasks = body as Record<string, unknown>[];
-    validateBulkTasks(tasks, agentId !== null ? repos : null);
-    stampAccountId(
-      tasks,
-      await accountIdForCreate(
-        c,
-        tasks.map((t) => t.repo),
-        opts.accountLookup,
-      ),
-    );
-    const result = await withGenericIdConflict(c, () =>
-      taskService.bulk(body as Prisma.TaskCreateInput[]),
+    validateBulkTasks(tasks);
+    const result = await taskService.bulk(
+      principal,
+      tasks as unknown as Prisma.TaskCreateInput[],
+      undefined,
+      {
+        accountOverride: c.req.query("accountId"),
+        accountLookup: opts.accountLookup,
+      },
     );
     return c.json(result, 200);
   });
@@ -1527,30 +1321,17 @@ export function createTasksRoutes(
   // Must be registered before /:id routes to avoid param capture.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(patchByPrRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
     const body = c.req.valid("json");
     if (!isOrgRepo(body.repo)) {
       throw new BadRequestError(
         `repo '${body.repo}' must be in org/repo format`,
       );
     }
-    if (agentId !== null && !(repos ?? []).includes(body.repo)) {
-      throw new ForbiddenError(
-        `repo '${body.repo}' is not in this agent's scope`,
-      );
-    }
-    if (c.get("accountId") === NO_ACCESS_ACCOUNT_ID) {
-      throw new ForbiddenError(
-        "account scope unavailable — cannot update tasks",
-      );
-    }
-    const result = await taskService.markMergedByPr({
+    const result = await taskService.markMergedByPr(principalFromContext(c), {
       repo: body.repo,
       prNumbers: body.prNumbers,
       status: body.status,
       at: body.at,
-      accountId: resolveAccountScope(c),
     });
     return c.json(result, 200);
   });
@@ -1559,239 +1340,168 @@ export function createTasksRoutes(
   // Must be registered before /:id routes to avoid param capture.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(distinctRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
-    return c.json(
-      await taskService.distinct(
-        agentId ?? undefined,
-        repos !== null ? repos : undefined,
-        resolveAccountScope(c),
-      ),
-      200,
-    );
+    return c.json(await taskService.distinct(principalFromContext(c)), 200);
   });
 
   // ─── Get one ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(getOneRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const task = await requireOwnership(
-      taskService,
+    const scopeAgentIdsRaw = c.req.query("scopeAgentIds");
+    const scopeReposRaw = c.req.query("scopeRepos");
+    const splitCsv = (v: string | undefined): string[] =>
+      (v ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+    // The admin-only rule (400 for agent tokens) lives in TaskService.get.
+    const task = await taskService.get(
+      principalFromContext(c),
       c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
+      scopeAgentIdsRaw !== undefined || scopeReposRaw !== undefined
+        ? {
+            agentIds: splitCsv(scopeAgentIdsRaw),
+            repos: splitCsv(scopeReposRaw),
+          }
+        : undefined,
     );
-    return c.json(task, 200);
+    return c.json(withClaimState(task), 200);
   });
 
   // ─── Update ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(updateRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
-    const task = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos ?? [],
-      resolveAccountScope(c),
-    );
+    const principal = principalFromContext(c);
+    // Ownership (404/403) is decided before any body-parse error.
+    const task = await taskService.get(principal, c.req.param("id"));
     const body = await readJson(c);
     stripRemovedFields(body);
     assertKnownTaskFields(body);
-    assertNoLifecycleFieldWrite(body, agentId);
-    // Only admin tokens may move a task between accounts.
-    if (agentId !== null && "accountId" in body) {
-      throw new BadRequestError("agent tokens cannot set 'accountId'");
-    }
-    validateRepo(body.repo, agentId !== null ? repos : null);
+    validateRepoFormat(body.repo);
     normalizePrField(body);
+    // A malformed reporting field never fails the hand-off: it is dropped
+    // (stored value kept) and named in the response; everything else applies.
+    const ignoredFields = normalizeHandoffFields(body);
     assertTaskFieldTypes(body);
-    // Prevent agent tokens from reassigning tasks outside their ownership scope.
-    // Only force-assign when the acting agent is the explicit assignee or claimedBy.
-    // Skip force-assign when access is purely via repo scope — the task may belong
-    // to a different agent and we should not silently steal it.
-    const ownedByAssignee = task.assignee === agentId;
-    const ownedByClaim = task.claimedBy === agentId;
-    if (
-      agentId !== null &&
-      task.assignee !== null &&
-      (ownedByAssignee || ownedByClaim)
-    ) {
-      body.assignee = agentId;
-    }
     const updated = await taskService.update(
+      principal,
       task.id,
       body as Prisma.TaskUpdateInput,
     );
-    return c.json(updated, 200);
+    return c.json(
+      ignoredFields.length > 0 ? { ...updated, ignoredFields } : updated,
+      200,
+    );
   });
 
   // ─── Delete ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(deleteRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const task = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
-    await taskService.remove(task.id);
+    await taskService.remove(principalFromContext(c), c.req.param("id"));
     return c.body(null, 204);
   });
 
   // ─── Claim (atomic) ────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(claimRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
-    // Agent tokens: pin claimedBy to the token's agentId (ignore request body).
-    // Admin tokens: read claimedBy from the request body (existing behaviour).
-    let claimedBy: string;
-    if (agentId !== null) {
-      claimedBy = agentId;
-    } else {
+    const principal = principalFromContext(c);
+    // Ownership (404/403) is decided before the body is read.
+    const owned = await taskService.get(principal, c.req.param("id"));
+    // Agent principals are pinned to their own agentId by the service (the
+    // body is ignored); admin tokens name the claimer in the body.
+    let claimedBy: string | undefined;
+    if (principal.agentId === null) {
       const body = await readJson(c);
-      if (typeof body.claimedBy !== "string" || !body.claimedBy) {
-        throw new BadRequestError("claimedBy is required");
-      }
-      claimedBy = body.claimedBy;
+      claimedBy =
+        typeof body.claimedBy === "string" ? body.claimedBy : undefined;
     }
-    const task = await taskService.claim(owned.id, claimedBy);
+    const task = await taskService.claim(principal, owned.id, claimedBy);
     return c.json(task, 200);
   });
 
   // ─── Heartbeat ─────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(heartbeatRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
+    const task = await taskService.heartbeat(
+      principalFromContext(c),
       c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
     );
-    const task = await taskService.heartbeat(owned.id);
     return c.json(task, 200);
   });
 
   // ─── Complete ──────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(completeRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
+    const task = await taskService.complete(
+      principalFromContext(c),
       c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
     );
-    const task = await taskService.complete(owned.id);
     return c.json(task, 200);
   });
 
   // ─── Fail ──────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(failRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
+    const principal = principalFromContext(c);
+    // Ownership (404/403) is decided before the body is parsed.
+    const owned = await taskService.get(principal, c.req.param("id"));
     const body = await readJson(c);
     const reason = typeof body.reason === "string" ? body.reason : undefined;
     const reasonCode =
       typeof body.reasonCode === "string" && body.reasonCode.trim() !== ""
         ? body.reasonCode.trim()
         : undefined;
-    const task = await taskService.fail(owned.id, reason, reasonCode);
+    const task = await taskService.fail(
+      principal,
+      owned.id,
+      reason,
+      reasonCode,
+    );
     return c.json(task, 200);
   });
 
   // ─── Release ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(releaseRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
+    const task = await taskService.release(
+      principalFromContext(c),
       c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
     );
-    const task = await taskService.release(owned.id);
     return c.json(task, 200);
   });
 
   // ─── Skip ──────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(skipRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
     const body = await readJson(c);
     // SRB-1.1: default server-side so recordSkip() always compares against a
     // concrete string, never undefined.
     const reason =
       typeof body.reason === "string" ? body.reason : "unspecified";
-    const task = await taskService.recordSkip(owned.id, reason);
+    const task = await taskService.recordSkip(
+      principalFromContext(c),
+      c.req.param("id"),
+      reason,
+    );
     return c.json(task, 200);
   });
 
   // ─── Skip reset ────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(skipResetRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
+    const task = await taskService.resetSkip(
+      principalFromContext(c),
       c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
     );
-    const task = await taskService.resetSkip(owned.id);
     return c.json(task, 200);
   });
 
   // ─── Unblock (atomic) ──────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(unblockRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
+    const principal = principalFromContext(c);
+    const id = c.req.param("id");
+    // Ownership (404/403) is decided before the body is parsed.
+    await taskService.get(principal, id);
     // Body is optional: an absent/empty body is the legacy no-arg call.
     // `required: false` skips zod validation when no JSON content-type is
     // sent, so read defensively and let the service reject unknown targets.
@@ -1812,26 +1522,24 @@ export function createTasksRoutes(
       }
       to = result.data.to;
     }
-    const task = await taskService.unblock(owned.id, { to });
+    const task = await taskService.unblock(principal, id, { to });
     return c.json(task, 200);
   });
 
   // ─── Gate ──────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(gateRoute, async (c): Promise<any> => {
+    const principal = principalFromContext(c);
+    const id = c.req.param("id");
+    // Ownership (404/403) is decided before the body is checked.
+    await taskService.get(principal, id);
     const agentId = c.get("agentId");
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      c.get("repos") ?? [],
-      resolveAccountScope(c),
-    );
     const input = c.req.valid("json");
     const error = gateInputError(input);
     if (error) throw new BadRequestError(error);
     const task = await taskService.recordGate(
-      owned.id,
+      principal,
+      id,
       input,
       agentId ?? "system",
     );
@@ -1842,15 +1550,9 @@ export function createTasksRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(closingMessageRoute, async (c): Promise<any> => {
     const agentId = c.get("agentId");
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      c.get("repos") ?? [],
-      resolveAccountScope(c),
-    );
     const task = await taskService.recordClosingMessage(
-      owned.id,
+      principalFromContext(c),
+      c.req.param("id"),
       c.req.valid("json"),
       agentId ?? "system",
     );
@@ -1860,16 +1562,6 @@ export function createTasksRoutes(
   // ─── Events ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(eventsRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos") ?? [];
-    const owned = await requireOwnership(
-      taskService,
-      c.req.param("id"),
-      agentId,
-      repos,
-      resolveAccountScope(c),
-    );
-
     const limitRaw = c.req.query("limit");
     const cursor = c.req.query("cursor");
     const limit =
@@ -1877,10 +1569,14 @@ export function createTasksRoutes(
         ? Number.parseInt(limitRaw, 10) || undefined
         : undefined;
 
-    const result = await taskService.getEvents(owned.id, {
-      limit,
-      cursor,
-    });
+    const result = await taskService.getEvents(
+      principalFromContext(c),
+      c.req.param("id"),
+      {
+        limit,
+        cursor,
+      },
+    );
 
     return c.json(
       {

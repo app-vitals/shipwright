@@ -7,8 +7,8 @@
  */
 
 import { type Clock, SystemClock } from "./lib/clock.ts";
-import { DASHBOARD_TZ } from "./metrics-provider.ts";
 import type { QueryDateRange } from "./metrics-provider.ts";
+import { DASHBOARD_TZ } from "./metrics-provider.ts";
 import type { ResponseMeta } from "./schemas.ts";
 import type { DatePreset, ResolvedDateRange } from "./types.ts";
 
@@ -24,7 +24,7 @@ interface MetricsEnvelope<T> {
 // ─── LA timezone helpers ──────────────────────────────────────────────────────
 
 /** Returns YYYY-MM-DD for the LA local date corresponding to this UTC instant. */
-function laDateString(d: Date): string {
+export function laDateString(d: Date): string {
   return d.toLocaleDateString("en-CA", { timeZone: DASHBOARD_TZ });
 }
 
@@ -33,7 +33,7 @@ function laDateString(d: Date): string {
  * Tries both possible offsets (PST -08:00, PDT -07:00) and picks the one whose
  * resulting instant round-trips back to LA midnight on that date.
  */
-function laMidnightUtc(laDateStr: string): Date {
+export function laMidnightUtc(laDateStr: string): Date {
   for (const offset of ["-07:00", "-08:00"]) {
     const candidate = new Date(`${laDateStr}T00:00:00${offset}`);
     if (laDateString(candidate) !== laDateStr) continue;

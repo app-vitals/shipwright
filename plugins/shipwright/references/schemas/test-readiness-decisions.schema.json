@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": ".shipwright/test-readiness-decisions.yml",
+  "type": "object",
+  "required": ["decisions"],
+  "properties": {
+    "decisions": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["name", "item", "decision"],
+        "properties": {
+          "name": { "type": "string", "pattern": "\\S" },
+          "item": { "type": "string", "pattern": "\\S" },
+          "decision": { "type": "string", "pattern": "\\S" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Task Store"
+  short_description: "Query and update the Shipwright task store"

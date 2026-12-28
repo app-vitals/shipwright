@@ -1,10 +1,10 @@
 # patch: findings-lane escalation guards (CDH-1.2, RPF-1.3)
 
-Mechanics for `commands/patch.md` Steps 5a.6b and 5a.7. Both run after the 5a.6 claim and before
+Mechanics for `skills/patch/SKILL.md` Steps 5a.6b, 5a.6c and 5a.7. Both run after the 5a.6 claim and before
 the 5b dispatch, in that order. The trigger checks and stop rules are in the spine; this file holds
 the matching fine print, exact strings and the thread-resolution mutation. Both escalate through
-[escalation-pattern.md](../../commands/references/escalation-pattern.md)'s shared PATCH/comment/release
-sequence, using `PR_TASK_ID` from Step 2.1 and `PR_RECORD_ID` from the 5a.6 claim, with the
+[escalation-pattern.md](../escalation-pattern.md)'s shared PATCH/comment/release
+sequence (which blocks the PR record, not the task), using `PR_TASK_ID` from Step 2.1 for model resolution and `PR_RECORD_ID` from the 5a.6 claim, with the
 "resolve all unresolved threads" step inserted at that sequence's site-specific hook (step 3, between
 the comment and the claim release).
 
@@ -15,6 +15,9 @@ Run for the Thread ID of **every** thread in Step 3a's `reviewThreads.nodes[]` w
 the review that raised it, and leaving any thread unresolved would re-qualify the PR for List A next
 cycle and re-fire the same escalation forever. The escalation comment already tells the human
 everything was escalated, so there is no silent-dismissal risk. None unresolved → nothing to do.
+
+**Exception:** skip every thread in `WITHHELD_ITEMS` (set by 5a.6c). A withheld thread stays unresolved so
+the person sees it; 5a.6c's escalation already covers it, so it cannot loop silently.
 
 ```bash
 gh api graphql -f query='
@@ -50,7 +53,7 @@ qualifying COMMENTED/CHANGES_REQUESTED review bodies):
 
 **Match** → do not dispatch this cycle; skip 5a.7 and 5b. Escalate:
 
-- **`{blockedReason}`**: `"structurally unfixable — finding requires a write under .claude/**, which the Claude Code CLI blocks unconditionally — escalated to HITL"`
+- **`{blockedReason}`**: `"structurally unfixable — finding requires a write under .claude/**, which the Claude Code CLI blocks unconditionally — blocked"`
 - **`{comment_body}`**: "This finding requires editing a file under `.claude/**`, which the Claude Code
   CLI blocks unconditionally in automated runs — no automated fix is possible here. Flagging for a
   human to make the change directly instead of looping on a fix attempt that can never succeed."
@@ -62,6 +65,68 @@ After releasing the claim, print:
 ```
 ⏸ PR #{pr} — finding requires a .claude/** write, which the CLI cannot make — escalating to
 HITL (task {PR_TASK_ID or "none"}). Skipping fix dispatch for this cycle.
+```
+
+Then end the findings lane (continue to Step 6).
+
+## Step 5a.6c: withheld-finding hand-off
+
+When review rewrote a finding for privacy, the posted text is the fixed sentence exported as `FIXED_TEXT`
+by `scripts/check-review-disclosure.ts`: "This change does not match code in another repository. Details
+are in the private review record." Patch writes public comments, commits and code, so it must never see
+the original and cannot act on the fixed text. Without this check the fixed text would be rejected as a
+wrong finding and its thread closed.
+
+Scan the unresolved `reviewThreads.nodes[]` comment bodies and the qualifying COMMENTED/CHANGES_REQUESTED
+review bodies for that exact sentence (whitespace-normalized). Skip a review body whose ref
+`{review.commit.oid}@{review.submittedAt}` has a `resolved` entry in Step 3a's `PR_FINDINGS_JSON`:
+`/shipwright:unblock` writes that entry when a person has handled it, since a review body has no thread
+to resolve. Do not call `GET /prs/:id/review-passes`
+or read any review pass: the original is for a human, through `/shipwright:unblock`.
+
+**No match** → print `5a.6c withheld-finding check: no match` and continue to 5a.7; the findings lane
+runs exactly as before.
+
+**Match** → record the matched threads (thread id and path) and review-body refs as `WITHHELD_ITEMS`, and
+take them out of the lane's inputs: they are not findings, so they never reach 5a.7, the 5b prompt, a
+rebuttal, a resolve mutation or the ledger. Then branch on what is left:
+
+- **Other findings remain** (any unresolved List A thread or qualifying review body that is not in
+  `WITHHELD_ITEMS`) → the lane keeps going: continue to 5a.7 and 5b over those findings only. Once 5c and
+  5c.5 have settled them, escalate for `WITHHELD_ITEMS` alone with the strings below. The withheld threads
+  stay unresolved, and the hand-off print names only them.
+  If 5a.7 escalates (`SAME_FINDING`) or 5b reports BLOCKED (`blocked-5c`) instead, that escalation is the
+  only one for this cycle: one block and one claim release, never a second set for `WITHHELD_ITEMS`. Append
+  `; finding withheld for privacy` to that block's `blockedReason` so `/shipwright:unblock` runs its
+  withheld flow (it selects on that substring). Its
+  hook step leaves the `WITHHELD_ITEMS` threads unresolved, and before its claim release post the
+  withheld `{comment_body}` below (with the post-once check) and add the `WITHHELD_ITEMS` thread ids and
+  paths to its hand-off print.
+- **Nothing else remains** → do not dispatch; skip 5a.7 and 5b, post no rebuttal and record no ledger
+  entry. Escalate with the strings below, then end the findings lane.
+
+Escalate:
+
+- **`{blockedReason}`**: `"finding withheld for privacy — a person needs to look — blocked"`
+- **`{comment_body}`**: "A review finding on this pull request was withheld for privacy, so no automated
+  fix is possible. A person needs to look at it."
+- **`{temp_file_slug}`**: `withheld` (temp file: `/tmp/shipwright-patch-withheld-{pr}.txt`)
+- **Post once per PR**: before posting `{comment_body}`, list the PR's issue comments
+  (`gh api repos/{org}/{repo}/issues/{pr}/comments --paginate`) and look for one whose author is this agent
+  and whose whitespace-normalized body equals `{comment_body}`. If one exists, skip the `gh pr comment`
+  post and the temp file; the block, the claim release and the hand-off print below are unchanged.
+- **Hook step**: none. Leave the threads unresolved so the finding stays visible to the person. The
+  person resolves each withheld thread once it is handled; until then a retry matches it again and
+  blocks again, so `/shipwright:unblock` tells them to resolve the threads before retrying. For a
+  matched review body, `/shipwright:unblock` writes the `resolved` ledger entry on retry instead.
+
+Neither string may quote, summarize or hint at the original; neither names a finding that was worked.
+After releasing the claim, print the line below. When other findings were worked, replace the second line
+with `Fixes for the other findings were handled; withheld: {thread ids and paths of WITHHELD_ITEMS only}.`
+
+```
+⏸ PR #{pr} — a review finding was withheld for privacy — escalating to HITL
+(task {PR_TASK_ID or "none"}). Skipping fix dispatch for this cycle.
 ```
 
 Then end the findings lane (continue to Step 6).
@@ -103,14 +168,16 @@ No candidates → print `5a.7 second-round check: no candidate replies`.
 **Any candidate judged `SAME_FINDING`** → skip the rest of Step 5: no dispatch, no new rebuttal, no
 `reviewState` reset. Escalate:
 
-- **`{blockedReason}`**: `"second-round disagreement between reviewer and automated fix — escalated to HITL"`
+- **`{blockedReason}`**: `"second-round disagreement between reviewer and automated fix — blocked"`
 - **`{comment_body}`**: "This finding was already rebutted once and the review still disagrees after
   re-evaluating that rebuttal — this looks like a genuine disagreement between the reviewer and the
   automated fix, not something another automated pass will resolve. Flagging for a human decision
   instead of rebutting again."
 - **`{temp_file_slug}`**: `escalation` (temp file: `/tmp/shipwright-patch-escalation-{pr}.txt` — not
   `blocked-5a7`, since it fires before dispatch rather than after a BLOCKED report)
-- **Hook step**: resolve all unresolved inline threads (above), before releasing the 5a.6 claim.
+- **Hook step**: resolve all unresolved inline threads (above) except those in `WITHHELD_ITEMS`, before
+  releasing the 5a.6 claim. When `WITHHELD_ITEMS` is non-empty, this escalation also covers them: post
+  5a.6c's withheld comment too (no second block or release — see 5a.6c).
 
 After releasing the claim, print:
 

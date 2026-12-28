@@ -9,7 +9,7 @@
 import type { SystemCronItem } from "./admin-ui-system-crons.ts";
 
 /**
- * Copy of task-store's DEFAULT_ACCOUNT_ID (admin cannot import task-store;
+ * KEPT copy of task-store's DEFAULT_ACCOUNT_ID (admin cannot import task-store: no dependency edge, extraction boundary;
  * task-store-constants-parity.unit.test.ts keeps them equal).
  */
 export const DEFAULT_ACCOUNT_ID = "default";

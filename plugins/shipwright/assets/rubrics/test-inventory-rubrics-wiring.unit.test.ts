@@ -2,7 +2,7 @@
  * test-inventory rubrics wiring tests — PRN-2.4
  *
  * Verifies code-classifier.md and layer-criteria.md each reference the shared
- * references/principles.md file as the source of truth for test-layer
+ * references/principles.yml file as the source of truth for test-layer
  * definitions (testing-domain entries) and the two data_layer_* architecture
  * entries — net-new wiring so the test-inventory rubrics stop duplicating
  * layer definitions inline and instead point at principles.md.
@@ -58,14 +58,14 @@ describe("test-inventory rubrics wiring — files exist", () => {
 });
 
 describe("code-classifier.md — references principles.md", () => {
-  it("mentions references/principles.md", () => {
-    expect(readCodeClassifier()).toContain("references/principles.md");
+  it("mentions references/principles.yml", () => {
+    expect(readCodeClassifier()).toContain("references/principles.yml");
   });
 });
 
 describe("layer-criteria.md — references principles.md", () => {
-  it("mentions references/principles.md", () => {
-    expect(readLayerCriteria()).toContain("references/principles.md");
+  it("mentions references/principles.yml", () => {
+    expect(readLayerCriteria()).toContain("references/principles.yml");
   });
 
   it("references principles.md near the four-layer definitions (## The four layers)", () => {
@@ -75,7 +75,7 @@ describe("layer-criteria.md — references principles.md", () => {
     expect(stepIndex).toBeGreaterThan(-1);
     expect(nextStepIndex).toBeGreaterThan(stepIndex);
     const section = content.slice(stepIndex, nextStepIndex);
-    expect(section).toContain("references/principles.md");
+    expect(section).toContain("references/principles.yml");
   });
 });
 

@@ -4,7 +4,7 @@
  * CI validation script — checks that every process.env.* reference in
  * agent/src/ and plugins/shipwright/scripts/ is documented in docs/configuration.md,
  * docs/configuration-agent.md (the coding half) or the vendored platform snapshot
- * docs/platform/configuration-agent.md (env vars that moved with the runtime).
+ * docs/platform/configuration-agent*.md (env vars that moved with the runtime).
  * The platform runtime's own sources live in app-vitals/agent (AGR-4.4) and are not
  * scanned here; that repository enforces its own configuration docs.
  *
@@ -192,12 +192,19 @@ export function collectTsFiles(dir: string, out: string[]): void {
  * The docs an env var may be documented in. The platform configuration doc is
  * the read-only snapshot vendored from app-vitals/agent (docs/platform/); vars
  * that moved with the runtime are documented there, not in the coding half.
+ * Upstream splits that doc into configuration-agent-<topic>.md parts, so every
+ * part is read, not just the index.
  */
 export function configDocPaths(projectRoot: string): string[] {
+  const platformDir = join(projectRoot, "docs", "platform");
+  const platformDocs = readdirSync(platformDir)
+    .filter((name) => /^configuration-agent(-[a-z0-9-]+)?\.md$/.test(name))
+    .sort();
+
   return [
     join(projectRoot, "docs", "configuration.md"),
     join(projectRoot, "docs", "configuration-agent.md"),
-    join(projectRoot, "docs", "platform", "configuration-agent.md"),
+    ...platformDocs.map((name) => join(platformDir, name)),
   ];
 }
 

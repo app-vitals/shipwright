@@ -142,8 +142,10 @@
 
 import type { Clock } from "@app-vitals/agent-runtime/clock";
 import { SystemClock } from "@app-vitals/agent-runtime/clock";
+import { canonicalLogin } from "../../../plugins/shipwright/scripts/login-identity.ts";
 import {
   classifyReviewState,
+  getCurrentUser,
   hasAnyReviewAtHead,
   ownerOfRepo,
   resolveAllRepos,
@@ -151,7 +153,6 @@ import {
   splitOrgRepo,
 } from "./check-helpers.ts";
 import type { PrReviewData } from "./check-patch.ts";
-import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import {
   buildCiResult,
   CI_MAX_PAGES,
@@ -168,9 +169,9 @@ import {
   countHumanFriction,
   type FrictionComment,
   type FrictionReview,
-  parseAgentLogins,
   type RecordedIds,
 } from "./pr-human-friction.ts";
+import { resolveTaskStoreConfig } from "./task-store-client.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -194,6 +195,8 @@ export interface PrStateRecord {
 export interface GhPrView {
   state: "OPEN" | "MERGED" | "CLOSED";
   mergedAt: string | null;
+  /** GitHub's PR creation time; used to backfill a task's null `prCreatedAt`. */
+  createdAt?: string | null;
 }
 
 /** Minimal shape of a task-store Task this reconciler needs for the pr_open pass (DSR-1.1). */
@@ -202,6 +205,8 @@ export interface PrOpenTaskRecord {
   repo?: string;
   pr?: number;
   branch?: string;
+  /** GitHub PR creation time already linked on the task, if any. */
+  prCreatedAt?: string | null;
   /** Merge timestamp; read by the merged→deployed pass (DSR-2.1) to gate against a stale promote run. */
   mergedAt?: string | null;
   /**
@@ -286,8 +291,8 @@ export interface HumanFrictionPrRecord {
 export interface HumanFrictionDeps {
   /** SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED, read once at construction; false = zero calls. */
   enabled: boolean;
-  /** Canonical logins from SHIPWRIGHT_AGENT_GITHUB_LOGINS (fallback for reviews posted before id capture). */
-  agentLogins: ReadonlySet<string>;
+  /** The agent's GitHub login for an owner (the cached lookup the review-id derivation uses). Throws on failure; the PR is skipped that tick. */
+  getCurrentUser: (owner: string) => Promise<string>;
   /** One page of merged PR records updated since `updatedSince`. */
   listMergedPrs: (
     repo: string,
@@ -306,7 +311,30 @@ export interface HumanFrictionDeps {
   getRecordedIds: (prId: string) => Promise<RecordedIds>;
 }
 
+/** Deps for the review-pass id derivation hook. Absent means the hook is a no-op. */
+export interface ReviewPassIdDeps {
+  /**
+   * The login the agent posts reviews as (App or token), resolved at runtime
+   * for the repo's owner. Called only when a pass needs an id. Throws on failure.
+   */
+  getCurrentUser: (owner: string) => Promise<string>;
+  /** The record's review passes. Throws on failure. */
+  listPasses: (
+    prId: string,
+  ) => Promise<Array<{ passKey: string; githubReviewId?: string | null }>>;
+  /** Every review on the PR (all pages). Throws on failure. */
+  ghListReviews: (repo: string, prNumber: number) => Promise<FrictionReview[]>;
+  /** Idempotent, first-write-wins server-side. Throws on failure. */
+  putGithubReviewId: (
+    prId: string,
+    passKey: string,
+    reviewId: string,
+  ) => Promise<void>;
+}
+
 export interface PrStateReconcilerDeps {
+  /** Review-pass id derivation deps; the hook is a no-op when omitted. */
+  reviewPassIds?: ReviewPassIdDeps;
   /** CI-results pass deps; the pass is skipped when omitted. */
   ci?: CiResultsDeps;
   /** Human-friction pass deps; the pass is skipped when omitted. */
@@ -422,6 +450,16 @@ export interface PrStateReconcilerDeps {
     repo: string,
     branch: string,
   ) => Promise<PrOpenTaskRecord[] | typeof SCOPE_DEGRADED>;
+  /** List one page of task-store Tasks with status "in_progress" (server-derived PR link pass). */
+  listInProgressTasks: (
+    limit: number,
+    cursor: string | null,
+  ) => Promise<CursorPage<PrOpenTaskRecord>>;
+  /** Open PRs whose head ref equals `branch` (`gh pr list --head <branch> --state open`). */
+  ghListOpenPrsForBranch: (
+    repo: string,
+    branch: string,
+  ) => Promise<Array<{ number: number; createdAt: string }>>;
   /** Injected clock — mergedAt fallback when GitHub doesn't report one (DSR-1.1). */
   now: () => string;
   /**
@@ -457,6 +495,14 @@ export interface PrReviewStateRecord {
   claimedBy: string | null;
   claimedAt: string | null;
   heartbeatAt: string | null;
+  /**
+   * Server-computed claim freshness (task-store claim-state.ts). Optional in
+   * the task-store contract (omitted under a `?fields=` projection that does
+   * not name it, or by an older store); see isActivelyClaimed for handling.
+   */
+  claimState?: "fresh" | "aging" | "stale" | "none";
+  /** ISO time the claim goes stale; null when `claimState` is "none". */
+  claimExpiresAt: string | null;
 }
 
 export interface PrReviewStateReconcilerDeps {
@@ -475,8 +521,6 @@ export interface PrReviewStateReconcilerDeps {
   pageLimit?: number;
   /** Injected time source — never call Date.now()/new Date() directly. */
   clock: Clock;
-  /** Claim freshness window in ms; defaults to DEFAULT_CLAIM_TTL_MS (mirrors SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS's own default). */
-  claimTtlMs?: number;
   /**
    * List one page of state:"open" && reviewState:"pending" PR records for a
    * repo, updated at or after `updatedSince` (PSR-1.1). Deliberately NOT
@@ -835,36 +879,26 @@ async function reconcileRecord(
     await deps.patchPrRecord(record.id, ORPHANED_PR_PATCH_FIELDS);
     return "closed-orphaned";
   }
+  await deriveReviewPassIds(deps, record);
   const newState = mapGhStateToPrState(ghState.state);
   if (newState === null) {
     // Still open on GitHub: the only write is the count at open.
-    const atOpen = await fetchCountAtOpen(deps, record);
-    if (atOpen !== null)
-      await deps.patchPrRecord(record.id, { commitsAtOpen: atOpen });
+    const telemetry = await derivePrTelemetry(deps, record);
+    if (Object.keys(telemetry).length > 0)
+      await deps.patchPrRecord(record.id, telemetry);
     return "no-op";
   }
 
-  // claimedBy/claimedAt/heartbeatAt aren't in routes/prs.ts's PATCH
-  // allowlist, so including them here is documentation-of-intent rather than
-  // a functional requirement — the actual clearing happens server-side in
-  // PullRequestService.update()'s state === "merged" || "closed" special
-  // case (mirrors CHU-1.3's pattern). `phase` IS allowlisted and is included
-  // here for defense-in-depth alongside the server-side clear.
-  const fields: Record<string, unknown> = {
-    state: newState,
-    claimedBy: null,
-    claimedAt: null,
-    heartbeatAt: null,
-    phase: null,
-  };
+  // PullRequestService.update() clears the claim fields and phase on
+  // merged/closed, so only the state transition is sent here.
+  const fields: Record<string, unknown> = { state: newState };
   if (newState === "merged" && ghState.mergedAt) {
     fields.mergedAt = ghState.mergedAt;
   }
 
   const commits = await fetchCommitCount(deps, record);
   if (commits !== null) fields.commitsAtMerge = commits;
-  const atOpen = await fetchCountAtOpen(deps, record);
-  if (atOpen !== null) fields.commitsAtOpen = atOpen;
+  Object.assign(fields, await derivePrTelemetry(deps, record));
 
   await deps.patchPrRecord(record.id, fields);
 
@@ -893,29 +927,91 @@ async function fetchCommitCount(
 }
 
 /**
- * Count at open for a shipwright-origin record that has none yet, or null when
- * not applicable (other origin, already counted — first write wins, no GitHub
- * call) or when the fetch failed (left null, never 0; never fails the pass).
+ * Per-record telemetry hook: returns the fields to PATCH for a record, `{}`
+ * when nothing applies. Later per-record derivations plug in here.
+ *
+ * Today: `commitsAtOpen` for a shipwright-origin record that has none yet.
+ * Other origins and already-counted records (first write wins) make no
+ * GitHub call; a failed fetch leaves the field absent (never 0) and never
+ * fails the pass.
  */
-async function fetchCountAtOpen(
+export async function derivePrTelemetry(
   deps: PrStateReconcilerDeps,
   record: PrStateRecord,
-): Promise<number | null> {
-  if (record.origin !== "shipwright" || record.commitsAtOpen != null) {
-    return null;
+): Promise<Record<string, unknown>> {
+  const fields: Record<string, unknown> = {};
+  if (record.origin === "shipwright" && record.commitsAtOpen == null) {
+    try {
+      const { count } = await deps.ghPrOpenCommitCount(
+        record.repo,
+        record.prNumber,
+      );
+      if (Number.isInteger(count) && count >= 0) fields.commitsAtOpen = count;
+    } catch (err) {
+      console.error(
+        `[pr-state-reconciler] open-count fetch failed for ${record.repo}#${record.prNumber}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
   }
+  return fields;
+}
+
+const MIN_SHA_PREFIX = 7;
+
+/** Full equality, or one SHA a prefix of the other (both >= 7 chars). */
+function shaMatches(passSha: string, reviewSha: string): boolean {
+  const a = passSha.trim().toLowerCase();
+  const b = reviewSha.trim().toLowerCase();
+  if (a.length < MIN_SHA_PREFIX || b.length < MIN_SHA_PREFIX) return false;
+  return a.startsWith(b) || b.startsWith(a);
+}
+
+/**
+ * Derives `githubReviewId` for `commit:<sha>` review passes that lack one, by
+ * matching the PR's agent-authored GitHub reviews on commit. Exactly one match
+ * writes the id; zero or several are a no-op. No GitHub call when no pass
+ * needs an id. Never throws: a failure must not fail the pass.
+ */
+export async function deriveReviewPassIds(
+  deps: PrStateReconcilerDeps,
+  record: PrStateRecord,
+): Promise<void> {
+  const rp = deps.reviewPassIds;
+  if (!rp) return;
   try {
-    const { count } = await deps.ghPrOpenCommitCount(
-      record.repo,
-      record.prNumber,
+    const passes = await rp.listPasses(record.id);
+    const pending = passes.filter(
+      (p) => !p.githubReviewId && p.passKey.startsWith("commit:"),
     );
-    return Number.isInteger(count) && count >= 0 ? count : null;
+    if (pending.length === 0) return;
+    const agentLogin = canonicalLogin(
+      await rp.getCurrentUser(ownerOfRepo(record.repo)),
+    );
+    const reviews = await rp.ghListReviews(record.repo, record.prNumber);
+    const agentReviews = reviews.filter(
+      (r) =>
+        r.user?.login &&
+        canonicalLogin(r.user.login) === agentLogin &&
+        r.commit_id,
+    );
+    for (const pass of pending) {
+      const sha = pass.passKey.slice("commit:".length);
+      const matches = agentReviews.filter((r) =>
+        shaMatches(sha, r.commit_id as string),
+      );
+      if (matches.length !== 1) continue;
+      await rp.putGithubReviewId(
+        record.id,
+        pass.passKey,
+        String(matches[0].id),
+      );
+    }
   } catch (err) {
     console.error(
-      `[pr-state-reconciler] open-count fetch failed for ${record.repo}#${record.prNumber}:`,
+      `[pr-state-reconciler] review-pass id derivation failed for ${record.repo}#${record.prNumber}:`,
       err instanceof Error ? err.message : String(err),
     );
-    return null;
   }
 }
 
@@ -935,6 +1031,11 @@ const MERGE_COUNT_BACKFILL_WINDOW_MS = Number(
  * merged records where it is still null. Bounded (recency window + page cap)
  * and paged; records that already carry a count are never re-fetched, and a
  * record drops out of the pass once its count is written.
+ *
+ * Also derives review-pass ids for every record in the window: a review
+ * posted just before an agent merge would otherwise never get its
+ * `githubReviewId`, since the open-record scan no longer sees the record.
+ * `deriveReviewPassIds` makes no GitHub call once every pass has an id.
  */
 async function backfillMergeCounts(
   deps: PrStateReconcilerDeps,
@@ -953,6 +1054,7 @@ async function backfillMergeCounts(
       updatedSince,
     );
     for (const record of result.items) {
+      await deriveReviewPassIds(deps, record);
       const needsMerge = record.commitsAtMerge == null;
       const needsOpen =
         record.origin === "shipwright" && record.commitsAtOpen == null;
@@ -963,8 +1065,7 @@ async function backfillMergeCounts(
           const commits = await fetchCommitCount(deps, record);
           if (commits !== null) fields.commitsAtMerge = commits;
         }
-        const atOpen = await fetchCountAtOpen(deps, record);
-        if (atOpen !== null) fields.commitsAtOpen = atOpen;
+        Object.assign(fields, await derivePrTelemetry(deps, record));
         if (Object.keys(fields).length > 0) {
           await deps.patchPrRecord(record.id, fields);
         }
@@ -1137,11 +1238,12 @@ async function recordHumanFrictionForPr(
   const reviews = await hf.ghListReviews(record.repo, record.prNumber);
   const comments = await hf.ghListReviewComments(record.repo, record.prNumber);
   const recorded = await hf.getRecordedIds(record.id);
+  const agentLogin = await hf.getCurrentUser(ownerOfRepo(record.repo));
   const counts = countHumanFriction({
     reviews,
     comments,
     recorded,
-    agentLogins: hf.agentLogins,
+    agentLogin,
   });
   await deps.patchPrRecord(record.id, {
     ...counts,
@@ -1264,6 +1366,92 @@ function logStartedAtSkip(task: PrOpenTaskRecord, taskRepo: string): void {
 }
 
 /**
+ * Server-derived PR link: for an in_progress/pr_open task with no `pr` and a
+ * `branch`, link the single open PR whose head ref is that branch by PATCHing
+ * `pr` and `prCreatedAt` (GitHub's created_at) — never `status`, never over an
+ * existing `pr`. Bundle branches, degraded scope resolution, and zero or
+ * multiple open PRs are logged no-ops.
+ */
+export async function deriveTaskPrLink(
+  deps: PrStateReconcilerDeps,
+  task: PrOpenTaskRecord,
+): Promise<void> {
+  if (task.pr != null || !task.branch) return;
+  const repo = resolveTaskRepo(deps, task);
+  if (!repo) return;
+  const tag = `[pr-state-reconciler] pr-link skip for task ${task.id} (${repo}#${task.branch})`;
+
+  const branchTasks = await deps.listAllTasksForBranch(repo, task.branch);
+  if (branchTasks === SCOPE_DEGRADED) {
+    console.error(`${tag} — degraded scope resolution, sibling count unknown`);
+    return;
+  }
+  if (branchTasks.length > 1) {
+    console.error(`${tag} — ${branchTasks.length} tasks share this branch`);
+    return;
+  }
+  const prs = await deps.ghListOpenPrsForBranch(repo, task.branch);
+  if (prs.length !== 1) {
+    console.error(`${tag} — ${prs.length} open PRs for branch`);
+    return;
+  }
+  const [pr] = prs;
+  await deps.updateTaskStatus(task.id, {
+    pr: pr.number,
+    prCreatedAt: pr.createdAt,
+  });
+}
+
+/** Run `deriveTaskPrLink` with per-task error isolation. */
+async function tryDeriveTaskPrLink(
+  deps: PrStateReconcilerDeps,
+  task: PrOpenTaskRecord,
+): Promise<void> {
+  try {
+    await deriveTaskPrLink(deps, task);
+  } catch (err) {
+    console.error(
+      `[pr-state-reconciler] failed to derive PR link for task ${task.id}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+}
+
+/** Scan in_progress tasks (bounded batch) and link their open PRs. */
+export async function reconcileInProgressTasks(
+  deps: PrStateReconcilerDeps,
+): Promise<void> {
+  const limit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
+  const tasks: PrOpenTaskRecord[] = [];
+  try {
+    let cursor: string | null = null;
+    for (;;) {
+      const page: CursorPage<PrOpenTaskRecord> = await deps.listInProgressTasks(
+        limit,
+        cursor,
+      );
+      tasks.push(...page.items);
+      cursor = page.nextCursor;
+      if (cursor === null || tasks.length >= RECONCILER_PR_OPEN_TASK_BATCH_SIZE)
+        break;
+    }
+  } catch (err) {
+    console.error(
+      "[pr-state-reconciler] failed to list in_progress tasks:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return;
+  }
+  const scoped = new Set(deps.getScopedRepos());
+  for (const task of tasks) {
+    const repo = resolveTaskRepo(deps, task);
+    if (!repo || !scoped.has(repo)) continue;
+    await tryDeriveTaskPrLink(deps, task);
+    await deps.delay(DEFAULT_RECONCILER_DELAY_MS);
+  }
+}
+
+/**
  * Reconcile one pr_open task against live GitHub state (DSR-1.1 —
  * ports check-merge.ts's reconcileStalePrOpenTasks two-path logic into the
  * ongoing background sweep instead of a one-shot precheck script).
@@ -1295,6 +1483,25 @@ async function reconcilePrOpenTask(
 
   if (task.pr) {
     const ghState = await deps.ghViewPr(taskRepo, task.pr);
+
+    // Server-derived prCreatedAt: Step 10 sets `pr` itself, so deriveTaskPrLink
+    // (which only links tasks with no `pr`) never fills the timestamp. Fill a
+    // null one from the PR's GitHub created_at. This reuses the ghViewPr result
+    // above (no extra GitHub call), needs no sibling guard because it links
+    // nothing (the task already carries `pr`), and never aborts the merge heal.
+    if (task.prCreatedAt == null && ghState.createdAt) {
+      try {
+        await deps.updateTaskStatus(task.id, {
+          prCreatedAt: ghState.createdAt,
+        });
+      } catch (err) {
+        console.error(
+          `[pr-state-reconciler] prCreatedAt backfill failed for task ${task.id}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    }
+
     if (ghState.state !== "MERGED") return; // still open/closed on GitHub — no-op
 
     // RDG-1.1: unlike the branch-fallback path below, task.pr is already
@@ -1408,6 +1615,7 @@ export async function reconcilePrOpenTasks(
     const taskRepo = resolveTaskRepo(deps, task);
     if (!taskRepo || !scopedReposSet.has(taskRepo)) continue; // out of scope — skip, zero gh calls
 
+    await tryDeriveTaskPrLink(deps, task);
     try {
       await reconcilePrOpenTask(deps, task);
     } catch (err) {
@@ -1496,6 +1704,8 @@ export async function reconcilePrState(
   await runHumanFrictionPass(deps, scopedRepos);
 
   await reconcilePrOpenTasks(deps);
+
+  await reconcileInProgressTasks(deps);
 }
 
 // ─── reconcileReviewState ───────────────────────────────────────────────────────
@@ -1508,21 +1718,19 @@ export async function reconcilePrState(
 
 /**
  * A record is "actively claimed" (skip it — never overwrite a live claim's
- * reviewState) when `claimedBy` is set AND its freshness timestamp
- * (`heartbeatAt`, falling back to `claimedAt` when null) is within the claim
- * TTL window of `clock.now()`. If `claimedBy` is null, or both timestamps
- * are null, the record is NOT actively claimed.
+ * reviewState) when `claimedBy` is set AND the task-store's server-computed
+ * `claimState` is `fresh` or `aging`. `stale` and `none` are not active.
+ * When `claimedBy` is set but `claimState` is absent (task-store version skew
+ * or a `?fields=` projection that omits it), the record is treated as
+ * actively claimed — fail closed rather than overwrite a possibly-live claim.
+ *
+ * Boundary note: the server treats claim age === TTL as `stale`; this
+ * function's predecessor treated it as still active (single-ms difference).
  */
-function isActivelyClaimed(
-  record: PrReviewStateRecord,
-  clock: Clock,
-  claimTtlMs: number,
-): boolean {
+function isActivelyClaimed(record: PrReviewStateRecord): boolean {
   if (!record.claimedBy) return false;
-  const freshnessTimestamp = record.heartbeatAt ?? record.claimedAt;
-  if (!freshnessTimestamp) return false;
-  const cutoff = clock.now().getTime() - claimTtlMs;
-  return new Date(freshnessTimestamp).getTime() >= cutoff;
+  if (record.claimState === undefined) return true;
+  return record.claimState === "fresh" || record.claimState === "aging";
 }
 
 /**
@@ -1575,14 +1783,7 @@ async function reconcileReviewStateRecord(
   deps: PrReviewStateReconcilerDeps,
   record: PrReviewStateRecord,
 ): Promise<"patched" | "no-op" | "skipped-claimed"> {
-  // deps.claimTtlMs is NOT left unwired here: buildReviewStateProductionDeps
-  // (below) reads process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS itself and
-  // sets it on the returned deps object, so index.ts's bare
-  // buildReviewStateReconcilerDeps({ ghGraphql }) call site still gets the
-  // env var end-to-end — confirmed by this factory's own unit tests below.
-  const claimTtlMs = deps.claimTtlMs ?? DEFAULT_CLAIM_TTL_MS;
-  if (isActivelyClaimed(record, deps.clock, claimTtlMs))
-    return "skipped-claimed"; // live claim — never overwrite
+  if (isActivelyClaimed(record)) return "skipped-claimed"; // live claim — never overwrite
 
   const [org, repoName] = splitOrgRepo(record.repo);
   const reviewData = await deps.fetchPrReviews(org, repoName, record.prNumber);
@@ -1621,9 +1822,7 @@ async function reconcilePostedReviewStateRecord(
   deps: PrReviewStateReconcilerDeps,
   record: PrReviewStateRecord,
 ): Promise<"patched" | "no-op" | "skipped-claimed"> {
-  const claimTtlMs = deps.claimTtlMs ?? DEFAULT_CLAIM_TTL_MS;
-  if (isActivelyClaimed(record, deps.clock, claimTtlMs))
-    return "skipped-claimed"; // live claim — never overwrite
+  if (isActivelyClaimed(record)) return "skipped-claimed"; // live claim — never overwrite
 
   const [org, repoName] = splitOrgRepo(record.repo);
   const reviewData = await deps.fetchPrReviews(org, repoName, record.prNumber);
@@ -1940,17 +2139,14 @@ export function buildProductionDeps(opts: {
    * unaffected.
    */
   workspacePath?: string;
+  /** Resolves the agent's GitHub login for an owner; defaults to the real `getCurrentUser`. Injected by tests. */
+  getCurrentUser?: (owner: string) => Promise<string>;
 }): PrStateReconcilerDeps {
   const workspacePath = opts.workspacePath ?? resolveWorkspacePath();
   const { ghJson } = opts;
+  const resolveCurrentUser = opts.getCurrentUser ?? getCurrentUser;
 
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
-  const baseUrl = taskStoreUrl.replace(/\/$/, "");
-  const headers = {
-    Authorization: `Bearer ${taskStoreToken}`,
-    "Content-Type": "application/json",
-  };
+  const { baseUrl, headers } = resolveTaskStoreConfig();
   const doFetch = opts.fetchFn ?? fetch;
   const listTasksByStatus = makeListTasksByStatus({
     baseUrl,
@@ -2051,10 +2247,58 @@ export function buildProductionDeps(opts: {
     return all;
   };
 
+  // The agent's login is stable per owner within a process; cache successes so
+  // a tick over many PRs makes one GraphQL call per owner. Failures are not cached.
+  const currentUserByOwner = new Map<string, string>();
+  const cachedCurrentUser = async (owner: string): Promise<string> => {
+    const hit = currentUserByOwner.get(owner);
+    if (hit) return hit;
+    const login = await resolveCurrentUser(owner);
+    currentUserByOwner.set(owner, login);
+    return login;
+  };
+
   const deps: PrStateReconcilerDeps = {
+    reviewPassIds: {
+      getCurrentUser: cachedCurrentUser,
+      listPasses: async (prId) => {
+        const res = await doFetch(`${baseUrl}/prs/${prId}/review-passes`, {
+          headers,
+        });
+        if (!res.ok) {
+          throw new Error(
+            `task-store GET /prs/${prId}/review-passes → ${res.status}`,
+          );
+        }
+        const data = (await res.json()) as {
+          passes: Array<{ passKey: string; githubReviewId?: string | null }>;
+        };
+        return data.passes;
+      },
+      ghListReviews: (repo, prNumber) =>
+        ghListAll<FrictionReview>(
+          repo,
+          `repos/${repo}/pulls/${prNumber}/reviews`,
+        ),
+      putGithubReviewId: async (prId, passKey, reviewId) => {
+        const res = await doFetch(
+          `${baseUrl}/prs/${prId}/review-passes/${encodeURIComponent(passKey)}/github-review-id`,
+          {
+            method: "PUT",
+            headers,
+            body: JSON.stringify({ githubReviewId: reviewId }),
+          },
+        );
+        if (!res.ok) {
+          throw new Error(
+            `task-store PUT github-review-id ${passKey} → ${res.status}`,
+          );
+        }
+      },
+    },
     humanFriction: {
       enabled: humanFrictionEnabled,
-      agentLogins: parseAgentLogins(process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS),
+      getCurrentUser: cachedCurrentUser,
       listMergedPrs: async (repo, limit, cursor, updatedSince) => {
         const params = new URLSearchParams({
           repo,
@@ -2247,13 +2491,32 @@ export function buildProductionDeps(opts: {
           "--repo",
           repo,
           "--json",
-          "state,mergedAt",
+          "state,mergedAt,createdAt",
         ],
         ownerOfRepo(repo),
       );
     },
     listPrOpenTasks: (limit: number, cursor: string | null) =>
       listTasksByStatus("pr_open", limit, cursor),
+    listInProgressTasks: (limit: number, cursor: string | null) =>
+      listTasksByStatus("in_progress", limit, cursor),
+    ghListOpenPrsForBranch: async (repo: string, branch: string) => {
+      return await ghJson<Array<{ number: number; createdAt: string }>>(
+        [
+          "pr",
+          "list",
+          "--head",
+          branch,
+          "--state",
+          "open",
+          "--repo",
+          repo,
+          "--json",
+          "number,createdAt",
+        ],
+        ownerOfRepo(repo),
+      );
+    },
     updateTaskStatus: async (id: string, fields: Record<string, unknown>) => {
       const res = await doFetch(`${baseUrl}/tasks/${id}`, {
         method: "PATCH",
@@ -2321,13 +2584,7 @@ export function buildReviewStateProductionDeps(opts: {
   const workspacePath = opts.workspacePath ?? resolveWorkspacePath();
   const { ghGraphql } = opts;
 
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
-  const baseUrl = taskStoreUrl.replace(/\/$/, "");
-  const headers = {
-    Authorization: `Bearer ${taskStoreToken}`,
-    "Content-Type": "application/json",
-  };
+  const { baseUrl, headers } = resolveTaskStoreConfig();
   const doFetch = opts.fetchFn ?? fetch;
 
   /**
@@ -2375,9 +2632,6 @@ export function buildReviewStateProductionDeps(opts: {
     getRepos: () => resolveAllRepos(workspacePath),
     getScopedRepos: opts.getScopedRepos,
     clock: opts.clock ?? SystemClock(),
-    claimTtlMs: Number(
-      process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS ?? DEFAULT_CLAIM_TTL_MS,
-    ),
     listPendingReviewRecords: listReviewRecordsByState("pending"),
     listPostedReviewRecords: listReviewRecordsByState("posted"),
     patchPrRecord: makePatchPrRecord({ baseUrl, headers, doFetch }),

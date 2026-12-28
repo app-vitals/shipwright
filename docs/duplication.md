@@ -2,45 +2,53 @@
 
 > Automated discovery and tracking of emerging code duplication patterns. The `duplication-scan` skill identifies semantic duplicates (retries, caching layers, error handling patterns); the `duplication-fix` skill proposes extraction and refactoring via task-store tasks; and the `duplication-patrol` system cron runs them once per repo on a weekly schedule, keeping the ledger of observed patterns in the task store.
 
+The duplication patrol is how new [patterns](./patterns.md) are found: a confirmed duplicate becomes an enforced pattern with a baseline that only shrinks.
+
 ## Overview
 
 Code duplication is normal — patterns emerge independently across a large codebase as the team solves similar problems in different contexts. Some duplication is justified (a pattern genuinely fits two different use cases better than one abstraction), but some is accidental and worth converging. The **duplication-patrol** subsystem helps surface candidates for that latter category through a three-layer system:
 
 1. **Detection layer** — `duplication-scan` surveys the codebase for emerging, unnamed duplicate/near-duplicate logic using semantic judgment (not a clone-detection tool like jscpd or SonarQube CPD — it catches *shape and responsibility*, not text similarity). It is report-only: no code changes.
-2. **Decision layer** — a human-edited registry (`docs/duplication-decisions.md`) records specific findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
-3. **Action layer** — `duplication-fix` queues task-store tasks for promising candidates, using a strangler-fig execution plan (Build → Coexist → Eliminate) to safely extract and converge duplicates.
+2. **Decision layer** — a human-edited registry (`rule: duplication` entries in `.shipwright/suppressions.yml`) records specific findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
+3. **Action layer** — `duplication-fix` queues a task chain for each promising candidate: add the enforcing pattern first, then a strangler-fig execution plan (Build → Coexist → Eliminate) to safely extract and converge duplicates.
 
 The system is driven by the `duplication-patrol` system cron (a built-in, disabled in every account until an operator enables and scopes it).
 
 ## What `duplication-scan` does
 
-`duplication-scan` runs a judgment-driven survey of the codebase, looking for emerging, unnamed duplicate/near-duplicate logic. It requires `--repo org/repo` (one repo per run). It loads the decisions registry as a suppression list (missing file is a graceful no-op) and the repo's prior findings from the task store to track what's been observed across runs. For each new or continued candidate, it:
+`duplication-scan` runs a judgment-driven survey of the codebase, looking for emerging, unnamed duplicate/near-duplicate logic. It requires `--repo org/repo` (one repo per run). It loads the decisions registry as a suppression list (missing file is a graceful no-op) and the repo's prior findings from the task store to track what's been observed across runs.
 
-1. Computes a fingerprint: `sha256(normalize(description) + "|" + sorted(files).join(","))`, truncated to a short hex prefix. The fingerprint is stable across runs if the description and involved file set remain consistent.
+Each run surveys **one partition** (a service or package): one never covered, else the one covered longest ago. The run records `partition_coverage`, which the `patrol-coverage` [readiness check](./readiness.md) reads. A **canonical-home lens** covers rule-like logic (authorization and scope, validation, classification, filtering and paging, client and auth construction): the scan names the one module that should own the rule and counts every other implementation as an occurrence.
+
+For each new or continued candidate, it:
+
+1. Computes a fingerprint: `sha256(normalize(responsibility) + "|" + normalize(canonical_home))`, truncated to a short hex prefix. The fingerprint is stable across runs while the responsibility and its canonical home stay the same; the file list is not part of the key.
 2. Increments `occurrence_count` if the fingerprint was seen before, or creates a new ledger entry.
 3. Increments `consecutive_stable_runs` if the shape is judged consistent with prior observations, or resets it to `0` if it diverges.
-4. Applies the **Rule of Three** promotion logic (see below) to decide whether the candidate is "ready to propose" for merging.
-5. Upserts the observed candidates as `PatrolFinding` rows and records exactly one run (with metrics) through `plugins/shipwright/scripts/cron-run-recorder.ts`.
-6. Writes `docs/patrols/duplication.md`, listing only open (`ready_to_propose`) patterns — tracking candidates never appear, no matter how high their `occurrence_count`. The file is validated by `check-patrol-docs.ts` (150-line cap, no count tables, no run history) and committed through a docs PR only on material change; an unchanged file opens no PR.
+4. Applies the class-based promotion logic (see below: 2 occurrences and 1 stable run for rules, the Rule of Three for utilities) to decide whether the candidate is "ready to propose" for merging.
+5. Drafts a `proposed_pattern` for each promoted candidate and validates it with the pattern loader. It is stored on the finding, never written to the repo; an invalid draft is dropped and the candidate stays promoted.
+6. Upserts the observed candidates as `PatrolFinding` rows and records exactly one run (with metrics) through `plugins/shipwright/scripts/cron-run-recorder.ts`.
+7. Writes `docs/patrols/duplication.md`, listing only open (`ready_to_propose`) patterns — tracking candidates never appear, no matter how high their `occurrence_count`. The file is validated by `check-patrol-docs.ts` (150-line cap, no count tables, no run history) and committed through a docs PR only on material change; an unchanged file opens no PR.
 
 Supports `--summary` (skip the docs file) and `--dry-run` (write nothing, print to stdout).
 
 ## What `duplication-fix` does
 
-`duplication-fix` requires `--repo org/repo`, reads the repo's `ready_to_propose` findings from the task store (requiring `duplication-scan` to have run first), re-validates each `ready_to_propose` entry against the live decisions registry, and queues task-store tasks to merge the duplicates. For each surviving candidate, it builds a **strangler-fig execution plan**:
+`duplication-fix` requires `--repo org/repo`, reads the repo's `ready_to_propose` findings from the task store (requiring `duplication-scan` to have run first), re-validates each entry against the live decisions registry, and queues one task chain per surviving pattern. A suppressed candidate queues nothing. The chains are built by `plugins/shipwright/scripts/duplication-tasks.ts`:
 
-- **Build:** Land the canonical implementation in isolation, no call sites changed yet. Tests and CI must pass.
-- **Coexist:** Migrate call sites one at a time (or in small, topically-related batches), each in its own PR. Both old and new implementations run in parallel; tests for both must pass.
-- **Eliminate:** Remove old implementation(s) once every occurrence is migrated, in a final small PR.
+1. **Pattern:** add `.shipwright/patterns/<id>.yml` (from the finding's `proposed_pattern`) and its baseline, listing every non-canonical occurrence.
+2. **Build:** land the canonical implementation in isolation, no call sites changed yet.
+3. **Coexist:** migrate call sites one at a time (or in small, related batches), each in its own PR. Old and new implementations run in parallel and pass the same tests.
+4. **Eliminate:** remove the old implementation(s). The task is complete only when the pattern's baseline is empty.
 
-This three-phase approach reduces risk by never leaving the codebase in a state where old and new don't both work.
+Each task depends on the one before it and has its own branch, so the chain runs serially. A PR that removes a baselined violation shrinks the baseline in the same PR.
 
-Each candidate is then routed one of three ways, per the finding-routing contract in [`docs/task-store.md`](./task-store.md#finding-routing-auto--review--plan):
-- **auto** — a single clear canonical shape with existing precedent and a single-PR fix: a pending dev task.
-- **review** — a single-PR fix that needs a human answer first (multiple plausible shapes, unconfirmed occurrences): a dev task created blocked with a `needs-review:` reason.
-- **plan** — a strangler-fig plan spanning several PRs, crossing service or repo boundaries, or more than roughly five call sites: a `kind: prd`, `hitl: true` task that a human takes through `/shipwright:prd` or `/shipwright:plan-session`. This is the only route that sets `hitl: true`.
+Each pattern is routed one of three ways, per the finding-routing contract in [`docs/task-store-system-crons.md`](./task-store-system-crons.md#finding-routing-auto--review--plan):
+- **auto** — a clear canonical shape with existing precedent, confirmed occurrences and a valid `proposed_pattern`: every task in the chain is a pending dev task.
+- **review** — a human answer is needed first (multiple plausible shapes, unconfirmed occurrences, no valid `proposed_pattern`): the pattern task is created blocked with a `needs-review:` reason and the dependency edges hold the rest. Rejecting means cancelling every task in the chain, because a cancelled dependency counts as satisfied.
+- **plan** — the migration tasks cannot be written up front (more than roughly five call sites, crossing service or repo boundaries, or needing architectural sequencing): the pattern task, then one `kind: prd`, `hitl: true` task that a human takes through `/shipwright:prd` or `/shipwright:plan-session`. This is the only task that sets `hitl: true`.
 
-Tasks are queued to the task store (never opened as PRs directly, with `originKind: "cron"`) with id format `duplication-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}` (ISO week), title `Duplication: {pattern description}`, and branch `fix/{task-id-lowercased}`. Auto tasks run through the normal dev loop; humans unblock review tasks and plan tasks. Run metrics count `auto`, `review` and `plan` separately.
+Tasks are queued to the task store (never opened as PRs directly, with `originKind: "cron"`) with id format `duplication-{fp8}-{repo-slug}-{YYYY-Www}-{step}` (ISO week), title `Duplication: {pattern description} ({step})`, and branch `fix/{task-id-lowercased}`. A pattern with a pending, in-progress, blocked, `pr_open` or approved task is not queued again. Run metrics count `auto`, `review` and `plan` per pattern, not per task.
 
 Supports `--dry-run` (preview only) and `--pattern {fingerprint}` (queue only one candidate).
 
@@ -66,78 +74,67 @@ Each row carries the store's `status`, `firstSeen`, `lastSeen`, `occurrenceCount
 
 ### Fingerprint
 
-The fingerprint is a stable hash of the candidate's **normalized description** joined with its **sorted involved file list**:
+The fingerprint is a stable hash of the candidate's normalized **responsibility** joined with its normalized **canonical home**:
 
 ```
-fingerprint = sha256(normalize(description) + "|" + sorted(files).join(","))
+fingerprint = sha256(normalize(responsibility) + "|" + normalize(canonical_home))
 ```
 
-Where `normalize()` lowercases, collapses whitespace, and strips trailing punctuation. The hash is truncated to a short hex prefix (e.g. 12 characters) for readability.
+The involved file list is not part of the key, so a new file re-implementing the responsibility adds an occurrence to the existing finding instead of resetting its history. Findings recorded before this scheme (keyed on description plus files) are left in place as legacy-keyed and read as `utility`.
 
-**Known limitation:** because the file list is part of the fingerprint, a candidate whose involved files change materially between runs (a new occurrence appears in a different file, or a file is renamed) produces a different fingerprint and is treated as a new candidate. This is a deliberate conservative tradeoff — favoring undercounting over a looser match that could conflate two unrelated candidates.
+### Promotion rule
 
-### Promotion rule — the Rule of Three
+Each candidate has a `class` in `detail`: `rule` (authorization and scope, validation, classification, filtering and paging, client and auth construction) or `utility`. A candidate's `status` becomes `"ready_to_propose"` only when the class threshold is met and it is not suppressed (re-evaluated fresh every run):
 
-A candidate's `status` becomes `"ready_to_propose"` only when **all three** of the following are true (re-evaluated fresh every run):
+1. `rule`: `occurrence_count >= 2` and `consecutive_stable_runs >= 1`. `utility`: `occurrence_count >= 3` and `consecutive_stable_runs >= 2` (the Rule of Three).
+2. Not currently suppressed by a `rule: duplication` entry in `.shipwright/suppressions.yml` (or the suppression has expired or its revisit condition has been met).
 
-1. `occurrence_count >= 3` — observed in at least three runs.
-2. `consecutive_stable_runs >= 2` — the last two runs judged the shape consistent.
-3. Not currently suppressed by `docs/duplication-decisions.md` (or the suppression's revisit condition has been met).
+Both conditions are always re-validated; nothing is permanently promoted or suppressed independent of current ledger and suppressions-file state.
 
-All three conditions are always re-validated; nothing is permanently promoted or suppressed independent of current ledger and decisions-registry state.
+## Accepted duplication debt: `.shipwright/suppressions.yml`
 
-## The decisions registry: `docs/duplication-decisions.md`
-
-The decisions registry is a **repo-tracked, human-edited** file at `docs/duplication-decisions.md`. Both skills read only this path, never a file under `.claude/shipwright/`. It records specific `duplication-scan` findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
+Accepted duplication debt is recorded as `rule: duplication` entries in the repo's `.shipwright/suppressions.yml`, the same file the other scans use (see [Suppressions](./suppressions.md)). Both skills read only this file, never a file under `.claude/shipwright/` or `docs/`. It records specific `duplication-scan` findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
 
 ### Who edits it and when
 
-Humans only — not agents. Entries are added:
+Humans only, not agents. Entries are added:
 - During review of a `duplication-fix` PR when a proposed convergence is rejected as not worth doing right now.
 - Proactively, when the team already knows a pattern is duplicated by design and wants to pre-empt the scan flagging it.
 
-Missing file is a graceful no-op ("no suppressions configured"), the same tier as a missing `principles.md` override.
+A missing file is a graceful no-op ("no suppressions configured").
 
 ### Entry format
 
-Each decision is one `###` heading with four fields in fixed order:
-
-```markdown
-### <short pattern name>
-
-**Pattern:** <what duplication this covers — specific enough that
-  duplication-scan's fingerprint can be matched against this entry>
-**Decision:** <accept as debt | reject convergence | other explicit call>
-**Rationale:** <why this is justified complexity, not accidental duplication>
-**Revisit:** <condition under which this decision should be reconsidered —
-  occurrence-count threshold, churn signal, triggering event, or date>
+```yaml
+suppressions:
+  - rule: duplication
+    match: { pattern: <short, concrete pattern name> }
+    status: false_positive          # or accepted_risk with expires
+    reason: >-
+      <what is duplicated, the decision, why it is justified, and any revisit condition>
+    addedBy: <who>
+    date: 2026-01-01
 ```
 
-Keep **Pattern** concrete enough to match against a real fingerprint. A future reader (human or `duplication-scan` itself) should be able to tell whether a newly-surveyed candidate is "the same thing" as this entry.
+`match.pattern` is the match key; keep it concrete enough that a future reader (or `duplication-scan` itself) can tell whether a newly surveyed candidate is the same thing. The skills compare by judgment against `pattern` and `reason`, not string equality. Use `accepted_risk` with `expires` when the revisit condition is a date: the entry stops suppressing after that day and the pattern can resurface. Use `false_positive` (never expires) otherwise, and state the revisit trigger in `reason`; the skills treat a stated, met condition as lifting the suppression.
 
-### How to add an entry
+### How to add or revise an entry
 
-1. Create a new `###` heading with a short pattern name.
-2. Fill in the four fields in the order above, with concrete descriptions.
-3. Commit and push as a normal PR or direct commit (this is repo state, not generated).
+1. Add or edit the `rule: duplication` entry in `.shipwright/suppressions.yml`.
+2. Validate with `bun plugins/shipwright/scripts/suppressions.ts .shipwright/suppressions.yml`.
+3. Commit and push as a normal PR (this is repo state, not generated).
 
-### How to revise an entry
-
-1. Locate the existing `###` block for the pattern.
-2. Edit any of the four fields (e.g., update `**Revisit:**` after reconsidering, or change `**Decision:**` if the judgment has evolved).
-3. Commit and push.
-
-The registry is always re-checked live by `duplication-scan` before promotion, never cached across runs.
+The suppressions are always re-checked live by `duplication-scan` before promotion, never cached across runs.
 
 ## The cron: `duplication-patrol`
 
-`duplication-patrol` is a system cron: the admin scheduler queues one task per repo (`/shipwright:duplication-scan --repo {repo}` then `/shipwright:duplication-fix --repo {repo}`) on a weekly schedule (Monday at 05:00 UTC, cron expr `0 5 * * 1`). It is **disabled** by default in every account; an operator enables it and scopes it to repos on the admin system-crons page. Each run appends one run record (outcome, commit, metrics) to the repo's run history. See the system-cron contract in [`docs/task-store.md`](./task-store.md#system-crons).
+`duplication-patrol` is a system cron: the admin scheduler queues one task per repo (`/shipwright:duplication-scan --repo {repo}` then `/shipwright:duplication-fix --repo {repo}`) on a weekly schedule (Monday at 05:00 UTC, cron expr `0 5 * * 1`). It is **disabled** by default in every account; an operator enables it and scopes it to repos on the admin system-crons page. Each run appends one run record (outcome, commit, metrics) to the repo's run history. See the system-cron contract in [`docs/task-store-system-crons.md`](./task-store-system-crons.md#system-crons).
 
 ## Renamed from the consolidation patrol (RDY-6.1)
 
-This patrol used to be the consolidation patrol. The cron id, the two skills and their commands, the decisions file (now `docs/duplication-decisions.md`, out of `.claude/`), the per-repo patrol doc (`docs/patrols/duplication.md`) and the task id prefix (`duplication-`) all changed in one release, with no forwarding stubs for the old names. See [`docs/migration.md`](./migration.md) for the full list.
+This patrol used to be the consolidation patrol. The cron id, the two skills and their commands, the decisions registry (now `.shipwright/suppressions.yml`, out of `.claude/`), the per-repo patrol doc (`docs/patrols/duplication.md`) and the task id prefix (`duplication-`) all changed in one release, with no forwarding stubs for the old names. See [`docs/migration.md`](./migration.md) for the full list.
 
-- **Pattern tracking restarts from zero.** No data is backfilled: a one-time task-store migration deleted the old definition and its triggers, runs and findings, so every candidate starts again at `occurrence_count` 1 and needs three fresh runs before it is `ready_to_propose`.
+- **Pattern tracking restarts from zero.** No data is backfilled: a one-time task-store migration deleted the old definition and its triggers, runs and findings, so every candidate starts again at `occurrence_count` 1 and needs fresh runs to meet its class threshold (rule: two occurrences and one stable run; utility: three occurrences and two stable runs) before it is `ready_to_propose`.
 - **Enable and scope the new cron.** `duplication-patrol` is disabled by default in every account, even where the old cron was enabled. An operator must enable it and set its repo scope on the admin system-crons page.
 - The legacy agent-local import shape (`--legacy-shape consolidation-ledger`) keeps its old name.
 
@@ -146,7 +143,7 @@ This patrol used to be the consolidation patrol. The cron id, the two skills and
 - [`plugins/shipwright/skills/duplication-scan/SKILL.md`](../plugins/shipwright/skills/duplication-scan/SKILL.md) — the scan skill
 - [`plugins/shipwright/skills/duplication-fix/SKILL.md`](../plugins/shipwright/skills/duplication-fix/SKILL.md) — the fix skill
 - [`plugins/shipwright/skills/duplication-scan/references/ledger-schema.md`](../plugins/shipwright/skills/duplication-scan/references/ledger-schema.md) — the finding `detail` schema and the legacy shape the one-time import reads
-- [`docs/duplication-decisions.md`](./duplication-decisions.md) — the decisions registry
+- [`docs/suppressions.md`](./suppressions.md) — the suppressions file that holds accepted duplication debt
 - [`plugins/shipwright/references/decisions-registry.md`](../plugins/shipwright/references/decisions-registry.md) — the shared decisions-registry pattern this registry is one instance of (also consumed by test-inventory/test-fix)
 - [`plugins/shipwright/scripts/cron-run-recorder.ts`](../plugins/shipwright/scripts/cron-run-recorder.ts) — the run recorder and legacy import
 - [`plugins/shipwright/scripts/check-patrol-docs.ts`](../plugins/shipwright/scripts/check-patrol-docs.ts) — validates `docs/patrols/duplication.md`

@@ -1,3 +1,5 @@
+import { assertAdminForbidden, type Principal } from "../access-policy.ts";
+import { resolveReadAccount, resolveWriteAccount } from "../account-scope.ts";
 /**
  * task-store/src/routes/system-crons.smoke.test.ts
  *
@@ -16,6 +18,7 @@ import { ConflictError, NotFoundError } from "../errors.ts";
 import type { SystemCronDefinition } from "../index.ts";
 import type { SessionServiceLike } from "../session-service.ts";
 import {
+  assertPatchAllowed,
   builtInSystemCron,
   type FireSystemCronResult,
   narrowToRepoScope,
@@ -23,6 +26,7 @@ import {
   resolveAccountSystemCrons,
   resolveSystemCron,
   type SystemCronServiceLike,
+  validateTimezone,
 } from "../system-cron-service.ts";
 import type { TaskServiceLike } from "../task-service.ts";
 import type { TokenServiceLike } from "../token-service.ts";
@@ -69,6 +73,12 @@ function tokenService(): TokenServiceLike {
   };
 }
 
+/** Mirrors SystemCronService: writes are admin-only, reads narrow by repo scope. */
+const adminOnly = (principal: Principal) =>
+  assertAdminForbidden(principal, "system-cron routes are admin-only");
+const scopeOf = (principal: Principal): string[] | null =>
+  principal.agentId === null ? null : (principal.repos ?? []);
+
 type Call = { method: string; args: unknown[] };
 
 function fakeService(
@@ -81,34 +91,57 @@ function fakeService(
   const calls: Call[] = [];
   return {
     calls,
-    async list(filters) {
-      calls.push({ method: "list", args: [filters] });
+    assertCanWrite: adminOnly,
+    async list(principal, filters) {
+      const agentRepos = scopeOf(principal);
+      calls.push({
+        method: "list",
+        args: [
+          {
+            ...filters,
+            accountId: resolveReadAccount(principal, filters.accountId),
+            agentRepos,
+          },
+        ],
+      });
       return (opts.defs ?? [DEF]).flatMap((d) => {
-        const n = narrowToRepoScope(d, filters.agentRepos);
+        const n = narrowToRepoScope(d, agentRepos);
         return n ? [n] : [];
       });
     },
-    async create(data, accountId) {
+    async create(principal, data, accountOverride) {
+      adminOnly(principal);
+      const accountId = resolveWriteAccount(principal, accountOverride);
       calls.push({ method: "create", args: [data, accountId] });
       return { ...DEF, ...data, accountId } as ResolvedSystemCron;
     },
-    async update(id, patch, accountId) {
+    async update(principal, id, patch, accountOverride) {
+      adminOnly(principal);
+      const accountId = resolveWriteAccount(principal, accountOverride);
+      assertPatchAllowed(id, patch);
+      if (patch.timezone !== undefined) validateTimezone(patch.timezone);
       calls.push({ method: "update", args: [id, patch, accountId] });
       if (id !== DEF.id && id !== "docs-freshness")
         throw new NotFoundError("system cron not found");
       return { ...DEF, ...patch } as ResolvedSystemCron;
     },
-    async setEnabled(id, enabled, accountId) {
+    async setEnabled(principal, id, enabled, accountOverride) {
+      adminOnly(principal);
+      const accountId = resolveWriteAccount(principal, accountOverride);
       calls.push({ method: "setEnabled", args: [id, enabled, accountId] });
       return { ...DEF, enabled };
     },
-    async delete(id, accountId) {
+    async delete(principal, id, accountOverride) {
+      adminOnly(principal);
+      const accountId = resolveWriteAccount(principal, accountOverride);
       calls.push({ method: "delete", args: [id, accountId] });
       if (builtInSystemCron(id))
         throw new ConflictError("built-in cannot be deleted");
       if (id !== DEF.id) throw new NotFoundError("system cron not found");
     },
-    async fire(id, input, accountId) {
+    async fire(principal, id, input, accountOverride) {
+      adminOnly(principal);
+      const accountId = resolveWriteAccount(principal, accountOverride);
       calls.push({ method: "fire", args: [id, input, accountId] });
       if (opts.fireError) throw opts.fireError;
       return (
@@ -121,14 +154,18 @@ function fakeService(
         }
       );
     },
-    async lastTrigger(id, accountId, agentRepos) {
+    async lastTrigger(principal, id, accountOverride) {
+      const accountId = resolveWriteAccount(principal, accountOverride);
+      const agentRepos = scopeOf(principal);
       calls.push({ method: "lastTrigger", args: [id, accountId] });
       const def = (opts.defs ?? [DEF]).find((d) => d.id === id);
       if (!def || !narrowToRepoScope(def, agentRepos))
         throw new NotFoundError("system cron not found");
       return { scheduledFor: "2026-11-14T09:00:00.000Z" };
     },
-    async recentTriggers(id, limit, accountId, cursor, agentRepos) {
+    async recentTriggers(principal, id, limit, accountOverride, cursor) {
+      const accountId = resolveWriteAccount(principal, accountOverride);
+      const agentRepos = scopeOf(principal);
       calls.push({
         method: "recentTriggers",
         args: [id, limit, accountId, cursor],
@@ -830,13 +867,13 @@ function perAccountService(): SystemCronServiceLike & {
   return {
     calls,
     rows,
-    async list(filters) {
-      calls.push({ method: "list", args: [filters] });
+    assertCanWrite: adminOnly,
+    async list(principal, filters) {
+      const scope = resolveReadAccount(principal, filters.accountId);
+      calls.push({ method: "list", args: [{ ...filters, accountId: scope }] });
       const all = [...rows.values()];
       const accounts =
-        filters.accountId !== null
-          ? [filters.accountId]
-          : [...new Set(all.map((r) => r.accountId))];
+        scope !== null ? [scope] : [...new Set(all.map((r) => r.accountId))];
       return accounts.flatMap((a) =>
         resolveAccountSystemCrons(a, all).filter(
           (d) => filters.enabled === undefined || d.enabled === filters.enabled,
@@ -845,7 +882,8 @@ function perAccountService(): SystemCronServiceLike & {
     },
     create: unexpected,
     update: unexpected,
-    async setEnabled(id, enabled, accountId) {
+    async setEnabled(principal, id, enabled, accountOverride) {
+      const accountId = resolveWriteAccount(principal, accountOverride);
       calls.push({ method: "setEnabled", args: [id, enabled, accountId] });
       const cron = find(id, accountId);
       const now = new Date("2026-11-14T08:00:00.000Z");
@@ -964,5 +1002,25 @@ describe("per-account system crons (SCPA-1.3)", () => {
         new Set(["default"]),
       );
     }
+  });
+});
+
+describe("principal builder (admin ?accountId= narrowing)", () => {
+  it("passes the narrowed account to the service on GET /system-crons", async () => {
+    const principals: Principal[] = [];
+    const inner = fakeService();
+    const service: SystemCronServiceLike = {
+      ...inner,
+      async list(principal, filters) {
+        principals.push(principal);
+        return inner.list(principal, filters);
+      },
+    };
+    const res = await makeApp(service).request(
+      req("/system-crons?accountId=acct-1"),
+    );
+    expect(res.status).toBe(200);
+    expect(principals[0].agentId).toBeNull();
+    expect(principals[0].accountId).toBe("acct-1");
   });
 });

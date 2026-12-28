@@ -25,6 +25,10 @@ Body: `{ name: string, version?: string, enabled?: boolean }`. See [agent-api-re
 
 `name` follows the marketplace convention `plugin-name@marketplace-name` (e.g. `shipwright@shipwright`). Installing your own plugin (`mycompany-tools@mycompany-marketplace`) does not disturb the existing `shipwright@shipwright` install — both rows coexist on the agent, and the agent's Claude Code session loads commands and skills from every enabled plugin.
 
+### Codex
+
+The `shipwright` plugin also ships a Codex package (`plugins/shipwright/.codex-plugin/plugin.json`, marketplace at `.agents/plugins/marketplace.json`). Install it with `codex plugin marketplace add app-vitals/shipwright` then `codex plugin add shipwright@shipwright`. Codex has no `/shipwright:` namespace: invoke skills by name (`$shipwright:dev-task <task-id>`) or from `/skills`. To change the shipped plugin for both targets, edit `plugin-src/` and regenerate; see [plugins/shipwright/CLAUDE.md](../plugins/shipwright/CLAUDE.md) for fragments and the forbidden-string check.
+
 ## Namespacing convention
 
 Claude Code commands are namespaced by plugin name — `shipwright`'s commands are invoked as `/shipwright:dev-task`, `/shipwright:review`, etc. Give your companion plugin its own name (e.g. `mycompany`) so its commands land under a distinct prefix:
@@ -73,18 +77,18 @@ The page is a thin layer over `POST /system-crons`, `PATCH /system-crons/:id` an
 
 ## Lightweight customization without a companion plugin
 
-If all you need is to tweak config or data — not add a new command or skill — a full companion plugin is overkill. The `entropy-scan` skill, the `review` command, the `plan-session` command, and the `dev-task` command all support a local override file under `.claude/shipwright/` in the target repo, checked before falling back to the plugin's shipped default — the reference pattern for this kind of lightweight customization:
+If all you need is to tweak config or data — not add a new command or skill — a full companion plugin is overkill. The `entropy-scan` skill, the `review` command, the `plan-session` command, and the `dev-task` command all support a local override file, `.shipwright/principles.yml` in the target repo, merged over the plugin's shipped default — the reference pattern for this kind of lightweight customization:
 
-- Default: `<plugin-dir>/references/principles.md`
-- Override: `.claude/shipwright/principles.md` (project-local, used in its entirety when present — no merging with the default)
+- Default: `<plugin-dir>/references/principles.yml`
+- Override: `.shipwright/principles.yml` (project-local, merged by id over the default; disable a principle with `disabled: <reason>`). The legacy `.claude/shipwright/principles.md` is a deprecated fallback used in its entirety
 
 **For `entropy-scan`:** Run `/entropy-scan --init` to seed the override file from the plugin default, then edit it to match your project's norms (disable entries, change severity, add project-specific checks).
 
-**For `review`:** The code-reviewer subagent checks for a project-level override when evaluating test-readiness, architecture-layering, and security-domain adherence (Rules 6, 7, 8). If `.claude/shipwright/principles.md` exists, it uses that; otherwise, it loads the default. This lets teams define project-specific principles to inform code review severity and category mappings.
+**For `review`:** The code-reviewer subagent checks for a project-level override when evaluating test-readiness, architecture-layering, and security-domain adherence (Rules 6, 7, 8). If `.shipwright/principles.yml` exists it is merged by id over the default (legacy `.claude/shipwright/principles.md` is a deprecated fallback); otherwise, it loads the default. This lets teams define project-specific principles to inform code review severity and category mappings.
 
-**For `plan-session`:** Step 5 (Task Breakdown) automatically checks for a project-level override before loading the default principles file. If `.claude/shipwright/principles.md` exists, it loads and uses that; otherwise, it loads the default. This lets teams define project-specific principles to inform task scope and acceptance criteria.
+**For `plan-session`:** Step 5 (Task Breakdown) automatically checks for a project-level override before loading the default principles file. If `.shipwright/principles.yml` exists it is merged by id over the default (legacy `.claude/shipwright/principles.md` is a deprecated fallback); otherwise, it loads the default. This lets teams define project-specific principles to inform task scope and acceptance criteria.
 
-**For `dev-task`:** Step 6 (Simplify) follows the same pattern as `plan-session`, checking for `.claude/shipwright/principles.md` before using the default. This allows projects to enforce project-specific architecture, testing, and security principles during code simplification.
+**For `dev-task`:** Step 6 (Simplify) follows the same pattern as `plan-session`, checking for `.shipwright/principles.yml` (then the legacy `.claude/shipwright/principles.md`) before using the default. This allows projects to enforce project-specific architecture, testing, and security principles during code simplification.
 
 See [`references/principles-pattern.md`](../plugins/shipwright/references/principles-pattern.md) for the full pattern — schema, override semantics, and init flow — shared by `entropy-scan` and `security-scan`.
 
@@ -96,4 +100,5 @@ Reach for this first if you just need different data or thresholds; reach for a 
 - **[agent-api-ops.md](./platform/agent-api-ops.md)** — full request/response schemas for the Cron jobs endpoints.
 - **[agent-api.md](./platform/agent-api.md)** — the core admin CRUD API: agents, authentication, env vars, and runtime config.
 - **[architecture.md](./architecture.md)** — the four-artifact design and where the plugin fits.
-- **[`references/principles-pattern.md`](../plugins/shipwright/references/principles-pattern.md)** — the `.claude/shipwright/` principles override pattern in full.
+- **[`references/principles-pattern.md`](../plugins/shipwright/references/principles-pattern.md)** — the principles override pattern in full.
+- **[patterns.md](./patterns.md)** — enforced repo rules: defaults, overrides, baselines and the PR gate.

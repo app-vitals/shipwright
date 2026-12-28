@@ -4,6 +4,174 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Upgrade: turn on MCP server member sign-in only after every pod runs this version _(mcp-agent-chat-4.6)_
+
+**Version**: next
+
+**Who this affects**: installs that set `mcpServer.memberSignIn=true`
+(`SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN=true`), and anyone who later rolls the MCP server back
+below this version.
+
+- **Why**: a member's access token carries `admin: false` and is signed with the normal OAuth
+  signing key. Only this version's MCP server limits such a token to the chat tools. An older
+  server accepts it and serves it every read tool until it expires (access tokens last up to
+  1 hour). An older server refuses a member's authorization code. It also refuses a member's
+  refresh token, unless the member's email is on `SHIPWRIGHT_ADMIN_ALLOWED_EMAILS`: then it keeps
+  issuing new `admin: false` access tokens, and only rotating the signing key stops them.
+- **Upgrade step**: finish rolling every MCP server pod to this version before you set
+  `memberSignIn=true`. During a mixed-version rollout, a request carrying a member's token can reach
+  an older pod.
+- **Before rolling back below this version**: set `memberSignIn=false` and wait until every pod has
+  restarted with it. These pods then reject member tokens at once and issue no new ones. Then
+  either wait 1 hour so the last member access tokens expire (only if no member's email is on the
+  admin allow-list), or rotate
+  `SHIPWRIGHT_MCP_SERVER_SIGNING_KEY` (the Secret named by `mcpServer.auth.signingKeySecret`).
+  Rotating the key ends every OAuth token and registered client at once, admins' included, so
+  every user has to connect their client again. Setting `memberSignIn=false` on its own does not
+  protect the older pods.
+
+---
+
+## Breaking: the metrics service no longer accepts `METRICS_DASHBOARD_TOKEN`
+
+**Version**: next
+
+**Who this affects**: installs that set `METRICS_DASHBOARD_TOKEN` on the metrics service and have
+a caller sending it as a bearer token. That caller now gets `401`; there is no deprecation period.
+
+- The metrics service logs a startup warning while the variable is still set, and otherwise ignores
+  it.
+- **Upgrade step**: before upgrading, give each caller its own entry in `METRICS_API_KEYS`
+  (`name:token:*`, comma-separated), switch the caller to that token, then remove
+  `METRICS_DASHBOARD_TOKEN`.
+
+---
+
+## Breaking: `pattern-check.ts` loads the default patterns without `--defaults` _(pattern-exemptions-followups-2.4)_
+
+**Version**: next (pattern-exemptions-followups-2.4)
+
+**Who this affects**: any caller that runs `plugins/shipwright/scripts/pattern-check.ts` without
+`--defaults`, for example a CI step.
+
+- The run now loads the plugin's `shipwright/` default patterns, so it can report new violations or
+  need baselines that it did not before.
+- **Upgrade step**: run once with `--init-baseline` and commit the baselines, or `extends` / disable
+  the defaults that do not fit. Pass `--no-defaults` to keep the old behaviour.
+
+---
+
+## Breaking: duplication decisions move into `.shipwright/suppressions.yml` _(patrol-standards-enforcement-5.5)_
+
+**Version**: next (patrol-standards-enforcement-5.5)
+
+**Who this affects**: every repo the duplication patrol scans that has a
+`docs/duplication-decisions.md` file (the location the 1.505.0 note above asked for).
+
+- `/shipwright:duplication-scan` and `/shipwright:duplication-fix` no longer read
+  `docs/duplication-decisions.md`. An entry left there is ignored, so its pattern is proposed again.
+- **Upgrade step**: in every scanned repo, move each entry into `.shipwright/suppressions.yml` as a
+  `rule: duplication` entry with match key `pattern` (the pattern's short name). Put the decision,
+  rationale and revisit condition in `reason`; use `status: false_positive` for a permanent
+  decision, or `status: accepted_risk` with an `expires` date for one with a revisit date. Then
+  delete `docs/duplication-decisions.md`. Validate with
+  `bun plugins/shipwright/scripts/suppressions.ts .shipwright/suppressions.yml`.
+- **Upgrade the plugin before adding `rule: duplication` entries.** An older plugin rejects the
+  unknown rule and treats the whole file as invalid, so security-scan applies none of its
+  suppressions until the plugin is upgraded.
+
+---
+
+## Upgrade: deploy the task-store before the admin for `excludeKind` and ready/blocked `agentId` _(service-layer-consolidation-21.6)_
+
+**Version**: next
+
+**Who this affects**: installs that upgrade the admin and the task-store separately. The admin no
+longer hides ideas or filters by agent after fetching; it relies on the task-store for both.
+
+- **Upgrade the task-store first.** An older task-store returns `400` for `?excludeKind=` (unknown
+  query parameter, see PLU-1.1 below), so the admin Tasks table and the public board fail to load
+  until the task-store is upgraded.
+- **The agent filter on Ready and Blocked needs the new task-store.** An older task-store ignores
+  `?agentId=` on `?state=ready|blocked`, so the admin's agent filter silently stops narrowing those
+  views until both services match.
+
+---
+
+## Breaking: platform 13.0.0 drops the env bundle fallback for runtime-only secrets
+
+**Version**: `@app-vitals/agent-*` 13.0.0 (this repo pins 13.0.1)
+
+**Who this affects**: any agent that still holds Slack tokens, voice keys, the task-store
+admin token or the tools token only in its env bundle. The runtime and admin read these
+from the runtime credential record only and ignore a bundle copy. No Shipwright call site
+reads them from the bundle.
+
+**Upgrade step**: before deploying, run the pre-rollout gate in
+[encryption-at-rest.md](./platform/encryption-at-rest.md#required-before-upgrading-to-the-record-only-runtime-credentials)
+until every `--verify` exits 0.
+
+---
+
+## Breaking: platform 10.0.0 no longer serves env-sourced credential routes
+
+**Version**: `@app-vitals/agent-*` 10.0.0
+
+**Who this affects**: any install with stored credential routes still on the legacy
+env-sourced (env-bundle) source. On 10.0.0 the API rejects that source with a 422, and the
+admin and runtime no longer serve stored routes that use it (the runtime drops each one and
+logs its route name). See [credential-broker.md](./platform/credential-broker.md) and
+[encryption-at-rest.md](./platform/encryption-at-rest.md#credential-routes-moving-from-env-sourced-routes-to-a-literal).
+
+**Upgrade step**: before deploying 10.0.0, run the migration script from the admin image
+(needs `DATABASE_URL_SHIPWRIGHT_ADMIN` and `SHIPWRIGHT_ENCRYPTION_KEY`). The script ships
+inside the installed `@app-vitals/agent-admin` package, so run it from `/app`:
+
+```bash
+bun node_modules/@app-vitals/agent-admin/src/migrate-credential-route-sources.ts           # dry run, writes nothing
+bun node_modules/@app-vitals/agent-admin/src/migrate-credential-route-sources.ts --apply   # only if the dry run reports routes
+```
+
+If the dry run reports no env-sourced routes, no action is needed. Otherwise `--apply` moves
+each route to an encrypted literal (or `platform:NAME` for `SLACK_BOT_TOKEN`, `GROQ_API_KEY`,
+`ELEVENLABS_API_KEY`) without rotating the value.
+
+---
+
+## Breaking: bundled PostgreSQL image repository moves to the GHCR mirror _(docker-hub-ghcr-mirror-3.1)_
+
+**Version**: next (docker-hub-ghcr-mirror-3.1)
+
+**Who this affects**: Helm installs that keep the bundled PostgreSQL subchart
+(`postgresql.enabled: true`) and override any of `global.imageRegistry`,
+`postgresql.image.registry` or `postgresql.image.repository` — including installs that pin
+`postgresql.image.registry: docker.io`. Installs that override none of these need no action:
+the default image is the same digest, now pulled from `ghcr.io/app-vitals/mirror`.
+
+- `postgresql.image.repository` changed from `bitnami/postgresql` to
+  `app-vitals/mirror/bitnami/postgresql`, and `postgresql.image.registry` from `docker.io` to
+  `ghcr.io`.
+- A registry override now renders
+  `<your-mirror-registry>/app-vitals/mirror/bitnami/postgresql@sha256:…`. If your mirror does
+  not hold that path, the PostgreSQL pod hits `ImagePullBackOff` after `helm upgrade`.
+  Pinning `postgresql.image.registry: docker.io` likewise renders
+  `docker.io/app-vitals/mirror/bitnami/postgresql@sha256:…`, which does not exist.
+- A repository-only override (for example `repository: bitnami/postgresql` with a concrete
+  tag) now picks up the `ghcr.io` default registry and renders
+  `ghcr.io/bitnami/postgresql:<tag>`, which also fails to pull.
+
+**Upgrade step**: before upgrading, set the registry and repository together to the
+location that holds the image:
+
+```yaml
+postgresql:
+  image:
+    registry: docker.io              # or your mirror's registry
+    repository: bitnami/postgresql   # or the path your mirror uses
+```
+
+---
+
 ## Upgrade: per-account system crons _(system-crons-per-account)_
 
 **Version**: next
@@ -809,7 +977,7 @@ Each `Task` in the response now includes a `blockedBy` array describing why the 
 `BlockedByEntry` is one of:
 - `{ type: "hitl" }` — the task has `hitl: true`; it is never considered ready, regardless of `hitlNotifiedAt`
 - `{ type: "blocked"; reason: string | null }` — the task is at `status: "blocked"`; `reason` carries `task.blockedReason` (or `null` when none was recorded)
-- `{ type: "dependency"; id: string; status: string }` — a dependency task is not satisfied (see dependency satisfaction rules in `docs/task-store.md`)
+- `{ type: "dependency"; id: string; status: string }` — a dependency task is not satisfied (see dependency satisfaction rules in `docs/task-store-lifecycle.md`)
 
 These gates are independent and accumulate — e.g. a `status: "blocked"` task can also carry an `hitl` entry and/or unsatisfied-dependency entries in the same array.
 

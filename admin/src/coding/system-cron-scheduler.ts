@@ -58,6 +58,7 @@ import type { Clock } from "@app-vitals/agent-admin/services";
 import {
   CoverageResolutionError,
   resolveAccountRepos,
+  resolveCronScope,
 } from "./system-cron-repo-source.ts";
 import { dueSlots, parseCronSchedule } from "./system-cron-schedule.ts";
 
@@ -312,13 +313,15 @@ export class SystemCronScheduler {
         }
         listing.covered = covered;
       }
-      const visible = new Set(listing.repos.filter((r) => covered.has(r)));
-      // 'selected' → intersect with the narrowed listing; 'all' (or an older
-      // task-store response without repoScope) uses every covered repo.
-      const repos =
-        scope.repoScope === "selected"
-          ? (scope.repos ?? []).filter((r) => visible.has(r))
-          : [...visible];
+      // 'selected' → its saved repos intersected with the covered listing;
+      // 'all' (or an older task-store response without repoScope) uses every
+      // covered repo.
+      const repos = resolveCronScope(scope, {
+        state: "agents",
+        repos: listing.repos
+          .filter((r) => covered.has(r))
+          .map((fullName) => ({ fullName, archived: false })),
+      });
       const scheduledFor = slots[slots.length - 1].toISOString();
       try {
         const res = await this.deps.store.fire(

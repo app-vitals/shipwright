@@ -5,7 +5,7 @@
  * recorded review pass (`GET /prs/:id/review-passes`): a pass was recorded
  * with a verdict, by the configured reviewers, and every finding marked
  * posted carries the id of its posted comment. Pure functions; the service in
- * dev-task-adherence.ts fetches the pass. No GitHub request is made.
+ * adherence.ts fetches the pass. No GitHub request is made.
  *
  * Body-text parts (the `Verdict:` lead-in wording, the `Reviewers:` roster
  * block and the `Risk:` line) live only in the posted body, which the task
@@ -18,6 +18,8 @@ export interface ReviewPassRecord {
   commitSha?: string | null;
   /** The verdict the review posted (APPROVE | COMMENT). */
   verdict: string;
+  /** Private-detail scan status stored on the pass (review step 10.4). */
+  privateScanStatus?: string | null;
   outcomes: { reviewerType: string; model?: string | null }[];
   findings: {
     reviewers: string[];

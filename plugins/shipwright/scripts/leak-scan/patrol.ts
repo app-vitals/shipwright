@@ -19,6 +19,13 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
+  type GitleaksFinding,
+  type GitleaksGroup,
+  groupByRule,
+  sweepTranscripts,
+  type RunCmd,
+} from "./gitleaks.ts";
+import {
   type Finding,
   isScannableSecret,
   listTranscripts,
@@ -41,7 +48,11 @@ const ACTIVE_QUERY_STATUSES = ["pending", "in_progress", "blocked"];
 
 export interface LeakMetadata {
   agentId: string;
-  envVar: string;
+  /** Set for env-var leaks; absent for gitleaks rule findings. */
+  envVar?: string;
+  /** Gitleaks rule id; set only for gitleaks sweep findings. */
+  rule?: string;
+  locations?: { file: string; line: number }[];
   firstSeen: string;
   sessions: string[];
 }
@@ -122,7 +133,7 @@ export function isActiveLeakTask(
   envVar: string,
 ): boolean {
   const m = task.metadata?.leakPatrol;
-  if (!m || m.envVar !== envVar || m.agentId !== agentId) return false;
+  if (!m || m.rule !== undefined || m.envVar !== envVar || m.agentId !== agentId) return false;
   return !TERMINAL_STATUSES.has(task.status ?? "");
 }
 
@@ -194,6 +205,96 @@ export function buildTaskPayload(
   };
 }
 
+export function isActiveRuleTask(
+  task: StoreTask,
+  agentId: string,
+  rule: string,
+): boolean {
+  const m = task.metadata?.leakPatrol;
+  if (!m || m.rule !== rule || m.agentId !== agentId) return false;
+  return !TERMINAL_STATUSES.has(task.status ?? "");
+}
+
+/**
+ * Dedup gitleaks findings on rule plus location: a finding is dropped only
+ * when an active task for its rule already lists its file:line. New locations
+ * of an already-active rule still file (as a new task carrying only them), so
+ * a second credential matching the same rule is never silently skipped.
+ * `skipped` lists rules whose every finding is already covered.
+ */
+export function dedupRuleFindings(
+  findings: GitleaksFinding[],
+  tasks: StoreTask[],
+  agentId: string,
+): { toFile: GitleaksGroup[]; skipped: string[] } {
+  const known = new Set<string>();
+  for (const t of tasks) {
+    const m = t.metadata?.leakPatrol;
+    if (typeof m?.rule !== "string" || !isActiveRuleTask(t, agentId, m.rule))
+      continue;
+    for (const l of Array.isArray(m.locations) ? m.locations : [])
+      known.add(`${m.rule}\0${l?.file}\0${l?.line}`);
+  }
+  const fresh = findings.filter(
+    (f) => !known.has(`${f.rule}\0${f.file}\0${f.line}`),
+  );
+  const toFile = groupByRule(fresh);
+  const filedRules = new Set(toFile.map((g) => g.rule));
+  const skipped = groupByRule(findings)
+    .map((g) => g.rule)
+    .filter((r) => !filedRules.has(r));
+  return { toFile, skipped };
+}
+
+export function buildRuleTaskPayload(
+  group: GitleaksGroup,
+  opts: { agentId: string; cronId: string; now: string },
+): Record<string, unknown> {
+  const stamp = opts.now.replace(/[^0-9]/g, "").slice(0, 14);
+  const id = `leak-${slug(opts.agentId)}-gitleaks-${slug(group.rule)}-${stamp}`;
+  // Store every location: dedupRuleFindings matches against this list, so a
+  // cap would re-file (or never surface) the locations past it.
+  const locations = group.locations;
+  const leakPatrol: LeakMetadata = {
+    agentId: opts.agentId,
+    rule: group.rule,
+    firstSeen: opts.now,
+    sessions: group.sessions,
+    locations,
+  };
+  const description = [
+    `Gitleaks rule \`${group.rule}\` matched in Claude Code session transcripts on agent \`${opts.agentId}\`.`,
+    "",
+    `Sessions (${group.sessions.length}): ${group.sessions.join(", ")}`,
+    "Locations (file:line):",
+    ...locations.map((l) => `- ${l.file}:${l.line}`),
+    "",
+    "The matched text is deliberately not recorded here.",
+    "",
+    "## Human steps",
+    "",
+    "1. Open each location and identify the credential (do not paste it anywhere).",
+    "2. Revoke it at the provider and mint a replacement where it is still needed.",
+    "   `rotate-leaked-key` does not apply: this is not a configured agent env var.",
+    "3. Mark this task done.",
+  ].join("\n");
+  return {
+    id,
+    title: `Review leaked credential: ${group.rule} (${opts.agentId})`,
+    source: TASK_SOURCE,
+    originKind: "cron",
+    originRef: opts.cronId,
+    repo: null,
+    assignee: opts.agentId,
+    kind: "dev",
+    layer: "Background",
+    status: "pending",
+    hitl: true,
+    description,
+    metadata: { leakPatrol },
+  };
+}
+
 // ─── Runner ──────────────────────────────────────────────────────────────────
 
 export interface PatrolDeps {
@@ -207,6 +308,8 @@ export interface PatrolDeps {
   cronId?: string;
   now?: () => Date;
   log?: (msg: string) => void;
+  /** Command runner for the gitleaks sweep (tests inject a fake). */
+  runCmd?: RunCmd;
 }
 
 export interface PatrolResult {
@@ -322,16 +425,9 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     ? envs.secretKeys.filter((k): k is string => typeof k === "string")
     : [];
   const secrets = buildSecretMap(deps.env, secretKeys);
-  const base = { filed: [], skipped: [] };
   const zero = { secrets_scanned: Object.keys(secrets).length };
-  if (Object.keys(secrets).length === 0) {
-    log("no scannable secret env vars; nothing to scan");
-    return {
-      outcome: "no_op",
-      metrics: { ...zero, leaked: 0, filed: 0, skipped: 0 },
-      ...base,
-    };
-  }
+  const hasSecrets = Object.keys(secrets).length > 0;
+  if (!hasSecrets) log("no scannable secret env vars; skipping env-var scan");
 
   const since =
     deps.since ??
@@ -340,15 +436,32 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const files = listTranscripts(deps.projectsDir).filter(
     (f) => sinceMs === null || statSync(f).mtimeMs > sinceMs,
   );
-  const findings = await scanTranscripts(files, secrets, { since });
+  const findings = hasSecrets
+    ? await scanTranscripts(files, secrets, { since })
+    : [];
   const groups = groupFindings(findings, now);
-  if (groups.length === 0) {
-    return {
-      outcome: "no_op",
-      metrics: { ...zero, leaked: 0, filed: 0, skipped: 0 },
-      ...base,
-    };
+
+  let ruleFindings: GitleaksFinding[] = [];
+  let ruleGroups: GitleaksGroup[] = [];
+  try {
+    const sweep = sweepTranscripts(deps.projectsDir, files, deps.runCmd, since);
+    if (sweep.skipped)
+      log("gitleaks not found on PATH; skipping the gitleaks sweep");
+    ruleFindings = sweep.findings;
+    ruleGroups = groupByRule(ruleFindings);
+  } catch (e) {
+    log(
+      `gitleaks sweep failed; env-var scan continues (${(e as Error).message})`,
+    );
   }
+
+  const none = {
+    outcome: "no_op" as const,
+    metrics: { ...zero, leaked: 0, rules: 0, filed: 0, skipped: 0 },
+    filed: [] as string[],
+    skipped: [] as string[],
+  };
+  if (groups.length === 0 && ruleGroups.length === 0) return none;
 
   const active = await fetchActiveTasks(
     deps.fetchFn,
@@ -357,9 +470,15 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     agentId,
   );
   const { toFile, skipped } = dedup(groups, active, agentId);
-  const payloads = toFile.map((g) =>
-    buildTaskPayload(g, { agentId, cronId, now }),
+  const { toFile: ruleToFile, skipped: ruleSkipped } = dedupRuleFindings(
+    ruleFindings,
+    active,
+    agentId,
   );
+  const payloads = [
+    ...toFile.map((g) => buildTaskPayload(g, { agentId, cronId, now })),
+    ...ruleToFile.map((g) => buildRuleTaskPayload(g, { agentId, cronId, now })),
+  ];
   const body = JSON.stringify(payloads);
   for (const v of Object.values(secrets)) {
     if (body.includes(v))
@@ -378,6 +497,8 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   }
   for (const g of skipped)
     log(`Skipping ${g.envVar} — leak task already active`);
+  for (const rule of ruleSkipped)
+    log(`Skipping gitleaks rule ${rule} — locations already in an active leak task`);
   for (const p of payloads)
     log(`${deps.dryRun ? "Would file" : "Filed"} ${p.id}`);
   return {
@@ -385,11 +506,12 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     metrics: {
       ...zero,
       leaked: groups.length,
+      rules: ruleGroups.length,
       filed: payloads.length,
-      skipped: skipped.length,
+      skipped: skipped.length + ruleSkipped.length,
     },
     filed: payloads.map((p) => p.id as string),
-    skipped: skipped.map((g) => g.envVar),
+    skipped: [...skipped.map((g) => g.envVar), ...ruleSkipped],
   };
 }
 
@@ -412,7 +534,7 @@ if (import.meta.main) {
       log: (m) => process.stderr.write(`${m}\n`),
     });
     process.stdout.write(
-      `LEAK SCAN: ${result.metrics.leaked} leaked, ${result.filed.length} filed, ${result.skipped.length} skipped\n`,
+      `LEAK SCAN: ${result.metrics.leaked} leaked, ${result.metrics.rules} gitleaks rule(s), ${result.filed.length} filed, ${result.skipped.length} skipped\n`,
     );
   } catch (e) {
     process.stderr.write(`leak-scan failed: ${(e as Error).message}\n`);

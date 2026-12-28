@@ -12,13 +12,10 @@ import { describe, expect, test } from "bun:test";
 import { renderQueueActivityPage } from "./admin-ui-queue-pages.ts";
 import type { VerificationCheckItem } from "./admin-ui-verification-cards.ts";
 import {
-  bucketTaskColumn,
-  classifyTaskState,
   computeDependencyLayout,
   computeDependencyNodes,
   type DependencyNode,
   effectivePriority,
-  heartbeatFreshness,
   type PrListItem,
   type PullRequestItem,
   promoteTargetKind,
@@ -26,8 +23,8 @@ import {
   renderPrsPage,
   renderSessionDetailPage,
   renderTaskDetailPage,
-  renderTasksPage,
-  resolveAgentNameFilterAndPaginate,
+  renderTasksPage as renderTasksPageReal,
+  type SessionRollupView,
   TASK_BOARD_COLUMNS,
   type TaskItem,
 } from "./admin-ui-work-item-pages.ts";
@@ -35,6 +32,66 @@ import {
 // ─── Shared fixtures ──────────────────────────────────────────────────────────
 
 const USER_NAME = "alice";
+
+/**
+ * Test double for the task-store's `GET /tasks?column=` pages. The renderer
+ * only lays out the pages it is given (column membership is the task-store's,
+ * see task-store/src/task-state.ts); this stand-in lets the many board tests
+ * below keep passing plain tasks. It is a fake of the server, not a copy of a
+ * renderer rule — the real rule is pinned in task-store's own tests.
+ */
+function fakeColumnPages(
+  tasks: TaskItem[],
+  prsByTaskId: Record<string, PrListItem>,
+): Record<string, { tasks: TaskItem[]; total: number; loadMoreHref: null }> {
+  const closed = ["merged", "done", "deployed", "released", "cancelled"];
+  const columnOf = (t: TaskItem): string => {
+    if (closed.includes(t.status)) return "done";
+    if (t.kind === "initiative") return "planning";
+    if (t.kind === "idea") return "ideas";
+    if (
+      t.status === "blocked" ||
+      (t.blockedBy?.length ?? 0) > 0 ||
+      t.hitl === true ||
+      prsByTaskId[t.id]?.blocked === true
+    ) {
+      return "blocked_hitl";
+    }
+    if (["in_progress", "pr_open", "approved"].includes(t.status)) {
+      return "in_progress";
+    }
+    return t.status === "pending" && t.claimedBy ? "claimed" : "queued";
+  };
+  const pages: Record<
+    string,
+    { tasks: TaskItem[]; total: number; loadMoreHref: null }
+  > = {};
+  for (const key of [
+    "planning",
+    "ideas",
+    "queued",
+    "claimed",
+    "in_progress",
+    "blocked_hitl",
+    "done",
+  ]) {
+    const inColumn = tasks.filter((t) => columnOf(t) === key);
+    pages[key] = {
+      tasks: inColumn,
+      total: inColumn.length,
+      loadMoreHref: null,
+    };
+  }
+  return pages;
+}
+
+/** renderTasksPage with the board's column pages faked (see above). */
+const renderTasksPage: typeof renderTasksPageReal = (...args) => {
+  if (args[11] === "board" && args[13] === undefined) {
+    args[13] = fakeColumnPages(args[0], args[10] ?? {});
+  }
+  return renderTasksPageReal(...args);
+};
 
 // ─── renderTasksPage — row click navigation ──────────────────────────────────
 
@@ -1831,7 +1888,7 @@ describe("renderTasksPage — board view (AXR-1.3)", () => {
     expect(html).not.toContain("Done task title");
   });
 
-  test("a task with a blocked joined PR lands in Blocked-HITL, matching bucketTaskColumn", () => {
+  test("a task with a blocked joined PR lands in Blocked-HITL, from the task-store column page", () => {
     const task: TaskItem = {
       id: "T-PR-BLOCKED",
       title: "PR blocked task title",
@@ -3098,22 +3155,21 @@ describe("renderTaskDetailPage — Verification Checks section", () => {
     expect(html).not.toContain("Verification Checks");
   });
 
-  test("only the most recent run per checkName is shown, not older runs", () => {
+  test("renders one row per check as served, without re-reducing", () => {
     const html = render([
-      mkVerificationCheck({
-        checkName: "unit",
-        status: "ran_failed",
-        at: "2026-06-01T09:00:00.000Z",
-      }),
       mkVerificationCheck({
         checkName: "unit",
         status: "ran_passed",
         at: "2026-06-01T11:00:00.000Z",
       }),
+      mkVerificationCheck({
+        checkName: "lint",
+        status: "ran_passed",
+        at: "2026-06-01T11:00:00.000Z",
+      }),
     ]);
-    expect(html).toContain("passed");
-    // The badge, not the word: the card title's help tooltip names the statuses.
-    expect(html).not.toContain(">failed</span>");
+    expect(html).toContain(">unit</td>");
+    expect(html).toContain(">lint</td>");
   });
 
   test("a skipped check with a reasonCategory renders the reason", () => {
@@ -3237,6 +3293,8 @@ const PR_LIST_ITEM_1: PrListItem = {
   mergedAt: null,
   claimedAt: "2026-06-01T10:00:00Z",
   heartbeatAt: null,
+  claimState: "fresh",
+  claimExpiresAt: "2026-06-01T11:05:00.000Z",
   createdAt: "2026-06-01T09:00:00Z",
   updatedAt: "2026-06-01T10:00:00Z",
 };
@@ -3268,53 +3326,6 @@ const EMPTY_PR_PAGINATION = {
   limit: 50,
   state: { prev: [] },
 };
-
-// ─── heartbeatFreshness (AXR-2.1) ────────────────────────────────────────────
-
-describe("heartbeatFreshness", () => {
-  test("returns null when both claimedAt and heartbeatAt are absent", () => {
-    expect(heartbeatFreshness(null, null, new Date())).toBeNull();
-  });
-
-  test("returns null when both claimedAt and heartbeatAt are undefined", () => {
-    expect(heartbeatFreshness(undefined, undefined, new Date())).toBeNull();
-  });
-
-  test("falls back to claimedAt when heartbeatAt is absent", () => {
-    const now = new Date("2026-06-01T10:05:00Z");
-    expect(heartbeatFreshness("2026-06-01T10:00:00Z", null, now)).toBe("fresh");
-  });
-
-  test("prefers heartbeatAt over claimedAt when both are present", () => {
-    const now = new Date("2026-06-01T10:05:00Z");
-    expect(
-      heartbeatFreshness(
-        "2026-01-01T00:00:00Z", // very stale on its own
-        "2026-06-01T10:00:00Z", // fresh
-        now,
-      ),
-    ).toBe("fresh");
-  });
-
-  test("returns 'fresh' well within the TTL", () => {
-    const now = new Date("2026-06-01T10:05:00Z"); // +5min
-    expect(heartbeatFreshness(null, "2026-06-01T10:00:00Z", now)).toBe("fresh");
-  });
-
-  test("returns 'aging' partway through the TTL", () => {
-    const now = new Date("2026-06-01T10:35:00Z"); // +35min
-    expect(heartbeatFreshness(null, "2026-06-01T10:00:00Z", now)).toBe("aging");
-  });
-
-  test("returns 'stale' once past the TTL", () => {
-    const now = new Date("2026-06-01T11:10:00Z"); // +70min > 65min TTL
-    expect(heartbeatFreshness(null, "2026-06-01T10:00:00Z", now)).toBe("stale");
-  });
-
-  test("does not crash on an unparseable timestamp, returns null", () => {
-    expect(heartbeatFreshness(null, "not-a-real-date", new Date())).toBeNull();
-  });
-});
 
 describe("renderPrsPage", () => {
   function render(
@@ -3593,33 +3604,39 @@ describe("renderPrsPage", () => {
     expect(html).not.toContain("data-tip=");
   });
 
-  test("heartbeat-dot renders class 'fresh' when the claim is recent (AC4)", () => {
-    // PR_LIST_ITEM_1.claimedAt = 2026-06-01T10:00:00Z, heartbeatAt = null.
-    const now = new Date("2026-06-01T10:05:00Z"); // +5min
-    const html = render([PR_LIST_ITEM_1], {}, false, now);
+  test("heartbeat-dot renders class 'fresh' from server claimState (AC4)", () => {
+    const html = render([{ ...PR_LIST_ITEM_1, claimState: "fresh" }]);
     expect(html).toContain('class="heartbeat-dot fresh"');
   });
 
-  test("heartbeat-dot renders class 'aging' partway through the claim TTL (AC4)", () => {
-    const now = new Date("2026-06-01T10:35:00Z"); // +35min
-    const html = render([PR_LIST_ITEM_1], {}, false, now);
+  test("heartbeat-dot renders class 'aging' from server claimState (AC4)", () => {
+    const html = render([{ ...PR_LIST_ITEM_1, claimState: "aging" }]);
     expect(html).toContain('class="heartbeat-dot aging"');
   });
 
-  test("heartbeat-dot renders class 'stale' once past the claim TTL (AC4)", () => {
-    const now = new Date("2026-06-01T11:10:00Z"); // +70min, past DEFAULT_CLAIM_TTL_MS (65min)
-    const html = render([PR_LIST_ITEM_1], {}, false, now);
+  test("heartbeat-dot renders class 'stale' from server claimState (AC4)", () => {
+    const html = render([{ ...PR_LIST_ITEM_1, claimState: "stale" }]);
     expect(html).toContain('class="heartbeat-dot stale"');
   });
 
-  test("heartbeat-dot uses heartbeatAt over claimedAt when both are present (AC4)", () => {
-    const prWithHeartbeat: PrListItem = {
-      ...PR_LIST_ITEM_1,
-      claimedAt: "2026-06-01T00:00:00Z", // would be "stale" on its own
-      heartbeatAt: "2026-06-01T10:00:00Z", // fresh relative to `now`
-    };
-    const now = new Date("2026-06-01T10:05:00Z");
-    const html = render([prWithHeartbeat], {}, false, now);
+  test("claimState 'none' renders no dot even when timestamps are present", () => {
+    const html = render([{ ...PR_LIST_ITEM_1, claimState: "none" }]);
+    expect(html).not.toContain('<span class="heartbeat-dot');
+  });
+
+  test("renders from claimState, ignoring the timestamps (no client-side TTL)", () => {
+    const html = render(
+      [
+        {
+          ...PR_LIST_ITEM_1,
+          claimedAt: "2020-01-01T00:00:00Z",
+          claimState: "fresh",
+        },
+      ],
+      {},
+      false,
+      new Date("2026-06-01T10:05:00Z"),
+    );
     expect(html).toContain('class="heartbeat-dot fresh"');
   });
 
@@ -4592,25 +4609,13 @@ describe("renderPrDetailPage — Verification Checks section", () => {
     expect(html).not.toContain("Verification Checks");
   });
 
-  test("only the most recent run per checkName is shown, not older runs", () => {
+  test("renders one row per check as served, without re-reducing", () => {
     const html = render([
-      mkVerificationCheck({
-        checkName: "install",
-        status: "timed_out",
-        reasonCategory: "install_timeout",
-        at: "2026-06-01T09:00:00.000Z",
-      }),
-      mkVerificationCheck({
-        checkName: "install",
-        status: "ran_passed",
-        reasonCategory: null,
-        at: "2026-06-01T11:00:00.000Z",
-      }),
+      mkVerificationCheck({ checkName: "install", status: "ran_passed" }),
+      mkVerificationCheck({ checkName: "e2e", status: "ran_passed" }),
     ]);
-    expect(html).toContain("passed");
-    // The badge, not the words: the card title's help tooltip names the statuses.
-    expect(html).not.toContain(">timed out</span>");
-    expect(html).not.toContain("install_timeout");
+    expect(html).toContain(">install</td>");
+    expect(html).toContain(">e2e</td>");
   });
 
   test("a skipped check with a reasonCategory renders the reason", () => {
@@ -5001,192 +5006,6 @@ describe("renderPrsPage — mobile column hiding", () => {
   });
 });
 
-// ─── classifyTaskState (HBV-1.2) ─────────────────────────────────────────────
-// Mirrors task-store/src/task-service.ts's list()/listReady()/listBlocked()
-// grouping: blockedBy is computed server-side for every status (not just
-// pending), so classifyTaskState must check it before the in_progress/
-// pr_open/approved branch — otherwise an in_progress task carrying an
-// unresolved dependency or hitl block gets misbucketed as "in_progress".
-
-describe("classifyTaskState", () => {
-  const BASE: TaskItem = {
-    id: "TASK-1",
-    title: "Some task",
-    status: "pending",
-  };
-
-  test.each(["in_progress", "pr_open", "approved"] as const)(
-    "status %s with non-empty blockedBy classifies as blocked",
-    (status) => {
-      const task: TaskItem = {
-        ...BASE,
-        status,
-        blockedBy: [{ type: "hitl" }],
-      };
-      expect(classifyTaskState(task)).toBe("blocked");
-    },
-  );
-
-  test.each(["in_progress", "pr_open", "approved"] as const)(
-    "status %s with empty blockedBy still classifies as in_progress",
-    (status) => {
-      const task: TaskItem = { ...BASE, status, blockedBy: [] };
-      expect(classifyTaskState(task)).toBe("in_progress");
-    },
-  );
-
-  test.each(["in_progress", "pr_open", "approved"] as const)(
-    "status %s with no blockedBy field still classifies as in_progress",
-    (status) => {
-      const task: TaskItem = { ...BASE, status };
-      expect(classifyTaskState(task)).toBe("in_progress");
-    },
-  );
-
-  test.each(["merged", "done", "deployed", "released", "cancelled"] as const)(
-    "closed status %s takes precedence over a stale non-empty blockedBy",
-    (status) => {
-      const task: TaskItem = {
-        ...BASE,
-        status,
-        blockedBy: [{ type: "dependency", id: "TASK-0", status: "pending" }],
-      };
-      expect(classifyTaskState(task)).toBe("closed");
-    },
-  );
-
-  test("explicit status blocked classifies as blocked", () => {
-    const task: TaskItem = { ...BASE, status: "blocked" };
-    expect(classifyTaskState(task)).toBe("blocked");
-  });
-
-  test("pending status with unresolved blockedBy classifies as blocked", () => {
-    const task: TaskItem = {
-      ...BASE,
-      status: "pending",
-      blockedBy: [{ type: "dependency", id: "TASK-0", status: "pending" }],
-    };
-    expect(classifyTaskState(task)).toBe("blocked");
-  });
-
-  test("pending status with no blockedBy classifies as ready", () => {
-    const task: TaskItem = { ...BASE, status: "pending", blockedBy: [] };
-    expect(classifyTaskState(task)).toBe("ready");
-  });
-});
-
-// ─── bucketTaskColumn (AXR-1.2) ──────────────────────────────────────────────
-// Single source of truth for the 5-column task board (Queued / Claimed /
-// In Progress / Blocked-HITL / Done), consumed later by AXR-1.3's board UI.
-// Every task must resolve to exactly one column — including the edge case
-// where both the task itself (status/hitl/blockedBy) and its joined PR
-// (pr.blocked) are separately blocked.
-
-describe("bucketTaskColumn", () => {
-  const BASE: TaskItem = {
-    id: "TASK-1",
-    title: "Some task",
-    status: "pending",
-  };
-
-  test.each(["merged", "deployed", "released", "done", "cancelled"] as const)(
-    "status %s buckets as done",
-    (status) => {
-      expect(bucketTaskColumn({ ...BASE, status })).toBe("done");
-    },
-  );
-
-  test("status done wins over hitl:true (done takes precedence)", () => {
-    const task: TaskItem = { ...BASE, status: "done", hitl: true };
-    expect(bucketTaskColumn(task)).toBe("done");
-  });
-
-  test("status done wins over a blocked joined PR (done takes precedence)", () => {
-    const task: TaskItem = { ...BASE, status: "done" };
-    expect(bucketTaskColumn(task, true)).toBe("done");
-  });
-
-  test("explicit status blocked buckets as blocked_hitl", () => {
-    const task: TaskItem = { ...BASE, status: "blocked" };
-    expect(bucketTaskColumn(task)).toBe("blocked_hitl");
-  });
-
-  test("hitl:true and not yet done buckets as blocked_hitl", () => {
-    const task: TaskItem = { ...BASE, status: "in_progress", hitl: true };
-    expect(bucketTaskColumn(task)).toBe("blocked_hitl");
-  });
-
-  test("joined PR blocked:true buckets as blocked_hitl even when the task itself is not blocked", () => {
-    const task: TaskItem = { ...BASE, status: "in_progress" };
-    expect(bucketTaskColumn(task, true)).toBe("blocked_hitl");
-  });
-
-  test("non-empty blockedBy (unresolved dependency) buckets as blocked_hitl even with status pending", () => {
-    const task: TaskItem = {
-      ...BASE,
-      status: "pending",
-      blockedBy: [{ type: "dependency", id: "REL-2.2", status: "pending" }],
-    };
-    expect(bucketTaskColumn(task)).toBe("blocked_hitl");
-  });
-
-  test("non-empty blockedBy (hitl wait) buckets as blocked_hitl even with status in_progress", () => {
-    const task: TaskItem = {
-      ...BASE,
-      status: "in_progress",
-      blockedBy: [{ type: "hitl" }],
-    };
-    expect(bucketTaskColumn(task)).toBe("blocked_hitl");
-  });
-
-  test("empty blockedBy does not force blocked_hitl", () => {
-    const task: TaskItem = { ...BASE, status: "pending", blockedBy: [] };
-    expect(bucketTaskColumn(task)).toBe("queued");
-  });
-
-  test("both task-level blocked (status) AND PR-level blocked resolve to the single blocked_hitl bucket", () => {
-    const task: TaskItem = { ...BASE, status: "blocked" };
-    expect(bucketTaskColumn(task, true)).toBe("blocked_hitl");
-  });
-
-  test("both task-level blocked (hitl) AND PR-level blocked resolve to the single blocked_hitl bucket", () => {
-    const task: TaskItem = { ...BASE, status: "in_progress", hitl: true };
-    expect(bucketTaskColumn(task, true)).toBe("blocked_hitl");
-  });
-
-  test.each(["in_progress", "pr_open", "approved"] as const)(
-    "status %s with no blockers buckets as in_progress",
-    (status) => {
-      const task: TaskItem = { ...BASE, status };
-      expect(bucketTaskColumn(task)).toBe("in_progress");
-    },
-  );
-
-  test("pending status with a claimedBy buckets as claimed", () => {
-    const task: TaskItem = {
-      ...BASE,
-      status: "pending",
-      claimedBy: "agent-1",
-    };
-    expect(bucketTaskColumn(task)).toBe("claimed");
-  });
-
-  test("pending status with no claimedBy buckets as queued", () => {
-    const task: TaskItem = { ...BASE, status: "pending", claimedBy: null };
-    expect(bucketTaskColumn(task)).toBe("queued");
-  });
-
-  test("pending status with claimedBy undefined buckets as queued", () => {
-    const task: TaskItem = { ...BASE, status: "pending" };
-    expect(bucketTaskColumn(task)).toBe("queued");
-  });
-
-  test("prBlocked false does not force blocked_hitl for an otherwise-in_progress task", () => {
-    const task: TaskItem = { ...BASE, status: "in_progress" };
-    expect(bucketTaskColumn(task, false)).toBe("in_progress");
-  });
-});
-
 // ─── renderSessionDetailPage (ASV-1.1) ───────────────────────────────────────
 
 describe("renderSessionDetailPage", () => {
@@ -5195,6 +5014,7 @@ describe("renderSessionDetailPage", () => {
   const READY_TASK: TaskItem = {
     id: "TASK-1",
     title: "Build the thing",
+    state: "ready",
     status: "pending",
     session: SESSION_ID,
     repo: "org/repo",
@@ -5206,6 +5026,7 @@ describe("renderSessionDetailPage", () => {
   const IN_PROGRESS_TASK: TaskItem = {
     id: "TASK-2",
     title: "Wire up the UI",
+    state: "in_progress",
     status: "in_progress",
     session: SESSION_ID,
     repo: "org/repo",
@@ -5216,6 +5037,7 @@ describe("renderSessionDetailPage", () => {
   const CLOSED_TASK_1: TaskItem = {
     id: "TASK-3",
     title: "Ship it",
+    state: "closed",
     status: "done",
     session: SESSION_ID,
     repo: "org/repo",
@@ -5226,6 +5048,7 @@ describe("renderSessionDetailPage", () => {
   const CLOSED_TASK_2: TaskItem = {
     id: "TASK-4",
     title: "Deploy it",
+    state: "closed",
     status: "merged",
     session: SESSION_ID,
     repo: "org/repo",
@@ -5240,9 +5063,29 @@ describe("renderSessionDetailPage", () => {
     CLOSED_TASK_2,
   ];
 
-  test("stat cards: total tasks, est. hours sum, distinct layers", () => {
+  test("stat cards: total tasks, server est. hours and layers", () => {
+    const html = renderSessionDetailPage(
+      SESSION_ID,
+      MIXED_TASKS,
+      USER_NAME,
+      false,
+      "/admin/tasks",
+      {},
+      undefined,
+      "",
+      { totalHours: 42, distinctLayers: 9 },
+    );
+    // total tasks = 4 (local count)
+    expect(html).toContain(">4<");
+    // hours and layers are the server's rollup, not the local sums (7 / 3)
+    expect(html).toContain(">42<");
+    expect(html).toContain(">9<");
+    expect(html).not.toContain(">7<");
+    expect(html).not.toContain(">3<");
+  });
+
+  test("stat cards fall back to local sums when there is no sessionInfo", () => {
     const html = renderSessionDetailPage(SESSION_ID, MIXED_TASKS, USER_NAME);
-    // total tasks = 4
     expect(html).toContain(">4<");
     // est hours sum = 2 + 3.5 + 1 + 0.5 = 7
     expect(html).toContain(">7<");
@@ -5352,6 +5195,7 @@ describe("renderSessionDetailPage", () => {
       id: "TASK-5",
       title: "Blocked on something",
       status: "pending",
+      state: "blocked",
       session: SESSION_ID,
       blockedBy: [{ type: "dependency", id: "TASK-1", status: "pending" }],
     };
@@ -5364,6 +5208,7 @@ describe("renderSessionDetailPage", () => {
       id: "TASK-6",
       title: "Waiting on a human",
       status: "in_progress",
+      state: "blocked",
       session: SESSION_ID,
       blockedBy: [{ type: "hitl" }],
     };
@@ -5463,6 +5308,25 @@ describe("renderSessionDetailPage", () => {
 describe("renderSessionDetailPage — Needs-you panel + header state badge", () => {
   const SESSION_ID = "session-needs-you";
 
+  /** The task-store session rollup the page renders (state, waitingSince, waitingTasks). */
+  function renderWithRollup(
+    tasks: TaskItem[],
+    rollup: SessionRollupView,
+    prsByTaskId: Record<string, PrListItem> = {},
+  ): string {
+    return renderSessionDetailPage(
+      SESSION_ID,
+      tasks,
+      USER_NAME,
+      false,
+      "/admin/tasks",
+      prsByTaskId,
+      undefined,
+      "",
+      rollup,
+    );
+  }
+
   test("a blocked task renders a waiting header badge, the Needs-you panel, Blocked kind, reason, since, task link, and unblock hint", () => {
     const blocked: TaskItem = {
       id: "TASK-BLOCKED",
@@ -5472,7 +5336,11 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
       blockedReason: "Ambiguous requirement",
       updatedAt: "2026-05-01T00:00:00.000Z",
     };
-    const html = renderSessionDetailPage(SESSION_ID, [blocked], USER_NAME);
+    const html = renderWithRollup([blocked], {
+      state: "waiting",
+      waitingSince: "2026-05-01T00:00:00.000Z",
+      waitingTasks: [{ id: "TASK-BLOCKED", kind: "blocked", title: "Stuck" }],
+    });
     expect(html).toContain("Needs you");
     expect(html).toContain("Blocked");
     expect(html).toContain("Ambiguous requirement");
@@ -5492,29 +5360,32 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
       hitl: true,
       updatedAt: "2026-05-02T00:00:00.000Z",
     };
-    const html = renderSessionDetailPage(SESSION_ID, [hitlTask], USER_NAME);
+    const html = renderWithRollup([hitlTask], {
+      state: "waiting",
+      waitingSince: "2026-05-02T00:00:00.000Z",
+      waitingTasks: [{ id: "TASK-HITL", kind: "hitl", title: "Needs a human" }],
+    });
     expect(html).toContain("Needs you");
     expect(html).toContain("HITL");
     expect(html).toContain("Needs human via /shipwright:hitl");
     expect(html).toContain("/shipwright:hitl TASK-HITL");
   });
 
-  test("a hitl task with an unmet dependency does NOT classify as waiting (dependency-only waits excluded)", () => {
-    const hitlWithDependency: TaskItem = {
-      id: "TASK-HITL-DEP",
-      title: "Needs a human, but blocked on a dependency first",
-      status: "pending",
-      session: SESSION_ID,
-      hitl: true,
-      blockedBy: [{ type: "dependency", id: "TASK-0", status: "pending" }],
-      updatedAt: "2026-05-03T00:00:00.000Z",
-    };
-    const html = renderSessionDetailPage(
-      SESSION_ID,
-      [hitlWithDependency],
-      USER_NAME,
-    );
+  test("renders the rollup's waiting entry even when its task was not fetched", () => {
+    const html = renderWithRollup([], {
+      state: "waiting",
+      waitingSince: "2026-05-03T00:00:00.000Z",
+      waitingTasks: [{ id: "TASK-GONE", kind: "hitl", title: "Scoped out" }],
+    });
+    expect(html).toContain("Needs you");
+    expect(html).toContain("/shipwright:hitl TASK-GONE");
+  });
+
+  test("without a rollup (session read failed) the page shows no state badge and no Needs-you panel", () => {
+    const html = renderSessionDetailPage(SESSION_ID, [], USER_NAME);
     expect(html).not.toContain("Needs you");
+    expect(html).not.toContain("Waiting since");
+    expect(html).not.toContain(">Empty<");
   });
 
   test("a task with pr set and a blocked joined PR renders the PR blocked kind, the PR's blockedReason, and a PR link", () => {
@@ -5541,12 +5412,19 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
         blockedReason: "Waiting on CI",
       },
     };
-    const html = renderSessionDetailPage(
-      SESSION_ID,
+    const html = renderWithRollup(
       [prBlockedTask],
-      USER_NAME,
-      false,
-      "/admin/tasks",
+      {
+        state: "waiting",
+        waitingSince: "2026-05-04T00:00:00.000Z",
+        waitingTasks: [
+          {
+            id: "TASK-PR-BLOCKED",
+            kind: "pr_blocked",
+            title: "Its PR is stuck",
+          },
+        ],
+      },
       prsByTaskId,
     );
     expect(html).toContain("Needs you");
@@ -5598,12 +5476,17 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
         blockedReason: "CI",
       },
     };
-    const html = renderSessionDetailPage(
-      SESSION_ID,
+    const html = renderWithRollup(
       tasks,
-      USER_NAME,
-      false,
-      "/admin/tasks",
+      {
+        state: "waiting",
+        waitingSince: "2026-05-01T00:00:00.000Z",
+        waitingTasks: [
+          { id: "TASK-B", kind: "blocked", title: "b" },
+          { id: "TASK-H", kind: "hitl", title: "h" },
+          { id: 'TASK-P"<x>', kind: "pr_blocked", title: "p" },
+        ],
+      },
       prsByTaskId,
     );
     expect(html).toContain('data-copy="/shipwright:unblock TASK-B"');
@@ -5625,13 +5508,21 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
       session: SESSION_ID,
       updatedAt: "2026-05-05T00:00:00.000Z",
     };
-    const html = renderSessionDetailPage(SESSION_ID, [activeTask], USER_NAME);
+    const html = renderWithRollup([activeTask], {
+      state: "active",
+      waitingSince: null,
+      waitingTasks: [],
+    });
     expect(html).not.toContain("Needs you");
     expect(html).not.toContain("Waiting since");
   });
 
   test("an empty session renders the Empty header state and no Needs-you panel", () => {
-    const html = renderSessionDetailPage(SESSION_ID, [], USER_NAME);
+    const html = renderWithRollup([], {
+      state: "empty",
+      waitingSince: null,
+      waitingTasks: [],
+    });
     expect(html).toContain(">Empty<");
     expect(html).not.toContain("Needs you");
   });
@@ -5644,7 +5535,11 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
       session: SESSION_ID,
       updatedAt: "2026-05-06T00:00:00.000Z",
     };
-    const html = renderSessionDetailPage(SESSION_ID, [closedTask], USER_NAME);
+    const html = renderWithRollup([closedTask], {
+      state: "closed",
+      waitingSince: null,
+      waitingTasks: [],
+    });
     expect(html).toContain(">Closed<");
     expect(html).not.toContain("Needs you");
   });
@@ -5658,7 +5553,11 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
       blockedReason: '"><script>xssBlocked()</script>',
       updatedAt: "2026-05-07T00:00:00.000Z",
     };
-    const html = renderSessionDetailPage(SESSION_ID, [xssBlocked], USER_NAME);
+    const html = renderWithRollup([xssBlocked], {
+      state: "waiting",
+      waitingSince: "2026-05-07T00:00:00.000Z",
+      waitingTasks: [{ id: "TASK-XSS-BLOCKED", kind: "blocked", title: "xss" }],
+    });
     expect(html).not.toContain("<script>xssBlocked()</script>");
   });
 
@@ -5685,12 +5584,13 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
         blockedReason: '"><script>xssPr()</script>',
       },
     };
-    const html = renderSessionDetailPage(
-      SESSION_ID,
+    const html = renderWithRollup(
       [xssPrTask],
-      USER_NAME,
-      false,
-      "/admin/tasks",
+      {
+        state: "waiting",
+        waitingSince: "2026-05-08T00:00:00.000Z",
+        waitingTasks: [{ id: "TASK-XSS-PR", kind: "pr_blocked", title: "xss" }],
+      },
       prsByTaskId,
     );
     expect(html).not.toContain("<script>xssPr()</script>");
@@ -5705,7 +5605,11 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
       prUrl: '"><script>xssPrUrl()</script>',
       updatedAt: "2026-05-09T00:00:00.000Z",
     };
-    const html = renderSessionDetailPage(SESSION_ID, [xssPrUrlTask], USER_NAME);
+    const html = renderWithRollup([xssPrUrlTask], {
+      state: "waiting",
+      waitingSince: "2026-05-09T00:00:00.000Z",
+      waitingTasks: [{ id: "TASK-XSS-PRURL", kind: "blocked", title: "xss" }],
+    });
     expect(html).not.toContain("<script>xssPrUrl()</script>");
   });
 });
@@ -6217,115 +6121,6 @@ describe("computeDependencyLayout", () => {
   });
 });
 
-// ─── resolveAgentNameFilterAndPaginate (SLF-1.1) ────────────────────────────
-//
-// Extracted from the Tasks page route's inline agentFilterIds block so the
-// Sessions page route can share the exact same resolve → widen-fetch →
-// filter → recompute-total → re-slice flow. These unit tests cover the
-// helper directly (pure logic, injected fetchPage/searchByName/matches — no
-// I/O), confirming behavior is unchanged after the extraction from
-// admin-ui.ts's Tasks page agent filter (still covered end-to-end by
-// admin-ui.smoke.test.ts's "GET /admin/tasks?agent= filters by agent name").
-
-interface FakeItem {
-  id: string;
-  ownerAgentId: string | null;
-}
-
-describe("resolveAgentNameFilterAndPaginate", () => {
-  test("passthrough: no agentName runs fetchPage once with the caller's own limit/cursor, filterActive false, nextCursor passed through", async () => {
-    const fetchPageCalls: Array<{ limit: number; cursor?: string }> = [];
-    const result = await resolveAgentNameFilterAndPaginate<FakeItem>({
-      agentName: undefined,
-      searchByName: async () => {
-        throw new Error("searchByName must not be called with no agentName");
-      },
-      limit: 10,
-      cursor: "abc",
-      matches: () => true,
-      fetchPage: async (limit, cursor) => {
-        fetchPageCalls.push({ limit, cursor });
-        return {
-          items: [{ id: "t1", ownerAgentId: "agent-a" }],
-          total: 42,
-          nextCursor: "def",
-        };
-      },
-    });
-
-    expect(fetchPageCalls).toEqual([{ limit: 10, cursor: "abc" }]);
-    expect(result).toEqual({
-      items: [{ id: "t1", ownerAgentId: "agent-a" }],
-      total: 42,
-      nextCursor: "def",
-      filterActive: false,
-    });
-  });
-
-  test("resolves the name to matching ids (OR semantics across multiple matches), widens the fetch, and re-paginates the filtered set via a local index cursor", async () => {
-    const allItems: FakeItem[] = [
-      { id: "t1", ownerAgentId: "agent-a" },
-      { id: "t2", ownerAgentId: "agent-b" },
-      { id: "t3", ownerAgentId: "agent-b" },
-      { id: "t4", ownerAgentId: null },
-    ];
-    const fetchPageCalls: Array<{ limit: number; cursor?: string }> = [];
-    const run = (cursor?: string) =>
-      resolveAgentNameFilterAndPaginate<FakeItem>({
-        agentName: "ag",
-        searchByName: async () => [{ id: "agent-a" }, { id: "agent-b" }],
-        limit: 1,
-        cursor,
-        matches: (item, ids) =>
-          item.ownerAgentId !== null && ids.has(item.ownerAgentId),
-        fetchPage: async (limit, c) => {
-          fetchPageCalls.push({ limit, cursor: c });
-          return { items: allItems, total: allItems.length, nextCursor: "up" };
-        },
-      });
-
-    const first = await run();
-    // Widened to the shared 500 page; the local cursor is never sent upstream.
-    expect(fetchPageCalls).toEqual([{ limit: 500, cursor: undefined }]);
-    // Three of four match; total recomputed from the filtered set.
-    expect(first.total).toBe(3);
-    expect(first.filterActive).toBe(true);
-    expect(first.items).toEqual([{ id: "t1", ownerAgentId: "agent-a" }]);
-    expect(first.nextCursor).toBe("1");
-
-    const second = await run("1");
-    expect(second.items).toEqual([{ id: "t2", ownerAgentId: "agent-b" }]);
-    expect(second.nextCursor).toBe("2");
-
-    const last = await run("2");
-    expect(last.items).toEqual([{ id: "t3", ownerAgentId: "agent-b" }]);
-    expect(last.nextCursor).toBeNull();
-    for (const call of fetchPageCalls) expect(call.cursor).toBeUndefined();
-  });
-
-  test("a name with zero matches returns an empty, non-erroring result rather than an unfiltered list", async () => {
-    const allItems: FakeItem[] = [
-      { id: "t1", ownerAgentId: "agent-a" },
-      { id: "t2", ownerAgentId: "agent-b" },
-    ];
-
-    const result = await resolveAgentNameFilterAndPaginate<FakeItem>({
-      agentName: "no-such-agent",
-      searchByName: async () => [],
-      limit: 50,
-      matches: (item, ids) =>
-        item.ownerAgentId !== null && ids.has(item.ownerAgentId),
-      fetchPage: async () => ({ items: allItems, total: allItems.length }),
-    });
-
-    expect(result).toEqual({
-      items: [],
-      total: 0,
-      nextCursor: null,
-      filterActive: true,
-    });
-  });
-});
 // ─── Drawer/scrim z-index vs sticky toolbar (DNZ-1.1) ─────────────────────────
 //
 // Drawers and their scrims must render above the sticky toolbar (z-index: 100)
@@ -6507,11 +6302,6 @@ describe("unknown legacy task status", () => {
     expect(detail).toContain(LEGACY);
     expect(detail).toContain("badge-gray");
   });
-
-  test("bucketTaskColumn and classifyTaskState do not throw", () => {
-    expect(() => bucketTaskColumn(task)).not.toThrow();
-    expect(() => classifyTaskState(task)).not.toThrow();
-  });
 });
 
 // ─── Admin wide pages (AWT-1.1) ──────────────────────────────────────────────
@@ -6596,45 +6386,6 @@ describe("admin wide pages (AWT-1.1)", () => {
 });
 
 // ─── INI-1.2: planning / ideas columns, kind filter, kind badges ─────────────
-
-describe("bucketTaskColumn — initiative and idea kinds (INI-1.2)", () => {
-  const BASE: TaskItem = { id: "T-1", title: "t", status: "pending" };
-
-  test("open initiative buckets as planning", () => {
-    expect(bucketTaskColumn({ ...BASE, kind: "initiative" })).toBe("planning");
-  });
-
-  test("open idea buckets as ideas", () => {
-    expect(bucketTaskColumn({ ...BASE, kind: "idea" })).toBe("ideas");
-  });
-
-  test("initiative/idea win over blocked/hitl signals while open", () => {
-    expect(
-      bucketTaskColumn({ ...BASE, kind: "initiative", hitl: true }, true),
-    ).toBe("planning");
-    expect(bucketTaskColumn({ ...BASE, kind: "idea", status: "blocked" })).toBe(
-      "ideas",
-    );
-  });
-
-  test.each(["initiative", "idea"] as const)(
-    "closed %s buckets as done",
-    (kind) => {
-      expect(bucketTaskColumn({ ...BASE, kind, status: "done" })).toBe("done");
-      expect(bucketTaskColumn({ ...BASE, kind, status: "cancelled" })).toBe(
-        "done",
-      );
-    },
-  );
-
-  test("dev and prd bucketing is unchanged", () => {
-    expect(bucketTaskColumn({ ...BASE, kind: "dev" })).toBe("queued");
-    expect(bucketTaskColumn({ ...BASE, kind: "prd" })).toBe("queued");
-    expect(
-      bucketTaskColumn({ ...BASE, kind: "prd", status: "in_progress" }),
-    ).toBe("in_progress");
-  });
-});
 
 describe("TASK_BOARD_COLUMNS (INI-1.2)", () => {
   test("lists planning first, then queued, in_progress, blocked_hitl, ideas", () => {
@@ -6728,8 +6479,9 @@ describe("renderTasksPage — planning/ideas columns, kind filter, badges (INI-1
     expect(on).toMatch(/name="ideas"[^>]*checked/);
   });
 
-  test("table: idea rows hidden without ideas=1, shown with it", () => {
-    expect(page([idea, dev], {}, "table")).not.toContain("Idea title");
+  test("table: renders the rows the server returned (idea hiding is server-side excludeKind)", () => {
+    expect(page([dev], {}, "table")).not.toContain("Idea title");
+    expect(page([idea, dev], {}, "table")).toContain("Idea title");
     expect(page([idea, dev], { ideas: true }, "table")).toContain("Idea title");
   });
 
@@ -7359,6 +7111,9 @@ describe("renderSessionDetailPage — help tooltips (admin-ui-tooltips-6.1)", ()
     undefined,
     "",
     {
+      state: "waiting",
+      waitingSince: "2026-05-01T00:00:00.000Z",
+      waitingTasks: [{ id: "S-1", kind: "hitl", title: "First" }],
       documents: [
         {
           kind: "plan",
@@ -7395,7 +7150,17 @@ describe("renderSessionDetailPage — help tooltips (admin-ui-tooltips-6.1)", ()
   });
 
   test("the Needs you tooltips are omitted when the session is not waiting", () => {
-    const bare = renderSessionDetailPage("sess-2", [], "u@example.com");
+    const bare = renderSessionDetailPage(
+      "sess-2",
+      [],
+      "u@example.com",
+      false,
+      "/admin/tasks",
+      {},
+      undefined,
+      "",
+      { state: "empty", waitingSince: null, waitingTasks: [] },
+    );
     expect(bare).not.toContain("help-session-needs-you");
     expect(bare).not.toContain("help-session-archive");
     expect(bare).toContain('id="help-session-state"');

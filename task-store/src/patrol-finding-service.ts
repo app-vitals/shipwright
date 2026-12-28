@@ -14,20 +14,15 @@
  * `accountId` and passes it in alongside the caller's scope.
  */
 
+import type { Principal } from "./access-policy.ts";
+import { resolveWriteAccount } from "./account-scope.ts";
 import { BadRequestError, ForbiddenError } from "./errors.ts";
 import type { PatrolFinding, PrismaClient } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import { isOrgRepo } from "./validate.ts";
 
-/** Caller scope: `accountId: null` = unrestricted (admin). */
-export interface PatrolFindingScope {
-  /** null = admin (any repo); an array restricts both writes and reads. */
-  repos: string[] | null;
-  /** null = no account restriction (admin); a string restricts to it. */
-  accountId: string | null;
-}
-
-const UNRESTRICTED_SCOPE: PatrolFindingScope = { repos: null, accountId: null };
+/** Caller identity; the service applies its account and repo scope. */
+export type PatrolFindingScope = Principal;
 
 export const PATROL_FINDING_STATUSES = [
   "tracking",
@@ -56,8 +51,12 @@ export interface PatrolFindingInput {
 }
 
 export interface UpsertPatrolFindingsInput {
-  /** Account the rows are stamped with (resolved by the route). */
-  accountId: string;
+  /**
+   * Admin-token account override (the request body's `accountId`). The
+   * service resolves the stamped account from the principal: an agent's own,
+   * else this, else the principal's `?accountId=`, else a 422.
+   */
+  accountId?: string;
   cronId: string;
   repo: string;
   /** ISO timestamp of the scan observing these findings (default: now). */
@@ -69,6 +68,10 @@ export interface ListPatrolFindingsOptions {
   cronId?: string;
   repo?: string;
   status?: string;
+  /** Match `detail.severity` exactly (severity lives in the JSON `detail`). */
+  severity?: string;
+  /** ISO timestamp; only findings first seen strictly before it. */
+  olderThan?: string;
   limit?: number;
   /** Opaque keyset cursor on (lastSeen, id), newest first. */
   cursor?: string;
@@ -85,11 +88,11 @@ export interface ListPatrolFindingsResult {
 export interface PatrolFindingServiceLike {
   upsertBatch(
     data: UpsertPatrolFindingsInput,
-    scope?: PatrolFindingScope,
+    scope: PatrolFindingScope,
   ): Promise<PatrolFinding[]>;
   list(
-    opts?: ListPatrolFindingsOptions,
-    scope?: PatrolFindingScope,
+    opts: ListPatrolFindingsOptions | undefined,
+    scope: PatrolFindingScope,
   ): Promise<ListPatrolFindingsResult>;
 }
 
@@ -121,8 +124,10 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
 
   async upsertBatch(
     data: UpsertPatrolFindingsInput,
-    scope: PatrolFindingScope = UNRESTRICTED_SCOPE,
+    scope: PatrolFindingScope,
   ): Promise<PatrolFinding[]> {
+    // Resolved first so an unresolvable account is a 403/422 before any 400.
+    const accountId = resolveWriteAccount(scope, data.accountId);
     if (!data.cronId) throw new BadRequestError("cronId is required");
     if (!data.repo || !isOrgRepo(data.repo)) {
       throw new BadRequestError("repo must be in 'owner/repo' form");
@@ -171,7 +176,7 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
 
     const existing = await this.prisma.patrolFinding.findMany({
       where: {
-        accountId: data.accountId,
+        accountId,
         cronId: data.cronId,
         repo: data.repo,
         fingerprint: { in: data.findings.map((f) => f.fingerprint) },
@@ -188,7 +193,7 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
           ops.push(
             this.prisma.patrolFinding.create({
               data: {
-                accountId: data.accountId,
+                accountId,
                 cronId: data.cronId,
                 repo: data.repo,
                 fingerprint: f.fingerprint,
@@ -242,7 +247,7 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
 
   async list(
     opts: ListPatrolFindingsOptions = {},
-    scope: PatrolFindingScope = UNRESTRICTED_SCOPE,
+    scope: PatrolFindingScope,
   ): Promise<ListPatrolFindingsResult> {
     const limit = opts.limit ?? 50;
     if (scope.repos !== null) {
@@ -251,12 +256,23 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
       }
       if (scope.repos.length === 0) return { findings: [], total: 0 };
     }
+    let firstSeenBefore: Date | undefined;
+    if (opts.olderThan) {
+      firstSeenBefore = new Date(opts.olderThan);
+      if (Number.isNaN(firstSeenBefore.getTime())) {
+        throw new BadRequestError("olderThan must be a valid ISO timestamp");
+      }
+    }
     const where = {
       ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
       ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
       ...(opts.repo ? { repo: opts.repo } : {}),
       ...(opts.cronId ? { cronId: opts.cronId } : {}),
       ...(opts.status ? { status: opts.status } : {}),
+      ...(opts.severity
+        ? { detail: { path: ["severity"], equals: opts.severity } }
+        : {}),
+      ...(firstSeenBefore ? { firstSeen: { lt: firstSeenBefore } } : {}),
     };
     const pageWhere =
       opts.cursor !== undefined

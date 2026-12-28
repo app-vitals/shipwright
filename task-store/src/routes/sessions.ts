@@ -24,7 +24,7 @@
  * picks the account from its repos (multi-account-3.2, account-lookup.ts).
  *
  * Routes:
- *   GET   /sessions        list (?state, ?sort, ?agentId, ?repo, ?org, ?q, ?owner, ?ownerId, ?limit, ?cursor, ?accountId)
+ *   GET   /sessions        list (?state, ?sort, ?agentId (repeatable, any-of), ?repo, ?org, ?q, ?owner, ?ownerId, ?limit, ?cursor, ?accountId)
  *                          returns { sessions, total, limit, nextCursor }
  *   GET   /sessions/:slug  fetch one (404 when missing or out of agent scope)
  *   POST   /sessions/:slug/lock    acquire the planning lock (PLU-2.4; 409 when held)
@@ -47,18 +47,19 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
+import {
+  agentScopeFromPrincipal,
+  type Principal,
+  partitionReposByScope,
+  principalActor,
+} from "../access-policy.ts";
 import type { AccountLookup } from "../account-lookup.ts";
 import {
-  resolveAccountScope,
+  principalFromContext,
   resolveSessionAccountId,
 } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
-import {
-  BadRequestError,
-  ConflictError,
-  ForbiddenError,
-  NotFoundError,
-} from "../errors.ts";
+import { BadRequestError, NotFoundError } from "../errors.ts";
 import type { Prisma } from "../index.ts";
 import { rejectUnknownQuery } from "../lib/reject-unknown-query.ts";
 import {
@@ -81,20 +82,19 @@ import {
   SessionSlugParamSchema,
 } from "../openapi-schemas.ts";
 import { optOwnerType } from "../owner-types.ts";
-import type {
-  SessionPlanDocumentInput,
-  SessionPlanServiceLike,
-} from "../session-plan-service.ts";
-import type {
-  SessionListFilters,
-  SessionServiceLike,
-  SessionUpdatePatch,
-} from "../session-service.ts";
 import {
-  accountIdForCreate,
-  stampAccountId,
-  validateBulkTasks,
-} from "./tasks.ts";
+  derivePlanHolder,
+  type SessionPlanDocumentInput,
+  type SessionPlanServiceLike,
+} from "../session-plan-service.ts";
+import {
+  assertSessionVisible,
+  assertSessionWritable,
+  type SessionListFilters,
+  type SessionServiceLike,
+  type SessionUpdatePatch,
+} from "../session-service.ts";
+import { validateBulkTasks } from "./tasks.ts";
 
 // ─── Route definitions ────────────────────────────────────────────────────────
 
@@ -126,7 +126,7 @@ const getOneRoute = createRoute({
   tags: ["sessions"],
   summary: "Get a session by slug",
   description:
-    "Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`. A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=`, else the one account holding the slug (several: `422` listing them).",
+    "Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`, plus two single-read fields: `taskCounts` (task count per status, where `counts` only splits open/closed) and `prs` (PRs linked to the session's tasks, each with `perfectPr`, `strictPerfect` and `missedParts`, populated only for merged PRs; otherwise null, null and `[]`). A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=`, else the one account holding the slug (several: `422` listing them).",
   request: {
     params: SessionSlugParamSchema,
     query: SessionAccountQuerySchema,
@@ -348,8 +348,14 @@ function slugAccountId(
   );
 }
 
-/** Lock holder: explicit body `holder`, else the token's agent id, else "admin". */
-async function lockHolder(c: Context<TaskStoreAuthEnv>): Promise<string> {
+const slugOf = (c: Context<TaskStoreAuthEnv>): string =>
+  c.req.param("slug") as string;
+
+/** Lock holder: explicit body `holder`, else the principal's actor id. */
+async function lockHolder(
+  c: Context<TaskStoreAuthEnv>,
+  principal: Principal,
+): Promise<string> {
   const raw = await c.req.text();
   let holder: unknown;
   if (raw.trim() !== "") {
@@ -370,70 +376,7 @@ async function lockHolder(c: Context<TaskStoreAuthEnv>): Promise<string> {
     }
     return holder;
   }
-  return c.get("agentId") ?? "admin";
-}
-
-/** Agent tokens must be able to see the session (same rule as GET /:slug). */
-async function assertSessionVisible(
-  sessionService: SessionServiceLike,
-  c: Context<TaskStoreAuthEnv>,
-): Promise<void> {
-  const agentId = c.get("agentId");
-  if (agentId === null) return;
-  const visible = await sessionService.get(
-    c.req.param("slug") as string,
-    { agentId, repos: c.get("repos") ?? [] },
-    await slugAccountId(sessionService, c),
-  );
-  if (!visible) throw new NotFoundError("session not found");
-}
-
-/**
- * PWE-1.1: gate a session write on the caller's scope. Admin tokens pass.
- * For an agent token: not visible (GET rule, own account only) => 404 so
- * existence never leaks; visible => every repo in the session (task repos,
- * document home + target repos) must be in the token's scope,
- * and a session with no repos is admin-only => 403. Returns the agent's repo
- * scope (null for admin).
- */
-async function assertSessionWritable(
-  sessionService: SessionServiceLike,
-  c: Context<TaskStoreAuthEnv>,
-): Promise<string[] | null> {
-  const agentId = c.get("agentId");
-  if (agentId === null) return null;
-  const slug = c.req.param("slug") as string;
-  const accountId = await slugAccountId(sessionService, c);
-  const scope = c.get("repos") ?? [];
-
-  const visible = await sessionService.get(
-    slug,
-    { agentId, repos: scope },
-    accountId,
-  );
-  if (!visible) throw new NotFoundError("session not found");
-
-  // Unscoped read: the visible view above filters documents to the agent's
-  // scope, which would hide exactly the out-of-scope repos we must check.
-  const full = await sessionService.get(slug, undefined, accountId);
-  if (!full) throw new NotFoundError("session not found");
-  const repos = new Set(full.repos);
-  for (const d of full.documents) {
-    repos.add(d.repo);
-    for (const r of d.repos) repos.add(r);
-  }
-  if (repos.size === 0) {
-    throw new ForbiddenError(
-      "session has no repos; only admin tokens may update it",
-    );
-  }
-  const outside = [...repos].filter((r) => !scope.includes(r));
-  if (outside.length > 0) {
-    throw new ForbiddenError(
-      `session spans repos outside this token's scope: ${outside.join(", ")}`,
-    );
-  }
-  return scope;
+  return principalActor(principal);
 }
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
@@ -453,17 +396,13 @@ export function createSessionsRoutes(
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
   // ─── List ──────────────────────────────────────────────────────────────────
+  const agentIdFilter = (raw: string[] | undefined): string[] | undefined =>
+    raw === undefined ? undefined : raw.flatMap((v) => v.split(","));
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma-shaped types; JSON serialization handles Date→string correctly at runtime
   app.openapi(listRoute, async (c): Promise<any> => {
     // PLU-1.1: a filter we don't recognise must 400, never silently widen.
     rejectUnknownQuery(c, SessionListQuerySchema);
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
-
-    // Every agent token gets an auth scope — an empty `repos` means
-    // "scoped-but-unknown" (fail-safe restrictive per auth.ts), not
-    // "unrestricted", and degrades to assignee-only matching in the service.
-    const useAgentScope = agentId !== null;
+    const agentScope = agentScopeFromPrincipal(principalFromContext(c));
 
     const limitRaw = c.req.query("limit");
     const cursor = c.req.query("cursor");
@@ -471,41 +410,33 @@ export function createSessionsRoutes(
     const filters: SessionListFilters = {
       state: c.req.query("state") as SessionListFilters["state"],
       sort: c.req.query("sort") as SessionListFilters["sort"],
-      agentId: c.req.query("agentId"),
+      // ?agentId= is repeatable and each value may be comma-separated
+      // (any-of), like GET /tasks. A lone value behaves exactly as before.
+      agentId: agentIdFilter(c.req.queries("agentId")),
       repo: c.req.queries("repo"),
       org: c.req.queries("org"),
       q: c.req.query("q"),
       owner: c.req.query("owner"),
       ownerId: c.req.query("ownerId"),
-      accountId: resolveAccountScope(c),
       repoScope: adminReposNarrowing(c),
       cursor,
       limit:
         limitRaw !== undefined
           ? Number.parseInt(limitRaw, 10) || undefined
           : undefined,
-      ...(useAgentScope
-        ? { agentScope: { agentId: agentId as string, repos: repos ?? [] } }
-        : {}),
+      ...(agentScope ? { agentScope } : {}),
     };
 
-    const result = await sessionService.list(filters);
+    const result = await sessionService.list(filters, principalFromContext(c));
     return c.json({ ...result, nextCursor: result.nextCursor ?? null }, 200);
   });
 
   // ─── Get one ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma-shaped types; JSON serialization handles Date→string correctly at runtime
   app.openapi(getOneRoute, async (c): Promise<any> => {
-    const agentId = c.get("agentId");
-    const repos = c.get("repos");
-    // Same always-scope-agent-tokens rule as the list route above.
-    const useAgentScope = agentId !== null;
-
     const session = await sessionService.get(
       c.req.param("slug"),
-      useAgentScope
-        ? { agentId: agentId as string, repos: repos ?? [] }
-        : undefined,
+      agentScopeFromPrincipal(principalFromContext(c)),
       await slugAccountId(sessionService, c),
     );
     if (!session) throw new NotFoundError("session not found");
@@ -517,7 +448,10 @@ export function createSessionsRoutes(
   app.openapi(patchRoute, async (c): Promise<any> => {
     // Scope is checked before the body so an out-of-scope caller learns
     // nothing from validation errors.
-    await assertSessionWritable(sessionService, c);
+    const principal = principalFromContext(c);
+    await assertSessionWritable(sessionService, principal, slugOf(c), () =>
+      slugAccountId(sessionService, c),
+    );
 
     const body = await readJson(c);
     const patch: SessionUpdatePatch = {};
@@ -541,7 +475,7 @@ export function createSessionsRoutes(
     const updated = await sessionService.update(
       c.req.param("slug"),
       patch,
-      c.get("agentId") ?? "admin",
+      principalActor(principal),
       await slugAccountId(sessionService, c),
     );
     return c.json(updated, 200);
@@ -556,25 +490,17 @@ export function createSessionsRoutes(
     if (asked.length === 0 || asked.some((r) => r.length === 0)) {
       throw new BadRequestError("repo is required (one or more non-empty)");
     }
-    const scope = c.get("repos");
-    // Admin tokens (repos null) are unrestricted. An agent token with an empty
-    // or degraded scope covers nothing.
-    const isCovered = (r: string) =>
-      c.get("agentId") === null || (scope ?? []).includes(r);
-    return c.json(
-      {
-        covered: asked.filter(isCovered),
-        uncovered: asked.filter((r) => !isCovered(r)),
-      },
-      200,
-    );
+    return c.json(partitionReposByScope(principalFromContext(c), asked), 200);
   });
 
   // ─── Planning lock (PLU-2.4) ───────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: Date→string handled by JSON serialization
   app.openapi(acquireLockRoute, async (c): Promise<any> => {
-    await assertSessionVisible(sessionService, c);
-    const holder = await lockHolder(c);
+    const principal = principalFromContext(c);
+    await assertSessionVisible(sessionService, principal, slugOf(c), () =>
+      slugAccountId(sessionService, c),
+    );
+    const holder = await lockHolder(c, principal);
     const lock = await sessionService.acquirePlanningLock(
       c.req.param("slug"),
       holder,
@@ -592,8 +518,11 @@ export function createSessionsRoutes(
 
   // biome-ignore lint/suspicious/noExplicitAny: matches sibling handlers
   app.openapi(releaseLockRoute, async (c): Promise<any> => {
-    await assertSessionVisible(sessionService, c);
-    const holder = await lockHolder(c);
+    const principal = principalFromContext(c);
+    await assertSessionVisible(sessionService, principal, slugOf(c), () =>
+      slugAccountId(sessionService, c),
+    );
+    const holder = await lockHolder(c, principal);
     await sessionService.releasePlanningLock(
       c.req.param("slug"),
       holder,
@@ -606,79 +535,35 @@ export function createSessionsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: matches sibling handlers
   app.openapi(planRoute, async (c): Promise<any> => {
     const slug = c.req.param("slug") as string;
-    const agentId = c.get("agentId");
+    const principal = principalFromContext(c);
     const body = await readJson(c);
     const plan = body.plan as SessionPlanDocumentInput;
     optOwnerType(plan as unknown as Record<string, unknown>); // 400 on a bad ownerType
     const tasks = body.tasks as Record<string, unknown>[];
     const specs = (body.specs ?? []) as number[];
-    for (const task of tasks) {
-      if (
-        task.session !== undefined &&
-        task.session !== null &&
-        task.session !== slug
-      ) {
-        throw new BadRequestError(
-          `task '${String(task.id)}' has session '${String(task.session)}', not '${slug}'`,
-        );
-      }
-    }
     // Format and field checks exactly as POST /tasks/bulk. Scope is passed as
     // unrestricted here because the service enforces it as a 403 across
     // every repo in the request (bulk answers an out-of-scope task repo 400).
-    validateBulkTasks(tasks, null);
-    // multi-account-3.2: an admin plan without ?accountId= goes to the one
-    // account every repo involved (tasks, plan home and target repos)
-    // resolves to; repos spanning accounts are a 422 naming them.
-    const accountId = await accountIdForCreate(
-      c,
-      [
-        ...tasks.map((t) => t.repo),
-        plan?.repo,
-        ...(Array.isArray(plan?.repos) ? plan.repos : []),
-      ],
-      opts.accountLookup,
-    );
-    stampAccountId(tasks, accountId);
-    const closesBody = body.closes as { taskId?: unknown } | null | undefined;
-    if (closesBody !== undefined && closesBody !== null) {
-      if (
-        typeof closesBody !== "object" ||
-        typeof closesBody.taskId !== "string"
-      ) {
-        throw new BadRequestError("closes must be { taskId: string }");
-      }
-    }
-    const holder =
-      typeof body.holder === "string" ? body.holder : (agentId ?? "admin");
+    validateBulkTasks(tasks);
+    const { holder, releaseLock } = derivePlanHolder(body.holder, principal);
 
-    try {
-      const result = await planService.plan(
-        {
-          session: slug,
-          accountId,
-          holder,
-          plan,
-          tasks: tasks as Prisma.TaskCreateInput[],
-          specs,
-          releaseLock: typeof body.holder === "string",
-          closes: closesBody ? { taskId: closesBody.taskId as string } : null,
-        },
-        { repos: agentId === null ? null : (c.get("repos") ?? []) },
-      );
-      return c.json(result, 200);
-    } catch (err) {
-      // Same no-leak rule as POST /tasks/bulk for a task id collision (task
-      // ids are global). The lock 409 carries its details and passes through.
-      if (
-        err instanceof ConflictError &&
-        err.details === undefined &&
-        c.get("accountId") !== null
-      ) {
-        throw new ConflictError("task id unavailable");
-      }
-      throw err;
-    }
+    // The service enforces repo scope (403) and the id-collision no-leak rule.
+    const result = await planService.plan(
+      {
+        session: slug,
+        holder,
+        plan,
+        tasks: tasks as Prisma.TaskCreateInput[],
+        specs,
+        releaseLock,
+        closes: body.closes ?? null,
+      },
+      principal,
+      {
+        accountLookup: opts.accountLookup,
+      },
+    );
+    return c.json(result, 200);
   });
 
   return app;

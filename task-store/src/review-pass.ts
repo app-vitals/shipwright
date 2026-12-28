@@ -13,6 +13,34 @@
 /** Upper bounds on one pass's request body. */
 export const MAX_REVIEW_PASS_OUTCOMES = 50;
 export const MAX_REVIEW_PASS_FINDINGS = 500;
+/** Cap on one finding's original (pre-rewrite) text, in characters. */
+export const MAX_ORIGINAL_TEXT_LENGTH = 10000;
+
+/** Bounds on the sibling-usage fields (review-siblings-safe-rollout-1.2). */
+export const MAX_SIBLING_REPOS = 50;
+export const MAX_SIBLING_REPO_LENGTH = 200;
+export const MAX_SIBLING_TEXT_LENGTH = 500;
+export const MAX_SCAN_DURATION_MS = 3_600_000;
+
+/** Bounds on a finding's category (free-form short string). */
+export const MAX_FINDING_CATEGORY_LENGTH = 100;
+
+/** Severities a reviewer reports, highest first. */
+export const REVIEW_FINDING_SEVERITIES = [
+  "critical",
+  "important",
+  "suggestion",
+] as const;
+export type ReviewFindingSeverity = (typeof REVIEW_FINDING_SEVERITIES)[number];
+
+/** The verifier's judgment of whether the task's text named a finding. */
+export const REVIEW_FINDING_CRITERIA_COVERAGES = [
+  "named",
+  "not_named",
+  "no_task",
+] as const;
+export type ReviewFindingCriteriaCoverage =
+  (typeof REVIEW_FINDING_CRITERIA_COVERAGES)[number];
 
 export const REVIEW_VERDICTS = [
   "APPROVE",
@@ -41,6 +69,8 @@ export interface ReviewerOutcomeInput {
   survivedCount: number;
   /** Of those, findings posted after the confidence floor and cap. */
   postedCount: number;
+  /** Sibling repos this reviewer opened; omitted = none recorded. */
+  siblingsOpened?: string[];
 }
 
 /** One merged finding in a pass, naming every reviewer that raised it. */
@@ -51,8 +81,27 @@ export interface ReviewFindingInput {
   file?: string | null;
   line?: number | null;
   title: string;
+  /**
+   * The finding's text before it was rewritten for privacy. May hold private
+   * code: returned only by GET /prs/:id/review-passes, never logged.
+   */
+  originalText?: string | null;
   /** GitHub id of the posted comment, when posted. */
   commentId?: string | null;
+  /** True when the finding is advisory; omitted = false. */
+  advisory?: boolean;
+  /** Sibling repos the finding relied on; omitted = none. */
+  siblingsRelied?: string[];
+  /** GraphQL node id of the review thread of the posted inline comment. Omitted = null. */
+  threadId?: string | null;
+  /** After the duplicate merge: the highest severity in the group. Omitted = null. */
+  severity?: ReviewFindingSeverity | null;
+  /** Category of the member whose severity was kept; stored as given. Omitted = null. */
+  category?: string | null;
+  /** 0-100, the group's highest confidence. Omitted = null. */
+  confidence?: number | null;
+  /** Whether the linked task's criteria named the finding (a judgment). Omitted = null. */
+  criteriaCoverage?: ReviewFindingCriteriaCoverage | null;
 }
 
 export interface ReviewPassKeyInput {
@@ -64,6 +113,17 @@ export interface ReviewPassInput extends ReviewPassKeyInput {
   verdict: ReviewVerdict;
   /** Findings after merge and verification. */
   totalFindings: number;
+  /** Sibling mode for the pass; stored on every outcome row. */
+  siblingMode?: string | null;
+  /** Sibling repos offered to the reviewers. */
+  siblingsOffered?: string[];
+  /** Private-detail scan status, its reason and duration. */
+  privateScanStatus?: string | null;
+  privateScanReason?: string | null;
+  privateScanDurationMs?: number | null;
+  /** Plugin stamp of the run; stored on every outcome row, first write wins. */
+  pluginVersion?: string | null;
+  stampModel?: string | null;
   outcomes: ReviewerOutcomeInput[];
   findings: ReviewFindingInput[];
 }

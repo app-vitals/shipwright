@@ -1,0 +1,6 @@
+interface:
+  display_name: "Security Fix"
+  short_description: "Read open security PatrolFindings from the task store (required --repo) and route each rule group..."
+
+policy:
+  allow_implicit_invocation: false

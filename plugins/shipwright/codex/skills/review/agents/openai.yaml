@@ -1,0 +1,6 @@
+interface:
+  display_name: "Review"
+  short_description: "Review a specific open PR, deep single-pass review with inline comments, policy-controlled postin..."
+
+policy:
+  allow_implicit_invocation: false

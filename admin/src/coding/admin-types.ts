@@ -64,7 +64,7 @@ export interface paths {
         get?: never;
         /**
          * Set a phase's subagent-type override
-         * @description Upserts the `subagentType` override for one pipeline phase. Passing `subagentType: null` clears the override (the phase falls back to its default methodology). For the `review` phase only, `subagentType` may be a comma-separated list of up to 5 subagent types; each entry is `subagent_type` or `subagent_type@model` (model: haiku, sonnet or opus); entries are trimmed, identical duplicates dropped, the same type with different models rejected, and empty entries rejected. Any other phase rejects a multi-value list or an `@model` suffix with a 400. `phase` must be one of prd, plan-session, review, patch, deploy, dev-task.
+         * @description Upserts the `subagentType` override for one pipeline phase. Passing `subagentType: null` clears the override (the phase falls back to its default methodology). For the `review` phase only, `subagentType` may be a comma-separated list of up to 5 subagent types; each entry is `subagent_type` or `subagent_type@model` (model: haiku, sonnet, opus or a Codex slug such as gpt-5.5; a leading `$` on the type is stripped); entries are trimmed, identical duplicates dropped, the same type with different models rejected, and empty entries rejected. Any other phase rejects a multi-value list or an `@model` suffix with a 400. `phase` must be one of prd, plan-session, review, patch, deploy, dev-task.
          */
         put: {
             parameters: {
@@ -151,7 +151,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/agents/all/cron-runs/dev-task-adherence": {
+    "/agents/all/cron-runs/adherence": {
         parameters: {
             query?: never;
             header?: never;
@@ -160,16 +160,16 @@ export interface paths {
         };
         /**
          * Get dev-task adherence report
-         * @description Admin-only, except that `itemRuns=all` without `itemId` (the read the metrics CSV export makes) also accepts a platform key (`platform.read` or `platform.ops`). Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. For `command=dev-task` (default) and `command=review`, the report also carries `gate`: the recorded required-dispatch gate outcomes, read from the task-store gate events (task events for dev-task, PR events for review; the latest event wins) over task-bearing runs only. `gate.counts` is `{pass, miss, exempt, unrecorded}`; a run with no gate event, or whose events could not be fetched, is `unrecorded` and is never counted as pass. `gate.missRate` is miss / (pass + miss), null when that denominator is 0 (exempt and unrecorded are excluded). `gate.byPhase[]` and `gate.byAgent[]` (keyed by the cron run's agentId) carry the same `counts` and `missRate`. `gate.verifier` reports separately `ran` (the run dispatched shipwright:finding-verifier at least once), `notRan` and `multiReviewerRuns` (runs with more than one reviewer dispatch); it never changes pass or miss. The report only aggregates what the gate recorded; the required dispatch types are defined by the required-steps JSON, not here. `command=patch` carries no `gate`. With `command=review` the report also carries `postedComments` (adherence-platform 3.4): `rows[]`, one per run, scoring the review pass recorded in the task store (no GitHub request) — `comment.status` is `ran` when a pass was recorded with a verdict, by every configured reviewer, and every posted finding carries a comment id, `flagged` (in `flags[]`: `verdict`, `reviewers`, `commentId`) when the pass has gaps; the verdict-line wording, `Reviewers:` roster block and `Risk:` line live only in the posted body and read `unmeasured` — plus `reviewers[]` (type, model from run telemetry, dispatched, posted findings naming the reviewer) and `findingCount` (posted findings); `summary` counts posted and adherent runs and flags per check. Runs with no recorded review pass are `posted: false` with `comment.status` `unmeasured`. Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table (lane-agnostic first cut; fix dispatch and PR-record push proof measured, other steps unmeasured) and grouped by commandVariant, with `command` echoed in the response.
+         * @description Admin-only, except that `itemRuns=all` without `itemId` (the read the metrics CSV export makes) also accepts a platform key (`platform.read` or `platform.ops`). Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. For `command=dev-task` (default) and `command=review`, the report also carries `gate`: the recorded required-dispatch gate outcomes, read from the task-store gate events (task events for dev-task, PR events for review; the latest event wins) over task-bearing runs only. `gate.counts` is `{pass, miss, exempt, unrecorded}`; a run with no gate event, or whose events could not be fetched, is `unrecorded` and is never counted as pass. `gate.missRate` is miss / (pass + miss), null when that denominator is 0 (exempt and unrecorded are excluded). `gate.byPhase[]` and `gate.byAgent[]` (keyed by the cron run's agentId) carry the same `counts` and `missRate`. `gate.verifier` reports separately `ran` (the run dispatched shipwright:finding-verifier at least once), `notRan` and `multiReviewerRuns` (runs with more than one reviewer dispatch); it never changes pass or miss. The report only aggregates what the gate recorded; the required dispatch types are defined by the required-steps JSON, not here. `command=patch` carries no `gate`. With `command=review` the report also carries `postedComments` (adherence-platform 3.4): `rows[]`, one per run, scoring the review pass recorded in the task store (no GitHub request) — `comment.status` is `ran` when a pass was recorded with a verdict, by every configured reviewer, and every posted finding carries a comment id, `flagged` (in `flags[]`: `verdict`, `reviewers`, `commentId`) when the pass has gaps; the verdict-line wording, `Reviewers:` roster block and `Risk:` line live only in the posted body and read `unmeasured` — plus `reviewers[]` (type, model from run telemetry, dispatched, posted findings naming the reviewer) and `findingCount` (posted findings); `summary` counts posted and adherent runs and flags per check. Runs with no recorded review pass are `posted: false` with `comment.status` `unmeasured`. A run whose record was lost (`completedAt` null and no skill usage: cut off by an agent restart, or still running) is never scored as skipping a step. For dev-task, when any row of a task has a lost record, a dispatch-proven step with no dispatch in the surviving rows reads `unmeasured`; for review and patch the lost rows are ignored and the item is judged on its completed rows, or reads `unmeasured` when it has none. A run held back only by that is counted in `counts.notJudgedRuns` and left out of `runs`, `adherentRuns` and the rates; a run with another mandatory step really skipped stays non-adherent. Per-item rows show the cut-off row's dispatch-proven steps as `unmeasured` with reason `run did not finish; no record`. Review Step 7 is judged against the reviewer list in force when the review ran: each completed pass is matched to the gate event recorded on its PR record (run id first, then time), and the types recorded missing on any pass and not dispatched in any completed pass of the item are the misses; with no recorded `pass` or `miss`, every current type dispatched reads `ran`, no reviewer dispatched reads `skipped`, and anything between reads `unmeasured` (the list at the time is not known; the run is not judged, counted in `counts.notJudgedRuns`, and a per-item row shows reason `reviewer list at the time is not known`). Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table (lane-agnostic first cut; fix dispatch and PR-record push proof measured, other steps unmeasured) and grouped by commandVariant, with `command` echoed in the response.
          */
         get: {
             parameters: {
                 query?: {
                     from?: string;
                     to?: string;
-                    /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion). */
-                    command?: "dev-task" | "patch" | "review";
-                    /** @description Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, covering dev-task, review and patch runs unless `command` is set (then only that command's rows). Runs merge into one row only when they share a session id (a stalled run and its resume); separate review passes, patch runs, or a re-run in a new session each get their own row with their own `runId`, `startedAt`, `steps` and gate match. A step proven by the task or PR record as a whole (verification checks, PR-record completion) cannot be tied to one run, so on an item with several rows it reads `unmeasured`, never `skipped`. The rates, counts and gate totals still merge every run of an item as before. Rows are shaped as follows: with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`, `not recorded` when none is stored) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before. */
+                    /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped). */
+                    command?: "dev-task" | "patch" | "review" | "merge";
+                    /** @description Task id or PR record id. Limits the report to that item's runs and adds `itemRuns`: one row per run, oldest first, covering dev-task, review and patch runs unless `command` is set (then only that command's rows). Runs merge into one row only when they share a session id (a stalled run and its resume); separate review passes, patch runs, or a re-run in a new session each get their own row with their own `runId`, `startedAt`, `steps` and gate match. A step proven by the task or PR record as a whole (verification checks, PR-record completion) cannot be tied to one run, so on an item with several rows it reads `unmeasured`, never `skipped`. The rates, counts and gate totals still merge every run of an item as before. Rows are shaped as follows: with `runId`, `command`, `startedAt`, `pr` when known, `state` (`counted`, `did nothing` or `exempt`), the required `steps` (`ran`, `skipped` or `unmeasured`; a skipped step carries a `reason`: with none stated or stored, `no reason given` when the run has a gate record or closing-message event and `not recorded` when it has neither) and, for did-nothing and exempt runs, the stored `reason`. Did-nothing runs come from a separate read and are not counted in any rate; an exempt run is a scored run whose gate record is exempt, keeps its `steps` and is counted in the rates as before. */
                     itemId?: string;
                     /** @description `all` adds `itemRuns` for every run in the window, in the shape the `itemId` lookup returns (one row per run; only runs sharing a session id merge). Ignored when `itemId` is set. Without `itemId`, this read also accepts a platform key (`platform.read` or `platform.ops`); every other read of this route stays admin-only. */
                     itemRuns?: "all";
@@ -239,7 +239,7 @@ export interface paths {
         };
         /**
          * Get the summarised, account-scoped adherence report
-         * @description Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window), `adherentRuns` (runs that followed every measured, mandatory step) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState or unmeasured) and the counts `followed`, `skipped` and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/dev-task-adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.
+         * @description Per command (dev-task, review, patch): `runs` judged (task-bearing runs started in the window, not counting `notJudgedRuns`), `adherentRuns` (runs that followed every measured, mandatory step), `notJudgedRuns` (runs counted as neither adherent nor non-adherent because a run's record was lost (it never completed and has no skill usage, so its dispatches are unknown) or, for a review, because the reviewer list in force when it ran is not known (no recorded gate event and only some of the current reviewer types dispatched)) and, per required step, `title`, `proofKind` (dispatch, apiCall, taskStoreState, selfReported or unmeasured) and the counts `followed`, `skipped` (split into `skippedWithReason`, with `skippedWithReasonBySource` giving the count per reason source, and `skippedNoReason`: no reason given or not recorded; the two sum to `skipped`. `skippedNoReason` is split again into `skippedNoReasonGiven` (a gate record or closing-message event matched the run and has no line for the step) and `skippedNotRecorded` (neither), which sum to it. Reasons a run stated itself count as `self-reported`: for dev-task and review they are read from the run's gate record first (task events for dev-task, PR events for review) and, when it has no line for the step, from the run's closing-message event; for patch from its PR closing-message event) and `unmeasured` (runs where the step could not be measured). Returns no per-run rows; the detailed per-run report stays on GET /agents/all/cron-runs/adherence. The window's task-store facts are read once per command in bulk, so the request count does not grow with the number of runs; `truncated: true` is set when that read hit its page cap and some runs were scored unenriched. Authorisation: an account caller is held to their own account (a request for another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. A dispatch proves a step started, not that it was done well. Not on the MCP allowlist.
          */
         get: {
             parameters: {
@@ -312,7 +312,451 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/agents/{id}/dev-task-adherence": {
+    "/agents/all/cron-runs/adherence-trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the summarised adherence report bucketed by day or week
+         * @description The adherence-summary counts per command, split into `bucket` (day or week, default week) time buckets by run startedAt (UTC; weeks start Monday; the bucket key is the start date). Per bucket: `runs` judged, `adherentRuns`, `notJudgedRuns`, `rate` (adherentRuns / runs, null when runs is 0) and per required step `followed`, `skipped` and `unmeasured` (same meaning and caveats as the summary). Only buckets with at least one run appear, oldest first. Optional filters: `repo` (runs of that repo), `command` (omitted = dev-task, review and patch) and `agent` (agent id). Returns no per-run rows. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the window (bounds run startedAt). */
+                    from?: string;
+                    /** @description Exclusive end of the window. */
+                    to?: string;
+                    /** @description Bucket width by run startedAt (UTC). `week` (default) starts on Monday (ISO); the bucket key is its start date. */
+                    bucket?: "day" | "week";
+                    /** @description Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set. */
+                    repo?: string;
+                    /** @description One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch. */
+                    command?: "dev-task" | "patch" | "review" | "merge";
+                    /** @description Only runs of this agent id. */
+                    agent?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Adherence per command and time bucket */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdherenceTrend"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Adherence reporting not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/all/cron-runs/adherence-skipped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the skipped required steps of recent runs, paged
+         * @description The rows the metrics skipped-steps CSV export serves, as JSON: one per skipped required step of a dev-task, review or patch run, plus one per unmeasured step that carries a stated reason (a run whose record was lost). Each row has `command`, `runId`, `startedAt`, `repo` and `prNumber` (null when unknown), `stepNumber`, `title`, `status` (`skipped` or `unmeasured`), `reason` and `reasonSource`. Rows are ordered by command (dev-task, review, patch) then run, oldest first, and come from the same row builder as the CSV. Filters: `from`/`to` (run startedAt), `command`, `repo` (the run's PR repo), `agent` (agent id) and `accountId`. Paged with `limit` (default 100, max 1000) and `offset`; the response carries `total` and `nextOffset` (null on the last page). Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. The CSV export's own access rule is unchanged. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the window (bounds run startedAt). */
+                    from?: string;
+                    /** @description Exclusive end of the window. */
+                    to?: string;
+                    /** @description One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch. */
+                    command?: "dev-task" | "patch" | "review" | "merge";
+                    /** @description Only runs on a PR of this repo (`org/repo`). */
+                    repo?: string;
+                    /** @description Only runs of this agent id. */
+                    agent?: string;
+                    /** @description Page size (default 100, max 1000). */
+                    limit?: number;
+                    /** @description Rows to skip (default 0). */
+                    offset?: number | null;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of skipped-step rows */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdherenceSkipped"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Adherence reporting not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/all/cron-runs/adherence-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List every adherence run on one task or PR
+         * @description Every dev-task, review and patch run on one task or PR (`itemId`: a task id or PR record id), oldest first, each with its required steps: `status` (`ran`, `skipped` or `unmeasured`), `proofKind` (`selfReported` when the step is proven by the run's own statement) and, for a skipped step, the stored `reason` with its `reasonSource` (with none, `no reason given` when the run has a gate record or closing-message event and `not recorded` when it has neither; a run's own stated line is read from its gate record first, then its closing-message event). Rows carry `runId`, `command`, `startedAt`, `pr` when known and `state` (`counted`, `did nothing` or `exempt`); did-nothing and exempt runs carry the stored `reason`. This is the per-item lookup of GET /agents/all/cron-runs/adherence (`itemId`), whose admin-only access rule is unchanged; this read returns just the runs, with no rates. Optional `command`, `from`/`to` and `accountId`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the window (bounds run startedAt). */
+                    from?: string;
+                    /** @description Exclusive end of the window. */
+                    to?: string;
+                    /** @description Task id or PR record id. */
+                    itemId: string;
+                    /** @description One command only (dev-task, review, patch or merge). Omitted = dev-task, review and patch. */
+                    command?: "dev-task" | "patch" | "review" | "merge";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Every run on the item with each step's result */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdherenceItemRuns"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Adherence reporting not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/all/cron-runs/adherence-compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare one command's adherence across two periods
+         * @description Compares one `command` (default dev-task) over the period [`from`, `to`) and a baseline period (`baselineFrom`/`baselineTo`; default the period of the same length just before `from`). Returns each period's `runs`, `adherentRuns`, `notJudgedRuns` and `rate`, and their `change`. When either period has fewer than `minRuns` runs (default 20), `enoughData` is false and only those counts are returned. Otherwise `steps` lists every required step with its skipped count and skipped share (of measured results) per period, ordered by `contribution` (change in skipped count per run, largest first); a worsened step (contribution > 0) carries its current-period reasons grouped by source with counts, the number and share with no reason (`noReason`, split into `noReasonGiven` for runs with a gate record or closing-message event and `notRecorded` for runs with neither), and up to ten example runs. `splits` gives the rate per period by repo, agent, command variant and plugin version, over runs where the value is recorded, largest drop first. Optional filters: `repo` and `agent`. Authorisation is the same as GET /agents/all/cron-runs/adherence-summary: an account caller is held to their own account (another account is refused with 403); a platform admin or platform key (platform.read) may ask for any account. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the period to compare (bounds run startedAt). */
+                    from: string;
+                    /** @description Exclusive end of the period to compare; must be after `from`. */
+                    to: string;
+                    /** @description Inclusive start of the baseline period. Omitted = `from` minus the length of the period. */
+                    baselineFrom?: string;
+                    /** @description Exclusive end of the baseline period; must be after `baselineFrom`. Omitted = `from`. */
+                    baselineTo?: string;
+                    /** @description The command to compare (dev-task, review, patch or merge). Omitted = dev-task. */
+                    command?: "dev-task" | "patch" | "review" | "merge";
+                    /** @description Only runs of this repo (`org/repo`, from the run's task or PR). Runs whose repo is unknown are excluded when set. */
+                    repo?: string;
+                    /** @description Only runs of this agent id. */
+                    agent?: string;
+                    /** @description Runs each period needs before steps and splits are returned (default 20). */
+                    minRuns?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The two periods compared */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdherenceCompare"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Adherence reporting not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/all/cron-runs/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get runs, cost, tokens and duration by command, agent and day
+         * @description Cron runs started in the window (`from` inclusive, `to` exclusive; skipped ticks are not runs), as `totals` and grouped `byCommand` (the dispatching phase cron's name, or the top-level cron's name when a run has no phase cron), `byAgent` and `byDay` (UTC day of start). Each group carries `runs`, `costUsd` and `tokens` (summed over the run's per-model breakdown) and `durationMs` (completedAt - startedAt; runs that never completed add none). Cron runs carry no repo, so there is no repo filter. `truncated: true` is set when the read hit its row cap. Authorisation matches the adherence summary: an account caller is held to their own account (another account is refused with 403); a platform admin may ask for any account, or every account by omitting `accountId`; the metrics service key (platform.read) is accepted and is trusted to pass the viewer's account. Not on the MCP allowlist.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Account to summarise. An account caller may only ask for their own account (omitted = their own). A platform admin or the metrics service key may ask for any account; omitted = every account. */
+                    accountId?: string;
+                    /** @description Inclusive start of the window (bounds run startedAt). */
+                    from?: string;
+                    /** @description Exclusive end of the window. */
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Runs summary */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunsSummary"];
+                    };
+                };
+                /** @description Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Forbidden — the account is not one the caller may see */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Run summaries not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{id}/adherence": {
         parameters: {
             query?: never;
             header?: never;
@@ -321,15 +765,15 @@ export interface paths {
         };
         /**
          * Get this agent's dev-task adherence report
-         * @description Self-serve variant of the fleet-wide dev-task adherence report, scoped to the agent in the path. Access is gated by the generic agent-route auth (an agent's own bearer token, an admin, or a member session) — no admin scope required. Same report shape and optional `from`/`to`/`command` params as GET /agents/all/cron-runs/dev-task-adherence.
+         * @description Self-serve variant of the fleet-wide dev-task adherence report, scoped to the agent in the path. Access is gated by the generic agent-route auth (an agent's own bearer token, an admin, or a member session) — no admin scope required. Same report shape and optional `from`/`to`/`command` params as GET /agents/all/cron-runs/adherence.
          */
         get: {
             parameters: {
                 query?: {
                     from?: string;
                     to?: string;
-                    /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion). */
-                    command?: "dev-task" | "patch" | "review";
+                    /** @description Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped). */
+                    command?: "dev-task" | "patch" | "review" | "merge";
                 };
                 header?: never;
                 path: {
@@ -368,7 +812,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description Adherence reporting not configured */
+                /** @description Adherence reporting not configured, or agent not found */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -535,9 +979,10 @@ export interface components {
         };
         AdherenceCommandSummary: {
             /** @enum {string} */
-            command: "dev-task" | "review" | "patch";
+            command: "dev-task" | "review" | "patch" | "merge";
             runs: number;
             adherentRuns: number;
+            notJudgedRuns: number;
             steps: components["schemas"]["AdherenceSummaryStep"][];
             /** @enum {boolean} */
             truncated?: true;
@@ -546,10 +991,267 @@ export interface components {
             stepNumber: string;
             title: string;
             /** @enum {string} */
-            proofKind: "dispatch" | "apiCall" | "taskStoreState" | "unmeasured";
+            proofKind: "dispatch" | "apiCall" | "taskStoreState" | "selfReported" | "unmeasured";
             followed: number;
             skipped: number;
+            skippedWithReason: number;
+            /** @description Skips with no reason given or not recorded. A reason the run stated itself counts in `skippedWithReason`, not here. */
+            skippedNoReason: number;
+            /** @description The part of `skippedNoReason` where the run has a gate record or a closing-message event and neither has a line for the step. */
+            skippedNoReasonGiven: number;
+            /** @description The part of `skippedNoReason` where the run has neither a gate record nor a closing-message event. With `skippedNoReasonGiven` it sums to `skippedNoReason`. */
+            skippedNotRecorded: number;
+            skippedWithReasonBySource: {
+                [key: string]: number;
+            };
             unmeasured: number;
+        };
+        AdherenceTrend: {
+            from: string | null;
+            to: string | null;
+            accountId: string | null;
+            /** @enum {string} */
+            bucket: "day" | "week";
+            repo: string | null;
+            agent: string | null;
+            commands: components["schemas"]["AdherenceTrendCommand"][];
+            /** @enum {boolean} */
+            truncated?: true;
+        };
+        AdherenceTrendCommand: {
+            /** @enum {string} */
+            command: "dev-task" | "review" | "patch" | "merge";
+            buckets: components["schemas"]["AdherenceTrendBucket"][];
+            /** @enum {boolean} */
+            truncated?: true;
+        };
+        AdherenceTrendBucket: {
+            /** @example 2026-01-05 */
+            bucketStart: string;
+            runs: number;
+            adherentRuns: number;
+            notJudgedRuns: number;
+            /** @description adherentRuns / runs; null when runs is 0. */
+            rate: number | null;
+            steps: components["schemas"]["AdherenceSummaryStep"][];
+        };
+        AdherenceSkipped: {
+            from: string | null;
+            to: string | null;
+            accountId: string | null;
+            /** @enum {string|null} */
+            command: "dev-task" | "review" | "patch" | "merge" | null;
+            repo: string | null;
+            agent: string | null;
+            /** @description Rows matching the filters, before paging. */
+            total: number;
+            limit: number;
+            offset: number;
+            /** @description Offset of the next page; null on the last page. */
+            nextOffset: number | null;
+            rows: components["schemas"]["AdherenceSkippedStepRow"][];
+        };
+        AdherenceSkippedStepRow: {
+            command: string;
+            runId: string;
+            startedAt: string | null;
+            repo: string | null;
+            prNumber: number | null;
+            stepNumber: string;
+            title: string;
+            /** @enum {string} */
+            status: "skipped" | "unmeasured";
+            reason: string | null;
+            reasonSource: string | null;
+        };
+        AdherenceItemRuns: {
+            itemId: string;
+            accountId: string | null;
+            /** @enum {string|null} */
+            command: "dev-task" | "review" | "patch" | "merge" | null;
+            runs: components["schemas"]["AdherenceItemRun"][];
+        };
+        AdherenceItemRun: {
+            runId: string;
+            /** @enum {string} */
+            command: "dev-task" | "review" | "patch" | "merge";
+            startedAt: string | null;
+            pr: {
+                repo: string | null;
+                number: number;
+            } | null;
+            /** @enum {string} */
+            state: "counted" | "did nothing" | "exempt";
+            steps: components["schemas"]["AdherenceItemRunStep"][];
+            reason?: string;
+            reasonSource?: string;
+            /** @enum {string} */
+            gateMatch?: "runId" | "time";
+            closingMessage?: string;
+            docsSkipReason?: string;
+            specComplianceResult?: unknown;
+            ciGateResult?: string;
+        };
+        AdherenceItemRunStep: {
+            stepNumber: string;
+            title: string;
+            /** @enum {string} */
+            status: "ran" | "skipped" | "unmeasured";
+            /**
+             * @description `selfReported` when the step's proof is the run's own `[step-ran:<id>]` statement; absent for recorded proof.
+             * @enum {string}
+             */
+            proofKind?: "selfReported";
+            reason?: string;
+            reasonSource?: string;
+        };
+        AdherenceCompare: {
+            /** @enum {string} */
+            command: "dev-task" | "review" | "patch" | "merge";
+            accountId: string | null;
+            repo: string | null;
+            agent: string | null;
+            minRuns: number;
+            enoughData: boolean;
+            current: components["schemas"]["AdherenceComparePeriod"];
+            baseline: components["schemas"]["AdherenceComparePeriod"];
+            change: {
+                rate: number | null;
+                runs: number;
+            };
+            steps?: components["schemas"]["AdherenceCompareStep"][];
+            splits?: {
+                byRepo: components["schemas"]["AdherenceCompareSplitRow"][];
+                byAgent: components["schemas"]["AdherenceCompareSplitRow"][];
+                byCommandVariant: components["schemas"]["AdherenceCompareSplitRow"][];
+                byPluginVersion: components["schemas"]["AdherenceCompareSplitRow"][];
+            };
+            /** @enum {boolean} */
+            truncated?: true;
+        };
+        AdherenceComparePeriod: {
+            from: string;
+            to: string;
+            runs: number;
+            adherentRuns: number;
+            notJudgedRuns: number;
+            /** @description adherentRuns / runs; null when runs is 0. */
+            rate: number | null;
+        };
+        AdherenceCompareStep: {
+            stepNumber: string;
+            title: string;
+            /** @enum {string} */
+            proofKind: "dispatch" | "apiCall" | "taskStoreState" | "selfReported" | "unmeasured";
+            current: components["schemas"]["AdherenceCompareStepPeriod"];
+            baseline: components["schemas"]["AdherenceCompareStepPeriod"];
+            shareChange: number | null;
+            /** @description Change in skipped count per run (current minus baseline); steps are ordered by it, largest first. */
+            contribution: number;
+            reasons?: components["schemas"]["AdherenceCompareReasons"];
+        };
+        AdherenceCompareStepPeriod: {
+            skipped: number;
+            /** @description Skipped share of measured results: skipped / (followed + skipped); null when the step was never measured. */
+            share: number | null;
+        };
+        /** @description Worsened steps only (contribution > 0). */
+        AdherenceCompareReasons: {
+            bySource: {
+                source: string;
+                count: number;
+                reasons: {
+                    reason: string;
+                    count: number;
+                }[];
+            }[];
+            noReason: number;
+            /** @description The part of `noReason` where the run has a gate record or a closing-message event and neither has a line for the step. */
+            noReasonGiven: number;
+            /** @description The part of `noReason` where the run has neither. With `noReasonGiven` it sums to `noReason`. */
+            notRecorded: number;
+            noReasonShare: number | null;
+            examples: {
+                runId: string;
+                itemId: string | null;
+                repo: string | null;
+                agentId: string | null;
+                startedAt: string | null;
+                reason: string | null;
+                reasonSource: string | null;
+            }[];
+        };
+        AdherenceCompareSplitRow: {
+            key: string;
+            current: {
+                runs: number;
+                adherentRuns: number;
+                rate: number | null;
+            };
+            baseline: {
+                runs: number;
+                adherentRuns: number;
+                rate: number | null;
+            };
+            rateChange: number | null;
+        };
+        RunsSummary: {
+            from: string | null;
+            to: string | null;
+            accountId: string | null;
+            totals: {
+                runs: number;
+                costUsd: number;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cacheRead: number;
+                    cacheCreation: number;
+                    total: number;
+                };
+                durationMs: number;
+            };
+            byCommand: {
+                command: string;
+                runs: number;
+                costUsd: number;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cacheRead: number;
+                    cacheCreation: number;
+                    total: number;
+                };
+                durationMs: number;
+            }[];
+            byAgent: {
+                agentId: string;
+                runs: number;
+                costUsd: number;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cacheRead: number;
+                    cacheCreation: number;
+                    total: number;
+                };
+                durationMs: number;
+            }[];
+            byDay: {
+                day: string;
+                runs: number;
+                costUsd: number;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cacheRead: number;
+                    cacheCreation: number;
+                    total: number;
+                };
+                durationMs: number;
+            }[];
+            /** @enum {boolean} */
+            truncated?: true;
         };
         WorkQueueSnapshotWrapper: {
             snapshot: components["schemas"]["AgentWorkQueueSnapshot"];
@@ -591,6 +1293,11 @@ export interface components {
              * @example 2026-01-01T00:00:00.000Z
              */
             age: string;
+            /**
+             * @description The task's `org/repo`, present on task items whose candidate carried one (PR items encode their repo in the id). Used to annotate eligible agents for task rows.
+             * @example org/repo
+             */
+            repo?: string;
         };
         PushWorkQueueSnapshotBody: {
             /**

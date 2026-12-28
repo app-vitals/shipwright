@@ -755,44 +755,123 @@ describe("admin UI — tasks page", () => {
     );
   });
 
-  it("GET /admin/tasks?agent= filters by agent name (case-insensitive)", async () => {
+  it("GET /admin/tasks?agent= resolves the name case-insensitively and renders exactly what the task-store returns (no local filtering, no banner)", async () => {
     // makeMockDeps prisma.agent.findMany returns the agent with id AGENT_ID, name "Test Agent"
-    const mockTasks = [
-      {
-        id: "task-1",
-        title: "Task for Test Agent",
-        status: "pending",
-        session: null,
-        repo: null,
-        assignee: AGENT_ID,
-        claimedBy: null,
-      },
-      {
-        id: "task-2",
-        title: "Unassigned task",
-        status: "pending",
-        session: null,
-        repo: null,
-        assignee: null,
-        claimedBy: null,
-      },
-    ];
+    const seen: URLSearchParams[] = [];
     const app = createCodingTestApp(
       makeCodingMockDeps({
-        fetchTaskStoreTasks: async () => ({
-          tasks: mockTasks,
-          total: mockTasks.length,
-          limit: 50,
-        }),
+        // Deliberately returns a row that does not belong to the agent: the
+        // page must trust the server's ?agentId= filtering.
+        fetchTaskStoreTasks: async (params: URLSearchParams) => {
+          seen.push(params);
+          return {
+            tasks: [
+              {
+                id: "task-1",
+                title: "Task for Test Agent",
+                status: "pending",
+                session: null,
+                repo: null,
+                assignee: AGENT_ID,
+                claimedBy: null,
+              },
+              {
+                id: "task-2",
+                title: "Row from the server",
+                status: "pending",
+                session: null,
+                repo: null,
+                assignee: null,
+                claimedBy: null,
+              },
+            ],
+            total: 2,
+            limit: 50,
+          };
+        },
       }),
     );
-    const res = await app.request("/admin/tasks?agent=test", {
+    const res = await app.request("/admin/tasks?view=table&agent=test", {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("Task for Test Agent");
-    expect(html).not.toContain("Unassigned task");
+    expect(html).toContain("Row from the server");
+    expect(html).not.toContain("Showing up to 500 results");
+    const filtered = seen.filter((p) => p.has("agentId"));
+    expect(filtered.length).toBeGreaterThan(0);
+    expect(filtered[0].getAll("agentId")).toEqual([AGENT_ID]);
+    expect(filtered[0].get("limit")).toBe("50");
+  });
+
+  for (const state of ["ready", "blocked"] as const) {
+    it(`GET /admin/tasks?state=${state}&agent= pushes ?agentId= to the task-store with the page's own limit`, async () => {
+      const seen: URLSearchParams[] = [];
+      const app = createCodingTestApp(
+        makeCodingMockDeps({
+          fetchTaskStoreTasks: async (params: URLSearchParams) => {
+            seen.push(params);
+            return { tasks: [], total: 0, limit: 50 };
+          },
+        }),
+      );
+      const res = await app.request(
+        `/admin/tasks?view=table&state=${state}&agent=test`,
+        { headers: { Cookie: `admin_session=${cookie}` } },
+      );
+      expect(res.status).toBe(200);
+      const listCalls = seen.filter((p) => p.get("state") === state);
+      expect(listCalls.length).toBeGreaterThan(0);
+      for (const p of listCalls) {
+        expect(p.getAll("agentId")).toEqual([AGENT_ID]);
+        expect(p.get("limit")).toBe("50");
+      }
+    });
+  }
+
+  it("GET /admin/tasks?agent=<no match> renders an empty page without querying the task-store for tasks", async () => {
+    const seen: URLSearchParams[] = [];
+    const deps = makeCodingMockDeps({
+      fetchTaskStoreTasks: async (params: URLSearchParams) => {
+        seen.push(params);
+        return { tasks: [], total: 0, limit: 50 };
+      },
+    });
+    const app = createCodingTestApp({
+      ...deps,
+      agentService: { ...deps.agentService, searchByName: async () => [] },
+    });
+    const res = await app.request("/admin/tasks?view=table&agent=zzz-nobody", {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    expect(
+      seen.filter((p) => p.has("limit") && p.get("limit") !== "1"),
+    ).toEqual([]);
+  });
+
+  it("GET /admin/tasks?view=table asks the task-store to exclude ideas unless ?ideas=1 or ?kind= is set", async () => {
+    const seen: URLSearchParams[] = [];
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: async (params: URLSearchParams) => {
+          seen.push(params);
+          return { tasks: [], total: 0, limit: 50 };
+        },
+      }),
+    );
+    const get = async (qs: string) => {
+      seen.length = 0;
+      const res = await app.request(`/admin/tasks?view=table&owner=all${qs}`, {
+        headers: { Cookie: `admin_session=${cookie}` },
+      });
+      expect(res.status).toBe(200);
+      return seen.filter((p) => p.get("limit") === "50");
+    };
+    expect((await get(""))[0]?.get("excludeKind")).toBe("idea");
+    expect((await get("&ideas=1"))[0]?.has("excludeKind")).toBe(false);
+    expect((await get("&kind=prd"))[0]?.has("excludeKind")).toBe(false);
   });
 
   it("GET /admin/tasks with fetchDistinctTaskValues configured includes agent names in the autocomplete datalist via AgentService", async () => {
@@ -1323,10 +1402,8 @@ describe("admin UI — tasks page", () => {
     expect(capturedParams).not.toBeNull();
     const captured = capturedParams as unknown as URLSearchParams;
     expect(captured.get("taskId")).toBe("task-42");
-    // The task-store returns rows `at`-ascending with a default limit of 50,
-    // so an unqualified request would hand the card the OLDEST page. The route
-    // must ask for a window big enough to contain each checkName's latest run.
-    expect(Number(captured.get("limit"))).toBeGreaterThan(50);
+    // The task-store does the latest-per-checkName reduction.
+    expect(captured.get("latest")).toBe("true");
   });
 
   it("GET /admin/tasks?view=table pages by cursor: sends cursor (never offset) and renders Prev/Next with a stack", async () => {
@@ -1373,7 +1450,7 @@ describe("admin UI — tasks page", () => {
     for (const p of seen) expect(p.has("offset")).toBe(false);
   });
 
-  it("GET /admin/tasks/:id pages to the newest verification checks when the history exceeds one page", async () => {
+  it("GET /admin/tasks/:id fetches latest checks in one request and renders them as served", async () => {
     const mockTask = {
       id: "task-99",
       title: "Long-running task",
@@ -1386,20 +1463,6 @@ describe("admin UI — tasks page", () => {
       repo: "org/repo",
       pr: null,
     };
-    const makeCheck = (id: string, status: string, at: string) => ({
-      id,
-      taskId: "task-99",
-      prRecordId: null,
-      repo: "org/repo",
-      checkName: "unit",
-      status,
-      reasonCategory: null,
-      learnedFromCategory: null,
-      durationMs: 1000,
-      at,
-      createdAt: at,
-    });
-    const TOTAL = 250;
     const requests: URLSearchParams[] = [];
     const app = createCodingTestApp(
       makeCodingMockDeps({
@@ -1407,19 +1470,26 @@ describe("admin UI — tasks page", () => {
           id === "task-99" ? mockTask : null,
         fetchVerificationChecks: async (params: URLSearchParams) => {
           requests.push(params);
-          const limit = Number(params.get("limit"));
-          // Oldest-first cursor pagination: the first page is the stale head
-          // of the history and hands back a nextCursor; following it reaches
-          // the last page (nextCursor null) with the most recent runs.
-          const cursor = params.get("cursor");
-          const checks = cursor
-            ? [makeCheck("vc-new", "ran_passed", "2026-06-20T10:00:00.000Z")]
-            : [makeCheck("vc-old", "ran_failed", "2026-06-01T10:00:00.000Z")];
+          const at = "2026-06-20T10:00:00.000Z";
           return {
-            checks,
-            total: TOTAL,
-            limit,
-            nextCursor: cursor ? null : "cur-2",
+            checks: [
+              {
+                id: "vc-new",
+                taskId: "task-99",
+                prRecordId: null,
+                repo: "org/repo",
+                checkName: "unit",
+                status: "ran_passed",
+                reasonCategory: null,
+                learnedFromCategory: null,
+                durationMs: 1000,
+                at,
+                createdAt: at,
+              },
+            ],
+            total: 1,
+            limit: 50,
+            nextCursor: null,
           };
         },
       }),
@@ -1429,16 +1499,11 @@ describe("admin UI — tasks page", () => {
     });
     expect(res.status).toBe(200);
     const html = await res.text();
-    // Two calls: the first returns a nextCursor, the second follows it to the
-    // tail page. Neither sends offset (cursor paging).
-    expect(requests.length).toBe(2);
+    expect(requests.length).toBe(1);
+    expect(requests[0].get("taskId")).toBe("task-99");
+    expect(requests[0].get("latest")).toBe("true");
     expect(requests[0].get("cursor")).toBeNull();
-    expect(requests[1].get("taskId")).toBe("task-99");
-    expect(requests[1].get("cursor")).toBe("cur-2");
-    for (const r of requests) expect(r.get("offset")).toBeNull();
-    // The rendered card reflects the newest run, not the stale first page.
     expect(html).toContain("2026-06-20T10:00:00.000Z");
-    expect(html).not.toContain("2026-06-01T10:00:00.000Z");
   });
 
   it("GET /admin/tasks/:id renders without Verification Checks section when fetchVerificationChecks is absent", async () => {

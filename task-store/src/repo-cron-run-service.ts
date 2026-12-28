@@ -12,20 +12,15 @@
  * resolves `accountId` and passes it in alongside the caller's scope.
  */
 
+import type { Principal } from "./access-policy.ts";
+import { resolveWriteAccount } from "./account-scope.ts";
 import { BadRequestError, ForbiddenError } from "./errors.ts";
 import { Prisma, type PrismaClient, type RepoCronRun } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import { isOrgRepo } from "./validate.ts";
 
-/** Caller scope: `accountId: null` = unrestricted (admin). */
-export interface RepoCronRunScope {
-  /** null = admin (any repo); an array restricts both writes and reads. */
-  repos: string[] | null;
-  /** null = no account restriction (admin); a string restricts reads to it. */
-  accountId: string | null;
-}
-
-const UNRESTRICTED_SCOPE: RepoCronRunScope = { repos: null, accountId: null };
+/** Caller identity; the service applies its account and repo scope. */
+export type RepoCronRunScope = Principal;
 
 export const REPO_CRON_RUN_OUTCOMES = ["ok", "no_op", "failed"] as const;
 export type RepoCronRunOutcome = (typeof REPO_CRON_RUN_OUTCOMES)[number];
@@ -34,8 +29,12 @@ export type RepoCronRunOutcome = (typeof REPO_CRON_RUN_OUTCOMES)[number];
 const ROUTING_COUNT_KEYS = ["auto", "review", "plan"] as const;
 
 export interface RecordRepoCronRunInput {
-  /** Account the row is stamped with (resolved by the route). */
-  accountId: string;
+  /**
+   * Admin-token account override (the request body's `accountId`). The
+   * service resolves the stamped account from the principal: an agent's own,
+   * else this, else the principal's `?accountId=`, else a 422.
+   */
+  accountId?: string;
   cronId: string;
   repo: string;
   taskId?: string | null;
@@ -76,21 +75,21 @@ export const MAX_LATEST_BY_REPO = 500;
 export interface RepoCronRunServiceLike {
   record(
     data: RecordRepoCronRunInput,
-    scope?: RepoCronRunScope,
+    scope: RepoCronRunScope,
   ): Promise<RepoCronRun>;
   list(
-    opts?: ListRepoCronRunsOptions,
-    scope?: RepoCronRunScope,
+    opts: ListRepoCronRunsOptions | undefined,
+    scope: RepoCronRunScope,
   ): Promise<ListRepoCronRunsResult>;
   latest(
     cronId: string,
     repo: string,
-    scope?: RepoCronRunScope,
+    scope: RepoCronRunScope,
   ): Promise<RepoCronRun | null>;
   latestByRepo(
     cronId: string,
-    repos?: string[],
-    scope?: RepoCronRunScope,
+    repos: string[] | undefined,
+    scope: RepoCronRunScope,
   ): Promise<RepoCronRunSummary[]>;
 }
 
@@ -129,8 +128,10 @@ export class RepoCronRunService implements RepoCronRunServiceLike {
 
   async record(
     data: RecordRepoCronRunInput,
-    scope: RepoCronRunScope = UNRESTRICTED_SCOPE,
+    scope: RepoCronRunScope,
   ): Promise<RepoCronRun> {
+    // Resolved first so an unresolvable account is a 403/422 before any 400.
+    const accountId = resolveWriteAccount(scope, data.accountId);
     if (!data.cronId) throw new BadRequestError("cronId is required");
     if (!data.repo || !isOrgRepo(data.repo)) {
       throw new BadRequestError("repo must be in 'owner/repo' form");
@@ -162,7 +163,7 @@ export class RepoCronRunService implements RepoCronRunServiceLike {
 
     return this.prisma.repoCronRun.create({
       data: {
-        accountId: data.accountId,
+        accountId,
         cronId: data.cronId,
         repo: data.repo,
         taskId: data.taskId || null,
@@ -180,7 +181,7 @@ export class RepoCronRunService implements RepoCronRunServiceLike {
 
   async list(
     opts: ListRepoCronRunsOptions = {},
-    scope: RepoCronRunScope = UNRESTRICTED_SCOPE,
+    scope: RepoCronRunScope,
   ): Promise<ListRepoCronRunsResult> {
     const limit = opts.limit ?? 50;
     if (scope.repos !== null) {
@@ -226,7 +227,7 @@ export class RepoCronRunService implements RepoCronRunServiceLike {
   async latest(
     cronId: string,
     repo: string,
-    scope: RepoCronRunScope = UNRESTRICTED_SCOPE,
+    scope: RepoCronRunScope,
   ): Promise<RepoCronRun | null> {
     if (scope.repos !== null && !scope.repos.includes(repo)) return null;
     return this.prisma.repoCronRun.findFirst({
@@ -248,8 +249,8 @@ export class RepoCronRunService implements RepoCronRunServiceLike {
    */
   async latestByRepo(
     cronId: string,
-    repos?: string[],
-    scope: RepoCronRunScope = UNRESTRICTED_SCOPE,
+    repos: string[] | undefined,
+    scope: RepoCronRunScope,
   ): Promise<RepoCronRunSummary[]> {
     if (!cronId) throw new BadRequestError("cronId is required");
     if (repos && repos.length > MAX_LATEST_BY_REPO) {

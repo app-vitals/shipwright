@@ -20,20 +20,26 @@ import type {
 } from "@app-vitals/agent-runtime/claude";
 import { cleanupMergedWorktreesRef } from "@app-vitals/agent-runtime/cleanup-merged-worktrees-ref";
 import { NoopCronRunReporter } from "@app-vitals/agent-runtime/cron-run-reporter";
-import { ghGraphql, ghJson, ghRun } from "@app-vitals/agent-runtime/gh-helpers";
-import { allowSelfReviewRef } from "./allow-self-review-ref.ts";
 import {
-  buildProductionDeps as buildClaimInvariantReconcilerDeps,
-  reconcileClaimInvariant,
-} from "./claim-invariant-reconciler.ts";
+  ghGraphql,
+  ghJson,
+  ghRun,
+  ownerOfRepo,
+} from "@app-vitals/agent-runtime/gh-helpers";
+import { allowSelfReviewRef } from "./allow-self-review-ref.ts";
 import { createAgentConfigFetcher } from "./dispatch-gate-recorder.ts";
-import { withGhAuthGuard } from "./gh-auth-guard.ts";
+import {
+  createGraphqlResetLookup,
+  type RateLimitMetricsClient,
+  withGhAuthGuard,
+} from "./gh-auth-guard.ts";
 import {
   type CronJobLike,
   classifyCronJobsForScheduling,
 } from "./loop-cron-classifier.ts";
 import { createJobsRef } from "./loop-jobs-ref.ts";
 import { createLoopOrchestratorGetter } from "./loop-orchestrator.ts";
+import { loopTickOffsetMs } from "./loop-tick-offset.ts";
 import {
   patchAuthorAllowlistRef,
   resolvePatchAuthorAllowlist,
@@ -86,6 +92,10 @@ export function createCodingExtension(
     createOrchestrator?: Parameters<
       typeof createLoopOrchestratorGetter
     >[0]["createOrchestrator"];
+    /** Test seam: override the rate-limit backoff deps (clock, jitter, reset lookup). */
+    rateLimit?: Partial<Parameters<typeof withGhAuthGuard>[1]>;
+    /** Test seam: override the per-agent tick start offset (ms) and the sleep used to wait it. */
+    tickOffset?: { offsetMs?: number; sleep?: (ms: number) => Promise<void> };
   } = {},
 ): AgentExtension<AgentConfigResponse> {
   const { config, runner, sessions, cronRunReporter, contextStamp } = ctx;
@@ -94,6 +104,11 @@ export function createCodingExtension(
   // agent holds from before it is an orphan of a replaced pod.
   const startedAtMs = Date.now();
   const agentId = config.shipwright.agentId;
+  // Computed once: stable per agent, 0 when the id is missing.
+  const tickOffsetMs = seams.tickOffset?.offsetMs ?? loopTickOffsetMs(agentId);
+  const sleep =
+    seams.tickOffset?.sleep ??
+    ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const releaseStartupClaimsOnce = runOnceBounded(async (signal) => {
     if (!agentId) return;
     await releaseStartupClaims(
@@ -120,14 +135,11 @@ export function createCodingExtension(
   // ─── Periodic passes ────────────────────────────────────────────────────────
   // Crash backstops and self-heal sweeps; each builds its deps lazily on first
   // tick so a not-yet-ready workspace/GH auth at boot can't crash startup.
-  // See pr-state-reconciler.ts, claim-invariant-reconciler.ts pr-census.ts and pr-cron-labels.ts
+  // See pr-state-reconciler.ts, pr-census.ts and pr-cron-labels.ts
   // for the per-pass rationale.
   let reconcilerDeps: ReturnType<typeof buildPrStateReconcilerDeps> | undefined;
   let reviewStateReconcilerDeps:
     | ReturnType<typeof buildReviewStateReconcilerDeps>
-    | undefined;
-  let claimInvariantReconcilerDeps:
-    | ReturnType<typeof buildClaimInvariantReconcilerDeps>
     | undefined;
   let prCensusDeps: ReturnType<typeof buildPrCensusDeps> | undefined;
   let prCronLabelsDeps: ReturnType<typeof buildPrCronLabelsDeps> | undefined;
@@ -160,16 +172,6 @@ export function createCodingExtension(
           getScopedRepos: agentReposRef.get,
         });
         await reconcileReviewState(reviewStateReconcilerDeps);
-      },
-    },
-    {
-      name: "claim-invariant",
-      logPrefix: "[claim-invariant-reconciler]",
-      run: async () => {
-        claimInvariantReconcilerDeps ??= buildClaimInvariantReconcilerDeps({
-          getScopedRepos: agentReposRef.get,
-        });
-        await reconcileClaimInvariant(claimInvariantReconcilerDeps);
       },
     },
     {
@@ -229,13 +231,34 @@ export function createCodingExtension(
   // than crashing startup.
   // A gh 401 warns (rate-limited) and skips the tick rather than reaching
   // reportCronFailure/Sentry; the guard owns the rate-limit state per process.
+  // A GitHub rate-limit error backs the loop off until the GraphQL reset (see
+  // gh-auth-guard.ts); the guard records that as one skipped cron run.
+  const firstScopedOwner = (): string | undefined => {
+    const repo = agentReposRef.get()[0];
+    if (!repo) return undefined;
+    try {
+      return ownerOfRepo(repo);
+    } catch {
+      return undefined;
+    }
+  };
+  const lookupGraphqlReset = createGraphqlResetLookup({
+    ghJson,
+    getOwner: firstScopedOwner,
+  });
   let currentTick: () => Promise<void> = async () => {};
   const guardedTick = withGhAuthGuard(() => currentTick(), {
     agentName: config.shipwright.agentId ?? "unknown",
+    agentId: config.shipwright.agentId ?? "unknown",
+    getRateLimitReset: lookupGraphqlReset,
+    getOwner: firstScopedOwner,
+    cronRunReporter: cronRunReporter ?? undefined,
+    sentryClient: ctx.sentryClient as RateLimitMetricsClient | undefined,
+    ...seams.rateLimit,
   });
-  const guardLoopTick = (tick: () => Promise<void>) => {
+  const guardLoopTick = (tick: () => Promise<void>, loopCronId: string) => {
     currentTick = tick;
-    return guardedTick();
+    return guardedTick(loopCronId);
   };
 
   const getLoopOrchestrator = createLoopOrchestratorGetter({
@@ -310,11 +333,19 @@ export function createCodingExtension(
     },
     classifyCronJobs: classifyCronJobsForScheduling,
     async dispatchLoop(loopCronId) {
-      // Once per process, bounded and fail-soft: orphaned claims from a
-      // replaced pod are freed before the first dispatch can see them.
-      await releaseStartupClaimsOnce();
-      const orchestrator = await getLoopOrchestrator(loopCronId);
-      await guardLoopTick(() => orchestrator(loopJobsRef.get()));
+      // Spread agents across the minute so they don't all hit the task-store
+      // in the same second. Waits outside the guarded tick, so it never
+      // interacts with the rate-limit backoff.
+      if (tickOffsetMs > 0) await sleep(tickOffsetMs);
+      // Everything that can touch GitHub or the task-store runs inside the
+      // guarded tick, so a rate-limit backoff skips it all.
+      await guardLoopTick(async () => {
+        // Once per process, bounded and fail-soft: orphaned claims from a
+        // replaced pod are freed before the first dispatch can see them.
+        await releaseStartupClaimsOnce();
+        const orchestrator = await getLoopOrchestrator(loopCronId);
+        await orchestrator(loopJobsRef.get());
+      }, loopCronId);
     },
   };
 }

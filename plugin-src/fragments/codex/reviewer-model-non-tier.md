@@ -1,0 +1,1 @@
+ A Codex slug such as `gpt-5.5` is passed through as the model.

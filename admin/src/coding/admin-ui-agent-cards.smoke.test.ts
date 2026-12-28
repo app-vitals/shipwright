@@ -84,6 +84,26 @@ describe("admin UI — authenticated pages", () => {
     expect(reads).toEqual([AGENT_ID]);
   });
 
+  it("authenticated GET /admin/agents/:id phase methodology help mentions Codex slugs and the $ prefix", async () => {
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        agentPhaseMethodologyService: {
+          listAll: async () => [],
+          upsert: async () => ({}) as never,
+        },
+      }),
+    );
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain(
+      "haiku, sonnet, opus or a Codex slug such as gpt-5.5",
+    );
+    expect(html).toContain("a leading $ on the type is ignored");
+  });
+
   it("authenticated GET /admin/agents/:id omits the GitHub Installations card when there is no snapshot", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
@@ -629,7 +649,7 @@ describe("admin UI — phase methodology panel", () => {
         },
       }),
     );
-    const res = await app.request(`/admin/agents/${AGENT_ID}/configuration`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     expect(res.status).toBe(200);
@@ -679,7 +699,7 @@ describe("admin UI — phase methodology panel", () => {
         },
       }),
     );
-    const res = await app.request(`/admin/agents/${AGENT_ID}/configuration`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     expect(res.status).toBe(200);
@@ -687,9 +707,9 @@ describe("admin UI — phase methodology panel", () => {
     const rowFor = (phase: string) =>
       html.split("<tr>").find((r) => r.includes(`>${phase}<`)) ?? "";
     expect(rowFor("review")).toContain("tmpl-reviewer");
-    expect(rowFor("review")).toContain(">template<");
+    expect(rowFor("review")).toContain(">Template<");
     expect(rowFor("patch")).toContain("own-patcher");
-    expect(rowFor("patch")).toContain(">custom<");
+    expect(rowFor("patch")).toContain(">Custom<");
     expect(rowFor("deploy")).toContain(">disabled<");
     expect(rowFor("deploy")).not.toContain("removed-deployer");
     expect(rowFor("prd")).not.toContain("badge");
@@ -697,7 +717,7 @@ describe("admin UI — phase methodology panel", () => {
 
   it("GET /admin/agents/:id Phase Methodology card help text mentions the comma-separated list for review", async () => {
     const app = createCodingTestApp(makeCodingMockDeps());
-    const res = await app.request(`/admin/agents/${AGENT_ID}/configuration`, {
+    const res = await app.request(`/admin/agents/${AGENT_ID}/policy`, {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     const html = await res.text();
@@ -860,7 +880,7 @@ describe("admin UI — phase methodology panel", () => {
     );
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe(
-      `/admin/agents/${AGENT_ID}?error=invalid_phase`,
+      `/admin/agents/${AGENT_ID}/policy?error=invalid_phase`,
     );
     expect(upsertCalled).toBe(false);
   });
@@ -902,9 +922,7 @@ describe("admin UI — phase methodology panel", () => {
     );
     expect(post.status).toBe(302);
     const location = post.headers.get("Location") ?? "";
-    expect(location).toContain(
-      `/admin/agents/${AGENT_ID}/configuration?error=`,
-    );
+    expect(location).toContain(`/admin/agents/${AGENT_ID}/policy?error=`);
 
     const page = await app.request(location, { headers });
     const html = await page.text();
@@ -924,12 +942,14 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
     email: string,
     isAdmin: boolean,
     scope: CallerScope,
+    resolver: (email: string, isAdmin: boolean) => Promise<CallerScope> = async () =>
+      scope,
   ): Promise<{ status: number; upserted: string[] }> {
     const upserted: string[] = [];
     const base = makeCodingMockDeps();
     const app = createCodingTestApp(
       makeCodingMockDeps({
-        callerScopeResolver: async () => scope,
+        callerScopeResolver: resolver,
         agentService: {
           ...base.agentService,
           getDetail: async (id: string) => {
@@ -1022,6 +1042,25 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
 
   it("a platform admin succeeds", async () => {
     const result = await postAs("admin@example.com", true, { kind: "all" });
+    expect(result.status).toBe(302);
+    expect(result.upserted).toEqual(["review"]);
+  });
+
+  it("a platform admin succeeds when the resolver depends on isAdmin being forwarded", async () => {
+    const nonManager: CallerScope = {
+      kind: "scoped",
+      accountId: "acct-other",
+      agentIds: [],
+      role: "member",
+    };
+    const resolver = async (_email: string, isAdmin: boolean) =>
+      isAdmin ? ({ kind: "all" } as CallerScope) : nonManager;
+    const result = await postAs(
+      "admin@example.com",
+      true,
+      nonManager,
+      resolver,
+    );
     expect(result.status).toBe(302);
     expect(result.upserted).toEqual(["review"]);
   });

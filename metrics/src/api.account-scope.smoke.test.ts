@@ -187,8 +187,8 @@ describe("quality/stages reaches the provider with the scoped account", () => {
       {
         provider: {
           ...provider,
-          stages: async (_range, account) => {
-            seen.push(account);
+          stages: async (scope) => {
+            seen.push(scope.account);
             return {
               from: "2026-06-01T00:00:00.000Z",
               to: "2026-06-08T00:00:00.000Z",

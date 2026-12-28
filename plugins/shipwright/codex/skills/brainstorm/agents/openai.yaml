@@ -1,0 +1,6 @@
+interface:
+  display_name: "Brainstorm"
+  short_description: "[DEPRECATED] Renamed to /prd. This stub forwards invocations for backward compatibility."
+
+policy:
+  allow_implicit_invocation: false

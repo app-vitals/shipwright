@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 
 type Row = Record<string, unknown>;
@@ -52,7 +53,7 @@ describe("PullRequestService.list({ ready }) priority", () => {
         task(null, "high"),
       ],
     );
-    const { prs } = await svc.list({ ready: true });
+    const { prs } = await svc.list(SYSTEM_PRINCIPAL, { ready: true });
     const byNumber = Object.fromEntries(
       prs.map((p) => [p.prNumber, (p as unknown as Row).priority]),
     );
@@ -66,7 +67,7 @@ describe("PullRequestService.list({ ready }) priority", () => {
 
   it("does not add priority when ready is not requested", async () => {
     const svc = makeService([prRow(1)], [task(1, "high")]);
-    const { prs } = await svc.list({});
+    const { prs } = await svc.list(SYSTEM_PRINCIPAL, {});
     expect("priority" in prs[0]).toBe(false);
   });
 });

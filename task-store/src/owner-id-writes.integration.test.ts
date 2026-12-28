@@ -1,4 +1,5 @@
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 /**
  * task-store/src/owner-id-writes.integration.test.ts
  *
@@ -11,6 +12,7 @@ import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DocumentService } from "./document-service.ts";
 import type { PrincipalLookup } from "./owner-sync.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -20,7 +22,7 @@ import { TaskService } from "./task-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
-const ADMIN = { repos: null, accountId: null };
+const ADMIN = { agentId: null, repos: null, accountId: null };
 
 describeOrSkip("ownerId/ownerType write paths (integration)", () => {
   let prisma: PrismaClient;
@@ -39,16 +41,20 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
 
   it("TaskService.create ignores owner fields and stores none on the row", async () => {
     const svc = new TaskService(prisma);
-    await svc.create({
-      id: "t-own",
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "owned",
-      status: "pending",
-      repo: "a/b",
-      owner: "dev@example.com",
-      ownerId: "mem_1",
-      ownerType: "user",
-    } as never);
+    await svc.create(
+      TEST_PRINCIPAL,
+      {
+        id: "t-own",
+
+        title: "owned",
+        status: "pending",
+        repo: "a/b",
+        owner: "dev@example.com",
+        ownerId: "mem_1",
+        ownerType: "user",
+      } as never,
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     const row = await prisma.task.findUniqueOrThrow({ where: { id: "t-own" } });
     for (const dropped of ["owner", "ownerId", "ownerType"]) {
       expect(row).not.toHaveProperty(dropped);
@@ -292,7 +298,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
           releaseLock: true,
           closes: null,
         },
-        { repos: null },
+        SYSTEM_PRINCIPAL,
       );
       expect((await row("plan-ok")).ownerId).toBe("mem_dev");
       await plans.plan(
@@ -306,7 +312,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
           releaseLock: true,
           closes: null,
         },
-        { repos: null },
+        SYSTEM_PRINCIPAL,
       );
       const down = await row("plan-down");
       expect([down.ownerId, down.ownerType]).toEqual([null, null]);

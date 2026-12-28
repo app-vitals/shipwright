@@ -45,6 +45,14 @@ type Row = {
   repo: string;
   createdAt: Date;
   title: string;
+  originalText?: string | null;
+  prRecordId?: string;
+  posted?: boolean;
+  threadId?: string | null;
+  severity?: string | null;
+  category?: string | null;
+  reviewers?: string[];
+  verification?: string;
 };
 
 function row(id: string, minutes: number, over: Partial<Row> = {}): Row {
@@ -78,6 +86,11 @@ function matches(r: Row, where: Where): boolean {
       if (gt !== undefined && !(r.id > gt)) return false;
     } else if (k === "repo" && typeof v === "object") {
       if (!(v as { in: string[] }).in.includes(r.repo)) return false;
+    } else if (k === "reviewers") {
+      const list = r.reviewers ?? [];
+      const w = v as { has?: string; isEmpty?: boolean };
+      if (w.has !== undefined && !list.includes(w.has)) return false;
+      if (w.isEmpty && list.length > 0) return false;
     } else if ((r as Record<string, unknown>)[k] !== v) return false;
   }
   return true;
@@ -103,6 +116,23 @@ function makeApp(rows: Row[], scopeResolver?: ScopeResolver) {
   };
   const prisma = {
     reviewFinding,
+    pullRequest: {
+      async findMany() {
+        return [{ id: "pr-1", state: "merged" }];
+      },
+    },
+    prFinding: {
+      async findMany() {
+        return [
+          {
+            prRecordId: "pr-1",
+            ref: "thread:T1@2",
+            disposition: "resolved",
+            at: "2026-12-01T00:00:00.000Z",
+          },
+        ];
+      },
+    },
     // The service batches its two reads; resolve them in order.
     $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
   } as unknown as ConstructorParameters<typeof ReviewFindingReadService>[0];
@@ -135,6 +165,56 @@ describe("GET /review-findings", () => {
     row("x1", 1, { accountId: "acct-2" }),
   ];
 
+  it("narrows the list and total by each group filter", async () => {
+    const rows = [
+      row("g1", 0, {
+        severity: "critical",
+        category: "security",
+        reviewers: ["code", "security"],
+        posted: true,
+        verification: "verified",
+      }),
+      row("g2", 1, {
+        severity: null,
+        category: null,
+        reviewers: [],
+        posted: false,
+        verification: "dropped",
+      }),
+    ];
+    const get = async (qs: string) => {
+      const res = await makeApp(rows).request(
+        `/review-findings?accountId=acct-1&${qs}`,
+        { headers: admin },
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Body;
+      return { ids: body.findings.map((f) => f.id), total: body.total };
+    };
+    expect(await get("severity=critical")).toEqual({ ids: ["g1"], total: 1 });
+    expect(await get("severity=not%20recorded")).toEqual({
+      ids: ["g2"],
+      total: 1,
+    });
+    expect(await get("category=security")).toEqual({ ids: ["g1"], total: 1 });
+    expect(await get("reviewer=security")).toEqual({ ids: ["g1"], total: 1 });
+    expect(await get("reviewer=not%20recorded")).toEqual({
+      ids: ["g2"],
+      total: 1,
+    });
+    expect(await get("verification=dropped")).toEqual({
+      ids: ["g2"],
+      total: 1,
+    });
+    expect(await get("verification=posted")).toEqual({ ids: ["g1"], total: 1 });
+    expect((await get("")).total).toBe(2);
+    const bad = await makeApp(rows).request(
+      "/review-findings?accountId=acct-1&verification=nope",
+      { headers: admin },
+    );
+    expect(bad.status).toBe(400);
+  });
+
   it("returns the list shape for one account", async () => {
     const res = await makeApp(seeded()).request(
       "/review-findings?accountId=acct-1",
@@ -153,6 +233,35 @@ describe("GET /review-findings", () => {
       "f5",
     ]);
     expect(typeof body.findings[0]?.createdAt).toBe("string");
+  });
+
+  it("derives an outcome per finding from the ledger and PR state", async () => {
+    const base = { prRecordId: "pr-1", posted: true };
+    const res = await makeApp([
+      row("f1", 0, { ...base, threadId: "T1" }),
+      row("f2", 1, { ...base, threadId: "T2" }),
+      row("f3", 2, { ...base, posted: false, threadId: null }),
+      row("f4", 3, { ...base, threadId: null }),
+    ]).request("/review-findings?accountId=acct-1", { headers: admin });
+    const body = (await res.json()) as {
+      findings: { id: string; outcome: string }[];
+    };
+    expect(body.findings.map((f) => [f.id, f.outcome])).toEqual([
+      ["f1", "fixed"],
+      ["f2", "open at merge"],
+      ["f3", "not posted"],
+      ["f4", "unknown"],
+    ]);
+  });
+
+  it("never returns originalText, even when the row holds it", async () => {
+    const res = await makeApp([
+      row("f1", 0, { originalText: "private code" }),
+    ]).request("/review-findings?accountId=acct-1", { headers: admin });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain("originalText");
+    expect(text).not.toContain("private code");
   });
 
   it("pages with nextCursor and returns each finding once", async () => {

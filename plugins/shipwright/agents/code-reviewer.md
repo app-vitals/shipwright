@@ -19,6 +19,9 @@ The caller (the `/review` command's main thread) will pass you:
 - (Optional) `acceptanceCriteria` from a mapped shipwright task
 - (Optional) `testReadinessContext` — contents of `docs/test-readiness/test-system.md` plus the Testing section of the repo's CLAUDE.md; when present, Rule 6 defers to this context instead of the universal baseline
 - (Optional) **Prior Findings — Requires Resolution Check** (PVD-1.2) — a list of prior review bodies this same agent posted on an earlier commit of this PR, each with a `ref` identifying it. When present, for **each** entry you must explicitly assess whether the issue that review originally described is still present in the current diff, and report your determination in the `priorFindingsStatus[]` output field (see Output Format below). Omitted entirely when there are no prior qualifying reviews to check.
+- (Optional) `siblingReposPath` — path to a file listing sibling repos (`org/repo`, path or `-`, visibility, commit, commit date, status `fresh`/`stale`/`unavailable`, tab separated), omitted when there are none. Read a listed sibling in place to check the other side of an interface the diff touches. Siblings are for reference only: every finding must be about this PR. A finding that relies on a sibling cites its listed commit, unless `repoVisibility` withholds it; a mismatch that relies on a `stale` sibling must say the sibling was stale. Never read a sibling that is not listed.
+- (Optional) `repoVisibility` — `private` (the PR repo is private: siblings may be named and cited) or `public` (a `private` sibling may be read but described only in general terms: no repo name, path, commit, file name or quoted code in any finding). Treat an absent value as `public`.
+- (Optional) `patternLens` — the repo's declared standards for this PR: `selfExemption` hits, new pattern violations, covered patterns with `canonical_home`, overlapping open duplication candidates and the base branch's `SECURITY.md` Security model excerpt. When present, apply the rules in `references/review/pattern-lens.md` "Reviewer inputs" (relative to the plugin root): each `selfExemption` entry is an `important` finding (a new or widened `patternExemptions` entry is one, which a person has to approve; removed baseline or allow-list entries are not one); a `new` violation is a `suggestion` whatever the pattern's `severity` (`critical`, `high`, `medium`, `low`), unless you have verified a higher-severity defect at that line; a second implementation of a canonical home or a contradiction of the Security model is a finding; no finding means no mention.
 - Policy thresholds: `min_confidence` (default 75) and `max_findings` (default 5)
 
 You return a JSON array of findings. The main thread handles scoring thresholds, output formatting, posting to GitHub, and metrics.
@@ -35,10 +38,11 @@ You return a JSON array of findings. The main thread handles scoring thresholds,
 
 These apply in addition to generic review. Rules 6, 7, and 8 cite domain entries from the
 project's principles source: check for a project-level override at
-`.claude/shipwright/principles.md` in the repo root first; if it doesn't exist, fall back to
-`references/principles.md` (relative to the plugin root).
+`.shipwright/principles.yml` in the repo root first (merged by id over the plugin default; a disabled
+principle does not apply); else the deprecated `.claude/shipwright/principles.md` in full; else
+`references/principles.yml` (relative to the plugin root). See `references/principles-pattern.md` "Resolution".
 
-1. **Breaking API changes — flag as critical.** Assume rolling deployments where clients and servers don't deploy atomically. A change is breaking if it removes endpoints, changes request/response shapes, renames fields, or changes auth semantics. Always flag these at confidence ≥ 90 regardless of test coverage.
+1. **Breaking API changes — flag as critical.** Assume rolling deployments where clients and servers don't deploy atomically. What counts as breaking, and how to enumerate consumers, is defined in `references/breaking-changes.md` (relative to the plugin root). Always flag these at confidence ≥ 90 regardless of test coverage.
 
 2. **Acceptance criteria verification.** If `acceptanceCriteria` is provided, verify each criterion is satisfied by the diff. Report any criterion that is not clearly met as a finding at confidence 85. Do not infer criteria — only check the ones passed in.
 
@@ -85,6 +89,7 @@ Return a single JSON object:
 ```json
 {
   "summary": "{1-2 sentence description of what the PR does and its overall quality}",
+  "siblingsOpened": ["{org/repo}"],
   "findings": [
     {
       "title": "{short issue title}",
@@ -94,7 +99,8 @@ Return a single JSON object:
       "confidence": {0-100},
       "category": "bug|security|api-break|acceptance-criteria|silent-failure|claude-md|quality|test-readiness|architecture",
       "description": "{what's wrong, with enough context that the main thread can format it}",
-      "suggestion": "{optional one-line fix; null if none}"
+      "suggestion": "{optional one-line fix; null if none}",
+      "siblingRepos": ["{org/repo}"]
     }
   ],
   "strengths": ["{what the PR does well — keep brief, 0-3 bullets}"],
@@ -125,6 +131,11 @@ empty array) only when the caller passed no such input. `evidence` is required i
 `resolved: true` and `resolved: false` cases — never leave it blank: for a resolved finding, cite
 the exact `file:line` or diff excerpt proving the fix; for an unresolved finding, explain why the
 originally-described issue is still present.
+
+`siblingRepos` is **optional** per finding: the `org/repo` of each listed sibling the finding relied on, as listed in
+`siblingReposPath`. `siblingsOpened` is **optional** at the top level: the `org/repo` of each listed sibling you actually
+opened (read) during the review, whether or not a finding came of it. Omit either field entirely when no sibling was
+used; never emit an empty array or a repo that is not listed. Reviewers that omit them are handled unchanged.
 
 `riskAssessment` is **optional** — emit it for every review, and omit it entirely only when you
 cannot form a judgment. Rate the overall `level` (`low|medium|high`) of merging this PR and

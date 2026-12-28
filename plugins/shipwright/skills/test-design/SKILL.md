@@ -1,7 +1,7 @@
 ---
 name: test-design
-description: >
-  Phase 2 of the test-readiness pipeline. Given the Phase 1 inventory, designs the ideal test system greenfield — framework per layer, local execution architecture, canary execution contract, test-data strategy, CI pipeline shape, coverage targets, and speed budgets. Does not look at existing tests (that's Phase 3). Writes `docs/test-readiness/test-system.md`. Invoke when the `/test-design` command runs.
+description: Phase 2 — design the ideal test system greenfield (frameworks, local substitutes, canary contract, speed budgets, CI shape) given the Phase 1 inventory.
+argument-hint: "[path]"
 ---
 
 # test-design skill
@@ -51,6 +51,8 @@ For every external dependency named in the inventory, prescribe a **local substi
 | Webhook receiver | local HTTP listener (e.g., smee / ngrok-recorded) |
 
 **Rule:** no recommendation may rely on the developer manually starting an external service. If `docker-compose up` is required, the system design lists the exact compose file path the implementation phase will create.
+
+**Recorded-fixture drift check (opt-in):** the blueprint includes a drift check only when the target repo's root `CLAUDE.md` has a `## Recorded-fixture drift check` section with the value `enabled`. Otherwise prescribe no automated fixture refresh or re-recording. When included, it is separate from smoke and canary and never gates pull requests. See `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md`.
 
 ### Step 4 — canary execution contract
 
@@ -183,6 +185,15 @@ That covers how many blueprint sections changed, plus the layer and CI-job count
   PR (only a material change does; see `/shipwright:test-readiness`).
 
 ---
+
+## Next step
+
+Run `/shipwright:test-migration` to reconcile this blueprint with the tests that exist today.
+
+## Notes
+
+- Read-only. This skill never writes test code or modifies test configs.
+- "Greenfield" means: do not list current frameworks as "the framework" unless the rubric independently selects them. The next phase handles "keep what works."
 
 ## Failure modes to avoid
 

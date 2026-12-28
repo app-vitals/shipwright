@@ -14,8 +14,12 @@ import {
   ACC_B,
   twoAccountDataset,
 } from "./fixtures/two-account-fixtures.ts";
-import type { AdminMetricsClient } from "./lib/admin-metrics-client.ts";
+import type {
+  AdherenceRunStep,
+  AdminMetricsClient,
+} from "./lib/admin-metrics-client.ts";
 import { CSV_END_MARKER } from "./lib/csv.ts";
+import type { ReviewPassVersionRecord } from "./lib/task-store-client.ts";
 import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 import { RecordedTaskStoreClient } from "./providers/task-store-recorded.ts";
@@ -54,6 +58,7 @@ function buildApp(
     findings?: unknown[];
     adherence?: AdminMetricsClient["adherenceSummary"];
     adherenceRuns?: AdminMetricsClient["adherenceRuns"];
+    passVersions?: Record<string, ReviewPassVersionRecord[]>;
   } = {},
 ) {
   const accounts = {
@@ -82,6 +87,10 @@ function buildApp(
       [],
       undefined,
       (quality.findings ?? []) as never,
+      {},
+      [],
+      [],
+      quality.passVersions ?? {},
     ),
     {
       ...admin,
@@ -263,7 +272,7 @@ describe("export routes — scoping and body", () => {
 
 const QUALITY_PATH = "/metrics/export/quality/perfect-pr?preset=7d";
 const QUALITY_HEADER =
-  "repo,number,title,opened_at,merged_at,commits_at_open,commits_at_merge,ci_fix_attempts,review_rounds,patch_rounds,commits_verdict,ci_verdict,review_verdict,outcome,parts_missed,tasks";
+  "repo,number,title,opened_at,merged_at,commits_at_open,commits_at_merge,ci_fix_attempts,review_rounds,patch_rounds,commits_verdict,ci_verdict,review_verdict,outcome,parts_missed,tasks,entry_point,plugin_version";
 
 function qualityPr(accountId: string, n: number) {
   return {
@@ -348,13 +357,48 @@ describe("quality export group", () => {
       new Set([ACC_A, ACC_B]),
     );
   });
+
+  test("plugin_version: the PR's patch stamp, else the linked task's stamp, else blank", async () => {
+    const stamped = [
+      { ...qualityPr(ACC_A, 41), patchPluginVersion: "1.2.0" },
+      qualityPr(ACC_A, 42),
+      qualityPr(ACC_A, 43),
+    ];
+    // Task 42 is the one linked task that carries a dev-task stamp.
+    const linkedTask = {
+      ...DATA.tasks[0],
+      id: "TA-STAMP-42",
+      repo: "org/shared",
+      pr: 42,
+      pluginVersion: "1.1.0",
+    };
+    const res = await buildApp(
+      [...DATA.tasks, linkedTask],
+      DATA.cronTasks,
+      undefined,
+      {
+        enabled: true,
+        prs: stamped,
+      },
+    ).request(QUALITY_PATH, { headers: await session() });
+    expect(res.status).toBe(200);
+    const rows = dataLines(await res.text());
+    const version = (n: string) =>
+      rows
+        .find((l) => l.split(",")[1] === n)
+        ?.split(",")
+        .at(-1);
+    expect(version("41")).toBe("1.2.0");
+    expect(version("42")).toBe("1.1.0");
+    expect(version("43")).toBe("");
+  });
 });
 
 // ─── Reviewers findings export (metrics-quality-tab-6.4) ─────────────────────
 
 const REVIEWERS_PATH = "/metrics/export/quality/reviewers?preset=7d";
 const REVIEWERS_HEADER =
-  "repo,pr_number,pass,reviewers,verification,posted,file,line,title";
+  "repo,pr_number,pass,reviewers,verification,posted,file,line,title,severity,category,confidence,criteria_coverage,plugin_version,thread_id,outcome";
 
 function finding(accountId: string, n: number, title = `Finding ${n}`) {
   return {
@@ -369,8 +413,26 @@ function finding(accountId: string, n: number, title = `Finding ${n}`) {
     file: "src/a.ts",
     line: 7,
     title,
+    severity: "critical",
+    category: "security",
+    confidence: 90,
+    criteriaCoverage: "not_named",
+    threadId: "PRRT_9",
+    outcome: "open at merge",
     createdAt: "2026-06-09T00:00:00.000Z",
   };
+}
+
+// Stored before severity, category and confidence existed: the keys are absent.
+function legacyFinding(accountId: string, n: number) {
+  const row: Record<string, unknown> = { ...finding(accountId, n) };
+  delete row.severity;
+  delete row.category;
+  delete row.confidence;
+  delete row.criteriaCoverage;
+  delete row.threadId;
+  delete row.outcome;
+  return row;
 }
 
 const FINDINGS = [
@@ -379,11 +441,16 @@ const FINDINGS = [
   finding(ACC_B, 51),
 ];
 
-function reviewersApp(enabled = true) {
+function reviewersApp(
+  enabled = true,
+  findings: unknown[] = FINDINGS,
+  passVersions: Record<string, ReviewPassVersionRecord[]> = {},
+) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
     enabled,
     prs: QUALITY_PRS,
-    findings: FINDINGS,
+    findings,
+    passVersions,
   });
 }
 
@@ -402,9 +469,50 @@ describe("reviewers export group", () => {
     const lines = dataLines(text);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(
-      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41",
+      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,critical,security,90,not_named,,PRRT_9,open at merge",
     );
-    expect(lines[1]?.endsWith(",'=SUM(1)")).toBe(true);
+    expect(
+      lines[1]?.includes(
+        ",'=SUM(1),critical,security,90,not_named,,PRRT_9,open at merge",
+      ),
+    ).toBe(true);
+  });
+
+  test("populated and pre-existing rows: new columns filled or blank", async () => {
+    const res = await reviewersApp(true, [
+      finding(ACC_A, 44),
+      legacyFinding(ACC_A, 41),
+    ]).request(REVIEWERS_PATH, { headers: await session() });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text.split("\r\n")[0]).toBe(REVIEWERS_HEADER);
+    const lines = dataLines(text);
+    expect(lines).toHaveLength(2);
+    expect(
+      lines[0]?.endsWith(
+        ",Finding 44,critical,security,90,not_named,,PRRT_9,open at merge",
+      ),
+    ).toBe(true);
+    expect(lines[1]).toBe(
+      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41,,,,,,,",
+    );
+  });
+
+  test("plugin_version: the finding's review pass stamp, blank when the pass has none", async () => {
+    const res = await reviewersApp(
+      true,
+      [finding(ACC_A, 41), finding(ACC_A, 42)],
+      {
+        [`q${ACC_A}41`]: [
+          { passKey: "commit:abc", pluginVersion: "1.3.0" },
+          { passKey: "commit:other", pluginVersion: "1.2.0" },
+        ],
+        [`q${ACC_A}42`]: [{ passKey: "commit:abc", pluginVersion: null }],
+      },
+    ).request(REVIEWERS_PATH, { headers: await session() });
+    expect(res.status).toBe(200);
+    const lines = dataLines(await res.text());
+    expect(lines.map((l) => l.split(",").at(-3))).toEqual(["1.3.0", ""]);
   });
 
   test("switch off: 404 for a session", async () => {
@@ -446,7 +554,7 @@ describe("reviewers export group", () => {
 
 const PLAN_PATH = "/metrics/export/quality/plan?preset=7d";
 const PLAN_HEADER =
-  "id,title,session,plan,spec,planned_model,planned_complexity,pr_number,outcome";
+  "id,title,session,plan,spec,planned_model,planned_complexity,pr_number,outcome,entry_point";
 
 function planTask(accountId: string, n: number, pr: number | null) {
   return {
@@ -493,10 +601,10 @@ describe("quality plan export group", () => {
     const lines = dataLines(text);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(
-      `PT-${ACC_A}-1,Plan task 1,sess,doc-plan,doc-spec,sonnet,3,41,perfect`,
+      `PT-${ACC_A}-1,Plan task 1,sess,doc-plan,doc-spec,sonnet,3,41,perfect,prd`,
     );
     expect(lines[1]).toBe(
-      `PT-${ACC_A}-2,Plan task 2,sess,doc-plan,doc-spec,sonnet,3,,`,
+      `PT-${ACC_A}-2,Plan task 2,sess,doc-plan,doc-spec,sonnet,3,,,prd`,
     );
   });
 
@@ -534,7 +642,8 @@ describe("quality plan export group", () => {
 // ─── Quality export group: adherence (metrics-quality-tab-6.2) ──────────────
 
 const ADHERENCE_PATH = "/metrics/export/quality/adherence?preset=7d";
-const ADHERENCE_HEADER = "command,step,proof_kind,followed,skipped,unmeasured";
+const ADHERENCE_HEADER =
+  "command,step,proof_kind,followed,skipped,skipped_with_reason,skipped_no_reason,unmeasured,plugin_version,skipped_no_reason_given,skipped_not_recorded";
 
 function adherenceApp(enabled = true) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
@@ -554,7 +663,12 @@ function adherenceApp(enabled = true) {
               title: "Simplify",
               proofKind: "print",
               followed: 4,
-              skipped: 1,
+              skipped: 5,
+              skippedWithReason: 2,
+              skippedNoReason: 3,
+              skippedNoReasonGiven: 2,
+              skippedNotRecorded: 1,
+              skippedWithReasonBySource: { "self-reported": 2 },
               unmeasured: 0,
             },
             {
@@ -563,6 +677,9 @@ function adherenceApp(enabled = true) {
               proofKind: "agent",
               followed: 5,
               skipped: 0,
+              skippedWithReason: 0,
+              skippedNoReason: 0,
+              skippedWithReasonBySource: {} as Record<string, number>,
               unmeasured: 2,
             },
           ],
@@ -583,9 +700,12 @@ describe("quality adherence export group", () => {
     expect(res.headers.get("content-disposition") ?? "").toContain("adherence");
     const text = await res.text();
     expect(text.split("\r\n")[0]).toBe(ADHERENCE_HEADER);
+    // The summary aggregates runs, so no single plugin version applies: blank.
+    // The second step has no no-reason split, as from an older admin service:
+    // its two new cells are blank.
     expect(dataLines(text)).toEqual([
-      "dev-task,Simplify,print,4,1,0",
-      "dev-task,'=Push,agent,5,0,2",
+      "dev-task,Simplify,print,4,5,2,3,0,,2,1",
+      "dev-task,'=Push,agent,5,0,0,0,2,,,",
     ]);
   });
 
@@ -625,7 +745,7 @@ describe("quality adherence export group", () => {
 
 const SKIPPED_PATH = "/metrics/export/quality/adherence-skipped?preset=7d";
 const SKIPPED_HEADER =
-  "command,run_id,started_at,repo,pr_number,step,step_title,reason";
+  "command,run_id,started_at,repo,pr_number,step,step_title,reason,reason_source";
 
 function skippedApp(enabled = true, calls: unknown[] = []) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
@@ -647,6 +767,13 @@ function skippedApp(enabled = true, calls: unknown[] = []) {
               title: "Docs, refresh",
               status: "skipped",
               reason: "not recorded",
+            },
+            {
+              stepNumber: "6.5",
+              title: "Spec check",
+              status: "skipped",
+              reason: "spec was trivial",
+              reasonSource: "self-reported",
             },
           ],
         },
@@ -697,8 +824,43 @@ describe("quality adherence-skipped export group", () => {
     });
     const res = await app.request(SKIPPED_PATH, { headers: await session() });
     expect(dataLines(await res.text())).toEqual([
-      "review,rv-2,2026-06-09T12:00:00.000Z,org/repo,7,7,Dispatch,not recorded",
-      "review,rv-3,2026-06-09T13:00:00.000Z,org/repo,7,7,Dispatch,not recorded",
+      "review,rv-2,2026-06-09T12:00:00.000Z,org/repo,7,7,Dispatch,not recorded,",
+      "review,rv-3,2026-06-09T13:00:00.000Z,org/repo,7,7,Dispatch,not recorded,",
+    ]);
+  });
+
+  test("a cut-off run's unmeasured steps carry their reason; plain unmeasured steps are left out", async () => {
+    const app = buildApp(DATA.tasks, DATA.cronTasks, undefined, {
+      enabled: true,
+      adherenceRuns: async (params) =>
+        params.command !== "dev-task"
+          ? []
+          : [
+              {
+                runId: "cut",
+                command: "dev-task",
+                startedAt: "2026-06-09T10:00:00.000Z",
+                pr: null,
+                state: "counted" as const,
+                steps: [
+                  {
+                    stepNumber: "5",
+                    title: "Dispatch",
+                    status: "unmeasured" as const,
+                    reason: "run did not finish; no record",
+                  },
+                  {
+                    stepNumber: "7",
+                    title: "Verify",
+                    status: "unmeasured" as const,
+                  },
+                ],
+              },
+            ],
+    });
+    const res = await app.request(SKIPPED_PATH, { headers: await session() });
+    expect(dataLines(await res.text())).toEqual([
+      "dev-task,cut,2026-06-09T10:00:00.000Z,,,5,Dispatch,run did not finish; no record,",
     ]);
   });
 
@@ -711,7 +873,48 @@ describe("quality adherence-skipped export group", () => {
     const text = await res.text();
     expect(text.split("\r\n")[0]).toBe(SKIPPED_HEADER);
     expect(dataLines(text)).toEqual([
-      'dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,8.5,"Docs, refresh",not recorded',
+      'dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,8.5,"Docs, refresh",not recorded,',
+      "dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,6.5,Spec check,spec was trivial,self-reported",
+    ]);
+  });
+
+  test("carries docs-skip and patch self-reported reasons through", async () => {
+    const app = buildApp(DATA.tasks, DATA.cronTasks, undefined, {
+      enabled: true,
+      adherenceRuns: async (params) => {
+        const skipped = (stepNumber: string, reason: string, src: string) => ({
+          stepNumber,
+          title: "Step",
+          status: "skipped" as const,
+          reason,
+          reasonSource: src,
+        });
+        const run = (command: string, steps: AdherenceRunStep[]) => ({
+          runId: `${command}-1`,
+          command,
+          startedAt: "2026-06-09T10:00:00.000Z",
+          pr: { repo: "org/repo", number: 7 },
+          state: "counted" as const,
+          steps,
+        });
+        if (params.command === "dev-task")
+          return [
+            run("dev-task", [skipped("8.5", "no docs affected", "docs-skip")]),
+          ];
+        if (params.command === "patch")
+          return [
+            run("patch", [
+              skipped("5b", "no findings to fix", "self-reported"),
+            ]),
+          ];
+        return [];
+      },
+    });
+    const res = await app.request(SKIPPED_PATH, { headers: await session() });
+    expect(res.status).toBe(200);
+    expect(dataLines(await res.text())).toEqual([
+      "dev-task,dev-task-1,2026-06-09T10:00:00.000Z,org/repo,7,8.5,Step,no docs affected,docs-skip",
+      "patch,patch-1,2026-06-09T10:00:00.000Z,org/repo,7,5b,Step,no findings to fix,self-reported",
     ]);
   });
 

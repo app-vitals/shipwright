@@ -21,8 +21,8 @@ const ACCT_A = "acct-rf-a";
 const ACCT_B = "acct-rf-b";
 const REPO_1 = "org/rf-one";
 const REPO_2 = "org/rf-two";
-const OF_A = { accountId: ACCT_A, repos: null } as const;
-const OF_B = { accountId: ACCT_B, repos: null } as const;
+const OF_A = { agentId: null, accountId: ACCT_A, repos: null } as const;
+const OF_B = { agentId: null, accountId: ACCT_B, repos: null } as const;
 const T0 = Date.parse("2026-12-01T00:00:00.000Z");
 const at = (minutes: number) => new Date(T0 + minutes * 60_000);
 
@@ -33,6 +33,8 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
 
   async function resetTables() {
     await prisma.reviewFinding.deleteMany();
+    await prisma.pullRequestEvent.deleteMany();
+    await prisma.prFinding.deleteMany();
     await prisma.pullRequest.deleteMany();
   }
 
@@ -49,6 +51,7 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
     repo: string,
     createdAt: Date,
     title = "finding",
+    over: Record<string, unknown> = {},
   ) {
     position += 1;
     return prisma.reviewFinding.create({
@@ -63,6 +66,7 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
         posted: true,
         title,
         createdAt,
+        ...over,
       },
     });
   }
@@ -97,6 +101,17 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
   afterEach(async () => {
     await resetTables();
     await prisma.$disconnect();
+  });
+
+  it("never returns originalText, even when the row stores it", async () => {
+    const made = await finding(ACCT_A, REPO_1, at(0));
+    await prisma.reviewFinding.update({
+      where: { id: made.id },
+      data: { originalText: "private code" },
+    });
+    const res = await service.list(OF_A, {});
+    expect(res.findings).toHaveLength(1);
+    expect("originalText" in (res.findings[0] as object)).toBe(false);
   });
 
   it("returns every finding exactly once across pages, oldest first", async () => {
@@ -137,11 +152,14 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
     expect((await walk(OF_A, { limit: 2 })).flat()).toEqual(a.map((r) => r.id));
     expect((await walk(OF_B, { limit: 2 })).flat()).toEqual(b.map((r) => r.id));
     const all = await service.list(
-      { accountId: null, repos: null },
+      { agentId: null, accountId: null, repos: null },
       { limit: 100 },
     );
     expect(all.total).toBe(10);
-    const none = await service.list({ accountId: "", repos: null }, {});
+    const none = await service.list(
+      { agentId: null, accountId: "", repos: null },
+      {},
+    );
     expect(none.findings).toEqual([]);
   });
 
@@ -163,14 +181,94 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
     await finding(ACCT_A, REPO_2, at(1));
     const one = await service.list(OF_A, { repo: REPO_2 });
     expect(one.findings.map((f) => f.repo)).toEqual([REPO_2]);
-    const scoped = { accountId: ACCT_A, repos: [REPO_1] };
+    const scoped = {
+      agentId: "test-agent",
+      accountId: ACCT_A,
+      repos: [REPO_1],
+    };
     expect(
       (await service.list(scoped, {})).findings.map((f) => f.repo),
     ).toEqual([REPO_1]);
     expect((await service.list(scoped, { repo: REPO_2 })).total).toBe(0);
     expect(
-      (await service.list({ accountId: ACCT_A, repos: [] }, {})).total,
+      (
+        await service.list(
+          { agentId: "test-agent", accountId: ACCT_A, repos: [] },
+          {},
+        )
+      ).total,
     ).toBe(0);
+  });
+
+  describe("group filters", () => {
+    async function ids(
+      filter: Parameters<ReviewFindingReadService["list"]>[1],
+    ) {
+      const res = await service.list(OF_A, filter);
+      return { ids: res.findings.map((f) => f.title), total: res.total };
+    }
+
+    beforeEach(async () => {
+      await finding(ACCT_A, REPO_1, at(0), "a", {
+        severity: "critical",
+        category: "security",
+        reviewers: ["code", "security"],
+      });
+      await finding(ACCT_A, REPO_1, at(1), "b", {
+        severity: "suggestion",
+        posted: false,
+        verification: "dropped",
+        reviewers: [],
+      });
+      await finding(ACCT_A, REPO_1, at(2), "c", {
+        severity: null,
+        posted: false,
+        verification: "verified",
+      });
+      await finding(ACCT_A, REPO_1, at(3), "d", {
+        posted: false,
+        verification: "unverified",
+      });
+    });
+
+    it("filters by severity, with not recorded matching null", async () => {
+      expect(await ids({ severity: "critical" })).toEqual({
+        ids: ["a"],
+        total: 1,
+      });
+      expect((await ids({ severity: "not recorded" })).ids).toEqual(["c", "d"]);
+    });
+
+    it("filters by category, with not recorded matching null", async () => {
+      expect(await ids({ category: "security" })).toEqual({
+        ids: ["a"],
+        total: 1,
+      });
+      expect((await ids({ category: "not recorded" })).total).toBe(3);
+    });
+
+    it("filters by reviewer, counting a multi-reviewer finding under each", async () => {
+      expect((await ids({ reviewer: "security" })).ids).toEqual(["a"]);
+      expect((await ids({ reviewer: "code" })).ids).toEqual(["a", "c", "d"]);
+      expect((await ids({ reviewer: "not recorded" })).ids).toEqual(["b"]);
+    });
+
+    it("filters by verification group and rejects an unknown one", async () => {
+      expect((await ids({ verification: "posted" })).ids).toEqual(["a"]);
+      expect((await ids({ verification: "dropped" })).ids).toEqual(["b"]);
+      expect((await ids({ verification: "verified, not posted" })).ids).toEqual(
+        ["c"],
+      );
+      expect((await ids({ verification: "unverified" })).ids).toEqual(["d"]);
+      await expect(
+        (async () => service.list(OF_A, { verification: "nope" }))(),
+      ).rejects.toThrow(BadRequestError);
+    });
+
+    it("ANDs filters and keeps total on the filtered set", async () => {
+      const res = await ids({ reviewer: "code", verification: "unverified" });
+      expect(res).toEqual({ ids: ["d"], total: 1 });
+    });
   });
 
   it("rejects a malformed cursor and bad timestamps", async () => {
@@ -183,5 +281,100 @@ describeOrSkip("ReviewFindingReadService (integration)", () => {
     await expect(service.list(OF_A, { to: "garbage" })).rejects.toThrow(
       BadRequestError,
     );
+  });
+
+  describe("derived outcome", () => {
+    async function threaded(threadId: string | null, posted = true) {
+      const made = await finding(ACCT_A, REPO_1, at(0));
+      await prisma.reviewFinding.update({
+        where: { id: made.id },
+        data: { threadId, posted },
+      });
+      return made.id;
+    }
+    async function ledger(
+      ref: string,
+      disposition: "resolved" | "rejected" | "superseded",
+      source: "review" | "patch" = "patch",
+      atIso = "2026-12-01T00:00:00.000Z",
+    ) {
+      await prisma.prFinding.create({
+        data: {
+          prRecordId: prs[`${ACCT_A}|${REPO_1}`] as string,
+          ref,
+          disposition,
+          source,
+          evidence: "e",
+          at: atIso,
+        },
+      });
+    }
+    async function outcome() {
+      return (await service.list(OF_A, {})).findings[0]?.outcome;
+    }
+    async function setState(state: "open" | "merged" | "closed") {
+      await prisma.pullRequest.update({
+        where: { id: prs[`${ACCT_A}|${REPO_1}`] as string },
+        data: { state },
+      });
+    }
+
+    it("reads fixed for a patch resolved entry on the thread", async () => {
+      await threaded("T1");
+      await ledger("thread:T1@3", "resolved");
+      expect(await outcome()).toBe("fixed");
+    });
+
+    it("reads rejected for a patch rejected entry", async () => {
+      await threaded("T1");
+      await ledger("thread:T1@3", "rejected");
+      expect(await outcome()).toBe("rejected");
+    });
+
+    it("the latest entry wins and other threads and review-source rows are ignored", async () => {
+      await threaded("T1");
+      await ledger(
+        "thread:T1@1",
+        "rejected",
+        "patch",
+        "2026-12-01T00:00:00.000Z",
+      );
+      await ledger(
+        "thread:T1@2",
+        "resolved",
+        "patch",
+        "2026-12-02T00:00:00.000Z",
+      );
+      await ledger(
+        "thread:T10@1",
+        "rejected",
+        "patch",
+        "2026-12-03T00:00:00.000Z",
+      );
+      await ledger(
+        "thread:T1@3",
+        "rejected",
+        "review",
+        "2026-12-04T00:00:00.000Z",
+      );
+      expect(await outcome()).toBe("fixed");
+    });
+
+    it("reads open at merge for a merged PR with no entry", async () => {
+      await threaded("T1");
+      await setState("merged");
+      expect(await outcome()).toBe("open at merge");
+    });
+
+    it("reads not posted and unknown", async () => {
+      await threaded("T1", false);
+      expect(await outcome()).toBe("not posted");
+      await prisma.reviewFinding.deleteMany();
+      await threaded(null);
+      expect(await outcome()).toBe("unknown");
+      await prisma.reviewFinding.deleteMany();
+      await threaded("T1");
+      expect(await outcome()).toBe("unknown");
+    });
   });
 });

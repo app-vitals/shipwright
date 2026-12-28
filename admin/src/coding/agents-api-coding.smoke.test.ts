@@ -7,7 +7,7 @@
  * Uses app.request() — no real server, no real DB.
  */
 
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { createToolsTokenGuard } from "@app-vitals/agent-admin/auth";
 import type { Prisma } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import type { AgentTokenService } from "@app-vitals/agent-admin/services";
@@ -17,7 +17,10 @@ import {
   type CodingAdminApiDeps,
   createCodingAdminApiApp,
 } from "./agents-api-coding.ts";
-import { CODING_TOOLS_TOKEN_POLICY } from "./coding-admin-extension.ts";
+import {
+  CODING_RUNTIME_TOKEN_POLICY,
+  CODING_TOOLS_TOKEN_POLICY,
+} from "./coding-admin-extension.ts";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -80,6 +83,7 @@ function makeMockDeps(): CodingAdminApiDeps {
   return {
     agentService: {
       exists: async (id: string) => id === AGENT_ID,
+      getSummary: async () => null,
     },
     agentPhaseMethodologyService: {
       remove: async () => {},
@@ -169,6 +173,33 @@ describe("admin API — work queue snapshot", () => {
           id: "PDR-1",
           phase: "plan",
           age: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    };
+    const res = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `admin_session=${cookie}`,
+      },
+    });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.snapshot.items).toEqual(body.items);
+  });
+
+  it("POST /agents/:id/work-queue round-trips an item's optional repo (not stripped by the schema)", async () => {
+    const app = createCodingAdminApiApp(makeMockDeps());
+    const body = {
+      computedAt: "2026-01-01T00:00:00.000Z",
+      items: [
+        {
+          type: "task",
+          id: "ABC-1",
+          phase: "dev-task",
+          age: "2026-01-01T00:00:00.000Z",
+          repo: "org/repo",
         },
       ],
     };
@@ -565,6 +596,7 @@ describe("admin API — tools-kind token policy", () => {
       createToolsTokenGuard({
         agentTokenService: { validate },
         extensionRules: CODING_TOOLS_TOKEN_POLICY,
+        runtimeRules: CODING_RUNTIME_TOKEN_POLICY,
       }),
     );
     root.route("/", createCodingAdminApiApp(deps));
@@ -629,7 +661,10 @@ describe("admin API — tools-kind token policy", () => {
     expect(put.status).toBe(403);
   });
 
-  it("runtime token still posts the work queue and writes phase-methodology", async () => {
+  it("runtime token posts the work queue; phase-methodology writes are refused by default", async () => {
+    // agent-admin 8.1.0 made `enforce` the default runtime-token mode: an
+    // undeclared /agents/** route (PUT phase-methodology is not in
+    // CODING_RUNTIME_TOKEN_POLICY) is 403 without setting the env var.
     const app = composedApp();
     const post = await app.request(`/agents/${AGENT_ID}/work-queue`, {
       method: "POST",
@@ -641,7 +676,7 @@ describe("admin API — tools-kind token policy", () => {
       `/agents/${AGENT_ID}/phase-methodology/review`,
       { method: "PUT", body: putBody, headers: bearer(RUNTIME_TOKEN) },
     );
-    expect(put.status).toBe(200);
+    expect(put.status).toBe(403);
   });
 
   it("session admin still writes phase-methodology", async () => {
@@ -659,5 +694,109 @@ describe("admin API — tools-kind token policy", () => {
       },
     );
     expect(put.status).toBe(200);
+  });
+});
+
+// ─── Runtime-kind token policy in enforce mode (composed like startAdmin) ────
+
+describe("admin API — runtime-kind token policy (enforce)", () => {
+  const RUNTIME_TOKEN = "runtime-kind-token";
+  const validate: AgentTokenService["validate"] = async (raw) =>
+    raw === RUNTIME_TOKEN ? { agentId: AGENT_ID, kind: "runtime" } : null;
+  const saved = process.env.SHIPWRIGHT_RUNTIME_TOKEN_POLICY_MODE;
+  const headers = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${RUNTIME_TOKEN}`,
+  };
+
+  beforeAll(() => {
+    process.env.SHIPWRIGHT_RUNTIME_TOKEN_POLICY_MODE = "enforce";
+  });
+  afterAll(() => {
+    if (saved === undefined)
+      delete process.env.SHIPWRIGHT_RUNTIME_TOKEN_POLICY_MODE;
+    else process.env.SHIPWRIGHT_RUNTIME_TOKEN_POLICY_MODE = saved;
+  });
+
+  function composedApp() {
+    const root = new Hono();
+    root.use(
+      "/agents/*",
+      createToolsTokenGuard({
+        agentTokenService: { validate },
+        extensionRules: CODING_TOOLS_TOKEN_POLICY,
+        runtimeRules: CODING_RUNTIME_TOKEN_POLICY,
+      }),
+    );
+    root.route(
+      "/",
+      createCodingAdminApiApp(makeDepsWithTokenValidation(validate)),
+    );
+    return root;
+  }
+
+  it("allows the runtime's work-queue POST", async () => {
+    const res = await composedApp().request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        computedAt: "2026-01-01T00:00:00.000Z",
+        items: [],
+      }),
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("allows the investigate-stuck skill's work-queue GET", async () => {
+    const app = composedApp();
+    const post = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        computedAt: "2026-01-01T00:00:00.000Z",
+        items: [],
+      }),
+    });
+    expect(post.status).toBe(200);
+    const res = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "GET",
+      headers,
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses every coding route the runtime does not call", async () => {
+    const app = composedApp();
+    const calls: [string, string][] = [
+      ["GET", `/agents/${AGENT_ID}/phase-methodology`],
+      ["PUT", `/agents/${AGENT_ID}/phase-methodology/review`],
+      ["DELETE", `/agents/${AGENT_ID}/phase-methodology/review`],
+      ["GET", `/agents/${AGENT_ID}/adherence`],
+      ["GET", "/agents/all/cron-runs/adherence"],
+      ["GET", "/agents/all/cron-runs/adherence-summary"],
+      ["GET", "/agents/all/cron-runs/adherence-trend"],
+      ["GET", "/agents/all/cron-runs/adherence-skipped"],
+      ["GET", "/agents/all/cron-runs/adherence-runs?itemId=T-1"],
+      ["GET", "/agents/all/cron-runs/adherence-compare"],
+      ["GET", "/agents/all/cron-runs/summary"],
+    ];
+    for (const [method, path] of calls) {
+      const res = await app.request(path, { method, headers });
+      expect(`${method} ${path} ${res.status}`).toBe(`${method} ${path} 403`);
+    }
+  });
+
+  it("the app's own auth applies the coding rule without the outer guard", async () => {
+    const res = await createCodingAdminApiApp(
+      makeDepsWithTokenValidation(validate),
+    ).request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        computedAt: "2026-01-01T00:00:00.000Z",
+        items: [],
+      }),
+    });
+    expect(res.status).toBe(200);
   });
 });

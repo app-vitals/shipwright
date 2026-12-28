@@ -36,11 +36,13 @@ import {
   getTaskStoreAccountId,
   loadEnv,
   validatePublicModeEnv,
+  warnRemovedEnvVars,
 } from "./lib/env.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
 import { selectProviderMode } from "./select-provider.ts";
 
 loadEnv();
+warnRemovedEnvVars(process.env, console.warn);
 
 // Initializes Sentry (no-op when SENTRY_DSN is unset). createMetricsApp and
 // createPublicMetricsApp additionally mount @sentry/hono's sentry() middleware
@@ -154,7 +156,6 @@ if (mode === "fixtures") {
     ),
     sessionSecret: process.env.SHIPWRIGHT_SESSION_SECRET ?? "",
     requireOwnerRole: process.env.METRICS_REQUIRE_OWNER_ROLE === "true",
-    dashboardToken: process.env.METRICS_DASHBOARD_TOKEN,
     dashboardDevAuth,
     basePath,
     sentryClient,

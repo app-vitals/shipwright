@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -31,7 +32,8 @@ describeOrSkip("initiative and idea task kinds (INI-1.1, integration)", () => {
     await prisma.task.deleteMany();
 
     const tokenService = new TaskTokenService(prisma);
-    rawToken = (await tokenService.create("ini-1-1")).rawToken;
+    rawToken = (await tokenService.create(SYSTEM_PRINCIPAL, "ini-1-1"))
+      .rawToken;
     app = createTaskStoreApp({
       taskService: new TaskService(prisma),
       tokenService,

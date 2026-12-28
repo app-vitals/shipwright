@@ -185,4 +185,4 @@ new one wins — replace it, do not stack both.
 This skill assumes a human is present and just corrected you. Managed agents and
 background agents run headless — there is no correction to react to in real time. Their
 learnings are captured in batch by the **dream job** (`/learn-dream`), which reads
-session transcripts on a schedule. See `commands/learn-dream.md`.
+session transcripts on a schedule. See `skills/learn-dream/SKILL.md`.

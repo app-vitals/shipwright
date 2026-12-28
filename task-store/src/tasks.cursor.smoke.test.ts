@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { ownedGet } from "./fake-owned-get.ts";
+import { withServiceList } from "./fake-service-list.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type {
@@ -8,6 +11,7 @@ import type {
   TaskServiceLike,
   TaskWithBlockedBy,
 } from "./task-service.ts";
+import { scopeAll, scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 // ─── Fakes ────────────────────────────────────────────────────────────────────
@@ -18,7 +22,7 @@ const AGENT_ID = "agent-1";
 
 function fakeTokenService(): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(_principal: Principal, label?: string) {
       return {
         token: {
           id: "tok-1",
@@ -105,17 +109,20 @@ function fakeTaskService(opts: {
   listReadyResult?: Task[];
   listBlockedResult?: Task[];
   capturedListFilters?: TaskListFilters[];
+  capturedListPrincipals?: Principal[];
   capturedListReadyArgs?: Array<string | undefined>;
+  capturedListReadyFilters?: Array<Record<string, unknown> | undefined>;
   capturedListBlockedCalls?: number[];
   capturedListBlockedArgs?: Array<string | undefined>;
   capturedListBlockedSortArgs?: Array<"asc" | "desc" | undefined>;
   capturedListBlockedFilters?: Array<Record<string, unknown> | undefined>;
 }): TaskServiceLike {
-  return {
+  return withServiceList({
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters?: TaskListFilters) {
+    async list(principal: Principal, filters?: TaskListFilters) {
+      opts.capturedListPrincipals?.push(principal);
       if (opts.capturedListFilters && filters) {
         opts.capturedListFilters.push({ ...filters });
       }
@@ -127,16 +134,19 @@ function fakeTaskService(opts: {
         nextCursor: opts.listNextCursor,
       };
     },
-    async listReady(agentId?: string) {
+    async listReady(principal: Principal, filters?: Record<string, unknown>) {
+      const agentId = principal.agentId ?? undefined;
       if (opts.capturedListReadyArgs) opts.capturedListReadyArgs.push(agentId);
+      if (opts.capturedListReadyFilters)
+        opts.capturedListReadyFilters.push(filters);
       return opts.listReadyResult ?? [];
     },
     async listBlocked(
-      agentId?: string,
-      _repos?: string[],
+      principal: Principal,
       sort?: "asc" | "desc",
       filters?: Record<string, unknown>,
     ) {
+      const agentId = principal.agentId ?? undefined;
       if (opts.capturedListBlockedCalls) opts.capturedListBlockedCalls.push(1);
       if (opts.capturedListBlockedArgs)
         opts.capturedListBlockedArgs.push(agentId);
@@ -146,43 +156,45 @@ function fakeTaskService(opts: {
         opts.capturedListBlockedFilters.push(filters);
       return (opts.listBlockedResult ?? []).map((t) => withBlockedBy(t));
     },
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       return withBlockedBy(makeTask({ id }));
-    },
-    async create(data) {
+    }),
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
-    async update(id, data) {
+    async update(_principal: Principal, id, data) {
       return makeTask({ ...(data as Partial<Task>), id });
     },
     async remove() {
       return;
     },
-    async claim(id: string, claimedBy: string) {
+    async claim(_principal: Principal, id: string, claimedBy?: string) {
       return makeTask({ id, status: "in_progress", claimedBy });
     },
-    async heartbeat(id: string) {
+    async heartbeat(_principal: Principal, id: string) {
       return makeTask({ id, status: "in_progress" });
     },
-    async complete(id: string) {
+    async complete(_principal: Principal, id: string) {
       return makeTask({ id, status: "done" });
     },
-    async fail(id: string) {
+    async fail(_principal: Principal, id: string) {
       return makeTask({ id, status: "blocked" });
     },
-    async release(id: string) {
+    async release(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async recordSkip(id: string) {
+    async recordSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 1 });
     },
-    async resetSkip(id: string) {
+    async resetSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 0 });
     },
-    async unblock(id: string) {
+    async unblock(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async bulk(_tasks) {
+    async bulk(principal: Principal, _tasks) {
+      _tasks = scopeAll(principal, _tasks);
       return { inserted: 0, updated: 0, skipped: [] };
     },
     async distinct() {
@@ -197,7 +209,7 @@ function fakeTaskService(opts: {
     async getEvents() {
       return { events: [], total: 0 };
     },
-  };
+  });
 }
 
 /** No-op SessionService double — session routes aren't under test here. */
@@ -378,13 +390,219 @@ describe("GET /tasks multi-agent scope (smoke, MPV-1.1)", () => {
     expect(captured[0]?.scope).toBeUndefined();
   });
 
-  it("agent token: using the scope params is a 400 and list() is never called", async () => {
+  it("agent token: scope params reach list() with the agent principal (the service rejects them)", async () => {
+    // The admin-only rule lives in TaskService.list; the HTTP 400 for an
+    // agent token is covered in tasks.blocked-reason-code.integration.test.ts.
     const captured: TaskListFilters[] = [];
-    const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
-    const res = await app.request("/tasks?scopeAgentIds=other-agent", {
+    const principals: Principal[] = [];
+    const app = makeApp(
+      fakeTaskService({
+        capturedListFilters: captured,
+        capturedListPrincipals: principals,
+      }),
+    );
+    await app.request("/tasks?scopeAgentIds=other-agent", {
       headers: agentAuth(),
     });
-    expect(res.status).toBe(400);
-    expect(captured).toHaveLength(0);
+    expect(captured[0]?.scope).toEqual({
+      agentIds: ["other-agent"],
+      repos: [],
+    });
+    expect(principals[0]?.agentId).toBe(AGENT_ID);
+  });
+});
+
+describe("GET /tasks agentId filter (smoke)", () => {
+  it("repeated ?agentId= is parsed into list({ agentIds }) and combines with limit/cursor", async () => {
+    const captured: TaskListFilters[] = [];
+    const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
+    const res = await app.request(
+      "/tasks?agentId=a&agentId=b&limit=2&cursor=abc",
+      { headers: auth() },
+    );
+    expect(res.status).toBe(200);
+    expect(captured[0]?.agentIds).toEqual(["a", "b"]);
+    expect(captured[0]?.cursor).toBe("abc");
+  });
+
+  it("a comma-separated value is split; an absent or blank param adds no filter", async () => {
+    const captured: TaskListFilters[] = [];
+    const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
+    await app.request("/tasks?agentId=a,b", { headers: auth() });
+    await app.request("/tasks?agentId=", { headers: auth() });
+    await app.request("/tasks", { headers: auth() });
+    expect(captured[0]?.agentIds).toEqual(["a", "b"]);
+    expect(captured[1]?.agentIds).toBeUndefined();
+    expect(captured[2]?.agentIds).toBeUndefined();
+  });
+});
+
+describe("GET /tasks blockedReasonCode + paged ready/blocked (smoke)", () => {
+  it("forwards ?blockedReasonCode to list()", async () => {
+    const captured: TaskListFilters[] = [];
+    const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
+    const res = await app.request("/tasks?blockedReasonCode=main_red", {
+      headers: auth(),
+    });
+    expect(res.status).toBe(200);
+    expect(captured[0]?.blockedReasonCode).toBe("main_red");
+  });
+
+  it("forwards ?blockedReasonCode to listBlocked() with state=blocked", async () => {
+    const filters: Array<Record<string, unknown> | undefined> = [];
+    const app = makeApp(
+      fakeTaskService({ capturedListBlockedFilters: filters }),
+    );
+    const res = await app.request(
+      "/tasks?state=blocked&blockedReasonCode=gate",
+      { headers: auth() },
+    );
+    expect(res.status).toBe(200);
+    expect(filters[0]?.blockedReasonCode).toBe("gate");
+  });
+
+  it("state=blocked stays unpaged without limit/cursor", async () => {
+    const app = makeApp(
+      fakeTaskService({
+        listBlockedResult: [
+          makeTask({ id: "b1" }),
+          makeTask({ id: "b2" }),
+          makeTask({ id: "b3" }),
+        ],
+      }),
+    );
+    const res = await app.request("/tasks?state=blocked", { headers: auth() });
+    const body = (await res.json()) as TaskListResult;
+    expect(body.tasks).toHaveLength(3);
+    expect(body.nextCursor).toBeNull();
+    expect(body.total).toBe(3);
+  });
+
+  it("state=blocked honors an explicit limit and returns a nextCursor", async () => {
+    const base = Date.UTC(2026, 0, 1);
+    const app = makeApp(
+      fakeTaskService({
+        listBlockedResult: [1, 2, 3].map((n) =>
+          makeTask({ id: `b${n}`, createdAt: new Date(base + n * 1000) }),
+        ),
+      }),
+    );
+    const res = await app.request("/tasks?state=blocked&limit=2", {
+      headers: auth(),
+    });
+    const body = (await res.json()) as TaskListResult;
+    expect(body.tasks.map((t) => t.id)).toEqual(["b1", "b2"]);
+    expect(body.total).toBe(3);
+    expect(typeof body.nextCursor).toBe("string");
+    const res2 = await app.request(
+      `/tasks?state=blocked&limit=2&cursor=${body.nextCursor}`,
+      { headers: auth() },
+    );
+    const body2 = (await res2.json()) as TaskListResult;
+    expect(body2.tasks.map((t) => t.id)).toEqual(["b3"]);
+    expect(body2.nextCursor).toBeNull();
+  });
+
+  it("state=ready honors an explicit limit and returns a nextCursor", async () => {
+    const base = Date.UTC(2026, 0, 1);
+    const app = makeApp(
+      fakeTaskService({
+        listReadyResult: [1, 2, 3].map((n) =>
+          makeTask({ id: `r${n}`, createdAt: new Date(base + n * 1000) }),
+        ),
+      }),
+    );
+    const res = await app.request("/tasks?state=ready&limit=2", {
+      headers: auth(),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as TaskListResult;
+    expect(body.tasks.map((t) => t.id)).toEqual(["r1", "r2"]);
+    expect(body.total).toBe(3);
+    expect(typeof body.nextCursor).toBe("string");
+    const res2 = await app.request(
+      `/tasks?state=ready&limit=2&cursor=${body.nextCursor}`,
+      { headers: auth() },
+    );
+    const body2 = (await res2.json()) as TaskListResult;
+    expect(body2.tasks.map((t) => t.id)).toEqual(["r3"]);
+    expect(body2.total).toBe(3);
+    expect(body2.nextCursor).toBeNull();
+  });
+
+  it("state=ready stays unpaged without limit/cursor", async () => {
+    const app = makeApp(
+      fakeTaskService({
+        listReadyResult: [
+          makeTask({ id: "r1" }),
+          makeTask({ id: "r2" }),
+          makeTask({ id: "r3" }),
+        ],
+      }),
+    );
+    const res = await app.request("/tasks?state=ready", { headers: auth() });
+    const body = (await res.json()) as TaskListResult;
+    expect(body.tasks).toHaveLength(3);
+    expect(body.nextCursor).toBeNull();
+    expect(body.total).toBe(3);
+  });
+
+  it("forwards ?blockedReasonCode to listReady() with state=ready", async () => {
+    const filters: Array<Record<string, unknown> | undefined> = [];
+    const app = makeApp(fakeTaskService({ capturedListReadyFilters: filters }));
+    const res = await app.request("/tasks?state=ready&blockedReasonCode=gate", {
+      headers: auth(),
+    });
+    expect(res.status).toBe(200);
+    expect(filters[0]?.blockedReasonCode).toBe("gate");
+  });
+
+  it("admin ?repos= is passed to listReady() as repoIn; empty stays []", async () => {
+    const filters: Array<Record<string, unknown> | undefined> = [];
+    const app = makeApp(fakeTaskService({ capturedListReadyFilters: filters }));
+    await app.request("/tasks?state=ready&repos=org/a,org/b", {
+      headers: auth(),
+    });
+    await app.request("/tasks?state=ready&repos=", { headers: auth() });
+    await app.request("/tasks?state=ready", { headers: auth() });
+    expect(filters[0]?.repoIn).toEqual(["org/a", "org/b"]);
+    expect(filters[1]?.repoIn).toEqual([]);
+    expect(filters[2]?.repoIn).toBeUndefined();
+  });
+
+  it("admin ?repos= is passed to listBlocked() as repoIn; empty stays []", async () => {
+    const filters: Array<Record<string, unknown> | undefined> = [];
+    const app = makeApp(
+      fakeTaskService({ capturedListBlockedFilters: filters }),
+    );
+    await app.request("/tasks?state=blocked&repos=org/a,org/b", {
+      headers: auth(),
+    });
+    await app.request("/tasks?state=blocked&repos=", { headers: auth() });
+    await app.request("/tasks?state=blocked", { headers: auth() });
+    expect(filters[0]?.repoIn).toEqual(["org/a", "org/b"]);
+    expect(filters[1]?.repoIn).toEqual([]);
+    expect(filters[2]?.repoIn).toBeUndefined();
+  });
+
+  it("agent token: ?repos= never reaches listReady()/listBlocked() as repoIn", async () => {
+    const ready: Array<Record<string, unknown> | undefined> = [];
+    const blocked: Array<Record<string, unknown> | undefined> = [];
+    const app = makeApp(
+      fakeTaskService({
+        capturedListReadyFilters: ready,
+        capturedListBlockedFilters: blocked,
+      }),
+    );
+    const r1 = await app.request("/tasks?state=ready&repos=org/other", {
+      headers: agentAuth(),
+    });
+    const r2 = await app.request("/tasks?state=blocked&repos=org/other", {
+      headers: agentAuth(),
+    });
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(ready[0]?.repoIn).toBeUndefined();
+    expect(blocked[0]?.repoIn).toBeUndefined();
   });
 });

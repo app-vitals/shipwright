@@ -10,8 +10,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
@@ -102,7 +104,7 @@ const SETUPS: Record<string, Setup> = {
     build: (calls, nextCursor) =>
       app({
         pullRequestService: stub<PullRequestServiceLike>({
-          async list(filters: unknown) {
+          async list(_principal: Principal, filters: unknown) {
             calls.push(filters);
             return { prs: [], total: 0, limit: 50, nextCursor };
           },
@@ -116,10 +118,10 @@ const SETUPS: Record<string, Setup> = {
     build: (calls, nextCursor) =>
       app({
         pullRequestService: stub<PullRequestServiceLike>({
-          async get(id: string) {
+          get: ownedGet(async (id: string) => {
             return { id, repo: "org/repo", accountId: "default" };
-          },
-          async getEvents(_id: string, opts: unknown) {
+          }),
+          async getEvents(_principal: unknown, _id: string, opts: unknown) {
             calls.push(opts);
             return { events: [], total: 0, nextCursor };
           },
@@ -133,7 +135,7 @@ const SETUPS: Record<string, Setup> = {
     build: (calls, nextCursor) =>
       app({
         taskService: stub<TaskServiceLike>({
-          async get(id: string) {
+          get: ownedGet(async (id: string) => {
             return {
               id,
               repo: null,
@@ -141,8 +143,8 @@ const SETUPS: Record<string, Setup> = {
               accountId: "default",
               blockedBy: [],
             };
-          },
-          async getEvents(_id: string, opts: unknown) {
+          }),
+          async getEvents(_principal: unknown, _id: string, opts: unknown) {
             calls.push(opts);
             return { events: [], total: 0, nextCursor };
           },
@@ -156,7 +158,7 @@ const SETUPS: Record<string, Setup> = {
     build: (calls, nextCursor) =>
       app({
         verificationCheckService: stub<VerificationCheckServiceLike>({
-          async listForTask(_id: string, opts: unknown) {
+          async listByQuery(_query: unknown, opts: unknown) {
             calls.push(opts);
             return { checks: [], total: 0, nextCursor };
           },
@@ -227,6 +229,7 @@ const SETUPS: Record<string, Setup> = {
       app({
         systemCronService: stub<SystemCronServiceLike>({
           async recentTriggers(
+            _principal: Principal,
             _id: string,
             _limit: number,
             _acct: string,

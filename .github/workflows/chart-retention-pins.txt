@@ -2,3 +2,5 @@
 # chart-release.yml keeps the newest 200 versions plus the version being
 # published plus every version listed here. Pin a version when something
 # outside this repo still installs it by number. Unpublished pins are ignored.
+# Outside consumer's infra/helm/shipwright/render-test-chart.version (CI render test)
+1.32.1385

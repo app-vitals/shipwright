@@ -39,9 +39,9 @@ describe("error-resolve SKILL.md — per-repo contract (PCR-3.4)", () => {
     expect(content).not.toContain("taskLinks");
   });
 
-  it("marks the finding resolved only after the Sentry call succeeds", () => {
+  it("marks the finding resolved only after the provider call succeeds", () => {
     expect(content).toContain(
-      "Never write the store before the Sentry call succeeds",
+      "Never write the store before the provider call succeeds",
     );
   });
 
@@ -59,5 +59,23 @@ describe("error-resolve SKILL.md — per-repo contract (PCR-3.4)", () => {
     expect(content).toContain(
       "A cluster resolves all its members** (`memberIssueIds`), and only at `deployed`/`done`",
     );
+  });
+});
+
+describe("error-resolve SKILL.md — provider-neutral (datadog-observability-2.2)", () => {
+  const sentrySection = () =>
+    content.match(/## Sentry provider \(default\)[\s\S]*?\n---/)?.[0] ?? "";
+  const outside = () => content.replace(sentrySection(), "");
+
+  it("keeps sentry.io and Sentry API paths inside the Sentry provider section", () => {
+    expect(sentrySection()).toContain("SENTRY_BASE_URL");
+    expect(outside()).not.toContain("sentry.io");
+    expect(outside()).not.toContain("/api/0/");
+    expect(outside()).not.toContain("curl -sS");
+  });
+
+  it("routes provider calls through the provider interface", () => {
+    expect(content).toContain("scripts/error-patrol/provider.ts");
+    expect(content).toContain("resolveIssue");
   });
 });

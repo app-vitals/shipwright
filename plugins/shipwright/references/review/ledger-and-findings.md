@@ -1,6 +1,6 @@
 # review: findings ledger and unaddressed findings
 
-Mechanics for the ledger writes in `commands/review.md` (Step 5 PFL-2.1, Step 7 attestations, Step 11 PFL-5.2) and
+Mechanics for the ledger writes in `skills/review/SKILL.md` (Step 5 PFL-2.1, Step 7 attestations, Step 11 PFL-5.2) and
 a human-readable summary of what Step 9.5's `compute-unaddressed-findings.ts` excludes. The script and its unit tests are
 the behavioral spec; this summary never overrides the script's output.
 
@@ -75,37 +75,32 @@ persisted as a dedup field.
 
 One `POST /prs/${PR_RECORD_ID}/review-passes` per pass (quality-recording-2.2). It runs once, after the review POST and
 every ledger POST (so the posted comment ids exist) and before Step 11b's `/complete`. Staged reviews (`auto_post_reviews`
-false) post nothing, so they write no pass. Re-sending the same commit replaces the pass (`200`), so a retry never
+false) post nothing, so they write no pass, except when the private-detail check rewrote a finding
+([private-detail-check.md](private-detail-check.md)). Re-sending the same commit replaces the pass (`200`), so a retry never
 duplicates rows. The record is observation only: it never re-scores adherence or changes the verdict.
 
 1. Fetch the posted comments: `gh api "/repos/{org}/{repo}/pulls/{pr}/reviews/$(jq -r .id /tmp/pr_post_{pr}.json)/comments"`
    and keep `{id, path, line}` per comment (`[]` when the fetch fails; findings then record no `commentId`).
-2. Build the payload from main-thread data. Pass `commitSha` (`headRefOid`), `verdict`
+   **Thread ids (Step 11b read):** with the comments in hand and at least one inline comment posted, make ONE GraphQL call:
+   `gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100){nodes{id comments(first:50){nodes{databaseId}}}}}}}' -F o={org} -F r={repo} -F n={pr}`.
+   Map each posted comment's `id` to the thread node `id` whose `comments.nodes[].databaseId` equals it, and add that as `threadId`
+   on the matching `postedComments` entry (the script copies it onto the finding row with the same `path`/`line` match as
+   `commentId`). Any failure (non-zero exit, GraphQL `errors`, malformed output) prints `Warning: review thread id read failed — continuing (non-fatal)`,
+   leaves `threadId` off every entry, and the pass is still written without thread ids; it never fails the run. Findings folded
+   into the review body (no file/line) have no inline comment and get no thread id. The task store keeps it as a nullable `threadId` on the finding row.
+2. Assemble the input from main-thread data. Pass `commitSha` (`headRefOid`), `verdict`
    (`verdictLabel`), `reviewers` (configured entries, `type[@model]`), `fallbackModel` (the model the command resolved for
    dispatch, per step7-dispatch.md), `verifierRan`, `findings[]` and `postedComments`. Each `findings[]` entry is
    `{title, file, line, sources, posted, substantiated}`: every merged finding including those the verifier dropped, `sources`
    from the merge `sources` side map (a single reviewer: its own type), `posted` true when Step 8 kept it, and
-   `substantiated` the verifier's verdict (`null` when none). `verifierRan` is true only when the verifier returned
+   `substantiated` the verifier's verdict (`null` when none). Also pass `severity`, `category` and `confidence` per finding, taken from the MERGED finding (multi-reviewer.md: the highest `severity` in the group, that member's `category`, the group's maximum `confidence`), including findings held advisory; the script passes them through, omits any that is missing or invalid (`severity` must be `critical|important|suggestion`, `confidence` a number 0-100, `category` a non-blank string, stored as given), and the task store keeps them as nullable columns on the finding row. Also pass `criteriaCoverage` per finding from the verifier's verdict (`named`, `not_named` or `no_task`, a judgment of whether the linked task's text named the finding; the script omits any other value). For a PR with no linked task the verifier is told there is none and returns `no_task`, so record `no_task`; set top-level `linkedTask: false` when the PR has no linked task and the script records `no_task` on every finding that has no verifier judgment, even when the verifier did not run; otherwise, when the verifier did not run, omit the field. Optionally add `siblingsRelied` (the merged union of the
+   finding's `siblingRepos`) per finding, and a top-level `siblingsOpened` map of reviewer type to the siblings that reviewer
+   opened. A finding held per siblings.md also carries `advisory: true` with `posted: false` (the script then records `advisory: true`, forces `posted` false and gives it no `commentId`; it is omitted otherwise, including in `enforce`); the script emits `siblingsRelied` per finding row and `siblingsOpened` per outcome only when non-empty. `verifierRan` is true only when the verifier returned
    verdicts; skipped (single reviewer, one surviving response) or failed means every finding records `unverified`.
 3. The script counts each reviewer's `returnedCount` as the merged findings naming it in `sources`, so `survivedCount`
    (of those, not dropped) and `postedCount` (of those, posted) share its unit. It emits one outcome per configured
    reviewer (zero counts as `0`), the merged `totalFindings` (verifier drops
    excluded), and one finding row each with `reviewers`, `verification` (`verified|dropped|unverified`), `posted` and
    `commentId` (matched by `path` and `line`; null for findings folded into the body).
-4. `curl -s -o /dev/null -w '%{http_code}' -X POST ... "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes" -d "$PAYLOAD"`.
-   A script error, a non-2xx status (5xx included) or a missing `PR_RECORD_ID` prints
-   `Warning: review pass write failed — continuing (non-fatal)` and the review goes on to 11b.
-
-## Posted review id write (Step 11, item 9)
-
-A separate, later write from the 11a pass write. The pass row is written before the review is posted, so its GitHub
-review id is added afterwards, once the review is submitted and item 8 has printed the URL.
-
-1. `REVIEW_ID=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/parse-review-id.ts" "$REVIEW_URL")` prints the numeric id from the
-   `#pullrequestreview-<id>` fragment of `REVIEW_URL`, or nothing when there is no match.
-2. `PUT $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes/commit%3A${headRefOid}/github-review-id` with body
-   `{"githubReviewId": "$REVIEW_ID"}`. The pass key is the same `commit:<headRefOid>` the 11a POST used, URL-encoded.
-   The route is idempotent: a resend changes nothing and an id already set is kept.
-3. Staged reviews post nothing, so they send nothing. A missing or unparseable `REVIEW_URL`, a missing `PR_RECORD_ID`, or any
-   failed send (non-2xx, 5xx included) prints `Warning: review id write failed — continuing (non-fatal)`. It never blocks
-   completing the review.
+3a. **Run stamp.** `write-review-pass.ts` adds the run stamp itself (`pluginVersion` from the plugin manifest, `stampModel` from the run's model; a null is omitted). `stampModel` is the run's model; the per-reviewer `model` on each outcome is unchanged. The store keeps the first stamp of a pass. A failed stamp sends the payload without one: it never fails the pass write or the review.
+4. Write the pass with ONE command: `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/write-review-pass.ts" --pr-record-id "{PR_RECORD_ID}" '<input JSON>'` (or the JSON on stdin). Write the record id value from the claim step into the command (or into the input as `prRecordId`): each Bash call is a fresh shell, so an unexported `PR_RECORD_ID` never reaches the script, which would then only print the missing-id warning. The input is the step 2 input plus `siblingMode` (the pass's sibling mode, omitted when unknown) and `scan` (`{status, reason, durationMs}`). The script builds the payload (`build-review-pass-payload.ts`), merges the stamp, and POSTs it to `$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes` with `$SHIPWRIGHT_TASK_STORE_TOKEN`. It prints one line: `Review pass recorded ...` on success, or on a real failure `Warning: review pass write failed — continuing (non-fatal): {exact reason}` (the build error, the non-2xx status code, or a missing `PR_RECORD_ID`). It always exits 0, and any failure goes on to 11b.

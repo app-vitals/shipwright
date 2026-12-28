@@ -12,7 +12,7 @@
 #   PORT — listen port (default: 3010)
 
 # ─── Stage 1: dependencies ────────────────────────────────────────────────────
-FROM oven/bun:1-slim AS deps
+FROM ghcr.io/app-vitals/mirror/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS deps
 
 WORKDIR /app
 
@@ -30,7 +30,7 @@ COPY patches/ ./patches/
 RUN bun install --frozen-lockfile
 
 # ─── Stage 2: production image ────────────────────────────────────────────────
-FROM oven/bun:1-slim AS production
+FROM ghcr.io/app-vitals/mirror/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS production
 
 # Install system dependencies (ca-certificates only — stateless service, no toolchain needed)
 RUN apt-get update && apt-get install -y --no-install-recommends \

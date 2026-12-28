@@ -25,10 +25,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import {
-  resolveAccountScope,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError, NotFoundError } from "../errors.ts";
 import {
@@ -153,11 +150,6 @@ const latestByRepoRoute = createRoute({
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
-/** Caller scope: repos null = admin; accountId null = admin without ?accountId=. */
-function callerScope(c: Context<TaskStoreAuthEnv>): RepoCronRunScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
-
 function parseIntParam(raw: string | undefined): number | undefined {
   return raw !== undefined ? Number.parseInt(raw, 10) || undefined : undefined;
 }
@@ -173,15 +165,15 @@ export function createCronRunsRoutes(
     const body = await readJson(c);
     const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-    // Agent tokens are pinned to their account; admins pick one (body, then
-    // ?accountId=) — none is a 422, never the default account.
-    const accountId = resolveWriteAccountId(c, body.accountId);
+    // The service resolves the write account from the principal; the body's
+    // accountId is only an admin override.
+    const accountOverride = str(body.accountId) || undefined;
 
     // metrics / machineState pass through untouched so the service's
     // validation, not a silent coercion, rejects bad shapes with a 400.
     const run = await service.record(
       {
-        accountId,
+        accountId: accountOverride,
         cronId: str(body.cronId),
         repo: str(body.repo),
         taskId: str(body.taskId) || undefined,
@@ -193,7 +185,7 @@ export function createCronRunsRoutes(
         metrics: body.metrics,
         machineState: body.machineState,
       },
-      callerScope(c),
+      principalFromContext(c),
     );
     return c.json(run, 201);
   });
@@ -210,7 +202,7 @@ export function createCronRunsRoutes(
         limit,
         cursor: c.req.query("cursor"),
       },
-      callerScope(c),
+      principalFromContext(c),
     );
     return c.json(
       {
@@ -231,7 +223,7 @@ export function createCronRunsRoutes(
     if (!cronId || !repo) {
       throw new BadRequestError("cronId and repo are required");
     }
-    const run = await service.latest(cronId, repo, callerScope(c));
+    const run = await service.latest(cronId, repo, principalFromContext(c));
     if (!run) throw new NotFoundError("no ok/no_op run for this cron and repo");
     return c.json(run, 200);
   });
@@ -254,7 +246,11 @@ export function createCronRunsRoutes(
         );
       }
     }
-    const runs = await service.latestByRepo(cronId, repos, callerScope(c));
+    const runs = await service.latestByRepo(
+      cronId,
+      repos,
+      principalFromContext(c),
+    );
     return c.json({ runs }, 200);
   });
 

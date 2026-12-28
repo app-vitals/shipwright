@@ -5,12 +5,12 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { type ProjectRepoMap, scanRepo } from "./repo-filter.ts";
 import {
+  createSentryProvider,
   fetchUnresolvedIssues,
-  type ProjectRepoMap,
   type SentryDeps,
-  scanRepo,
-} from "./repo-filter.ts";
+} from "./sentry.ts";
 
 const fixture = (name: string): string =>
   readFileSync(join(import.meta.dir, "fixtures", name), "utf8");
@@ -66,7 +66,7 @@ describe("fetchUnresolvedIssues", () => {
 
 describe("scanRepo --repo acme/api", () => {
   it("keeps only issues mapped to this repo; unmapped counted, no other output", async () => {
-    const result = await scanRepo(sentryDeps(), {
+    const result = await scanRepo(createSentryProvider(sentryDeps()), {
       repo: "acme/api",
       projectRepoMap: MAP,
       prior: [],
@@ -81,7 +81,7 @@ describe("scanRepo --repo acme/api", () => {
   });
 
   it("classifies regressed, unchanged and resolved against prior findings", async () => {
-    const result = await scanRepo(sentryDeps(), {
+    const result = await scanRepo(createSentryProvider(sentryDeps()), {
       repo: "acme/api",
       projectRepoMap: MAP,
       prior: [
@@ -107,7 +107,7 @@ describe("scanRepo --repo acme/api", () => {
   });
 
   it("treats a resolved-then-unresolved issue as regressed and no-ops when nothing changed", async () => {
-    const regressed = await scanRepo(sentryDeps(), {
+    const regressed = await scanRepo(createSentryProvider(sentryDeps()), {
       repo: "acme/api",
       projectRepoMap: MAP,
       prior: [
@@ -117,7 +117,7 @@ describe("scanRepo --repo acme/api", () => {
     });
     expect(regressed.metrics.regressed).toBe(1);
 
-    const quiet = await scanRepo(sentryDeps(), {
+    const quiet = await scanRepo(createSentryProvider(sentryDeps()), {
       repo: "acme/api",
       projectRepoMap: MAP,
       prior: [
@@ -129,7 +129,7 @@ describe("scanRepo --repo acme/api", () => {
   });
 
   it("returns nothing for a repo with no mapped projects", async () => {
-    const result = await scanRepo(sentryDeps(), {
+    const result = await scanRepo(createSentryProvider(sentryDeps()), {
       repo: "acme/other",
       projectRepoMap: MAP,
       prior: [],

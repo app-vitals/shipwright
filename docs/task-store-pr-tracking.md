@@ -1,6 +1,6 @@
 # Task Store — PR Tracking & Dispatch Guards
 
-Companion to [`task-store.md`](./task-store.md). That page covers the HTTP service, task lifecycle, and dependency rules; this one covers PR origin metrics, verification checks, review passes (per-reviewer review outcomes and findings), a pointer to the CI workflow results docs, and the dispatch guards that keep the queue honest (skip tracking, the same-branch exclusivity guard, and the session archive sweep). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
+Companion to [`task-store.md`](./task-store.md). The HTTP service is covered in [`task-store-http-service.md`](./task-store-http-service.md), and task lifecycle and dependency rules in [`task-store-lifecycle.md`](./task-store-lifecycle.md); this one covers PR origin metrics, verification checks, review passes (per-reviewer review outcomes and findings), a pointer to the CI workflow results docs, and the dispatch guards that keep the queue honest (skip tracking, the same-branch exclusivity guard, and the session archive sweep). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
 
 ---
 
@@ -16,7 +16,7 @@ those three. Three call sites write these fields:
 1. `TaskService.update()` — when a PATCH sends `status: "pr_open"` and the resulting `pr` is
    non-null (either supplied in the same PATCH or already on the row), the task-store stamps
    `origin: "shipwright"` on the linked `(repo, pr)` PullRequest row **in the same transaction** as
-   the task write — no extra API call from `dev-task.md`/`unblock.md`. A PATCH that would leave
+   the task write — no extra API call from `dev-task/SKILL.md`/`unblock.md`. A PATCH that would leave
    `status: "pr_open"` with `pr` null (neither supplied nor already on the row) is rejected with
    `400` — this invariant is enforced server-side, not just by convention.
 2. `PullRequestService.claim()` (`POST /prs/claim`) — accepts optional `authorLogin`, `headRef`,
@@ -55,6 +55,12 @@ census sweep uses to avoid re-scanning the same PRs every run.
 
 `GET /prs` accepts `?origin=shipwright,ci` (comma-separated) to filter by any of the given values.
 
+`GET /prs` also accepts `?updatedSince=` (`updatedAt >= value`, inclusive) and `?updatedBefore=` (`updatedAt < value`, exclusive), a half-open pre-filter on the row's last update, and `?anchorFrom=` / `?anchorTo=`, which bound the PR's window anchor `mergedAt ?? createdAt` (matching the metrics client's `prAnchor`/`inWindow`) inclusively on both ends, `[anchorFrom, anchorTo]`. All take ISO timestamps; an unparseable value is a `400`. They are ANDed with every other filter, and absent they change nothing. `mergedAt` is stored as an ISO string, so its comparison is lexical against the normalized `toISOString()` form of the bound.
+
+`GET /prs` also accepts `?verdict=perfect|missed` (PRs whose `verdictOutcome` is that value; any other value is a `400`), `?session=<slug>` (PRs whose linked task belongs to the session: the stored `taskId` is a task of the session, or a task of the session points at the PR by repo and PR number) and `?blocked=false` (exactly the PRs `?blocked=true` leaves out: neither the PR nor a linked task is blocked). All three are applied by the store, so `total` counts the filtered set and `nextCursor` pages it; `blocked` filtering wraps an offset in the cursor as before. Omitting them changes nothing.
+
+`GET /prs` also accepts `?verdictFrom=` / `?verdictTo=`, which bound the PR's quality anchor inclusively on both ends, `[verdictFrom, verdictTo]`, exactly as the metrics `qualityPrAnchor` + `inWindow` place a PR: `verdictEvaluatedAt` for a PR whose verdict is `closed_without_merge`, `mergedAt` for any other verdict (`perfect`, `missed`, `blank`), and no anchor, so excluded, for a PR with no verdict or no usable anchor time. They take ISO timestamps (an unparseable value is a `400`), are ANDed with every other filter, and absent they change nothing.
+
 **Known gap:** a PR that never goes through the `pr_open` transition, `POST /prs/claim`, or the
 census sweep has no PullRequest row at all, and therefore no `origin`. As of POF-3.1, this gap
 was closed for the (since removed) deploy command's canary-revert PR: immediately after `gh pr create` succeeded,
@@ -75,6 +81,8 @@ The quality-recording fields (commits after open, human friction, linked defects
 `status` is `ran_passed | ran_failed | skipped | timed_out`. `reasonCategory` is a closed set of ENVIRONMENTAL causes (`check_timeout | install_timeout | resource_limit | missing_tool | missing_secret | missing_dependency | not_configured | learned_skip`) and is only valid alongside `status: skipped | timed_out` — a `ran_failed` row (the check ran and produced a genuine failure) must never carry one; that combination is rejected server-side, not just by convention. `learnedFromCategory` is only valid alongside `reasonCategory: learned_skip`, and must not itself be `learned_skip` — both rules are enforced in the same `record()` call.
 
 `POST /verification-checks` records one outcome. `GET /verification-checks` supports four mutually-exclusive query modes: `?taskId=` and `?prId=` (ordered by `at` ascending, default `limit=50`, `404` if the referenced task/PR doesn't exist), `?repo=`+`?checkName=` together (LVB-4.4's skip-locally learning trigger — spans every task/PR that ever recorded that repo+check pair, so an unmatched pair returns `200` with an empty list rather than `404`, and is ordered by `at` **descending** so a caller can walk backward from the most recent outcome to detect a consecutive skipped/timed_out streak), and `?since=` (every check whose `at` is at or after that ISO timestamp across all tasks and PRs in the caller's account and repos, ordered by `at` ascending — the admin adherence report's bulk enrichment reads a window's checks this way instead of once per task; a malformed value is `400`).
+
+Any mode also takes `?latest=true`, which reduces the result to the most recent check per `checkName` (max `at`; on a tie the earlier row in `at, id` order wins; sorted by `checkName` with `localeCompare`) — the same reduction as the admin verification card's `mostRecentVerificationChecksByCheckName`. All names come back in one response, so `limit` and `cursor` are ignored and `nextCursor` is `null`; `total` is the number of rows returned. `latest=false` or omitting it leaves the list unchanged, and any other value is `400`.
 
 `GET /verification-checks/summary?from=&to=` counts checks by `checkName` and `status` in one grouped query, for the half-open window `[from, to)` on `at`. Both bounds are required ISO timestamps; a malformed value or `from` not earlier than `to` is `400`. The response is `{ from, to, checks: [{ checkName, status, count }] }`, sorted by check name then status, with empty pairs omitted. Agent tokens count only rows in their own account and token repos; admin tokens see everything and may narrow with `?accountId=`. The route is off the MCP surface (`verification-checks_summary` is in the exclusion list).
 
@@ -101,6 +109,19 @@ Full request/response shapes live in the OpenAPI spec, per this doc's existing p
 
 A review pass records what each reviewer returned on one review of a PR (`ReviewerOutcome` per reviewer, `ReviewFinding` per merged finding), written by `POST /prs/:id/review-passes` and read back with `GET /prs/:id/review-passes`, and summarised by reviewer type with `GET /review-passes/summary`. `GET /review-findings` is a paged, account-scoped list of the finding rows over a `createdAt` window, for exports. None of these routes is on the MCP surface. The full description is in [`task-store-quality-recording.md`](./task-store-quality-recording.md#review-passes).
 
+### Expanding `GET /prs/:id`
+
+`GET /prs/:id?expand=task,ci,passes,events` returns the PR together with the joined data under an `expanded` object, so a detail view needs one read instead of five. Values are comma-separated and any subset may be asked for; only the requested keys appear. An unknown value is a `400`.
+
+| Value | `expanded` key | Content |
+|---|---|---|
+| `task` | `task` | The task that opened the PR (by its task id, else by repo and PR number within the PR's account); `null` when none |
+| `ci` | `ci` | The PR's CI results, as `GET /prs/:id/ci-results` |
+| `passes` | `passes` | The review passes, oldest first, as `GET /prs/:id/review-passes`; each finding also carries its derived `outcome` (`fixed`, `rejected`, `open at merge`, `not posted`, `unknown`), the value `GET /review-findings` reports |
+| `events` | `events`, `eventsTruncated` | The first 100 events, oldest first; `eventsTruncated` is `true` when the trail is longer (page the rest with `GET /prs/:id/events`) |
+
+Without `expand` (or with an empty one) the response is unchanged and has no `expanded` key. The PR is loaded through the same scoped read as before, so an out-of-scope or other-account PR is the same masked `404` whether or not `expand` is set; the joins are keyed by that PR and its own account.
+
 ## CI workflow results
 
 CI workflow results (`CiCheckResult`) are written through `PATCH /prs/:id` `ciResults` and read back with `GET /prs/:id/ci-results`. The list (`GET /ci-results`) and summary (`GET /ci-results/summary`) reads, the verdict and the base-red result are documented in [`task-store-ci-results.md`](./task-store-ci-results.md).
@@ -114,7 +135,7 @@ CI workflow results (`CiCheckResult`) are written through `PATCH /prs/:id` `ciRe
 - **Same reason:** if the incoming reason matches `lastSkipReason`, increment `skipCount` by 1.
 - **Different reason or first skip:** if the reason differs (or `lastSkipReason` is null), reset `skipCount` to 1 and update `lastSkipReason`.
 - **Auto-block threshold:** when `skipCount` reaches 3 (`SKIP_BLOCK_THRESHOLD` in `task-store/src/task-service.ts`), the record is auto-blocked to prevent infinite re-dispatch loops. A task gets `status:"blocked"`, with `hitl` left unchanged (UBL-3.1), and a `blockedReason` naming the count and reason, e.g. "Auto-blocked after 3 consecutive skips for reason: reason-a". A PullRequest gets `blocked: true` and `blockedReason` "Auto-blocked after 3 consecutive skips: {reason}" when a reason was passed to `POST /prs/:id/skip`, else "Auto-blocked after 3 consecutive skips (dispatched but found nothing to do)". It also records block-time state (PSL-3.1, all nullable): `blockedHeadSha` (the PR's `commitSha`, falling back to `reviewedCommitSha`), `blockedReviewId` (id of the latest review-source `PrFinding`, or null), `blockedAt`, and the preserved auto-block history `lastAutoBlockReason` / `lastAutoBlockedAt`. `resetSkip()` leaves all five untouched (the next block overwrites them; the `lastAutoBlock*` pair is never cleared). `resetSkip()` clears `blocked`/`blockedReason` only for a block whose reason contains `consecutive skips` or starts with `patch dispatch made no progress` (the patch outcome-check escalation, see `agent/src/coding/patch-outcome-check.ts`); the agent's `clearStaleSkipBlock()` calls it when the PR's live head SHA moves off `blockedHeadSha`. For the no-progress block the review-id comparison is skipped (that block never stamps `blockedReviewId`), so a new head alone clears it.
-- **Reap-triggered streak:** `StaleClaimReaper.reap()` feeds the same streak counter with the shared reason `dispatch:no-progress` (`NO_PROGRESS_SKIP_REASON`, `task-store/src/task-service.ts`, also recorded by the agent's dev-task no-progress path), so a task whose claim is reaped or whose dispatch makes no progress three times in a row, in any mix (no intervening progress or differently-reasoned skip), auto-blocks with `hitl: true` instead of cycling back to pending forever.
+- **Reap-triggered streak:** `StaleClaimReaper.reap()` feeds the same streak counter with the shared reason `dispatch:no-progress` (`NO_PROGRESS_SKIP_REASON`, `task-store/src/task-service.ts`, also recorded by the agent's dev-task no-progress path), so a task whose claim is reaped or whose dispatch makes no progress three times in a row, in any mix (no intervening progress or differently-reasoned skip), auto-blocks (`status:"blocked"`, `hitl` left unchanged) instead of cycling back to pending forever.
 
 This reason-aware deduplication prevents legitimate but repeated deferrals (e.g., "waiting for dependency") from triggering auto-block, while catching genuine stuck loops where the same reason hits threshold 3 times in a row. No skip-reason category is exempt from counting: every `[skip-reason:...]` marker — including `deferred`-category markers like `dev-task:deferred:same-branch-sibling-busy:*` and `review:deferred:unresolved-human-feedback:*` — is forwarded to `recordSkip()` as-is; the loop orchestrator's prior category-based exemption was removed (SRB-1.1) in favor of this reason-aware streak logic alone.
 
@@ -137,11 +158,13 @@ A pending task is excluded from the ready set if another task in the same repo s
 
 **Freshness definition:** A claim is considered fresh if its `heartbeatAt` (or `claimedAt` if heartbeat is absent) is within `DEFAULT_CLAIM_TTL_MS` (default: 65 minutes — `DEFAULT_CLAUDE_TIMEOUT_MS` + `CLAIM_TTL_BUFFER_MS`, overridable via `SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`) of now. This mirrors the stale-claim-reaper's exact freshness formula, ensuring a genuinely crashed or abandoned sibling task (one whose agent failed to heartbeat) does not permanently starve pending bundled tasks on the same branch.
 
+**Read shape:** `GET /prs` and `GET /prs/:id` return the derived `claimState` (`fresh`, `aging`, `stale`, `none`) and `claimExpiresAt` (ISO timestamp, `null` when `none`) from the same `heartbeatAt ?? claimedAt` freshness timestamp and TTL. `stale` means age at or beyond the TTL, `aging` means at least half the TTL. With `?fields=` they are returned only when named. See `task-store/src/claim-state.ts`.
+
 **Example:** If two tasks in the same repo share `branch=feat/foo` and the first is `in_progress` with a fresh claim, the second remains excluded from `?ready=true` until either:
 - The first task completes, fails, or is released (no longer `in_progress`)
 - The first task's claim becomes stale (more than 65 minutes without heartbeat) and is reaped
 
-This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check. The same repo-scoping applies to the dependency rule in [`task-store.md`](./task-store.md#dependency-satisfaction-rules) that treats a `pr_open` or `approved` dependency on the same branch as satisfied (except on branches listed as unbundled; see [Unbundled branches](#unbundled-branches-shipwrightbranchesjson)).
+This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check. The same repo-scoping applies to the dependency rule in [`task-store-lifecycle.md`](./task-store-lifecycle.md#dependency-satisfaction-rules) that treats a `pr_open` or `approved` dependency on the same branch as satisfied (except on branches listed as unbundled; see [Unbundled branches](#unbundled-branches-shipwrightbranchesjson)).
 
 ## Session archive sweep
 

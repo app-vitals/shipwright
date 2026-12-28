@@ -9,11 +9,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { assertTaskFieldTypes } from "./routes/tasks.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -41,14 +43,15 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     await prisma.$disconnect();
   });
 
-  const mk = (id: string, extra: Record<string, unknown> = {}) =>
-    tasks.create({
-      id,
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: id,
-      status: "pending",
-      ...extra,
-    } as never);
+  const mk = (
+    id: string,
+    { accountId = DEFAULT_ACCOUNT_ID, ...extra }: Record<string, unknown> = {},
+  ) =>
+    tasks.create(
+      TEST_PRINCIPAL,
+      { id, title: id, status: "pending", ...extra } as never,
+      { accountOverride: accountId as string },
+    );
 
   async function pr(
     prNumber = 12,
@@ -64,16 +67,21 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     const row = await pr();
     const t = await mk("d1", { causedByPr: "org/repo#12" });
     expect(t.causedByPr).toBe("org/repo#12");
-    const read = await prs.get(row.id, { withLinkedDefects: true });
+    const read = await prs.get(SYSTEM_PRINCIPAL, row.id, {
+      withLinkedDefects: true,
+    });
     expect(read?.linkedDefects).toBe(1);
   });
 
   it("linkedDefects is 0 with no linking tasks, and absent unless requested", async () => {
     const row = await pr();
     expect(
-      (await prs.get(row.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, row.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(0);
-    expect(await prs.get(row.id)).not.toHaveProperty("linkedDefects");
+    expect(await prs.get(SYSTEM_PRINCIPAL, row.id)).not.toHaveProperty(
+      "linkedDefects",
+    );
   });
 
   it("does not count cancelled tasks", async () => {
@@ -81,7 +89,8 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     await mk("d1", { causedByPr: "org/repo#12" });
     await mk("d2", { causedByPr: "org/repo#12", status: "cancelled" });
     expect(
-      (await prs.get(row.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, row.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(1);
   });
 
@@ -99,7 +108,8 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
       pr: 12,
     });
     expect(
-      (await prs.get(row.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, row.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(2);
   });
 
@@ -108,7 +118,8 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     await mk("x", { causedByPr: "org/repo#99" });
     await mk("y", { causedByPr: "org/other#12" });
     expect(
-      (await prs.get(row.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, row.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(0);
   });
 
@@ -124,15 +135,19 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     // Single-PR read: the same repo#number in the default account reads 0,
     // the second account's PR reads 1.
     expect(
-      (await prs.get(mine.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, mine.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(0);
     expect(
-      (await prs.get(theirs.id, { withLinkedDefects: true }))?.linkedDefects,
+      (await prs.get(SYSTEM_PRINCIPAL, theirs.id, { withLinkedDefects: true }))
+        ?.linkedDefects,
     ).toBe(1);
 
     // Batched list read spanning both accounts: one query covers both rows,
     // so the per-account count key is what keeps them apart.
-    const { prs: rows } = await prs.list({ withLinkedDefects: true });
+    const { prs: rows } = await prs.list(SYSTEM_PRINCIPAL, {
+      withLinkedDefects: true,
+    });
     const by = Object.fromEntries(
       rows.map((r) => [r.accountId, r.linkedDefects]),
     );
@@ -144,7 +159,9 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     await pr(13);
     await mk("a", { causedByPr: "org/repo#12" });
     await mk("b", { causedByPr: "org/repo#12" });
-    const { prs: rows } = await prs.list({ withLinkedDefects: true });
+    const { prs: rows } = await prs.list(SYSTEM_PRINCIPAL, {
+      withLinkedDefects: true,
+    });
     const by = Object.fromEntries(
       rows.map((r) => [r.prNumber, r.linkedDefects]),
     );
@@ -153,9 +170,13 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
 
   it("first write wins: updating an already-set causedByPr leaves it unchanged", async () => {
     await mk("d1", { causedByPr: "org/repo#12" });
-    const u = await tasks.update("d1", { causedByPr: "org/repo#99" } as never);
+    const u = await tasks.update(SYSTEM_PRINCIPAL, "d1", {
+      causedByPr: "org/repo#99",
+    } as never);
     expect(u.causedByPr).toBe("org/repo#12");
-    const n = await tasks.update("d1", { causedByPr: null } as never);
+    const n = await tasks.update(SYSTEM_PRINCIPAL, "d1", {
+      causedByPr: null,
+    } as never);
     expect(n.causedByPr).toBe("org/repo#12");
     expect(
       (await prisma.task.findUniqueOrThrow({ where: { id: "d1" } })).causedByPr,
@@ -164,13 +185,13 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
 
   it("an unset causedByPr can be set once by update, other fields still update", async () => {
     await mk("d1");
-    const u = await tasks.update("d1", {
+    const u = await tasks.update(SYSTEM_PRINCIPAL, "d1", {
       causedByPr: "org/repo#12",
       title: "renamed",
     } as never);
     expect(u.causedByPr).toBe("org/repo#12");
     expect(u.title).toBe("renamed");
-    const again = await tasks.update("d1", {
+    const again = await tasks.update(SYSTEM_PRINCIPAL, "d1", {
       causedByPr: "org/repo#13",
       title: "again",
     } as never);
@@ -179,15 +200,20 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
   });
 
   it("bulk create stores causedByPr", async () => {
-    await tasks.bulk([
-      {
-        id: "b1",
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "b1",
-        status: "pending",
-        causedByPr: "org/repo#12",
-      } as never,
-    ]);
+    await tasks.bulk(
+      TEST_PRINCIPAL,
+      [
+        {
+          id: "b1",
+
+          title: "b1",
+          status: "pending",
+          causedByPr: "org/repo#12",
+        } as never,
+      ],
+      undefined,
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(
       (await prisma.task.findUniqueOrThrow({ where: { id: "b1" } })).causedByPr,
     ).toBe("org/repo#12");

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Error Scan"
+  short_description: "Scan the configured error-tracking provider, Sentry by default (required --repo) for new/regresse..."
+
+policy:
+  allow_implicit_invocation: false

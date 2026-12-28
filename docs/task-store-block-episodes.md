@@ -8,7 +8,7 @@ A block episode is one row recording one stretch of time a task or PR record was
 
 - Code, resolver and group key come from `task-store/src/reason-code.ts`. A `main_red` block's `groupKey` is `main_red:{base commit}:{check}`, so two PRs blocked by the same base commit and check share it.
 - `episodeAction(before, after, method, actor)` (`block-episode.ts`, pure) returns `open`, `close` (with `endedBy`) or `nothing`. A PR is blocked when `blocked` is true, a task when `status` is `blocked`. Re-blocking opens a new episode; a reason-text change while blocked does nothing; a terminal new state (`merged`, `cancelled`, PR `closed`) closes with `merged` / `cancelled`; otherwise the close is `human` for an `unblock` or an email actor and `auto` for everything else.
-- `BlockEpisodeService` (`block-episode-service.ts`) opens (idempotent while one is open) and closes. Closing a subject with no open episode, such as a record blocked before the migration, is a no-op. No backfill: only blocks that open after deploy get an episode. Episodes are read through `GET /block-episodes` and `GET /block-episodes/summary` (see [Block episode reads](./task-store-telemetry.md#block-episode-reads)).
+- `BlockEpisodeService` (`block-episode-service.ts`) opens (idempotent while one is open) and closes. Closing a subject with no open episode, such as a record blocked before the migration, is a no-op. No backfill: only blocks that open after deploy get an episode. Episodes are read through `GET /block-episodes` and `GET /block-episodes/summary` (see [Block episode reads](./task-store-telemetry.md#block-episode-reads)). The summary takes a repeatable `repo` and merges the groups server-side; the list already takes `subjectId`, `limit` and `cursor`, and `GET /tasks/:id/events` already takes `limit` and `cursor`.
 
 ## Reason codes and resolvers
 
@@ -31,6 +31,7 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 | `requirements_not_met` | human | contains `requirements_not_met` |
 | `pr_creation_failed` | either | contains `pr_creation_failed` |
 | `ci_max_retries_exhausted` | human | contains `ci_max_retries_exhausted` |
+| `pattern_violations` | either | contains `pattern_violations` |
 | `merge_conflict` | either | contains `merge-conflict` |
 | `review_disagreement` | human | contains `second-round disagreement` |
 | `structurally_unfixable` | human | contains `structurally unfixable` |
@@ -39,7 +40,7 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 
 Generic codes have no text pattern and are written only through an explicit `reasonCode`: `superseded` (automation), `contract_change_gate` (human), `patch_no_progress` (either), `needs_decision` (human), `precondition_missing` (either), `access_required` (human), `invalid_task` (either), `quality_gate_failed` (human), `policy_guard` (human), `waiting_on_dependency` (either), `human_in_progress` (human), `orphaned` (automation).
 
-The table lives in `task-store/src/reason-code.ts` and is the source of truth; `plugins/shipwright/commands/unblock.md` stays hand-edited and a content test fails when it stops listing a seeded pattern it lists today.
+The table lives in `task-store/src/reason-code.ts` and is the source of truth; `plugins/shipwright/skills/unblock/SKILL.md` stays hand-edited and a content test fails when it stops listing a seeded pattern it lists today.
 
 ## The optional `reasonCode` field
 
@@ -52,11 +53,21 @@ The table lives in `task-store/src/reason-code.ts` and is the source of truth; `
 
 ## How episodes are recorded
 
-`TaskService`, `PullRequestService` and `StaleClaimReaper` each take one optional `onTransition(before, after, method, actor)` callback (the last constructor argument; `TransitionCallback` in `block-episode-recorder.ts`). `createBlockEpisodeRecorder(prisma)` is the only implementation: it asks `episodeAction` whether the change opens or closes an episode and calls `BlockEpisodeService`. `main.ts` passes it to all three. There is no registry or event bus.
+`TaskService` and `PullRequestService` each take one optional `onTransition(before, after, method, actor)` callback (the last constructor argument; `TransitionCallback` in `block-episode-recorder.ts`). `StaleClaimReaper` takes none: its task reap goes through `TaskService.reapStale()`, which fires the callback on the task service. `createBlockEpisodeRecorder(prisma)` is the only implementation: it asks `episodeAction` whether the change opens or closes an episode and calls `BlockEpisodeService`. `main.ts` passes it to `TaskService` and `PullRequestService`. There is no registry or event bus.
 
 - The callback runs after the update commits, never inside the database transaction. An update that rolls back fires nothing.
 - An error it throws is caught and logged as a warning (`[task-store] onTransition callback failed ...`); the update stays committed and the caller sees success. A failed write therefore leaves that block without an episode.
 - With no callback the services behave exactly as before, with no extra reads.
-- It fires for the methods that already write the audit trail (claim, complete, fail, release, `recordSkip`, `resetSkip`, `unblock`, `update`, `patch-by-pr`, `recordGate`, and the reaper's `reap`). The PR `PATCH` route writes no audit row, but fires the callback as method `update`. The actor is the record's claimant, else `system`; the reaper passes `null`.
-- `hitl` is recorded at block time from the task's `hitl` flag (a PR has none, so `false`); the stale-claim reaper sets `hitl` when its skip streak blocks a task, so those episodes carry `hitl: true`.
+- It fires for the methods that already write the audit trail (claim, complete, fail, release, `recordSkip`, `resetSkip`, `unblock`, `update`, `patch-by-pr`, `recordGate`, and the task reap in `TaskService.reapStale()`, which the stale-claim reaper calls). The PR `PATCH` route writes no audit row, but fires the callback as method `update`. The actor is the record's claimant, else `system`; the reaper's task reap passes `null`.
+- `hitl` is recorded at block time from the task's `hitl` flag (a PR has none, so `false`); the stale-claim reaper leaves `hitl` unchanged when its skip streak blocks a task, so those episodes record the task's existing flag (normally `false`).
 - Not covered yet: creating a record that is already blocked, and the PR block that `POST /tasks/:id/gate` writes on a task's PR (only the task side fires).
+
+## Blocked summary
+
+`GET /blocked-summary` reports what is blocked right now in one Principal-scoped read, so a client no longer pages `/tasks?state=blocked`, `/prs?blocked=true` and `/block-episodes` under caps, makes per-PR task lookups, and groups locally (the MCP `blocked_overview` tool is built on it). Query: `repo` (repeatable: any of the repos, merged and sorted by the service), `owner` (an email; the session's owner, so a PR matches through its linked task's session and a PR with no linked task never does; an unknown owner returns nothing), `session`, `limit` (default 100, at most 1000), `cursor`. Admin tokens are unrestricted and agent tokens see only their own account's rows. `400` on a bad `limit` or cursor. The response is `{ totals, byReasonCode, bySession, byRepo, items, limit, nextCursor }`, plus `ownerLookup: "ok" | "unavailable"` when `owner` was sent (absent otherwise, same meaning as on `GET /tasks`): `unavailable` means the email did not resolve (no match, lookup outage or timeout, none configured), so empty totals are not an empty queue.
+
+- `totals` (`{ tasks, prs }`) and the three groupings (`{ key, count, tasks, prs, oldestBlockedAt }`, oldest block first) cover every blocked item in scope. Nothing is capped. A missing reason code groups under `(none)` and a missing session under `(no session)`.
+- `items` lists the blocked tasks and PRs, oldest block first (no block time last), paged by an explicit keyset cursor on (`blockedAt`, kind, id). Follow `nextCursor` until it is `null`; the groupings and totals are the same on every page.
+- Blocked tasks are those of `GET /tasks?state=blocked`: status `blocked`, or open with a non-empty `blockedBy`. Blocked PRs are those of `GET /prs?blocked=true`. A PR blocked on its own (`blockedVia: pr`) takes its block time from its open block episode, falling back to the PR record's `blockedAt`. A PR blocked only through a linked blocked task (`blockedVia: task`) takes the task's reason code and block time, and is not listed when that task is (it is counted once, under the task). A PR's session is its linked task's session.
+- Scope is the caller's Principal, applied by the task and PR services the read composes: an agent token sees only its own account's rows in its repos. Links and episodes are read in batched queries. The service is `BlockedSummaryService` (`task-store/src/blocked-summary-service.ts`). The MCP `blocked_overview` tool reads this endpoint (`mcp-server/src/tools/blocked-overview.ts`).
+- Caching: `main.ts` wraps it in `CachedBlockedSummaryService` (`task-store/src/blocked-summary-cache.ts`). A result is reused for up to 15 s, keyed by the Principal's account, agent and repo scope and every filter field (including `limit` and `cursor`), and identical concurrent calls share one computation. Failures are not cached, so a reply can trail a block change by up to the TTL.

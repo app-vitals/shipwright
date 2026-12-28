@@ -25,6 +25,7 @@ let fmtAsOfMeta;
 let resolveTheme;
 let nextTheme;
 let buildReadinessRows;
+let buildReadinessTrendChips;
 let deriveCronStatus;
 let filterReadinessBlockers;
 let buildLevelPopoverContent;
@@ -66,6 +67,7 @@ beforeAll(async () => {
     resolveTheme,
     nextTheme,
     buildReadinessRows,
+    buildReadinessTrendChips,
     deriveCronStatus,
     filterReadinessBlockers,
     buildLevelPopoverContent,
@@ -747,6 +749,47 @@ describe("readiness by repo rows and statuses (RDY-15.3)", () => {
       ADMIN,
     );
     expect(rows.map((r) => r.repo)).toEqual(["org/ok"]);
+  });
+
+  test("a repo awaiting a re-score carries its catalogue version and rescorePending", () => {
+    const [row] = buildReadinessRows(
+      [repo({ stale: true, rescorePending: true, catalogueVersion: 2 })],
+      ADMIN,
+    );
+    expect(row.rescorePending).toBe(true);
+    expect(row.catalogueVersion).toBe(2);
+    const [ok] = buildReadinessRows([repo({ catalogueVersion: 3 })], ADMIN);
+    expect(ok.rescorePending).toBe(false);
+  });
+
+  test("a mixed-version trend keeps older weeks visible, flagged as a catalogue change", () => {
+    const chips = buildReadinessTrendChips([
+      {
+        weekStart: "2026-12-01T00:00:00.000Z",
+        percentAtOrAboveFloor: 50,
+        repoCount: 2,
+        catalogueVersions: [2],
+        catalogueChange: true,
+      },
+      {
+        weekStart: "2026-12-08T00:00:00.000Z",
+        percentAtOrAboveFloor: null,
+        repoCount: 0,
+        catalogueVersions: [],
+        catalogueChange: false,
+      },
+      {
+        weekStart: "2026-12-15T00:00:00.000Z",
+        percentAtOrAboveFloor: 100,
+        repoCount: 1,
+        catalogueVersions: [3],
+        catalogueChange: false,
+      },
+    ]);
+    expect(chips.map((c) => [c.week, c.catalogueChange, c.versions])).toEqual([
+      ["2026-12-01", true, [2]],
+      ["2026-12-15", false, [3]],
+    ]);
   });
 
   test("a Level 0 repo in scope is listed with an empty bar", () => {
@@ -1788,6 +1831,19 @@ describe("back to the plan row models", () => {
     expect(rows[1].cells.slice(1)).toEqual(["0/0", "0/0", "0/0", "0/0"]);
   });
 
+  test("starting-point rows keep the derived key as the label", () => {
+    const zero = { commits: rate(0, 0), ci: rate(0, 0), review: rate(0, 0) };
+    const rows = buildPlanOutcomeRows(
+      [
+        { key: "prd", tasks: 3, ...zero, overall: rate(2, 3) },
+        { key: "plan-session", tasks: 1, ...zero, overall: rate(0, 0) },
+      ],
+      "Unknown",
+    );
+    expect(rows.map((r) => r.label)).toEqual(["prd", "plan-session"]);
+    expect(rows[0].cells[4]).toBe("2/3 (67%)");
+  });
+
   test("plan rows flag unstamped plans and show share perfect as n/d", () => {
     const rows = buildPlanRows([
       {
@@ -1866,6 +1922,56 @@ describe("buildAdherenceModel", () => {
     expect(dev.rows).toEqual([
       ["1", "Claim the task", "apiCall", "8", "1", "1"],
     ]);
+  });
+
+  test("skipped shows its with-reason / no-reason split when sent", () => {
+    const [dev] = buildAdherenceModel({
+      commands: [
+        {
+          command: "dev-task",
+          runs: 10,
+          adherentRuns: 7,
+          steps: [
+            step({ skipped: 3, skippedWithReason: 2, skippedNoReason: 1 }),
+            step({ skipped: 0, skippedWithReason: 0, skippedNoReason: 0 }),
+          ],
+        },
+      ],
+    });
+    expect(dev.rows[0][4]).toBe("3 (2 with reason, 1 no reason)");
+    expect(dev.rows[1][4]).toBe("0");
+  });
+
+  test("the no-reason count shows its gave-none / nothing-recorded split when sent", () => {
+    const [dev] = buildAdherenceModel({
+      commands: [
+        {
+          command: "dev-task",
+          runs: 10,
+          adherentRuns: 7,
+          steps: [
+            step({
+              skipped: 5,
+              skippedWithReason: 2,
+              skippedNoReason: 3,
+              skippedNoReasonGiven: 2,
+              skippedNotRecorded: 1,
+            }),
+            step({
+              skipped: 2,
+              skippedWithReason: 2,
+              skippedNoReason: 0,
+              skippedNoReasonGiven: 0,
+              skippedNotRecorded: 0,
+            }),
+          ],
+        },
+      ],
+    });
+    expect(dev.rows[0][4]).toBe(
+      "5 (2 with reason, 3 no reason: 2 gave none, 1 nothing recorded)",
+    );
+    expect(dev.rows[1][4]).toBe("2 (2 with reason, 0 no reason)");
   });
 
   test("a command with no runs shows not available and no rows", () => {

@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PrRecord, TaskRecord } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import {
   avgPositiveCycleHours,
   hourBucket,
@@ -123,6 +124,7 @@ describe("TaskStoreProvider.mergedPrsByRepo (unit) — repo × origin × bucket 
   test("groupBy=day: exact repo×origin totals; null origin → unknown; open/closed excluded", async () => {
     const provider = buildProvider([], buildPrs());
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "mergedPrsByRepo",
       range: RANGE_WIDE,
       groupBy: "day",
@@ -170,6 +172,7 @@ describe("TaskStoreProvider.mergedPrsByRepo (unit) — repo × origin × bucket 
   test("groupBy=week: same-week rows collapse into one bucket; a following week stays separate", async () => {
     const provider = buildProvider([], buildPrs());
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "mergedPrsByRepo",
       range: RANGE_WIDE,
       groupBy: "week",
@@ -280,6 +283,7 @@ describe("TaskStoreProvider.mergedPrsByRepo (unit) — commit-count aggregation"
 
     const provider = buildProvider([], prs);
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "mergedPrsByRepo",
       range: RANGE_WIDE,
       groupBy: "week",
@@ -318,6 +322,7 @@ describe("TaskStoreProvider.mergedPrsByRepo (unit) — commit-count aggregation"
 
     const provider = buildProvider([], prs);
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "mergedPrsByRepo",
       range: RANGE_WIDE,
       groupBy: "week",
@@ -346,6 +351,7 @@ describe("TaskStoreProvider.mergedPrsByRepo (unit) — commit-count aggregation"
 
     const provider = buildProvider([], prs);
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "mergedPrsByRepo",
       range: RANGE_WIDE,
       groupBy: "week",
@@ -371,7 +377,11 @@ describe("TaskStoreProvider.summary (unit) — released counts as shipped (MPD-1
       { ...base, id: "QS-1.3", status: "pending" },
     ];
     const provider = buildProvider(tasks, []);
-    const t = await provider.query({ kind: "summary", range: RANGE });
+    const t = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
     expect(t.results[0][colIndex(t, "tasks_completed")]).toBe(2);
   });
 });
@@ -418,8 +428,13 @@ describe("avgPositiveCycleHours (unit) — the single cycle-time function", () =
       task("FT-1.4", "2026-06-05T12:00:00.000Z", "2026-06-05T08:00:00.000Z"),
     ];
     const provider = buildProvider(tasks, []);
-    const summary = await provider.query({ kind: "summary", range: RANGE });
+    const summary = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: RANGE,
+    });
     const features = await provider.query({
+      ...OWN_SCOPE,
       kind: "featuresTasks",
       range: RANGE,
     });

@@ -2,7 +2,7 @@
 
 `/shipwright:review` rates how risky a PR is to merge as **Low**, **Medium** or **High**. The rating is a property of the *change*, never of the author. It combines deterministic heuristic factors with the judgment of the review subagents.
 
-Source of truth: `plugins/shipwright/scripts/compute-pr-risk-signals.ts` (heuristics), `plugins/shipwright/scripts/compute-risk-rating.ts` (merge and thresholds), and Steps 6.1 / 7 of `plugins/shipwright/commands/review.md`.
+Source of truth: `plugins/shipwright/scripts/compute-pr-risk-signals.ts` (heuristics), `plugins/shipwright/scripts/compute-risk-rating.ts` (merge and thresholds), and Steps 6.1 / 7 of `plugins/shipwright/skills/review/SKILL.md`.
 
 ## Factor categories
 

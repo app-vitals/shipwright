@@ -78,7 +78,7 @@ agent:
     enabled: true
     provider: whisper            # "whisper" (self-hosted pod) | "groq" (cloud STT)
     whisper:
-      image: onerahmet/openai-whisper-asr-webservice:v2.0.1  # default; do not float to :latest — the plain-text /asr contract is tightly coupled to this tag
+      image: ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b  # default; do not float to :latest — the plain-text /asr contract is tightly coupled to this tag
       service:
         port: 9000               # in-cluster Service port → WHISPER_SERVICE_URL
       model: ""                  # ASR model name → ASR_MODEL (e.g. tiny, base, small, medium, large-v3, tiny.en); empty = image default
@@ -226,14 +226,30 @@ the images without changing the chart, or bring your own database:
   (e.g., `registry/ghcr.io/...`). A repository's first `/`-delimited segment is
   checked: if it contains a `.` or `:` (e.g., `ghcr.io`, `docker.io`,
   `localhost:5000`), it's treated as a fully-qualified registry host and left
-  alone. Only bare names (e.g., `shipwright-admin` or the whisper image
-  `onerahmet/openai-whisper-asr-webservice`) receive the prefix.
+  alone. Only bare names (e.g., `shipwright-admin`) receive the prefix. The
+  whisper image follows the same rule: its default
+  (`ghcr.io/app-vitals/mirror/onerahmet/...`) is left alone, and only a bare
+  override such as `onerahmet/openai-whisper-asr-webservice:v2.0.1` is prefixed.
+
+  The bundled PostgreSQL image defaults to the repository
+  `app-vitals/mirror/bitnami/postgresql`, so a registry override alone renders
+  `<your-mirror>/app-vitals/mirror/bitnami/postgresql@sha256:…`. If your mirror
+  holds the image under its upstream path, also set the repository (the same
+  applies when you override `postgresql.image.registry`):
+
+  ```yaml
+  postgresql:
+    image:
+      repository: bitnami/postgresql   # or the path your mirror uses
+  ```
 
 - **Override the pinned digest with an explicit tag** (e.g., if you have
   Bitnami Secure access to a concrete versioned tag, or maintain your own
   mirror with tagged builds) by clearing `postgresql.image.digest: ""` and
   setting `postgresql.image.tag` explicitly — a non-empty `tag` only takes
-  effect when `digest` is unset.
+  effect when `digest` is unset. Set `postgresql.image.registry` and
+  `postgresql.image.repository` to where that tag lives (e.g., `docker.io` and
+  `bitnami/postgresql`); the default registry is `ghcr.io`.
 
 - **Bring your own PostgreSQL:** set `postgresql.enabled=false` and point
   `externalDatabase.existingSecret` at a pre-created Kubernetes Secret holding

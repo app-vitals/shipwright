@@ -1,6 +1,6 @@
 # patch: CI lane (Step 6, List D)
 
-Lane-specific parts of `commands/patch.md` Step 6. Setup (6a), toolchain (6a.5), claim (6b.5),
+Lane-specific parts of `skills/patch/SKILL.md` Step 6. Setup (6a), toolchain (6a.5), claim (6b.5),
 status skeleton (6d), and upsert (6d.5) follow [lane-shared.md](lane-shared.md) with
 `{lane}` = ci. After the claim and **before** dispatch, run 6b.6 → 6b.7 → 6b.8 → 6b.9
 ([guards-ci.md](guards-ci.md)); any of them can end the lane (6b.7 ends the whole command).
@@ -128,11 +128,11 @@ INSTRUCTIONS — follow in order:
 - `DONE`: record `FAILURES_FIXED`; go to 6d.5.
 - `BLOCKED`: escalate with slug `blocked-6d` and the ci-row strings in [lane-shared.md](lane-shared.md),
   reusing **6b.6's** `PR_TASK_ID` (first matched task — differs from the other BLOCKED sites, which
-  reuse Step 2.1's). This sets the same `blocked` flag 6b.6 reads next cycle. Skip 6d.5.
+  reuse Step 2.1's). This sets the PR record's `blocked` flag, which 6b.6 reads next cycle (alongside any existing task block). Skip 6d.5.
 
 ## Step 6d.5: upsert body with `ciFailureSignature`
 
-Same as the shared upsert, but the patch body carries the signature only when one was computed:
+Same as the shared upsert (including the `scripts/stamp.ts` run stamp), but the patch body carries the signature only when one was computed:
 
 ```bash
 if [ -n "$PR_RECORD_ID" ]; then
@@ -141,11 +141,10 @@ if [ -n "$PR_RECORD_ID" ]; then
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat" || \
     echo "⚠ heartbeat renewal failed — continuing"
   HEAD_SHA_POST_PATCH=$(git -C ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} rev-parse HEAD)
-  if [ -n "$CI_FAILURE_SIGNATURE" ]; then
-    PATCH_BODY="{\"commitSha\": \"$HEAD_SHA_POST_PATCH\", \"ciFailureSignature\": \"$CI_FAILURE_SIGNATURE\"}"
-  else
-    PATCH_BODY="{\"commitSha\": \"$HEAD_SHA_POST_PATCH\"}"
-  fi
+  STAMP_JSON=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" 2>/dev/null | jq -c '{pluginVersion, stampModel: .model} | with_entries(select(.value != null))' 2>/dev/null)
+  [ -n "$STAMP_JSON" ] || STAMP_JSON='{}'
+  PATCH_BODY=$(jq -nc --arg sha "$HEAD_SHA_POST_PATCH" --arg sig "$CI_FAILURE_SIGNATURE" --argjson stamp "$STAMP_JSON" \
+    '{commitSha:$sha} + (if $sig == "" then {} else {ciFailureSignature:$sig} end) + $stamp')
   curl -sf -X POST \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \

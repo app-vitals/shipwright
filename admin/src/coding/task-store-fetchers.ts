@@ -2,10 +2,10 @@
  * admin/src/coding/task-store-fetchers.ts
  *
  * The admin UI's task-store HTTP fetchers (extracted from main.ts, SSP-6.8).
- * Every call uses the single task-store admin token. An optional trailing
- * `accountId` is forwarded as `?accountId=`, which the task-store honors for
- * admin tokens only (task-store/src/account-scope.ts): omitted means every
- * account, set means exactly that account — so an account user's views are
+ * Every call uses the single task-store admin token. A required trailing
+ * `AccountScope` is forwarded as `?accountId=`, which the task-store honors for
+ * admin tokens only (task-store/src/account-scope.ts): `ALL_ACCOUNTS` means every
+ * account, a single-account scope means exactly that account — so an account user's views are
  * filtered server-side rather than in admin.
  *
  * Deliberately dependency-free (only `fetch`, injectable) so it stays
@@ -16,6 +16,8 @@
  * inline `res.json()` returns were; admin-ui.ts's AdminUIDeps pins the shapes.
  */
 
+import { type AccountScope, scopeAccountId } from "./account-scope.ts";
+import type { StatedReason, StepRan } from "./adherence-reasons.ts";
 import type { ReviewPassRecord } from "./review-posted-comment.ts";
 
 interface TaskStoreFetchersConfig {
@@ -25,12 +27,13 @@ interface TaskStoreFetchersConfig {
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
-/** Copy of `params` with `accountId` set when given (never mutates input). */
+/** Copy of `params` with `accountId` set for a single-account scope (never mutates input). */
 function withAccountId(
   params: URLSearchParams,
-  accountId?: string,
+  scope: AccountScope,
 ): URLSearchParams {
   const next = new URLSearchParams(params);
+  const accountId = scopeAccountId(scope);
   if (accountId) next.set("accountId", accountId);
   return next;
 }
@@ -99,51 +102,31 @@ export interface PrOutcome {
   agentId?: string | null;
 }
 
-/** Page size of the bulk adherence reads (getAdherenceFacts). */
+/** Page size of the adherence-facts walk (getAdherenceFacts). */
 export const ADHERENCE_FACTS_PAGE_LIMIT = 1000;
 
-/**
- * Columns of the bulk task / PR reads (`?fields=` projection, which lifts the
- * page limit to 1000): only what enrichmentsFromFacts and the outcome metrics
- * read, so a long window moves a fraction of the bytes in a fifth of the pages.
- */
-export const ADHERENCE_FACT_TASK_FIELDS = [
-  "repo",
-  "startedAt",
-  "pr",
-  "prCreatedAt",
-  "mergedAt",
-  "deployedAt",
-  "ciFixAttempts",
-  "simplifyTotal",
-].join(",");
-export const ADHERENCE_FACT_PR_FIELDS = [
-  "repo",
-  "prNumber",
-  "accountId",
-  "state",
-  "mergedAt",
-  "prCreatedAt",
-  "commitCount",
-  "commitsCiFix",
-  "patchCycles",
-  "reviewCycles",
-  "commitSha",
-  "consecutiveCiFailureCount",
-  "reviewState",
-  "reviewedCommitSha",
-  "agentId",
-].join(",");
-/**
- * Max pages per bulk adherence read. Bounds the request count of one report
- * (three reads, so at most 3 × this) whatever the number of runs; a window
- * with more rows than fit is flagged `truncated` and the rest go unenriched.
- */
-export const ADHERENCE_FACTS_MAX_PAGES = 25;
+/** One page of GET /adherence-facts, as far as the fetcher reads it. */
+interface AdherenceFactsPage {
+  tasks?: (AdherenceFactTask &
+    AdherenceFactRowEvents & {
+      checks?: { status: string; checkName?: string }[];
+    })[];
+  prs?: (AdherenceFactPr & AdherenceFactRowEvents)[];
+  nextCursor?: string | null;
+}
 
-/** A task row of the bulk adherence read (GET /tasks). */
+/**
+ * The events joined onto a task or PR row. Absent from a task store that does
+ * not return them yet (tasks then carry neither, PR rows no closing events).
+ */
+interface AdherenceFactRowEvents {
+  gateEvents?: AdherenceFactEvent[];
+  closingEvents?: AdherenceFactClosingEvent[];
+}
+
+/** A task row of the bulk adherence read (GET /adherence-facts). */
 export type AdherenceFactTask = TaskLifecycle & { id: string };
-/** A PR record row of the bulk adherence read (GET /prs). */
+/** A PR record row of the bulk adherence read (GET /adherence-facts). */
 export type AdherenceFactPr = PrOutcome & {
   repo: string;
   prNumber: number;
@@ -156,17 +139,53 @@ export interface AdherenceFactCheck {
   checkName?: string;
 }
 
+/** A gate event as joined onto a row of the bulk adherence read. */
+interface AdherenceFactEvent {
+  field: string;
+  method: string | null;
+  newValue: string | null;
+  at: string | null;
+}
+
+/** A closing-message event of the bulk read; it never carries the text. */
+interface AdherenceFactClosingEvent {
+  runId: string;
+  statedReasons: StatedReason[];
+  stepsRan: StepRan[];
+}
+
+/**
+ * A PR gate event of the bulk adherence read (GET /adherence-facts), keyed to its
+ * PR by repo and number.
+ */
+export type AdherenceFactGateEvent = AdherenceFactEvent & {
+  repo: string;
+  prNumber: number;
+};
+
 /**
  * Task-store facts the adherence report needs for a window, read in bulk:
- * tasks and PR records updated since the window start and verification
- * checks recorded since it.
+ * tasks and PR records updated since the window start, verification
+ * checks recorded since it, and the gate and closing-message events of those
+ * tasks and PR records.
  */
 export interface AdherenceFacts {
   tasks: AdherenceFactTask[];
   prs: AdherenceFactPr[];
   checks: AdherenceFactCheck[];
-  /** True when a read hit ADHERENCE_FACTS_MAX_PAGES with more pages left. */
-  truncated: boolean;
+  /**
+   * Gate events of PR records, flattened from the joined PR rows.
+   */
+  gateEvents: AdherenceFactGateEvent[];
+  /** Gate events of tasks, keyed by task id. */
+  taskGateEvents: (AdherenceFactEvent & { taskId: string })[];
+  /** Closing-message events of tasks, keyed by task id. */
+  taskClosingEvents: (AdherenceFactClosingEvent & { taskId: string })[];
+  /** Closing-message events of PR records, keyed by repo and number. */
+  prClosingEvents: (AdherenceFactClosingEvent & {
+    repo: string;
+    prNumber: number;
+  })[];
 }
 
 /**
@@ -211,6 +230,8 @@ export class SystemCronRejectedError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The store's own `error` text (e.g. a 422's validation message), when it sent one. */
+    readonly detail?: string,
   ) {
     super(message);
     this.name = "SystemCronRejectedError";
@@ -228,6 +249,7 @@ async function systemCronRejection(
   return new SystemCronRejectedError(
     res.status,
     `task-store ${what} → ${res.status}${detail}`,
+    typeof body?.error === "string" ? body.error : undefined,
   );
 }
 
@@ -235,16 +257,16 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
   const doFetch = config.fetch ?? ((input, init) => fetch(input, init));
   const auth = { Authorization: `Bearer ${config.adminToken}` };
 
-  const path = (p: string, params: URLSearchParams, accountId?: string) =>
-    `${config.url}${p}${query(withAccountId(params, accountId))}`;
+  const path = (p: string, params: URLSearchParams, scope: AccountScope) =>
+    `${config.url}${p}${query(withAccountId(params, scope))}`;
 
   async function getJson<T>(
     p: string,
     params: URLSearchParams,
-    accountId: string | undefined,
+    scope: AccountScope,
     label: string,
   ): Promise<T> {
-    const res = await doFetch(path(p, params, accountId), { headers: auth });
+    const res = await doFetch(path(p, params, scope), { headers: auth });
     if (!res.ok) throw new Error(`task-store GET ${label} → ${res.status}`);
     return res.json() as Promise<T>;
   }
@@ -252,9 +274,10 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
   /** GET by id: a 404 (missing, or another account's row) maps to null. */
   async function getJsonOrNull<T>(
     p: string,
-    accountId: string | undefined,
+    scope: AccountScope,
+    params: URLSearchParams = new URLSearchParams(),
   ): Promise<T | null> {
-    const res = await doFetch(path(p, new URLSearchParams(), accountId), {
+    const res = await doFetch(path(p, params, scope), {
       headers: auth,
     });
     if (res.status === 404) return null;
@@ -268,7 +291,7 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
   /** Pages a `{events, nextCursor}` listing, bounded; oldest first. */
   async function getAllEvents(
     p: string,
-    accountId: string | undefined,
+    scope: AccountScope,
   ): Promise<EventRow[]> {
     const out: EventRow[] = [];
     let cursor: string | null = null;
@@ -278,7 +301,7 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       const body: {
         events: EventRow[];
         nextCursor?: string | null;
-      } = await getJson(p, params, accountId, p);
+      } = await getJson(p, params, scope, p);
       out.push(...body.events);
       cursor = body.nextCursor ?? null;
       if (!cursor) break;
@@ -286,96 +309,102 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     return out;
   }
 
-  /**
-   * Pages a list route by nextCursor up to ADHERENCE_FACTS_MAX_PAGES;
-   * `truncated` when the cap stopped it with pages left.
-   */
-  async function getPagedRows<T>(
-    p: string,
-    key: string,
-    params: URLSearchParams,
-    accountId: string | undefined,
-  ): Promise<{ rows: T[]; truncated: boolean }> {
-    const rows: T[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < ADHERENCE_FACTS_MAX_PAGES; page++) {
-      const next = new URLSearchParams(params);
-      next.set("limit", String(ADHERENCE_FACTS_PAGE_LIMIT));
-      if (cursor) next.set("cursor", cursor);
-      const body = await getJson<Record<string, unknown>>(
-        p,
-        next,
-        accountId,
-        p,
-      );
-      rows.push(...((body[key] as T[] | undefined) ?? []));
-      cursor = (body.nextCursor as string | null | undefined) ?? null;
-      if (!cursor) return { rows, truncated: false };
-    }
-    return { rows, truncated: true };
-  }
-
   return {
     /**
-     * Bulk adherence reads for a window (metrics-quality-tab 4.4): tasks and
-     * PR records updated since `since`, and verification checks recorded
-     * since it, each paged and capped, so the request count does not grow
-     * with the number of runs. A run in the window updates its task or PR
-     * record (claim) at or after its start, so `updatedSince` covers it.
-     * No `since` reads every row (checks since the epoch). Throws on any
-     * failed read.
+     * Adherence facts for a window: one walk of GET /adherence-facts (tasks
+     * with their checks and events, then PR records with their events), following
+     * `nextCursor` until it is null so every matching row is returned. No
+     * `since` reads every row. Throws on any failed read.
      */
     getAdherenceFacts: async (
       window: { since?: string },
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<AdherenceFacts> => {
-      const updated = (fields: string) =>
-        new URLSearchParams({
-          ...(window.since ? { updatedSince: window.since } : {}),
-          fields,
-        });
-      const [tasks, prs, checks] = await Promise.all([
-        getPagedRows<AdherenceFactTask>(
-          "/tasks",
-          "tasks",
-          updated(ADHERENCE_FACT_TASK_FIELDS),
-          accountId,
-        ),
-        getPagedRows<AdherenceFactPr>(
-          "/prs",
-          "prs",
-          updated(ADHERENCE_FACT_PR_FIELDS),
-          accountId,
-        ),
-        getPagedRows<AdherenceFactCheck>(
-          "/verification-checks",
-          "checks",
-          new URLSearchParams({
-            since: window.since ?? new Date(0).toISOString(),
-          }),
-          accountId,
-        ),
-      ]);
-      return {
-        tasks: tasks.rows,
-        prs: prs.rows,
-        checks: checks.rows,
-        truncated: tasks.truncated || prs.truncated || checks.truncated,
+      const facts: AdherenceFacts = {
+        tasks: [],
+        prs: [],
+        checks: [],
+        gateEvents: [],
+        taskGateEvents: [],
+        taskClosingEvents: [],
+        prClosingEvents: [],
       };
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({
+          limit: String(ADHERENCE_FACTS_PAGE_LIMIT),
+        });
+        if (window.since) params.set("since", window.since);
+        if (cursor) params.set("cursor", cursor);
+        const body: AdherenceFactsPage = await getJson(
+          "/adherence-facts",
+          params,
+          scope,
+          "/adherence-facts",
+        );
+        for (const row of body.tasks ?? []) {
+          const { checks, gateEvents, closingEvents, ...task } = row;
+          facts.tasks.push(task as AdherenceFactTask);
+          for (const e of gateEvents ?? [])
+            facts.taskGateEvents.push({
+              taskId: task.id,
+              field: e.field,
+              method: e.method,
+              newValue: e.newValue,
+              at: e.at,
+            });
+          for (const e of closingEvents ?? [])
+            facts.taskClosingEvents.push({ taskId: task.id, ...e });
+          for (const c of checks ?? [])
+            facts.checks.push({
+              taskId: task.id,
+              status: c.status,
+              checkName: c.checkName,
+            });
+        }
+        for (const { gateEvents, closingEvents, ...pr } of body.prs ?? []) {
+          facts.prs.push(pr as AdherenceFactPr);
+          for (const e of closingEvents ?? [])
+            facts.prClosingEvents.push({
+              repo: pr.repo,
+              prNumber: pr.prNumber,
+              ...e,
+            });
+          for (const e of gateEvents ?? [])
+            facts.gateEvents.push({
+              repo: pr.repo,
+              prNumber: pr.prNumber,
+              field: e.field,
+              method: e.method,
+              newValue: e.newValue,
+              at: e.at,
+            });
+        }
+        cursor = body.nextCursor ?? null;
+      } while (cursor);
+      return facts;
     },
 
-    fetchTaskStoreTasks: <T>(params: URLSearchParams, accountId?: string) =>
-      getJson<T>("/tasks", params, accountId, "/tasks"),
+    fetchTaskStoreTasks: <T>(params: URLSearchParams, scope: AccountScope) =>
+      getJson<T>("/tasks", params, scope, "/tasks"),
 
-    fetchTaskStoreTask: <T>(id: string, accountId?: string) =>
-      getJsonOrNull<T>(`/tasks/${encodeURIComponent(id)}`, accountId),
+    fetchTaskStoreTask: <T>(
+      id: string,
+      scope: AccountScope,
+      readScope?: { agentIds: string[]; repos: string[] },
+    ) =>
+      getJsonOrNull<T>(
+        `/tasks/${encodeURIComponent(id)}`,
+        scope,
+        readScope ? withTaskScope(new URLSearchParams(), readScope) : undefined,
+      ),
 
-    releaseTask: async (id: string, accountId?: string): Promise<void> => {
+    releaseTask: async (id: string, scope: AccountScope): Promise<void> => {
       const res = await doFetch(
         path(
           `/tasks/${encodeURIComponent(id)}/release`,
           new URLSearchParams(),
-          accountId,
+          scope,
         ),
         { method: "POST", headers: auth },
       );
@@ -389,16 +418,13 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
      */
     createTask: async (
       body: Record<string, unknown>,
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<unknown> => {
-      const res = await doFetch(
-        path("/tasks", new URLSearchParams(), accountId),
-        {
-          method: "POST",
-          headers: { ...auth, "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      );
+      const res = await doFetch(path("/tasks", new URLSearchParams(), scope), {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
       if (!res.ok) {
         throw (
           (await accountChoiceError(res)) ??
@@ -412,14 +438,10 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     patchTask: async (
       id: string,
       patch: Record<string, unknown>,
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<unknown> => {
       const res = await doFetch(
-        path(
-          `/tasks/${encodeURIComponent(id)}`,
-          new URLSearchParams(),
-          accountId,
-        ),
+        path(`/tasks/${encodeURIComponent(id)}`, new URLSearchParams(), scope),
         {
           method: "PATCH",
           headers: { ...auth, "Content-Type": "application/json" },
@@ -432,33 +454,41 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       return res.json();
     },
 
-    fetchDistinctTaskValues: (accountId?: string) =>
+    fetchDistinctTaskValues: (scope: AccountScope) =>
       getJson<{ sessions: string[]; repos: string[]; orgs: string[] }>(
         "/tasks/distinct",
         new URLSearchParams(),
-        accountId,
+        scope,
         "/tasks/distinct",
       ),
 
-    fetchTaskStorePrs: <T>(params: URLSearchParams, accountId?: string) =>
-      getJson<T>("/prs", params, accountId, "/prs"),
+    fetchTaskStorePrs: <T>(params: URLSearchParams, scope: AccountScope) =>
+      getJson<T>("/prs", params, scope, "/prs"),
 
-    fetchTaskStorePrById: <T>(id: string, accountId?: string) =>
-      getJsonOrNull<T>(`/prs/${encodeURIComponent(id)}`, accountId),
-
-    fetchVerificationChecks: <T>(params: URLSearchParams, accountId?: string) =>
-      getJson<T>(
-        "/verification-checks",
-        params,
-        accountId,
-        "/verification-checks",
+    fetchTaskStorePrById: <T>(
+      id: string,
+      scope: AccountScope,
+      repos?: string[],
+    ) =>
+      getJsonOrNull<T>(
+        `/prs/${encodeURIComponent(id)}`,
+        scope,
+        repos
+          ? new URLSearchParams({ scopeRepos: repos.join(",") })
+          : undefined,
       ),
 
+    fetchVerificationChecks: <T>(
+      params: URLSearchParams,
+      scope: AccountScope,
+    ) =>
+      getJson<T>("/verification-checks", params, scope, "/verification-checks"),
+
     /** Lifecycle fields of a task by id; null when it doesn't exist. */
-    getTask: (itemId: string, accountId?: string) =>
+    getTask: (itemId: string, scope: AccountScope) =>
       getJsonOrNull<TaskLifecycle>(
         `/tasks/${encodeURIComponent(itemId)}`,
-        accountId,
+        scope,
       ),
 
     /**
@@ -468,12 +498,12 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     getPrByNumber: async (
       repo: string,
       pr: number,
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<PrOutcome | null> => {
       const { prs } = await getJson<{ prs: PrOutcome[] }>(
         "/prs",
         new URLSearchParams({ repo, prNumber: String(pr) }),
-        accountId,
+        scope,
         "/prs",
       );
       return prs[0] ?? null;
@@ -482,51 +512,51 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     /** Recorded review passes of a PR record, oldest first. */
     getReviewPasses: async (
       prId: string,
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<ReviewPassRecord[]> => {
       const { passes } = await getJson<{ passes: ReviewPassRecord[] }>(
         `/prs/${encodeURIComponent(prId)}/review-passes`,
         new URLSearchParams(),
-        accountId,
+        scope,
         "/prs/:id/review-passes",
       );
       return passes;
     },
 
     /** Every audit event of a task, oldest first (follows nextCursor). */
-    getTaskEvents: (itemId: string, accountId?: string) =>
-      getAllEvents(`/tasks/${encodeURIComponent(itemId)}/events`, accountId),
+    getTaskEvents: (itemId: string, scope: AccountScope) =>
+      getAllEvents(`/tasks/${encodeURIComponent(itemId)}/events`, scope),
 
     /** A PR record's repo and number by record id; null when absent. */
-    getPrById: (prId: string, accountId?: string) =>
+    getPrById: (prId: string, scope: AccountScope) =>
       getJsonOrNull<{ repo: string; prNumber: number }>(
         `/prs/${encodeURIComponent(prId)}`,
-        accountId,
+        scope,
       ),
 
     /** Every audit event of a PR record, oldest first (follows nextCursor). */
-    getPrEvents: (prId: string, accountId?: string) =>
-      getAllEvents(`/prs/${encodeURIComponent(prId)}/events`, accountId),
+    getPrEvents: (prId: string, scope: AccountScope) =>
+      getAllEvents(`/prs/${encodeURIComponent(prId)}/events`, scope),
 
     /** Verification-check rows recorded against a task, oldest first. */
     getVerificationChecks: async <T = unknown>(
       itemId: string,
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<T[]> => {
       const { checks } = await getJson<{ checks: T[] }>(
         "/verification-checks",
         new URLSearchParams({ taskId: itemId }),
-        accountId,
+        scope,
         "/verification-checks",
       );
       return checks;
     },
 
-    fetchTaskStoreSessions: <T>(params: URLSearchParams, accountId?: string) =>
-      getJson<T>("/sessions", params, accountId, "/sessions"),
+    fetchTaskStoreSessions: <T>(params: URLSearchParams, scope: AccountScope) =>
+      getJson<T>("/sessions", params, scope, "/sessions"),
 
-    fetchTaskStoreSession: <T>(slug: string, accountId?: string) =>
-      getJsonOrNull<T>(`/sessions/${encodeURIComponent(slug)}`, accountId),
+    fetchTaskStoreSession: <T>(slug: string, scope: AccountScope) =>
+      getJsonOrNull<T>(`/sessions/${encodeURIComponent(slug)}`, scope),
 
     /**
      * PATCH /sessions/:slug. Resolves null on 404 — the slug doesn't exist in
@@ -535,13 +565,13 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     patchTaskStoreSession: async (
       slug: string,
       patch: { owner?: string },
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<unknown> => {
       const res = await doFetch(
         path(
           `/sessions/${encodeURIComponent(slug)}`,
           new URLSearchParams(),
-          accountId,
+          scope,
         ),
         {
           method: "PATCH",
@@ -556,11 +586,11 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     },
 
     /** GET /system-crons (SCR-1.1, admin-only) → { systemCrons }. */
-    fetchSystemCrons: <T>(accountId?: string) =>
+    fetchSystemCrons: <T>(scope: AccountScope) =>
       getJson<T>(
         "/system-crons",
         new URLSearchParams(),
-        accountId,
+        scope,
         "/system-crons",
       ),
 
@@ -568,21 +598,21 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     fetchSystemCronTriggers: <T>(
       id: string,
       limit: number,
-      accountId?: string,
+      scope: AccountScope,
     ) =>
       getJson<T>(
         `/system-crons/${encodeURIComponent(id)}/triggers`,
         new URLSearchParams({ limit: String(limit) }),
-        accountId,
+        scope,
         "/system-crons/:id/triggers",
       ),
 
     /** GET /cron-runs/latest-by-repo?cronId= → { runs }, newest run per repo; machineState omitted. */
-    fetchLatestCronRunsByRepo: <T>(cronId: string, accountId?: string) =>
+    fetchLatestCronRunsByRepo: <T>(cronId: string, scope: AccountScope) =>
       getJson<T>(
         "/cron-runs/latest-by-repo",
         new URLSearchParams({ cronId }),
-        accountId,
+        scope,
         "/cron-runs/latest-by-repo",
       ),
 
@@ -590,13 +620,13 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     patchSystemCron: async (
       id: string,
       patch: Record<string, unknown>,
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<unknown> => {
       const res = await doFetch(
         path(
           `/system-crons/${encodeURIComponent(id)}`,
           new URLSearchParams(),
-          accountId,
+          scope,
         ),
         {
           method: "PATCH",
@@ -616,10 +646,10 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
      */
     createSystemCron: async (
       body: Record<string, unknown>,
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<unknown> => {
       const res = await doFetch(
-        path("/system-crons", new URLSearchParams(), accountId),
+        path("/system-crons", new URLSearchParams(), scope),
         {
           method: "POST",
           headers: { ...auth, "Content-Type": "application/json" },
@@ -633,13 +663,13 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     /** DELETE /system-crons/:id — true on success, null on 404; throws on other non-2xx. */
     deleteSystemCron: async (
       id: string,
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<true | null> => {
       const res = await doFetch(
         path(
           `/system-crons/${encodeURIComponent(id)}`,
           new URLSearchParams(),
-          accountId,
+          scope,
         ),
         { method: "DELETE", headers: auth },
       );
@@ -653,14 +683,14 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     setSystemCronEnabled: async (
       id: string,
       enabled: boolean,
-      accountId?: string,
+      scope: AccountScope,
     ): Promise<unknown> => {
       const verb = enabled ? "enable" : "disable";
       const res = await doFetch(
         path(
           `/system-crons/${encodeURIComponent(id)}/${verb}`,
           new URLSearchParams(),
-          accountId,
+          scope,
         ),
         { method: "POST", headers: auth },
       );

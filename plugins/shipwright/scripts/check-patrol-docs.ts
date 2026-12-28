@@ -150,6 +150,8 @@ export interface PatrolItem {
   title: string;
   why: string;
   paths: string[];
+  /** Optional indented sub-bullets rendered under the item (each counts toward the line cap). */
+  details?: string[];
 }
 
 export function renderPatrolDoc(opts: {
@@ -159,19 +161,30 @@ export function renderPatrolDoc(opts: {
 }): string {
   const cap = opts.maxLines ?? MAX_LINES;
   const sorted = [...opts.items].sort((a, b) => a.priority - b.priority);
-  const render = (it: PatrolItem) =>
-    `- **${it.title}** — ${it.why} (${it.paths.map((p) => `\`${p}\``).join(", ")})`;
+  const render = (it: PatrolItem): string[] => [
+    `- **${it.title}** — ${it.why} (${it.paths.map((p) => `\`${p}\``).join(", ")})`,
+    ...(it.details ?? []).map((d) => `  - ${d}`),
+  ];
   const header = [
     `# ${opts.title}`,
     "",
     "Open items, highest priority first.",
     "",
   ];
+  const rendered = sorted.map(render);
+  const total = rendered.reduce((n, r) => n + r.length, 0);
   // Reserve 2 lines (blank + pointer) in case of overflow.
-  const fitsAll = header.length + sorted.length <= cap;
-  const room = fitsAll ? sorted.length : Math.max(0, cap - header.length - 2);
-  const lines = [...header, ...sorted.slice(0, room).map(render)];
-  const rest = sorted.length - room;
+  const budget = header.length + total <= cap ? Infinity : cap - header.length - 2;
+  const lines = [...header];
+  let used = 0;
+  let shown = 0;
+  for (const r of rendered) {
+    if (used + r.length > budget) break;
+    lines.push(...r);
+    used += r.length;
+    shown++;
+  }
+  const rest = sorted.length - shown;
   if (rest > 0) {
     lines.push(
       "",

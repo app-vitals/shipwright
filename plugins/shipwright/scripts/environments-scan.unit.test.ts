@@ -2,11 +2,12 @@ import { describe, expect, it } from "bun:test";
 import { validatePatrolDoc } from "./check-patrol-docs.ts";
 import {
   type EnvFinding,
+  environmentWaivers,
   isoWeekSuffix,
-  loadWaivers,
   planTasks,
   renderEnvironmentsDoc,
   runEnvironmentsScan,
+  scanRepo,
 } from "./environments-scan.ts";
 
 function finding(i: number): EnvFinding {
@@ -74,67 +75,179 @@ describe("planTasks branches", () => {
   });
 });
 
-describe("waivers", () => {
+describe("environment waivers from suppressions.yml", () => {
+  const clock = { now: () => new Date("2026-11-28T03:00:00Z") };
   const io = (file: string | null) => ({
     listFiles: () => [],
     readFile: (p: string) =>
-      p === "docs/patrols/environments-waivers.json" ? file : null,
+      p === ".shipwright/suppressions.yml" ? file : null,
+  });
+  const entry = (check: string, extra = "status: false_positive") =>
+    `  - rule: environment\n    match: { check: ${check} }\n    ${extra}\n    reason: docs only\n    addedBy: someone\n    date: 2026-01-01\n`;
+  const file = (...entries: string[]) => `suppressions:\n${entries.join("")}`;
+  const deferred = (expires: string) =>
+    `status: accepted_risk\n    expires: ${expires}`;
+  const read = (text: string | null) => environmentWaivers(io(text), clock);
+
+  it("returns no waivers when the file is absent or has no environment entry", () => {
+    expect(read(null)).toEqual([]);
+    expect(
+      read(
+        "suppressions:\n  - rule: posture\n    match: { path: a }\n    status: false_positive\n    reason: r\n    addedBy: a\n    date: 2026-01-01\n",
+      ),
+    ).toEqual([]);
   });
 
-  it("returns no waivers when the file is absent", () => {
-    expect(loadWaivers(io(null))).toEqual([]);
+  it("waives permanently for false_positive and until expiry for accepted_risk", () => {
+    expect(
+      read(
+        file(
+          entry("staged-canary"),
+          entry("lockfile", deferred("2026-11-28")),
+          entry("error-tracking", deferred("2026-11-27")),
+        ),
+      ),
+    ).toEqual([
+      { check: "staged-canary", reason: "docs only" },
+      { check: "lockfile", reason: "docs only" },
+    ]);
   });
 
-  it("parses valid waivers", () => {
-    const w = loadWaivers(
-      io(JSON.stringify({ waivers: [{ check: "staged-canary", reason: "docs only" }] })),
+  it("keeps a multi-line reason on one line", () => {
+    const text = file(entry("lockfile")).replace(
+      "reason: docs only",
+      "reason: |\n      docs\n      only",
     );
-    expect(w).toEqual([{ check: "staged-canary", reason: "docs only" }]);
+    expect(read(text)).toEqual([{ check: "lockfile", reason: "docs only" }]);
   });
 
-  it("rejects bad JSON, unknown ids and missing reasons naming file and entry", () => {
-    expect(() => loadWaivers(io("{nope"))).toThrow(/environments-waivers\.json.*invalid JSON/);
+  it("rejects an unknown check id naming the file and entry, even when expired", () => {
+    for (const status of [undefined, deferred("2026-02-01")])
+      expect(() =>
+        read(file(entry("lockfile"), entry("bogus", status))),
+      ).toThrow(
+        /\.shipwright\/suppressions\.yml: suppressions\[1\]: unknown environment check "bogus"/,
+      );
+  });
+
+  it("rejects an invalid file naming it", () => {
+    expect(() => read("suppressions: [")).toThrow(
+      /\.shipwright\/suppressions\.yml: Invalid suppressions file/,
+    );
     expect(() =>
-      loadWaivers(io(JSON.stringify({ waivers: [{ check: "bogus", reason: "x" }] }))),
-    ).toThrow(/environments-waivers\.json: waivers\[0\].*bogus/);
-    expect(() =>
-      loadWaivers(io(JSON.stringify({ waivers: [{ check: "lockfile", reason: " " }] }))),
-    ).toThrow(/waivers\[0\] \(lockfile\): missing reason/);
-    expect(() =>
-      loadWaivers(io(JSON.stringify({ waivers: [{ check: "lockfile" }] }))),
-    ).toThrow(/waivers\[0\] \(lockfile\): missing reason/);
+      read(file(entry("lockfile", "status: accepted_risk"))),
+    ).toThrow(/\.shipwright\/suppressions\.yml: [\s\S]*expires is required/);
   });
 
   it("renders waived checks in a separate section", () => {
-    const doc = renderEnvironmentsDoc([], [{ check: "lockfile", reason: "no deps" }]);
+    const doc = renderEnvironmentsDoc(
+      [],
+      [{ check: "lockfile", reason: "no deps" }],
+    );
     expect(doc).toContain("## Waived checks");
     expect(doc).toContain("- **lockfile** — no deps");
     expect(validatePatrolDoc(doc)).toEqual([]);
   });
 
   it("runEnvironmentsScan plans no task for a waived check but keeps others", () => {
-    const run = (waiverFile: string | null) =>
+    const run = (suppressions: string | null) =>
       runEnvironmentsScan({
         repo: "acme/widgets",
         io: {
           listFiles: () => ["package.json"],
           readFile: (p) =>
-            p === "docs/patrols/environments-waivers.json"
-              ? waiverFile
+            p === ".shipwright/suppressions.yml"
+              ? suppressions
               : p === "package.json"
                 ? "{}"
                 : null,
         },
-        clock: { now: () => new Date("2026-11-28T03:00:00Z") },
+        clock,
         currentDoc: null,
         activeTasks: [],
       });
     const ids = (r: ReturnType<typeof run>) => r.tasks.map((t) => t.id);
-    const waived = run(
-      JSON.stringify({ waivers: [{ check: "preview-environment", reason: "no service" }] }),
+    const waived = run(file(entry("preview-environment")));
+    expect(ids(waived).some((i) => i.includes("preview-environment"))).toBe(
+      false,
     );
-    expect(ids(waived).some((i) => i.includes("preview-environment"))).toBe(false);
     expect(waived.findings.length).toBeGreaterThan(0);
-    expect(ids(run(null)).some((i) => i.includes("preview-environment"))).toBe(true);
+    expect(waived.metrics.findings).toBe(waived.findings.length);
+    expect(ids(run(null)).some((i) => i.includes("preview-environment"))).toBe(
+      true,
+    );
+  });
+});
+
+describe("scanRepo shared checks", () => {
+  it("files a finding when the scorer returns n/a (no recognised toolchain)", () => {
+    const io = { listFiles: () => ["notes.txt"], readFile: () => "" };
+    const ids = scanRepo(io).map((f) => f.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "structured-logging",
+        "error-tracking",
+        "tracing-metrics",
+      ]),
+    );
+  });
+
+  it("rejects what the scorer rejects: bare canary word and bare otel", () => {
+    const files: Record<string, string> = {
+      "go.mod": "module x",
+      "deploy.yaml": "# canary build tag",
+      "go.sum": "hotel-sdk v1",
+    };
+    const io = {
+      listFiles: () => Object.keys(files),
+      readFile: (p: string) => files[p] ?? null,
+    };
+    const ids = scanRepo(io).map((f) => f.id);
+    expect(ids).toContain("staged-canary");
+    expect(ids).toContain("tracing-metrics");
+  });
+});
+
+describe("scanRepo preview-environment finding", () => {
+  const scan = (files: Record<string, string>) =>
+    scanRepo({
+      listFiles: () => Object.keys(files),
+      readFile: (p: string) => files[p] ?? null,
+    }).find((f) => f.id === "preview-environment");
+
+  it("cites the bring-up file when it exists but no CI job tests against it", () => {
+    const f = scan({
+      "docker-compose.yml": "services: {}",
+      Tiltfile: "k8s_yaml('x')",
+      ".github/workflows/ci.yml": "steps:\n  - run: bun test\n",
+    });
+    expect(f?.paths).toEqual(["docker-compose.yml", "Tiltfile"]);
+    expect(f?.why).toBe(
+      "a bring-up entry point exists but no CI job runs tests against it",
+    );
+  });
+
+  it("cites up to three workflows when there is no bring-up entry point", () => {
+    const f = scan({
+      ".github/workflows/a.yml": "x",
+      ".github/workflows/b.yml": "x",
+      ".github/workflows/c.yml": "x",
+      ".github/workflows/d.yml": "x",
+    });
+    expect(f?.paths).toEqual([
+      ".github/workflows/a.yml",
+      ".github/workflows/b.yml",
+      ".github/workflows/c.yml",
+    ]);
+    expect(f?.why).toMatch(/^no bring-up entry point/);
+  });
+
+  it("files nothing when the scorer passes", () => {
+    const f = scan({
+      "docker-compose.yml": "services: {}",
+      ".github/workflows/e2e.yml":
+        "steps:\n  - run: docker compose up -d\n  - run: bunx playwright test\n",
+    });
+    expect(f).toBeUndefined();
   });
 });

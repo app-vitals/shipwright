@@ -1,0 +1,6 @@
+interface:
+  display_name: "PRD"
+  short_description: "Interactive PRD session"
+
+policy:
+  allow_implicit_invocation: false

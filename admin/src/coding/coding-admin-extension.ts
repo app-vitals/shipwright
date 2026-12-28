@@ -57,6 +57,7 @@ import { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import { AgentWorkQueueService } from "./agent-work-queue.ts";
 import { listAccountCoveredRepos } from "./agent-work-queue-merge.ts";
 import {
+  CODING_RUNTIME_TOKEN_POLICY,
   CODING_TOOLS_TOKEN_POLICY,
   codingAdminOpenApi,
   createCodingAdminApiApp,
@@ -67,8 +68,9 @@ import {
   HttpTaskStoreProvisioningClient,
   NoopTaskStoreProvisioningClient,
 } from "./coding-task-store-provisioning-client.ts";
-import { DevTaskAdherenceService } from "./dev-task-adherence.ts";
+import { AdherenceService } from "./adherence.ts";
 import { createTaskStoreOpenWorkPort } from "./reconcile-open-work.ts";
+import { RunsSummaryService } from "./runs-summary.ts";
 import { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
 import {
   createHttpSystemCronStore,
@@ -77,6 +79,7 @@ import {
   SystemCronScheduler,
 } from "./system-cron-scheduler.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
+import { uiTaskStoreFetchers } from "./task-store-ui-fetchers.ts";
 
 /**
  * The task-store integration, built from SHIPWRIGHT_TASK_STORE_URL and
@@ -107,7 +110,7 @@ export function taskStoreServiceIntegration(
 }
 
 /** Defined beside the routes it governs; re-exported for existing importers. */
-export { CODING_TOOLS_TOKEN_POLICY };
+export { CODING_RUNTIME_TOKEN_POLICY, CODING_TOOLS_TOKEN_POLICY };
 
 /**
  * The system-cron scheduler (SCR-1.3): fires due system-cron slots every 60s.
@@ -147,11 +150,22 @@ function systemCronSchedulerPass(
 
 /**
  * The admin UI's task-store fetchers, built from SHIPWRIGHT_TASK_STORE_URL and
- * SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN. Single admin token; each fetcher takes an
- * optional trailing accountId forwarded as ?accountId= so account users' views
- * are filtered by the task-store itself (SSP-6.8). Unconfigured → {} and the
+ * SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN. Single admin token; each fetcher takes a
+ * required trailing AccountScope forwarded as ?accountId= so account users'
+ * views are filtered by the task-store itself (SSP-6.8). The UI reaches them
+ * through uiTaskStoreFetchersFor, which maps its optional view-scope account. Unconfigured → {} and the
  * task-store views render degraded.
  */
+export function uiTaskStoreFetchersFor(
+  env: NodeJS.ProcessEnv,
+): Partial<ReturnType<typeof uiTaskStoreFetchers>> {
+  const url = env.SHIPWRIGHT_TASK_STORE_URL;
+  const adminToken = env.SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN;
+  return url && adminToken
+    ? uiTaskStoreFetchers(createTaskStoreFetchers({ url, adminToken }))
+    : {};
+}
+
 export function taskStoreFetchers(
   env: NodeJS.ProcessEnv,
 ): Partial<ReturnType<typeof createTaskStoreFetchers>> {
@@ -241,7 +255,7 @@ export const codingAdminExtension: AdminExtension = {
         agentService: ctx.services.agentService,
         agentPhaseMethodologyService: phaseMethodologyService(ctx),
         agentWorkQueueService: new AgentWorkQueueService(ctx.prisma),
-        devTaskAdherenceService: new DevTaskAdherenceService(
+        adherenceService: new AdherenceService(
           ctx.prisma,
           undefined,
           {
@@ -252,6 +266,7 @@ export const codingAdminExtension: AdminExtension = {
               )?.subagentType ?? null,
           },
         ),
+        runsSummaryService: new RunsSummaryService(ctx.prisma),
         agentTokenService: ctx.services.agentTokenService,
         agentMemberService: ctx.services.agentMemberService,
         callerScopeResolver: ctx.services.callerScopeResolver,
@@ -268,7 +283,7 @@ export const codingAdminExtension: AdminExtension = {
     {
       path: "/",
       app: createCodingAdminUIApp({
-        ...taskStoreFetchers(ctx.env),
+        ...uiTaskStoreFetchersFor(ctx.env),
         prisma: ctx.prisma,
         sessionSecret: ctx.sessionSecret,
         appBaseUrl: ctx.appBaseUrl,
@@ -312,9 +327,8 @@ export const codingAdminExtension: AdminExtension = {
     },
   ],
   agentDetailCards: (ctx) => {
-    const { fetchVerificationChecks, fetchTaskStorePrs } = taskStoreFetchers(
-      ctx.env,
-    );
+    const { fetchVerificationChecks, fetchTaskStorePrs } =
+      uiTaskStoreFetchersFor(ctx.env);
     return codingAgentDetailCards({
       agentCronRunService: ctx.services.agentCronRunService,
       agentGitHubInstallationsService:
@@ -326,6 +340,7 @@ export const codingAdminExtension: AdminExtension = {
   },
   openApi: codingAdminOpenApi,
   toolsTokenPolicy: () => CODING_TOOLS_TOKEN_POLICY,
+  runtimeTokenPolicy: () => CODING_RUNTIME_TOKEN_POLICY,
   specialtyDefaults: codingSpecialtyDefaults,
   agentTypes: () => [{ name: "coding", displayName: "Coding Agent" }],
   backgroundPasses: (ctx) =>

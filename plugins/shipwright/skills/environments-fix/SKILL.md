@@ -1,6 +1,6 @@
 ---
 name: environments-fix
-description: "Route a repo's environment readiness findings as task-store tasks (auto / review / plan), one task per check, and record the patrol run. Requires --repo org/repo and /environments-scan first. Flags: --dry-run (preview without queueing or recording)."
+description: "Route a repo's environment readiness findings as task-store tasks (auto / review / plan), one task per check, and record the patrol run. Requires --repo org/repo and /environments-scan first. Flags: --dry-run."
 argument-hint: "--repo org/repo [--dry-run]"
 ---
 
@@ -13,6 +13,14 @@ contract"). Records exactly one `environments` run for the task. Findings never 
 
 > If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
 > `/shipwright:task-store` for setup.
+
+## Patrol contract
+
+- **Goal:** `environments`: agents can build, run and observe the repo.
+- **Scan:** `environments-scan`. Changes no code.
+- **Fix:** `environments-fix` queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `dependencies-pinned`, `preview-environment`.
 
 ## Setup: Parse Arguments
 
@@ -46,14 +54,20 @@ three routes.
 `originKind: "cron"`, `originRef: "environments"` and `repo`. The scan already planned the
 tasks (`tasks` in the handoff) with ids `environments-{check}-{repo-slug}-{YYYY-Www}`.
 
-The `preview-environment` plan task's description cites Shipwright's own pattern: one bring-up
-script used locally and by a CI composite action, bringing the whole stack up from the PR's source
-in a throwaway cluster with no real credentials, then running smoke/canary and e2e suites
-(`docs/preview-environment.md`, `scripts/preview-env.ts`, `.github/actions/preview-env`,
-`preview/canary/`).
+Every task description (and every finding in `docs/patrols/environments.md`) carries four sections
+from the guidance table in `scripts/environments-guidance.ts`: **Why** (the outcome the check
+protects), **To pass** (the exact criteria the detector accepts), **Fit to this repo** (choose the
+smallest option that suits the repo's stack; do not force a fixed setup) and **Waiver** (how to
+waive the check). The `preview-environment` task names no specific repo: any bring-up entry point
+that starts the stack from the PR's source plus a CI workflow that runs it and the smoke/e2e layer
+passes.
 
-Checks waived in `docs/patrols/environments-waivers.json` never reach the handoff, so no task is
-queued for them (see the environments-scan skill, "Waiving a check"). Cancelling a task is not a waiver.
+**Waivers:** a check can be waived per repo with a `rule: environment` entry in
+`.shipwright/suppressions.yml` (`match: { check: <check-id> }`): `status: false_positive` when the
+check does not apply, `accepted_risk` with `expires` to defer it. Waived checks never reach the
+handoff, so no finding or task is created for them; they are listed with their reason under "Waived
+checks" in `docs/patrols/environments.md`. See the environments-scan skill, "Waiving a check". An
+invalid suppressions file fails the scan. Cancelling a task is not a waiver.
 
 ## Step 3: Dedup and queue
 

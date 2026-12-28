@@ -34,6 +34,7 @@ import {
   type ReviewOnRequestRef,
   reviewOnRequestRef,
 } from "./review-on-request-ref.ts";
+import { resolveTaskStoreConfig } from "./task-store-client.ts";
 import { highestPriority } from "./work-selector.ts";
 
 // ─── Task types ───────────────────────────────────────────────────────────────
@@ -110,7 +111,7 @@ export interface Task {
 export const VERDICT_APPROVE_LABEL = /verdict\**\s*:\s*\**approve\b/i;
 
 /**
- * The canonical TS-side pattern that `plugins/shipwright/commands/review.md`'s
+ * The canonical TS-side pattern that `plugins/shipwright/skills/review/SKILL.md`'s
  * Step 14 Live-Review Pre-Check (RVD-1.2) mirrors as a bash/jq regex, since
  * review.md is bash/gh/curl-driven and can't import TS. Unlike
  * `VERDICT_APPROVE_LABEL` (APPROVE only, used for self-review clean-approve
@@ -122,7 +123,7 @@ export const VERDICT_APPROVE_LABEL = /verdict\**\s*:\s*\**approve\b/i;
  * only needs to know whether ANY terminal review exists at the current head
  * commit). Not currently consumed anywhere in TS — it exists purely as the
  * source of truth for the bash regex embedded in review.md, verified in sync
- * via a content test in plugins/shipwright/commands/review.unit.test.ts.
+ * via a content test in plugins/shipwright/skills/review/review.unit.test.ts.
  */
 export const VERDICT_TERMINAL_LABEL =
   /verdict\**\s*:\s*\**(approve|comment)\b/i;
@@ -138,7 +139,7 @@ export const VERDICT_TERMINAL_LABEL =
  * mirror in review.md's jq program (`.state == "APPROVED"` ORed into the
  * `select(...)` predicate alongside the `test(...)` regex) MUST stay in sync
  * with this function's definition — verified via a content test in
- * `plugins/shipwright/commands/review.content.test.ts`.
+ * `plugins/shipwright/skills/review/review.content.test.ts`.
  */
 export function isTerminalReviewLabel(review: {
   state: string;
@@ -422,6 +423,24 @@ type FetchFn = (
   init?: RequestInit,
 ) => Promise<Response>;
 
+/** Backoff before retry 1 and 2 → 3 attempts total. */
+const READ_RETRY_BACKOFF_MS = [1000, 3000];
+
+/** True for connection-level failures (ECONNREFUSED/ECONNRESET), by code or message. */
+function isConnectionError(err: unknown): boolean {
+  const re = /ECONNREFUSED|ECONNRESET/;
+  for (let e: unknown = err, i = 0; e && i < 4; i++) {
+    const o = e as { code?: unknown; message?: unknown; cause?: unknown };
+    if (
+      (typeof o.code === "string" && re.test(o.code)) ||
+      (typeof o.message === "string" && re.test(o.message))
+    )
+      return true;
+    e = o.cause;
+  }
+  return false;
+}
+
 /**
  * Max chars of a non-ok response body scanned when redacting. Deliberately
  * larger than the emitted snippet so a secret straddling the emit cut is still
@@ -510,7 +529,11 @@ export function scrubSecrets(text: string): string {
  * Accepts an optional `fetchFn` for dependency injection in tests; defaults to
  * global fetch when not provided (identical behavior to the plugin version).
  */
-export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
+export function createTaskStoreClient(opts?: {
+  fetchFn?: FetchFn;
+  /** Injectable sleep for the read-retry backoff (tests pass a fake). */
+  sleepFn?: (ms: number) => Promise<void>;
+}): {
   query(params: URLSearchParams): Promise<Task[]>;
   /**
    * DTW-1.3 — fetches one task by id (GET /tasks/{id}) so a caller can read
@@ -547,6 +570,8 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
    * any non-ok status; the orchestrator swallows and logs it.
    */
   releasePr(id: string): Promise<void>;
+  /** Releases a claimed task record (POST /tasks/{id}/release). Throws on non-ok. */
+  releaseTask(id: string): Promise<void>;
   update(id: string, fields: Record<string, unknown>): Promise<Task>;
   claim(id: string): Promise<boolean>;
   claimPr(params: {
@@ -608,9 +633,8 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
     body: object,
   ): Promise<unknown>;
 } {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
-  if (!taskStoreUrl) {
+  const { baseUrl, token: taskStoreToken, headers } = resolveTaskStoreConfig();
+  if (!baseUrl) {
     process.stderr.write("error: SHIPWRIGHT_TASK_STORE_URL is required\n");
     process.exit(1);
   }
@@ -618,12 +642,23 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
     process.stderr.write("error: SHIPWRIGHT_TASK_STORE_TOKEN is required\n");
     process.exit(1);
   }
-  const baseUrl = taskStoreUrl.replace(/\/$/, "");
-  const headers = {
-    Authorization: `Bearer ${taskStoreToken}`,
-    "Content-Type": "application/json",
-  };
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
+  const sleep =
+    opts?.sleepFn ??
+    ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  // Reads only: retry connection-level failures (task-store restarting during
+  // a rollout). HTTP responses of any status are returned, never retried.
+  const readFetch: FetchFn = async (url, init) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await doFetch(url, init);
+      } catch (err) {
+        if (attempt >= READ_RETRY_BACKOFF_MS.length || !isConnectionError(err))
+          throw err;
+        await sleep(READ_RETRY_BACKOFF_MS[attempt] as number);
+      }
+    }
+  };
 
   // Fire-and-forget POST, unlike claim/claimPr/update: a task-store error
   // here must not abort or delay the caller (SKT-2.1's recordSkip/resetSkip),
@@ -653,7 +688,7 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
 
   return {
     async query(params: URLSearchParams): Promise<Task[]> {
-      const res = await doFetch(`${baseUrl}/tasks?${params}`, { headers });
+      const res = await readFetch(`${baseUrl}/tasks?${params}`, { headers });
       if (!res.ok) {
         // Attach a redacted, truncated response body snippet so a 500 (e.g.
         // task-store DB unreachable) is diagnosable from the thrown error
@@ -686,7 +721,7 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
       );
     },
     async getTask(id: string): Promise<Task | null> {
-      const res = await doFetch(`${baseUrl}/tasks/${id}`, { headers });
+      const res = await readFetch(`${baseUrl}/tasks/${id}`, { headers });
       // A 404 means the task genuinely no longer exists — the caller treats
       // that as "not in_progress anymore", not as an error worth throwing.
       if (res.status === 404) return null;
@@ -709,7 +744,7 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
         );
     },
     async getPr(id: string): Promise<unknown | null> {
-      const res = await doFetch(`${baseUrl}/prs/${id}`, { headers });
+      const res = await readFetch(`${baseUrl}/prs/${id}`, { headers });
       // A 404 means the PR genuinely no longer exists — the caller treats
       // that as "not in_progress anymore", not as an error worth throwing.
       if (res.status === 404) return null;
@@ -764,6 +799,15 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
       });
       if (!res.ok)
         throw new Error(`task-store POST /prs/${id}/release → ${res.status}`);
+    },
+    async releaseTask(id: string): Promise<void> {
+      const res = await doFetch(`${baseUrl}/tasks/${id}/release`, {
+        method: "POST",
+        headers,
+        body: "{}",
+      });
+      if (!res.ok)
+        throw new Error(`task-store POST /tasks/${id}/release → ${res.status}`);
     },
     async update(id: string, fields: Record<string, unknown>): Promise<Task> {
       const res = await doFetch(`${baseUrl}/tasks/${id}`, {
@@ -917,21 +961,16 @@ export function createPrRecordQuery<T>(opts?: {
   fetchFn?: FetchFn;
   ready?: boolean;
 }): (repo: string, prNumber: number) => Promise<T | null> {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
+  const { baseUrl, headers, configured } = resolveTaskStoreConfig();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
   return async (repo: string, prNumber: number): Promise<T | null> => {
-    if (!taskStoreUrl || !taskStoreToken) return null;
+    if (!configured) return null;
     try {
-      const baseUrl = taskStoreUrl.replace(/\/$/, "");
       const params = new URLSearchParams({ repo, prNumber: String(prNumber) });
       if (opts?.ready) params.set("ready", "true");
       const res = await doFetch(`${baseUrl}/prs?${params}`, {
-        headers: {
-          Authorization: `Bearer ${taskStoreToken}`,
-          "Content-Type": "application/json",
-        },
+        headers,
       });
       if (!res.ok) return null;
       const data = (await res.json()) as unknown;
@@ -964,33 +1003,26 @@ export function createPrRecordQuery<T>(opts?: {
 export interface LinkedTaskInfo {
   status: TaskStatus;
   createdAt?: string;
-  /**
-   * hitl:true on the linked task — used by check-patch.ts and check-review.ts
-   * to exclude an already-escalated PR at the candidate-collection source
-   * (CBD-2.2), before the PR ever reaches the loop orchestrator.
-   */
-  hitl?: boolean;
   /** Highest priority across the linked tasks; forwarded to PR candidates. */
   priority?: string;
   /**
-   * The linked tasks that contributed to a hitl/blocked signal (TLH-1.2), so
+   * The linked tasks that contributed to a blocked signal (TLH-1.2), so
    * a task-blocked skip can name the offending task ids instead of leaving a
    * stale linked task invisible. Empty/absent when nothing gates the PR.
    */
   blockingTasks?: BlockingTaskRef[];
 }
 
-/** A linked task that gates its PR (hitl:true or status:"blocked"). */
+/** A linked task that gates its PR (status:"blocked"). */
 export interface BlockingTaskRef {
   id: string;
   status: TaskStatus;
-  hitl?: boolean;
 }
 
 /**
  * Format the task-blocked skip reason, in the same `phase:reason:detail` style
  * as the `review:deferred:...` skip-reasons, e.g.
- * `task-blocked:TLH-1.2(hitl,status=pr_open),X-1(status=blocked)` (TLH-1.2).
+ * `task-blocked:TLH-1.2(status=blocked),X-1(status=blocked)` (TLH-1.2).
  * Falls back to the bare `task-blocked` when no contributing ids are known.
  */
 export function formatTaskBlockedReason(
@@ -998,17 +1030,14 @@ export function formatTaskBlockedReason(
 ): string {
   const refs = task?.blockingTasks ?? [];
   if (refs.length === 0) return "task-blocked";
-  const parts = refs.map(
-    (t) => `${t.id}(${t.hitl === true ? "hitl," : ""}status=${t.status})`,
-  );
+  const parts = refs.map((t) => `${t.id}(status=${t.status})`);
   return `task-blocked:${parts.join(",")}`;
 }
 
 /**
  * True when the linked task's status demands a human look before dispatch:
- * `hitl === true` (already escalated) OR `status === "blocked"`. Checked
- * independently — a task can be hitl:true while still status:"pr_open", so
- * neither condition alone is sufficient.
+ * `status === "blocked"` only. `hitl` is intentional human-executed work that
+ * lives on the task itself; it never gates the task's PR.
  *
  * Shared by the WL-2.2 candidate providers (check-review.ts, check-patch.ts,
  * check-merge.ts) so all three exclude a blocked/escalated task's PR at
@@ -1018,7 +1047,20 @@ export function formatTaskBlockedReason(
  * that drift (PRB-2.1).
  */
 export function isTaskBlockedForDispatch(
-  task: Pick<LinkedTaskInfo, "status" | "hitl"> | null | undefined,
+  task: Pick<LinkedTaskInfo, "status"> | null | undefined,
+): boolean {
+  return task?.status === "blocked";
+}
+
+/**
+ * Task-side dispatch gate (plan / command phases): a task that is itself the
+ * unit of dispatch must not be claimed autonomously when it is
+ * `hitl === true` (intentional human-executed work) OR `status === "blocked"`.
+ * Unlike {@link isTaskBlockedForDispatch}, which gates a task's PR, this keeps
+ * the hitl check because hitl lives on the task.
+ */
+export function isTaskEscalatedForDispatch(
+  task: { status?: string; hitl?: boolean } | null | undefined,
 ): boolean {
   return task?.hitl === true || task?.status === "blocked";
 }
@@ -1066,27 +1108,20 @@ interface SkipBlockRecord {
 export function createPrSkipResetter(opts?: {
   fetchFn?: FetchFn;
 }): (prRecordId: string) => Promise<void> {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
+  const { baseUrl, headers, configured } = resolveTaskStoreConfig();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
   return async (prRecordId: string): Promise<void> => {
-    if (!taskStoreUrl || !taskStoreToken) {
+    if (!configured) {
       throw new Error(
         "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
       );
     }
-    const res = await doFetch(
-      `${taskStoreUrl.replace(/\/$/, "")}/prs/${prRecordId}/skip/reset`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${taskStoreToken}`,
-          "Content-Type": "application/json",
-        },
-        body: "{}",
-      },
-    );
+    const res = await doFetch(`${baseUrl}/prs/${prRecordId}/skip/reset`, {
+      method: "POST",
+      headers,
+      body: "{}",
+    });
     if (!res.ok) {
       throw new Error(
         `task-store POST /prs/${prRecordId}/skip/reset → ${res.status}`,
@@ -1162,12 +1197,12 @@ const TERMINAL_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
 
 /**
  * Merge every task matched by a `?repo=&pr=` lookup into a single
- * LinkedTaskInfo, OR-ing the blocked/hitl signal across ALL of them (PTL-1.1).
+ * LinkedTaskInfo, OR-ing the blocked signal across ALL of them (PTL-1.1).
  *
  * A PR can be linked to more than one task (a bundle — ~7% of PR-linked
  * task-store groups have 2+ tasks sharing one PR). Taking only the first
- * match silently misses a blocked/hitl bundle-mate depending on API return
- * order, so `hitl`/`status: "blocked"` must be computed across every matched
+ * match silently misses a blocked bundle-mate depending on API return
+ * order, so `status: "blocked"` must be computed across every matched
  * task, not just tasks[0]. `status` and `createdAt` are otherwise sourced
  * from the first task (unchanged single-task behavior — those two fields are
  * used for display/ordering, not gating, so no aggregation is needed for
@@ -1176,16 +1211,15 @@ const TERMINAL_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
 function mergeLinkedTasks(tasks: Task[]): LinkedTaskInfo | null {
   const [first] = tasks;
   if (!first) return null;
-  // Terminal tasks (e.g. a stale done task with hitl:true) must not gate the
+  // Terminal tasks (e.g. a stale done blocked task) must not gate the
   // PR (TLH-1.1). When every linked task is terminal, fall back to all of them.
   const active = tasks.filter((t) => !TERMINAL_TASK_STATUSES.has(t.status));
   const gating = active.length > 0 ? active : tasks;
   const primary = gating[0] ?? first;
   const anyBlockedStatus = gating.some((t) => t.status === "blocked");
-  const anyHitl = gating.some((t) => t.hitl === true);
   const blockingTasks = gating
-    .filter((t) => t.hitl === true || t.status === "blocked")
-    .map((t) => ({ id: t.id, status: t.status, hitl: t.hitl }));
+    .filter((t) => t.status === "blocked")
+    .map((t) => ({ id: t.id, status: t.status }));
   return {
     status:
       anyBlockedStatus && primary.status !== "blocked"
@@ -1193,10 +1227,6 @@ function mergeLinkedTasks(tasks: Task[]): LinkedTaskInfo | null {
         : primary.status,
     createdAt: first.createdAt,
     priority: highestPriority(tasks.map((t) => t.priority)),
-    // Preserve the primary (first gating) task's original hitl value
-    // (including undefined) unless a bundle-mate is hitl:true, in which case
-    // the merged result must report hitl:true.
-    hitl: anyHitl ? true : primary.hitl,
     blockingTasks: blockingTasks.length > 0 ? blockingTasks : undefined,
   };
 }
@@ -1220,26 +1250,21 @@ function mergeLinkedTasks(tasks: Task[]): LinkedTaskInfo | null {
 export function createTaskStatusQuery(opts?: {
   fetchFn?: FetchFn;
 }): (repo: string, prNumber: number) => Promise<LinkedTaskInfo | null> {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
+  const { baseUrl, headers, configured } = resolveTaskStoreConfig();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
   return async (
     repo: string,
     prNumber: number,
   ): Promise<LinkedTaskInfo | null> => {
-    if (!taskStoreUrl || !taskStoreToken) {
+    if (!configured) {
       throw new Error(
         "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
       );
     }
-    const baseUrl = taskStoreUrl.replace(/\/$/, "");
     const params = new URLSearchParams({ repo, pr: String(prNumber) });
     const res = await doFetch(`${baseUrl}/tasks?${params}`, {
-      headers: {
-        Authorization: `Bearer ${taskStoreToken}`,
-        "Content-Type": "application/json",
-      },
+      headers,
     });
     if (!res.ok) {
       throw new Error(`task-store GET /tasks?${params} → ${res.status}`);
@@ -1294,8 +1319,7 @@ export function createBundleCompleteQuery(opts?: {
   /** Workspace root for the default lookup (tests); defaults to resolveWorkspacePath(). */
   workspacePath?: string;
 }): (branch: string, repo: string, prNumber?: number) => Promise<boolean> {
-  const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
-  const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
+  const { baseUrl, headers, configured } = resolveTaskStoreConfig();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
   const isUnbundled =
@@ -1306,18 +1330,23 @@ export function createBundleCompleteQuery(opts?: {
     repo: string,
     prNumber?: number,
   ): Promise<boolean> => {
-    if (!taskStoreUrl || !taskStoreToken) {
+    if (!configured) {
       throw new Error(
         "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
       );
     }
-    const baseUrl = taskStoreUrl.replace(/\/$/, "");
-    const params = new URLSearchParams({ branch, repo });
+    // The server filters by in-flight status, and by pr when the branch is
+    // unbundled (only the task that owns this PR gates it).
+    const params = new URLSearchParams({
+      branch,
+      repo,
+      status: [...INCOMPLETE_BUNDLE_STATUSES].join(","),
+    });
+    if (prNumber !== undefined && isUnbundled(repo, branch)) {
+      params.set("pr", String(prNumber));
+    }
     const res = await doFetch(`${baseUrl}/tasks?${params}`, {
-      headers: {
-        Authorization: `Bearer ${taskStoreToken}`,
-        "Content-Type": "application/json",
-      },
+      headers,
     });
     if (!res.ok) {
       throw new Error(`task-store GET /tasks?${params} → ${res.status}`);
@@ -1337,13 +1366,7 @@ export function createBundleCompleteQuery(opts?: {
         `Unexpected task-store response format: ${JSON.stringify(data)}`,
       );
     }
-    // An unbundled branch serializes tasks with one PR each: only the task
-    // that owns this PR gates it, not its siblings.
-    const gating =
-      prNumber !== undefined && isUnbundled(repo, branch)
-        ? tasks.filter((task) => task.pr === prNumber)
-        : tasks;
-    return !gating.some((task) => INCOMPLETE_BUNDLE_STATUSES.has(task.status));
+    return tasks.length === 0;
   };
 }
 

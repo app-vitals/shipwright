@@ -20,6 +20,7 @@
  */
 
 import { ownerOfRepo } from "@app-vitals/agent-runtime/gh-helpers";
+import { resolveTaskStoreConfig } from "./task-store-client.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -336,8 +337,8 @@ interface TaskListResponseJson {
 
 /**
  * Production deps, mirroring pr-census.ts's `buildProductionDeps`: task-store
- * over HTTP (env-var URL/token, paginated, filtered client-side to tasks with
- * a PR) plus injected `gh` helpers.
+ * over HTTP (env-var URL/token, paginated, server-filtered via
+ * `hasPr=true`) plus injected `gh` helpers.
  */
 export function buildProductionDeps(opts: {
   ghJson: <T>(args: string[], owner: string) => Promise<T>;
@@ -345,14 +346,7 @@ export function buildProductionDeps(opts: {
   getScopedRepos: () => string[];
   fetchFn?: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }): PrCronLabelsDeps {
-  const baseUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "")
-    .trim()
-    .replace(/\/$/, "");
-  const token = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    "Content-Type": "application/json",
-  };
+  const { baseUrl, headers } = resolveTaskStoreConfig();
   const doFetch = opts.fetchFn ?? fetch;
 
   return {
@@ -372,6 +366,7 @@ export function buildProductionDeps(opts: {
       do {
         const params = new URLSearchParams({
           repo,
+          hasPr: "true",
           limit: String(TASK_PAGE_LIMIT),
           ...(cursor !== null ? { cursor } : {}),
         });
@@ -390,7 +385,7 @@ export function buildProductionDeps(opts: {
           cursor = data.nextCursor ?? null;
         }
       } while (cursor !== null);
-      return tasks.filter((t) => t.pr !== null && t.pr !== undefined);
+      return tasks;
     },
     createLabel: (repo, name, description, color) =>
       opts.ghRun(

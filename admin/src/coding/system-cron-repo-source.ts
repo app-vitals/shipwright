@@ -53,3 +53,34 @@ export async function resolveAccountRepos(
     throw new CoverageResolutionError(err);
   }
 }
+
+/** The part of a repo listing that decides a cron's scope. */
+export type CronScopeListing =
+  | { state: "unconfigured" | "failed" }
+  | {
+      /** "agents": the repos of loop-enabled agents (no lookup App). */
+      state: "agents" | "ready" | "syncing" | "stale";
+      repos: { fullName: string; archived: boolean }[];
+    };
+
+/**
+ * The repos a cron definition covers, shared by the scheduler and the
+ * settings page. 'selected' → its saved repos (narrowed to the listing when
+ * the listing is agent-sourced); otherwise every non-archived listed repo.
+ * Keeps saved/listing order (callers sort for display); empty when the listing has no repos to offer.
+ */
+export function resolveCronScope(
+  cron: { repoScope?: "all" | "selected" | null; repos?: string[] | null },
+  listing: CronScopeListing | undefined,
+): string[] {
+  if ((cron.repoScope ?? "all") === "selected") {
+    const saved = [...(cron.repos ?? [])];
+    if (listing?.state === "agents") {
+      const covered = new Set(listing.repos.map((r) => r.fullName));
+      return saved.filter((r) => covered.has(r));
+    }
+    return saved;
+  }
+  if (!listing || !("repos" in listing)) return [];
+  return listing.repos.filter((r) => !r.archived).map((r) => r.fullName);
+}

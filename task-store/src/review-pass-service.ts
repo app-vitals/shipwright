@@ -9,9 +9,14 @@
  * sends race — the row lock serialises them), and a review at a new commit is
  * a new pass. accountId and repo are copied from the PR record.
  *
+ * Every method takes the caller's Principal and applies the PR service's scope
+ * rule (assertCanAccessPullRequest): a PR that is missing, outside the
+ * principal's repos or in another account is the masking 404 "pr not found".
+ *
  * This path never reads or writes PrFinding (the findings ledger).
  */
 
+import { assertCanAccessPullRequest, type Principal } from "./access-policy.ts";
 import { BadRequestError, NotFoundError } from "./errors.ts";
 import type { PrismaClient, ReviewerOutcome, ReviewFinding } from "./index.ts";
 import {
@@ -29,6 +34,13 @@ export interface ReviewPass {
   verdict: string;
   totalFindings: number;
   githubReviewId: string | null;
+  siblingMode: string | null;
+  siblingsOffered: string[];
+  privateScanStatus: string | null;
+  privateScanReason: string | null;
+  privateScanMs: number | null;
+  pluginVersion: string | null;
+  stampModel: string | null;
   createdAt: Date;
   outcomes: ReviewerOutcome[];
   findings: ReviewFinding[];
@@ -48,18 +60,50 @@ export interface ListReviewPassesFilter {
 /** The subset of ReviewPassService the routes depend on. */
 export interface ReviewPassServiceLike {
   record(
+    principal: Principal,
     prRecordId: string,
     input: ReviewPassInput,
   ): Promise<RecordReviewPassResult>;
   list(
+    principal: Principal,
     prRecordId: string,
     filter?: ListReviewPassesFilter,
   ): Promise<ReviewPass[]>;
   setGithubReviewId(
+    principal: Principal,
     prRecordId: string,
     passKey: string,
     githubReviewId: string,
   ): Promise<ReviewPass>;
+}
+
+/**
+ * Reads a PR's passes with no scope check. Only for callers that already
+ * asserted access to the PR (the service's list(), PR expansion).
+ */
+export async function listReviewPassesUnscoped(
+  prisma: PrismaClient,
+  prRecordId: string,
+  filter: ListReviewPassesFilter = {},
+): Promise<ReviewPass[]> {
+  const where = {
+    prRecordId,
+    ...(filter.commitSha !== undefined ? { commitSha: filter.commitSha } : {}),
+    ...(filter.reviewCycle !== undefined
+      ? { reviewCycle: filter.reviewCycle }
+      : {}),
+  };
+  const [outcomes, findings] = await prisma.$transaction([
+    prisma.reviewerOutcome.findMany({
+      where,
+      orderBy: [{ createdAt: "asc" }, { reviewerType: "asc" }],
+    }),
+    prisma.reviewFinding.findMany({
+      where,
+      orderBy: [{ createdAt: "asc" }, { position: "asc" }],
+    }),
+  ]);
+  return groupPasses(outcomes, findings);
 }
 
 /** Groups rows into passes, oldest pass first. */
@@ -79,6 +123,13 @@ function groupPasses(
         verdict: o.verdict,
         totalFindings: o.totalFindings,
         githubReviewId: o.githubReviewId,
+        siblingMode: o.siblingMode,
+        siblingsOffered: o.siblingsOffered,
+        privateScanStatus: o.privateScanStatus,
+        privateScanReason: o.privateScanReason,
+        privateScanMs: o.privateScanMs,
+        pluginVersion: o.pluginVersion,
+        stampModel: o.stampModel,
         createdAt: o.createdAt,
         outcomes: [],
         findings: [],
@@ -98,7 +149,21 @@ function groupPasses(
 export class ReviewPassService implements ReviewPassServiceLike {
   constructor(private prisma: PrismaClient) {}
 
+  /** Masking 404 when the PR is missing or outside the principal's scope. */
+  private async assertPrAccess(
+    principal: Principal,
+    prRecordId: string,
+  ): Promise<void> {
+    const row = await this.prisma.pullRequest.findUnique({
+      where: { id: prRecordId },
+      select: { repo: true, accountId: true },
+    });
+    if (!row) throw new NotFoundError("pr not found");
+    assertCanAccessPullRequest(principal, row);
+  }
+
   async record(
+    principal: Principal,
     prRecordId: string,
     input: ReviewPassInput,
   ): Promise<RecordReviewPassResult> {
@@ -117,8 +182,22 @@ export class ReviewPassService implements ReviewPassServiceLike {
       >`SELECT "accountId", "repo" FROM "PullRequest" WHERE "id" = ${prRecordId} FOR UPDATE`;
       const pr = locked[0];
       if (!pr) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, pr);
 
       const key = { prRecordId, passKey };
+      // First stamp wins: a re-sent pass keeps the stamp its first copy held
+      // (read before the rows are replaced).
+      const stamped = await tx.reviewerOutcome.findFirst({
+        where: {
+          ...key,
+          OR: [{ pluginVersion: { not: null } }, { stampModel: { not: null } }],
+        },
+        select: { pluginVersion: true, stampModel: true },
+      });
+      const stamp = stamped ?? {
+        pluginVersion: input.pluginVersion ?? null,
+        stampModel: input.stampModel ?? null,
+      };
       const removed = await tx.reviewerOutcome.deleteMany({ where: key });
       await tx.reviewFinding.deleteMany({ where: key });
 
@@ -140,6 +219,14 @@ export class ReviewPassService implements ReviewPassServiceLike {
           postedCount: o.postedCount,
           verdict: input.verdict,
           totalFindings: input.totalFindings,
+          siblingMode: input.siblingMode ?? null,
+          siblingsOffered: input.siblingsOffered ?? [],
+          privateScanStatus: input.privateScanStatus ?? null,
+          privateScanReason: input.privateScanReason ?? null,
+          privateScanMs: input.privateScanDurationMs ?? null,
+          pluginVersion: stamp.pluginVersion,
+          stampModel: stamp.stampModel,
+          siblingsOpened: o.siblingsOpened ?? [],
         })),
       });
       if (input.findings.length > 0) {
@@ -153,7 +240,15 @@ export class ReviewPassService implements ReviewPassServiceLike {
             file: f.file ?? null,
             line: f.line ?? null,
             title: f.title,
+            originalText: f.originalText ?? null,
             commentId: f.commentId ?? null,
+            advisory: f.advisory ?? false,
+            siblingsRelied: f.siblingsRelied ?? [],
+            threadId: f.threadId ?? null,
+            severity: f.severity ?? null,
+            category: f.category ?? null,
+            confidence: f.confidence ?? null,
+            criteriaCoverage: f.criteriaCoverage ?? null,
           })),
         });
       }
@@ -179,10 +274,12 @@ export class ReviewPassService implements ReviewPassServiceLike {
    * ignored). Throws NotFoundError when the pass does not exist.
    */
   async setGithubReviewId(
+    principal: Principal,
     prRecordId: string,
     passKey: string,
     githubReviewId: string,
   ): Promise<ReviewPass> {
+    await this.assertPrAccess(principal, prRecordId);
     return await this.prisma.$transaction(async (tx) => {
       const key = { prRecordId, passKey };
       await tx.reviewerOutcome.updateMany({
@@ -206,28 +303,11 @@ export class ReviewPassService implements ReviewPassServiceLike {
   }
 
   async list(
+    principal: Principal,
     prRecordId: string,
     filter: ListReviewPassesFilter = {},
   ): Promise<ReviewPass[]> {
-    const where = {
-      prRecordId,
-      ...(filter.commitSha !== undefined
-        ? { commitSha: filter.commitSha }
-        : {}),
-      ...(filter.reviewCycle !== undefined
-        ? { reviewCycle: filter.reviewCycle }
-        : {}),
-    };
-    const [outcomes, findings] = await this.prisma.$transaction([
-      this.prisma.reviewerOutcome.findMany({
-        where,
-        orderBy: [{ createdAt: "asc" }, { reviewerType: "asc" }],
-      }),
-      this.prisma.reviewFinding.findMany({
-        where,
-        orderBy: [{ createdAt: "asc" }, { position: "asc" }],
-      }),
-    ]);
-    return groupPasses(outcomes, findings);
+    await this.assertPrAccess(principal, prRecordId);
+    return listReviewPassesUnscoped(this.prisma, prRecordId, filter);
   }
 }

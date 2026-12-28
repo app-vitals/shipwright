@@ -36,8 +36,12 @@ The task-store instruments its `pg` pool to diagnose pool starvation (Sentry SEN
 - **Connection holds** — a connection held longer than `SHIPWRIGHT_TASK_STORE_POOL_HOLD_THRESHOLD_MS` (default 2000) logs `pg connection held past threshold` with the route, duration, and pool stats.
 - **Pool monitor** — every `SHIPWRIGHT_TASK_STORE_POOL_MONITOR_INTERVAL_MS` (default 30000) the pool is checked and `pg pool has waiting clients` is logged when `waiting > 0`. It is stopped on graceful shutdown.
 - **Sentry** — when an unhandled error is a pool timeout (Prisma `P2028`, `Unable to start a transaction`, or a pg connection timeout), the captured event carries a `pg_pool` context (total/idle/waiting/max and route) and `route` / `server_name` tags. Other errors are captured unchanged.
+- **Pool metrics** (`task-store/src/pool-metrics.ts`) — when Sentry is configured (`SENTRY_DSN`), the pool emits `pg_pool_total`, `pg_pool_idle` and `pg_pool_waiting` gauges every `SHIPWRIGHT_TASK_STORE_POOL_SAMPLE_INTERVAL_MS`, a `pg_acquire_ms` distribution per acquire (tagged with route and whether the acquire dialed a new client), and `pg_pool_connect` / `pg_pool_remove` counters. The `pg_pool` Sentry context also carries the last acquire latency and remove count.
+- **Slow acquires** — an acquire slower than `SHIPWRIGHT_TASK_STORE_POOL_SLOW_ACQUIRE_MS` logs a `pg_pool_slow_acquire` JSON warning with the route, acquire time, threshold and pool stats. Like the metrics above, this is only active when Sentry is configured.
+- **Event-loop lag** (`task-store/src/event-loop-lag.ts`) — when Sentry is configured, an `event_loop_lag_ms` gauge is emitted every `SHIPWRIGHT_TASK_STORE_EVENT_LOOP_LAG_INTERVAL_MS` (default 5000), measured as timer drift. A sample above `SHIPWRIGHT_TASK_STORE_EVENT_LOOP_LAG_WARN_MS` (default 500) logs an `event_loop_lag` JSON warning with the lag and threshold.
+- **Request duration** — when Sentry is configured, every request emits an `http_request_ms` distribution tagged with `route` (the matched route pattern, or `unmatched`), `method` and `status_class` (`2xx`, `4xx`, ...), so a stall can be attributed to a route.
 
-Both thresholds are documented in [`docs/configuration-agent.md`](./configuration-agent.md#metrics--admin--chat--task-store-services). The helpers live in `@app-vitals/agent-lib/pool-observability`.
+The hold and monitor thresholds are documented in [`docs/configuration-agent.md`](./configuration-agent.md#metrics--admin--chat--task-store-services), as are the sample interval, slow-acquire threshold and event-loop lag settings. The helpers live in `@app-vitals/agent-lib/pool-observability`; the task-store metrics module is `task-store/src/pool-metrics.ts`.
 
 ### Pool starvation diagnostics (admin)
 
@@ -50,7 +54,7 @@ The admin service instruments its own `pg.Pool` (separate from task-store's) usi
 
 ## Read side
 
-Where the sections above cover services *reporting* their own errors into Sentry (the write side), the **error-patrol** subsystem reads *out* of Sentry's Issues API to drive automated triage, fixing, and resolution. It's a separate credential pair — `SENTRY_ORG` / `SENTRY_AUTH_TOKEN` — from the write-side `SENTRY_DSN`, and the two are independent: a service can report to Sentry without error-patrol configured, and vice versa.
+Where the sections above cover services *reporting* their own errors into Sentry (the write side), the **error-patrol** subsystem reads *out* of Sentry's Issues API (or Datadog Error Tracking) to drive automated triage, fixing, and resolution. It's a separate credential pair — `SENTRY_ORG` / `SENTRY_AUTH_TOKEN` — from the write-side `SENTRY_DSN`, and the two are independent: a service can report to Sentry without error-patrol configured, and vice versa.
 
 ### Credentials
 
@@ -58,8 +62,23 @@ Where the sections above cover services *reporting* their own errors into Sentry
 |---|---|
 | `SENTRY_ORG` | Sentry organization slug (e.g. `acme-corp`), used to build every Issues API URL (`/api/0/organizations/{org}/...`). |
 | `SENTRY_AUTH_TOKEN` | Bearer token sent as `Authorization: Bearer $SENTRY_AUTH_TOKEN` on every read-side request. Needs `event:read` scope for the GET endpoints below, and `event:write` scope for error-resolve's mutating PUT. |
+| `SENTRY_BASE_URL` | Optional. Base URL of the Sentry-compatible API; defaults to `https://sentry.io`. Set for self-hosted Sentry or GlitchTip. |
 
 Both are env-var-only secrets — see the [Plugin Config](./configuration.md#plugin-config) table in `docs/configuration.md` for the full reference row. Unlike the write-side `SENTRY_DSN` (per-service, optional, silently inert when unset), these two gate whether the read-side skills run at all: each skill checks for both at its first step and exits early (without writing files or mutating the ledger) if either is missing.
+
+### Datadog provider
+
+Error-patrol can read from Datadog Error Tracking instead of Sentry. The provider is chosen by which credentials are present (`selectProvider` in `plugins/shipwright/scripts/error-patrol/provider.ts`): when both `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` are set, Sentry wins; otherwise, when both `DD_API_KEY` and `DD_APP_KEY` are set, Datadog is used. With neither pair set the skills print the skip message and exit without recording anything.
+
+| Var | Purpose |
+|---|---|
+| `DD_API_KEY` | Datadog API key, sent as the `DD-API-KEY` header. Required. |
+| `DD_APP_KEY` | Datadog Application Key, sent as the `DD-APPLICATION-KEY` header. Required. Needs the `error_tracking_read` scope for error-scan and error-fix, and `error_tracking_write` for error-resolve. |
+| `DD_SITE` | Optional Datadog site, e.g. `datadoghq.eu` or `us5.datadoghq.com`; defaults to `datadoghq.com`. A leading `api.` or `app.` is stripped. |
+
+All three are env-var-only secrets (keys are never logged). The provider calls `POST /api/v2/error-tracking/issues/search` (issues in state `OPEN` or `ACKNOWLEDGED`, looking back 30 days), `GET /api/v2/error-tracking/issues/{id}` and `PUT /api/v2/error-tracking/issues/{id}/state` on `api.{DD_SITE}`.
+
+**Service-to-repo mapping.** The Datadog `service` tag on each issue plays the role of a Sentry project: error-scan collects the distinct service values and maps each to the `--repo` checkout by finding the quoted service name in code next to a `datadog`/`dd-trace` reference and a `service` key. Services with no confident hit are unmapped: counted in the run metrics and given no task.
 
 ### Skills and scripts
 

@@ -1,0 +1,1 @@
+`.claude/commands/*.md`, `.claude/settings.json`, `.claude/agents/*.md`

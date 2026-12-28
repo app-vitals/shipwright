@@ -1,0 +1,338 @@
+/**
+ * tools/tasks.ts
+ * `tasks_list` and `task_get`: read tasks from the task store.
+ *
+ * Both tools only issue GETs. Every filter, including `blockedReasonCode`, is
+ * forwarded to the task store's `GET /tasks` and applied there; nothing is
+ * filtered here. `state=blocked` and `state=ready` ignore `status` and
+ * `updatedSince` upstream, and the envelope says so when they are passed.
+ */
+
+import { z } from "zod";
+import { buildEnvelope } from "../envelope.ts";
+import { UpstreamError } from "../upstream/upstream-reader.ts";
+import {
+  accountInput,
+  buildFilters,
+  cursorInput,
+  limitInput,
+  ownerInput,
+  ownerNote,
+  repoInput,
+  resolveAccount,
+} from "./common-inputs.ts";
+import { ToolInputError } from "./errors.ts";
+import { defineTool } from "./tool-module.ts";
+
+/** Rows `task_get` asks the task store for in each of its two list reads. */
+const DETAIL_LIMIT = 500;
+
+export const TASK_STATES = [
+  "open",
+  "in_progress",
+  "ready",
+  "blocked",
+  "closed",
+] as const;
+
+export const TASK_STATUSES = [
+  "pending",
+  "in_progress",
+  "pr_open",
+  "approved",
+  "merged",
+  "done",
+  "deployed",
+  "released",
+  "blocked",
+  "cancelled",
+] as const;
+
+type Row = Record<string, unknown>;
+
+const isRow = (v: unknown): v is Row =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+const asRows = (v: unknown): Row[] => (Array.isArray(v) ? v.filter(isRow) : []);
+
+const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+
+/** The fixed fields a `tasks_list` row carries. */
+export const TASK_ROW_FIELDS = [
+  "id",
+  "title",
+  "session",
+  "repo",
+  "status",
+  "hitl",
+  "blockedReason",
+  "blockedReasonCode",
+  "blockedAt",
+  "pr",
+  "prUrl",
+  "branch",
+  "assignee",
+  "updatedAt",
+] as const;
+
+function taskRow(t: Row): Row {
+  const out: Row = {};
+  for (const f of TASK_ROW_FIELDS) out[f] = t[f] ?? null;
+  return out;
+}
+
+/** `me` needs a signed-in identity, which a tool context does not carry yet. */
+function ownerEmail(owner: string | undefined): string | undefined {
+  if (owner === undefined) return undefined;
+  if (owner.toLowerCase() === "me") {
+    throw new ToolInputError(
+      "`owner: me` cannot be resolved here because no signed-in user is available. Pass the owner's email address instead.",
+    );
+  }
+  return owner;
+}
+
+// ─── tasks_list ───────────────────────────────────────────────────────────────
+
+const tasksListInput = z.object({
+  session: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Only tasks in this session (slug)."),
+  ...accountInput,
+  ...repoInput,
+  ...ownerInput,
+  state: z
+    .enum(TASK_STATES)
+    .optional()
+    .describe(
+      "Task state group: open, in_progress, ready, blocked or closed. Omit for every task.",
+    ),
+  status: z
+    .enum(TASK_STATUSES)
+    .optional()
+    .describe(
+      "Exact task status, for example pr_open. Not applied by the task store when state is ready or blocked.",
+    ),
+  hitl: z
+    .boolean()
+    .optional()
+    .describe("true for tasks waiting on a human, false for the rest."),
+  blockedReasonCode: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Only tasks blocked with this reason code (exact match, filtered by the task store).",
+    ),
+  updatedSince: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "ISO timestamp; only tasks updated at or after it. Not applied by the task store when state is ready or blocked.",
+    ),
+  ...limitInput,
+  ...cursorInput,
+});
+
+export const tasksList = defineTool({
+  name: "tasks_list",
+  description:
+    "List tasks (work items) with their status, block reason and linked PR. Use it to answer what is blocked, what is in flight in a session or repo, or what changed recently. Rows carry id, title, session, repo, status, hitl, blockedReason, blockedReasonCode, blockedAt, pr, prUrl, branch, assignee and updatedAt. Returns one page; when `nextCursor` is set, pass it back as `cursor` for the next page.",
+  inputSchema: tasksListInput,
+  readOnlyHint: true,
+  exampleInput: { session: "s1", state: "blocked" },
+  rowFields: TASK_ROW_FIELDS,
+  exampleQuestion: "Which tasks in session onboarding are blocked, and why?",
+  handler: async (args, ctx) => {
+    const owner = ownerEmail(args.owner);
+    const account = await resolveAccount(ctx, args.account);
+
+    if (args.updatedSince && Number.isNaN(Date.parse(args.updatedSince))) {
+      throw new ToolInputError("`updatedSince` must be an ISO timestamp.");
+    }
+
+    const base: Record<string, string | number | boolean | string[]> = {};
+    if (args.session) base.session = args.session;
+    if (account) base.accountId = account.id;
+    if (args.repo?.length) base.repo = args.repo;
+    if (owner) base.owner = owner;
+    if (args.state) base.state = args.state;
+    if (args.hitl !== undefined) base.hitl = String(args.hitl);
+    if (args.blockedReasonCode) base.blockedReasonCode = args.blockedReasonCode;
+    if (args.status) base.status = args.status;
+    if (args.updatedSince) base.updatedSince = args.updatedSince;
+
+    // One upstream page; the task store's `nextCursor` is passed through.
+    const body = await ctx.taskStore.get("/tasks", {
+      ...base,
+      limit: args.limit,
+      cursor: args.cursor,
+    });
+    const page = isRow(body) ? body : {};
+    const rows = asRows(page.tasks);
+    const notes: string[] = [];
+    const total = typeof page.total === "number" ? page.total : null;
+    const nextCursor = str(page.nextCursor);
+    const ownerUnavailable = page.ownerLookup === "unavailable";
+
+    if (ownerUnavailable && owner) notes.push(ownerNote(owner));
+    if (
+      (args.state === "ready" || args.state === "blocked") &&
+      (args.status !== undefined || args.updatedSince !== undefined)
+    ) {
+      notes.push(
+        `The task store does not apply \`status\` or \`updatedSince\` when state is ${args.state}; those two filters were not applied.`,
+      );
+    }
+
+    const env = buildEnvelope({
+      data: rows.map(taskRow),
+      asOf: ctx.now().toISOString(),
+      total,
+      nextCursor,
+      notes,
+      filters: {
+        ...buildFilters({
+          account,
+          repo: args.repo,
+          owner,
+          limit: args.limit,
+          cursor: args.cursor,
+        }),
+        ...(args.session !== undefined ? { session: args.session } : {}),
+        ...(args.state !== undefined ? { state: args.state } : {}),
+        ...(args.status !== undefined ? { status: args.status } : {}),
+        ...(args.hitl !== undefined ? { hitl: args.hitl } : {}),
+        ...(args.blockedReasonCode !== undefined
+          ? { blockedReasonCode: args.blockedReasonCode }
+          : {}),
+        ...(args.updatedSince !== undefined
+          ? { updatedSince: args.updatedSince }
+          : {}),
+      },
+    });
+    return env;
+  },
+});
+
+// ─── task_get ─────────────────────────────────────────────────────────────────
+
+const EVENT_FIELDS = [
+  "at",
+  "field",
+  "oldValue",
+  "newValue",
+  "actor",
+  "method",
+] as const;
+const EPISODE_FIELDS = [
+  "id",
+  "reasonCode",
+  "reasonText",
+  "resolver",
+  "hitl",
+  "startTime",
+  "endTime",
+  "endedBy",
+  "durationMs",
+] as const;
+const PR_FIELDS = [
+  "id",
+  "repo",
+  "prNumber",
+  "state",
+  "reviewState",
+  "blocked",
+  "blockedReason",
+  "blockedReasonCode",
+  "title",
+  "headRef",
+  "mergedAt",
+] as const;
+
+const pick = (r: Row, fields: readonly string[]): Row => {
+  const out: Row = {};
+  for (const f of fields) out[f] = r[f] ?? null;
+  return out;
+};
+
+export const taskGet = defineTool({
+  name: "task_get",
+  description:
+    "Get one task by id: the task itself, its events in order (oldest first), its block episodes (when and why it was blocked, and for how long), its dependencies, what currently blocks it (blockers), and its linked PR. Use it to explain why a task is stuck or how it got to its current state.",
+  inputSchema: z.object({
+    id: z.string().min(1).describe("The task id."),
+  }),
+  readOnlyHint: true,
+  exampleInput: { id: "t1" },
+  exampleQuestion: "Why is task t1 blocked and since when?",
+  handler: async ({ id }, ctx) => {
+    const path = `/tasks/${encodeURIComponent(id)}`;
+    let task: Row;
+    try {
+      const body = await ctx.taskStore.get(path);
+      task = isRow(body) ? body : {};
+    } catch (err) {
+      if (err instanceof UpstreamError && err.status === 404) {
+        throw new ToolInputError(
+          `No task with id "${id}" was found, or it is outside your scope.`,
+        );
+      }
+      throw err;
+    }
+
+    const notes: string[] = [];
+    const repo = str(task.repo);
+    const prNumber = typeof task.pr === "number" ? task.pr : null;
+
+    // One read each, with a server limit; a `nextCursor` marks the envelope
+    // truncated. The episodes route returns newest first.
+    const [eventsBody, episodesBody] = await Promise.all([
+      ctx.taskStore.get(`${path}/events`, { limit: DETAIL_LIMIT }),
+      ctx.taskStore.get("/block-episodes", {
+        subjectKind: "task",
+        subjectId: id,
+        limit: DETAIL_LIMIT,
+      }),
+    ]);
+    const eventsPage = isRow(eventsBody) ? eventsBody : {};
+    const episodesPage = isRow(episodesBody) ? episodesBody : {};
+    const events = asRows(eventsPage.events);
+    const episodes = asRows(episodesPage.episodes).reverse();
+    const truncated =
+      str(eventsPage.nextCursor) !== null ||
+      str(episodesPage.nextCursor) !== null;
+
+    let pullRequest: Row | null = null;
+    if (repo && prNumber !== null) {
+      const body = await ctx.taskStore.get("/prs", {
+        repo: [repo],
+        prNumber,
+        limit: 1,
+      });
+      const pr = asRows(isRow(body) ? body.prs : undefined)[0];
+      if (pr) pullRequest = pick(pr, PR_FIELDS);
+      else notes.push(`PR #${prNumber} is recorded on the task but not found.`);
+    }
+
+    const { blockedBy, ...rest } = task;
+    const env = buildEnvelope({
+      data: {
+        task: rest,
+        events: events.map((e) => pick(e, EVENT_FIELDS)),
+        blockEpisodes: episodes.map((e) => pick(e, EPISODE_FIELDS)),
+        dependencies: Array.isArray(task.dependencies) ? task.dependencies : [],
+        blockers: Array.isArray(blockedBy) ? blockedBy : [],
+        pullRequest,
+      },
+      asOf: ctx.now().toISOString(),
+      filters: { id },
+      notes,
+    });
+    if (truncated) env.truncated = true;
+    return env;
+  },
+});

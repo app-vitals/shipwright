@@ -9,7 +9,7 @@
  *   POST /patrol-findings/batch  batch upsert for one (cronId, repo): creates
  *                                new findings, bumps occurrenceCount/lastSeen
  *                                and appends history for continued ones. 200
- *   GET  /patrol-findings        ?cronId=&repo=&status=&limit=&cursor=,
+ *   GET  /patrol-findings        ?cronId=&repo=&status=&severity=&olderThan=&limit=&cursor=,
  *                                newest `lastSeen` first
  *
  * Account/scope rules mirror /cron-runs: agent tokens read and write their own
@@ -22,10 +22,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import {
-  resolveAccountScope,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import {
   ACCOUNT_REQUIRED_RESPONSE,
@@ -83,7 +80,7 @@ const listRoute = createRoute({
   tags: ["Patrol Findings"],
   summary: "List patrol findings, most recently seen first",
   description:
-    "Returns `{ findings, total, limit, nextCursor }` ordered by `lastSeen` descending (default `limit=50`). Optional `?cronId=`, `?repo=` and `?status=` filters. Agent tokens see their own account's findings regardless of which agent wrote them, only for in-scope repos; a `?repo=` outside the token's scope is `403`. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=`; it is `null` on the last page. A malformed cursor is a 400.",
+    "Returns `{ findings, total, limit, nextCursor }` ordered by `lastSeen` descending (default `limit=50`). Optional `?cronId=`, `?repo=`, `?status=`, `?severity=` (exact match on `detail.severity`) and `?olderThan=` (ISO timestamp; only findings first seen before it) filters, which compose. A non-ISO `olderThan` is a 400. Agent tokens see their own account's findings regardless of which agent wrote them, only for in-scope repos; a `?repo=` outside the token's scope is `403`. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=`; it is `null` on the last page. A malformed cursor is a 400.",
   request: { query: PatrolFindingListQuerySchema },
   responses: {
     200: {
@@ -94,7 +91,7 @@ const listRoute = createRoute({
     },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "Bad request — malformed cursor",
+      description: "Bad request — malformed cursor or `olderThan`",
     },
     403: {
       content: { "application/json": { schema: ErrorSchema } },
@@ -104,11 +101,6 @@ const listRoute = createRoute({
 });
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
-
-/** Caller scope: repos null = admin; accountId null = admin without ?accountId=. */
-function callerScope(c: Context<TaskStoreAuthEnv>): PatrolFindingScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
 
 function parseIntParam(raw: string | undefined): number | undefined {
   return raw !== undefined ? Number.parseInt(raw, 10) || undefined : undefined;
@@ -124,21 +116,21 @@ export function createPatrolFindingsRoutes(
     const body = await readJson(c);
     const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-    // Agent tokens are pinned to their account; admins pick one (body, then
-    // ?accountId=) — none is a 422, never the default account.
-    const accountId = resolveWriteAccountId(c, body.accountId);
+    // The service resolves the write account from the principal; the body's
+    // accountId is only an admin override.
+    const accountOverride = str(body.accountId) || undefined;
 
     // findings pass through untouched so the service's validation, not a
     // silent coercion, rejects bad shapes with a 400.
     const findings = await service.upsertBatch(
       {
-        accountId,
+        accountId: accountOverride,
         cronId: str(body.cronId),
         repo: str(body.repo),
         observedAt: str(body.observedAt) || undefined,
         findings: body.findings as PatrolFindingInput[],
       },
-      callerScope(c),
+      principalFromContext(c),
     );
     return c.json({ findings }, 200);
   });
@@ -151,10 +143,12 @@ export function createPatrolFindingsRoutes(
         cronId: c.req.query("cronId") || undefined,
         repo: c.req.query("repo") || undefined,
         status: c.req.query("status") || undefined,
+        severity: c.req.query("severity") || undefined,
+        olderThan: c.req.query("olderThan") || undefined,
         limit,
         cursor: c.req.query("cursor"),
       },
-      callerScope(c),
+      principalFromContext(c),
     );
     return c.json(
       {

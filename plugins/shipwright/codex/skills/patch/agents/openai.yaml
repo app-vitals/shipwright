@@ -1,0 +1,6 @@
+interface:
+  display_name: "Patch"
+  short_description: "Address review findings, merge conflicts, and failing CI on a specific own open PR (spine plus re..."
+
+policy:
+  allow_implicit_invocation: false

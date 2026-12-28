@@ -10,6 +10,7 @@ import fixture from "../fixtures/task-store/list-prs-outcomes.json";
 import type { CronRunTokenStats } from "../lib/admin-metrics-client.ts";
 import type { PrRecord } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   FaultingCronAdminMetricsClient,
@@ -67,7 +68,7 @@ describe("TaskStoreProvider prOutcomes (PAU-1.8)", () => {
     const t = await provider([
       baseline("fp-a", "2026-06-01T00:00:00.000Z", "2026-06-04T23:59:59.000Z"),
       baseline("fp-b", "2026-06-08T00:00:00.000Z", "2026-06-08T23:00:00.000Z"),
-    ]).query({ kind: "prOutcomes", range: RANGE });
+    ]).query({ ...OWN_SCOPE, kind: "prOutcomes", range: RANGE });
 
     const rows = t.results.map((r) =>
       Object.fromEntries(t.columns.map((c, i) => [c, r[i]])),
@@ -95,7 +96,7 @@ describe("TaskStoreProvider prOutcomes (PAU-1.8)", () => {
     const t = await provider([
       baseline("fp-a", "2026-06-02T00:00:00.000Z", "2026-06-02T23:00:00.000Z"),
       baseline("fp-a", "2026-06-01T00:00:00.000Z", "2026-06-03T23:00:00.000Z"),
-    ]).query({ kind: "prOutcomes", range: RANGE });
+    ]).query({ ...OWN_SCOPE, kind: "prOutcomes", range: RANGE });
     expect(t.results).toHaveLength(1);
     expect(t.results[0][t.columns.indexOf("prs")]).toBe(3);
   });
@@ -125,7 +126,7 @@ describe("TaskStoreProvider prOutcomes (PAU-1.8)", () => {
           ]),
         ),
         CLOCK,
-      ).query({ kind: "prOutcomes", range: RANGE });
+      ).query({ ...OWN_SCOPE, kind: "prOutcomes", range: RANGE });
       return t.results[0][t.columns.indexOf("median_time_to_merge_ms")];
     };
     // Opened on GitHub 4h before merge, though first recorded 10h before it.
@@ -136,7 +137,7 @@ describe("TaskStoreProvider prOutcomes (PAU-1.8)", () => {
   test("no baselines (or null fingerprints) → empty table", async () => {
     const t = await provider([
       baseline(null, "2026-06-01T00:00:00.000Z", "2026-06-04T00:00:00.000Z"),
-    ]).query({ kind: "prOutcomes", range: RANGE });
+    ]).query({ ...OWN_SCOPE, kind: "prOutcomes", range: RANGE });
     expect(t.results).toEqual([]);
   });
 
@@ -146,7 +147,7 @@ describe("TaskStoreProvider prOutcomes (PAU-1.8)", () => {
       new FaultingCronAdminMetricsClient(),
       CLOCK,
     );
-    const t = await p.query({ kind: "prOutcomes", range: RANGE });
+    const t = await p.query({ ...OWN_SCOPE, kind: "prOutcomes", range: RANGE });
     expect(t.results).toEqual([]);
   });
 });

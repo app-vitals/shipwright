@@ -28,7 +28,8 @@
  *   POST  /system-crons              create a definition → 201
  *   PATCH /system-crons/:id          update a definition. Default (platform-owned)
  *                                    ids accept only repoScope/repos; name,
- *                                    schedule, timezone and templates are 422.
+ *                                    schedule, timezone and templates are 422. Invalid
+ *                                    field values are 422 too (messages for the UI).
  *                                    Custom ids also edit name/schedule/templates.
  *                                    timezone is never editable (UTC only).
  *   DELETE /system-crons/:id         delete a custom cron and its trigger history
@@ -47,12 +48,8 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import {
-  resolveAccountScope,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
-import { ForbiddenError } from "../errors.ts";
 import {
   CreateSystemCronBodySchema,
   ErrorSchema,
@@ -75,11 +72,6 @@ import {
   type UpdateSystemCronInput,
   validateTimezone,
 } from "../system-cron-service.ts";
-
-/** The agent token's repo scope, or null for an admin token (unrestricted). */
-function agentRepoScope(c: Context<TaskStoreAuthEnv>): string[] | null {
-  return c.get("agentId") === null ? null : (c.get("repos") ?? []);
-}
 
 const TAGS = ["System Crons"];
 
@@ -137,7 +129,7 @@ const createDefRoute = createRoute({
   tags: TAGS,
   summary: "Create a system-cron definition — admin-only",
   description:
-    "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in; enable or scope it instead), is `409`; the same custom id may exist in other accounts.",
+    "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `name`, `schedule` (a 5-field cron expression the scheduler can evaluate), `titleTemplate` and `descriptionTemplate` are required. Every field-validation failure (bad id, missing field, invalid schedule, bad scope) is a single `422` whose `error` lists every problem in plain sentences the UI shows as-is. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in), is `409`; the same custom id may exist in other accounts.",
   request: {
     query: SystemCronAccountQuerySchema,
     body: {
@@ -152,7 +144,8 @@ const createDefRoute = createRoute({
     422: unprocessable,
     409: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "Conflict — a definition with this id already exists",
+      description:
+        "Conflict — a definition with this id already exists, or the id belongs to a built-in cron",
     },
   },
 });
@@ -163,7 +156,7 @@ const patchRoute = createRoute({
   tags: TAGS,
   summary: "Update a system-cron definition — admin-only",
   description:
-    "Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Use /enable and /disable to toggle `enabled`.",
+    "Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Field-validation failures (blank name or template, invalid schedule, bad scope) are one `422` listing every problem. Use /enable and /disable to toggle `enabled`.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
@@ -330,15 +323,9 @@ const triggersRoute = createRoute({
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
-function requireAdmin(c: Context<TaskStoreAuthEnv>): void {
-  if (c.get("agentId") !== null) {
-    throw new ForbiddenError("system-cron routes are admin-only");
-  }
-}
-
 /**
  * Copies the listed keys that are present in `body`. Types are not checked
- * here — the service validates every field (non-string → 400).
+ * here — the service validates every field (failures → 422).
  */
 function pickKeys<K extends string>(
   body: Record<string, unknown>,
@@ -351,7 +338,7 @@ function pickKeys<K extends string>(
   return out;
 }
 
-/** repoScope/repos pass through untyped; the service validates them (400). */
+/** repoScope/repos pass through untyped; the service validates them (422). */
 function pickScope(body: Record<string, unknown>): {
   repoScope?: string;
   repos?: unknown;
@@ -377,19 +364,19 @@ export function createSystemCronsRoutes(
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
-  // Admin gate for writes runs before body validation so agent tokens always
-  // get 403. GET routes (list, last-trigger, triggers) are open to agents.
+  // Writes are admin-only and GET routes (list, last-trigger, triggers) are
+  // open to agents, narrowed to their repo scope — both enforced by the
+  // service. The write gate runs ahead of request validation so a denied
+  // caller always sees 403.
   app.use("*", async (c, next) => {
-    if (c.req.method !== "GET") requireAdmin(c);
-    await next();
+    if (c.req.method !== "GET") service.assertCanWrite(principalFromContext(c));
+    return next();
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(listRoute, async (c): Promise<any> => {
     const enabledRaw = c.req.query("enabled");
-    const systemCrons = await service.list({
-      accountId: resolveAccountScope(c),
-      agentRepos: agentRepoScope(c),
+    const systemCrons = await service.list(principalFromContext(c), {
       enabled:
         enabledRaw === "true"
           ? true
@@ -404,46 +391,42 @@ export function createSystemCronsRoutes(
   app.openapi(createDefRoute, async (c): Promise<any> => {
     const body = await readJson(c);
     if (body.timezone !== undefined) validateTimezone(body.timezone);
-    const def = await service.create(
-      {
-        ...(pickKeys(body, ["id", ...PATCHABLE]) as CreateSystemCronInput),
-        ...pickScope(body),
-        ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
-      },
-      resolveWriteAccountId(c),
-    );
+    const def = await service.create(principalFromContext(c), {
+      ...(pickKeys(body, ["id", ...PATCHABLE]) as CreateSystemCronInput),
+      ...pickScope(body),
+      ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
+    });
     return c.json(def, 201);
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(patchRoute, async (c): Promise<any> => {
-    const accountId = resolveWriteAccountId(c);
     const body = await readJson(c);
-    assertPatchAllowed(c.req.param("id"), body);
-    if (body.timezone !== undefined) validateTimezone(body.timezone);
+    // The service resolves the account, then enforces the built-in field and
+    // timezone rules, so an unresolvable account is a 403/422 first.
     const def = await service.update(
+      principalFromContext(c),
       c.req.param("id"),
       {
         ...(pickKeys(body, PATCHABLE) as UpdateSystemCronInput),
         ...pickScope(body),
       },
-      accountId,
     );
     return c.json(def, 200);
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(deleteRoute, async (c): Promise<any> => {
-    await service.delete(c.req.param("id"), resolveWriteAccountId(c));
+    await service.delete(principalFromContext(c), c.req.param("id"));
     return c.body(null, 204);
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(enableRoute, async (c): Promise<any> => {
     const def = await service.setEnabled(
+      principalFromContext(c),
       c.req.param("id"),
       true,
-      resolveWriteAccountId(c),
     );
     return c.json(def, 200);
   });
@@ -451,21 +434,20 @@ export function createSystemCronsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(disableRoute, async (c): Promise<any> => {
     const def = await service.setEnabled(
+      principalFromContext(c),
       c.req.param("id"),
       false,
-      resolveWriteAccountId(c),
     );
     return c.json(def, 200);
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(fireRoute, async (c): Promise<any> => {
-    const accountId = resolveWriteAccountId(c);
     const body = await readJson(c);
     const result = await service.fire(
+      principalFromContext(c),
       c.req.param("id"),
       { scheduledFor: body.scheduledFor, repos: body.repos },
-      accountId,
     );
     return c.json(result, result.claimed ? 201 : 200);
   });
@@ -473,9 +455,8 @@ export function createSystemCronsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(lastTriggerRoute, async (c): Promise<any> => {
     const result = await service.lastTrigger(
+      principalFromContext(c),
       c.req.param("id"),
-      resolveWriteAccountId(c),
-      agentRepoScope(c),
     );
     return c.json(result, 200);
   });
@@ -484,11 +465,11 @@ export function createSystemCronsRoutes(
   app.openapi(triggersRoute, async (c): Promise<any> => {
     const { limit, cursor } = c.req.valid("query");
     const result = await service.recentTriggers(
+      principalFromContext(c),
       c.req.param("id"),
       limit,
-      resolveWriteAccountId(c),
+      undefined,
       cursor,
-      agentRepoScope(c),
     );
     return c.json({ ...result, nextCursor: result.nextCursor ?? null }, 200);
   });

@@ -134,9 +134,12 @@ for the full list of chat service env vars and their defaults.
 
 ### MCP server (opt-in)
 
-The optional MCP server (`@shipwright/mcp-server`) exposes the task-store API via the
-[Model Context Protocol](https://modelcontextprotocol.io/), allowing remote MCP clients
-(e.g. Claude Desktop custom connectors) to query and mutate tasks and pull requests. By
+The optional MCP server (`@shipwright/mcp-server`) serves a hand-written registry of
+read-only tools, plus the opt-in [chat tools](#mcp-chat-tools-opt-in), over the [Model Context Protocol](https://modelcontextprotocol.io/) (a
+stateless HTTP transport), for remote MCP clients such as Claude Desktop custom
+connectors. The registry currently exposes identity tools (`whoami`, `accounts_list`),
+session, task, pull-request, metrics, adherence, Perfect PR and review-finding tools; see the
+generated [mcp-tools.md](./mcp-tools.md) for the full list and the questions each answers. By
 default it is **disabled** (`mcpServer.enabled=false`) — purely additive and safe to deploy
 without. To enable it:
 
@@ -146,11 +149,11 @@ without. To enable it:
 
 The MCP server requires:
 
-- **A task-store to proxy to** (either this chart's own task-store component or external).
+- **A task-store to read from** (either this chart's own task-store component or external).
   Set via `mcpServer.taskStoreUrl` — the chart does not auto-derive it from `taskStore.*` so
   both in-cluster and external task-stores are supported.
 - **Auth tokens via a Kubernetes Secret.** Both the inbound bearer token MCP server requires
-  (`SHIPWRIGHT_MCP_SERVER_TOKEN`, secures the tool proxy surface itself) and the outbound
+  (`SHIPWRIGHT_MCP_SERVER_TOKEN`, secures the tool surface itself) and the outbound
   task-store bearer token (`SHIPWRIGHT_TASK_STORE_TOKEN`, authenticates the mcp-server to
   the task-store) are always sourced via `secretKeyRef`, never plaintext env. Add them to
   a Secret (default: `shipwright-secrets`), then reference via
@@ -168,8 +171,75 @@ reachable only from within the cluster. **Deliberately exposing it externally
 decision outside this chart.** The chart only renders the internal ClusterIP Service; any
 external path routing is operator-driven.
 
+To let Claude connect as a custom connector, set `mcpServer.oauth.enabled=true` and
+`mcpServer.publicUrl`, then opt in to exposure with `mcpServer.expose.enabled=true`. With
+`networking.type=gateway` the chart renders one HTTPRoute (no prefix stripping) for these
+four paths, and admits the gateway namespace in the server's NetworkPolicy. An edge you
+manage yourself must forward the same paths **unauthenticated** (the server does its own
+bearer and OAuth checks): `/mcp`, `/mcp/oauth/*`, `/.well-known/oauth-authorization-server`
+and `/.well-known/oauth-protected-resource`. `/health` need not be exposed. How to add the
+connector and the questions it answers: [mcp-tools.md](./mcp-tools.md).
+
 See [configuration-agent.md](./configuration-agent.md#metrics--admin--chat--task-store-services)
 for the full list of MCP server env vars and their defaults.
+
+#### MCP chat tools (opt-in)
+
+With chat on, a person signed in through the connector can list the agents they may
+chat with, send them messages and read the replies. Some of these tools write; see the
+chat tools in [mcp-tools.md](./mcp-tools.md). Chat is **off** by default
+(`mcpServer.chat.enabled=false`).
+
+Create the chat key and register it with the admin under the `chat` scope. The
+commands below replace `SHIPWRIGHT_ADMIN_API_KEYS`: if it already has entries, keep
+them and add the new one after a comma.
+
+```bash
+CHAT_KEY=$(openssl rand -hex 32)
+kubectl -n shipwright patch secret shipwright-secrets --type merge \
+  -p "{\"stringData\":{\"SHIPWRIGHT_MCP_SERVER_CHAT_KEY\":\"$CHAT_KEY\",\"SHIPWRIGHT_ADMIN_API_KEYS\":\"mcp-chat:$CHAT_KEY:chat\"}}"
+```
+
+```yaml
+chat:
+  enabled: true
+admin:
+  extraEnv:
+    - name: SHIPWRIGHT_ADMIN_API_KEYS
+      valueFrom:
+        secretKeyRef:
+          name: shipwright-secrets
+          key: SHIPWRIGHT_ADMIN_API_KEYS
+mcpServer:
+  chat:
+    enabled: true
+    adminUrl: http://shipwright-admin:3001 # http://<release fullname>-admin:<admin.service.port>
+    # chatKey:            # defaults shown
+    #   existingSecret: "" # empty = mcpServer.auth.existingSecret
+    #   key: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+    # maxWaitSeconds: 45
+    # maxFileBytes: 1048576
+```
+
+The render fails, naming the setting, unless `admin.enabled`, `chat.enabled`, an
+`admin.extraEnv` entry named `SHIPWRIGHT_ADMIN_API_KEYS` and
+`mcpServer.chat.adminUrl` are all set. The chart checks that the entry exists, not
+what the Secret holds. The key is always a Secret reference; it can act as any
+person on the chat API, so treat it as a high-value secret. Restart the admin and
+MCP server pods after changing it.
+
+With `networkPolicy.services.enabled`, the admin policy also admits the MCP server
+pods on the admin port. Chat tools need OAuth sign-in (`mcpServer.oauth.enabled`):
+the static service token is always refused.
+
+By default only platform admins can sign in. To let account owners and members
+connect, limited to the chat tools, set `mcpServer.memberSignIn=true` (the render
+then also requires `mcpServer.metricsUrl`). They are shown and can call only the
+chat tools; the read tools are hidden and refused. Their token refresh re-checks
+the account membership at the metrics service and is refused when it is gone or
+the check is unavailable. Setting it back to `false` cuts their connections off at
+once. See `SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN` in
+[configuration-agent.md](./configuration-agent.md#metrics--admin--chat--task-store-services).
 
 ### Tenant agent NetworkPolicy (self-serve, opt-in)
 
@@ -228,7 +298,8 @@ The chart ships opt-in building blocks. Wider cluster policy is yours to add.
   gateway's source CIDR, an extension caller) with
   `networkPolicy.services.extraIngress`. Default `false` renders nothing.
   The admin policy also admits the in-release callers of admin: metrics pods
-  (when `metrics.enabled` and `metrics.provider.adminUrl` is set) and the
+  (when `metrics.enabled` and `metrics.provider.adminUrl` is set), mcp-server
+  pods (when `mcpServer.enabled` and `mcpServer.chat.enabled`) and the
   `helm test` pod. The `helm test` pod
   is also admitted to the chat, task-store and metrics policies, because
   `test-connection` probes those services directly; it is not admitted to

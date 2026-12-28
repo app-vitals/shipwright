@@ -27,8 +27,25 @@ jobs:
   # base ref, unexpected event shape) defaults `app=true`, running the full
   # suite. Silently skipping real tests on an error would be worse than
   # running them unnecessarily.
+  # Mirrors digests bumped by the dependency bot (digest only, live tags
+  # untouched) before any image-pulling job starts. Skipped for every other
+  # author, fork PR and push, so those never get packages: write.
+  mirror-sync:
+    name: Mirror bumped images
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'renovate[bot]'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/mirror-images.yml
+
   changes:
     name: Detect changed paths
+    needs: mirror-sync
+    # A skipped mirror-sync is the normal case; a failed one is reported by the CI gate.
+    if: always() && needs.mirror-sync.result != 'cancelled'
     timeout-minutes: 10
     runs-on: ubuntu-latest
     outputs:
@@ -121,7 +138,7 @@ jobs:
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.app == 'true')
     services:
       postgres:
-        image: postgres:18
+        image: ghcr.io/app-vitals/mirror/library/postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           POSTGRES_USER: shipwright
           POSTGRES_PASSWORD: shipwright
@@ -140,12 +157,13 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          # Pinned, not floating "1.x": Bun 1.4.0 changed `process.env.KEY =
+          # Pinned, not floating "1.x" (every workflow uses this same exact
+          # pin; scripts/bun-pin.unit.test.ts enforces it): Bun 1.4.0 changed `process.env.KEY =
           # undefined` to coerce to the string "undefined" instead of
           # deleting the key. Every "falls back when unset" test in this repo
           # (the sentry init tests and friends) now uses `delete
           # process.env.KEY` instead, which behaves the same across versions.
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Install go-task
         uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
@@ -184,6 +202,13 @@ jobs:
           fi
           task check-private-terms
 
+      # Pattern check (read-only): fails on new or stale violations against the
+      # committed baselines and reports them as annotations. It runs after the
+      # private-terms check so a snippet is never logged before that check passes.
+      # No secrets; the checkout is the only input.
+      - name: Pattern check
+        run: bun scripts/pattern-check-ci.ts --repo . --defaults plugins/shipwright/references/patterns
+
       # The chart shell suites test the logic that chart-release.yml,
       # library-chart-release.yml and check-chart-drift.yml source from
       # .github/workflows/lib/. They run in this required job (no new check
@@ -210,6 +235,21 @@ jobs:
           bun run generate:admin-spec
           bun run generate:admin-types
           git diff --exit-code -- admin/openapi.json admin/src/coding/openapi.coding.json admin/src/coding/admin-types.ts
+
+      - name: Check MCP tools doc is current
+        run: |
+          bun run generate:mcp-docs
+          git diff --exit-code -- docs/mcp-tools.md
+
+      - name: Check generated plugin files are current
+        run: |
+          bun run generate:plugin
+          bun run check:plugin
+          git add -N plugins/shipwright
+          git diff --exit-code -- plugins/shipwright plugin-src || {
+            echo "::error::plugins/shipwright is out of date with plugin-src. Edit the source under plugin-src/ and run 'bun run generate:plugin', then commit the result."
+            exit 1
+          }
 
       - name: Install Playwright chromium-headless-shell
         uses: ./.github/actions/install-playwright
@@ -238,12 +278,42 @@ jobs:
           path: coverage/lcov.info
           if-no-files-found: warn
 
-      - name: Secret scan
+  # Scans the commits a PR or push adds, not just the HEAD tree, so a secret added
+  # and removed within one PR is still caught. Deliberately has no `changes` gate:
+  # it must run on every pull_request and push (docs-only included) and is listed
+  # in the `CI` gate's needs, the required status check on main.
+  secret-scan:
+    name: secret scan
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan commit range
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
         run: |
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.27.2/gitleaks_8.27.2_linux_x64.tar.gz" -o gitleaks.tar.gz
-          echo "141c3b2dede46d8b3a53b47116da756bd223decc0374797559a6b50ecba5590c  gitleaks.tar.gz" | sha256sum -c
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o gitleaks.tar.gz
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c
           tar -xz -f gitleaks.tar.gz gitleaks
-          ./gitleaks detect --source . --no-git --redact
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            range="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          elif [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            range="-1 ${PUSH_SHA}"
+          else
+            range="${PUSH_BEFORE_SHA}..${PUSH_SHA}"
+          fi
+          echo "Scanning range: $range"
+          ./gitleaks git --redact --no-banner --config .gitleaks.toml --log-opts="$range" .
 
   site:
     name: site build / brand-lint / smoke
@@ -258,7 +328,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       - name: Install site dependencies
         run: cd site && bun install
@@ -276,6 +346,46 @@ jobs:
 
       - name: Playwright smoke
         run: cd site && bunx playwright test
+
+  # Installs the generated Codex package with the real, pinned Codex CLI
+  # (CODEX_VERSION below, Renovate-managed via renovate.json) into an isolated
+  # CODEX_HOME: marketplace add, plugin add, then debug prompt-input. Codex
+  # leaves skills with allow_implicit_invocation: false out of the model-visible
+  # list, so the check asserts the listed set equals the implicit skills, that
+  # every skill is installed, and that no source-command-* entry exists.
+  codex-package:
+    name: codex package install
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.app == 'true')
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # Run via bunx rather than a root devDependency so the CLI and its native
+      # binary stay out of the service images, which copy the root node_modules.
+      - name: Install the Codex package and assert the skill list
+        env:
+          CODEX_VERSION: "0.179.0" # renovate: datasource=npm depName=@openai/codex
+        run: |
+          set -euo pipefail
+          export CODEX_HOME="$RUNNER_TEMP/codex-home"
+          mkdir -p "$CODEX_HOME"
+          codex() { bunx "@openai/codex@$CODEX_VERSION" "$@"; }
+          codex --version
+          codex plugin marketplace add "$PWD"
+          codex plugin add shipwright@shipwright
+          codex debug prompt-input > "$RUNNER_TEMP/prompt-input.json"
+          bun scripts/check-codex-package.ts "$RUNNER_TEMP/prompt-input.json" "$CODEX_HOME/plugins/cache/shipwright/shipwright/local"
 
   admin-docker-build:
     name: admin docker build
@@ -334,7 +444,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       # Base-image contract guard (ARD-2.1): builds a derived image FROM the
       # image above the way downstream repos do and asserts the
@@ -385,6 +495,9 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     needs: ci
+    # always() because a skipped mirror-sync (every non-bot run) is an ancestor
+    # and would otherwise skip this job; it still runs only when ci passed.
+    if: always() && needs.ci.result == 'success'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -392,7 +505,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       - name: Install go-task
         uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
@@ -415,13 +528,16 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     needs: ci
+    # always() because a skipped mirror-sync (every non-bot run) is an ancestor
+    # and would otherwise skip this job; it still runs only when ci passed.
+    if: always() && needs.ci.result == 'success'
     # Real-services role specs (admin/e2e/real) run the real admin and task
     # store against two temporary databases on this Postgres. No secrets, no
     # cluster, no outbound calls: K8s provisioning, Google sign-in and
     # GitHub/Slack are unconfigured, and sessions are minted in the specs.
     services:
       postgres:
-        image: postgres:18
+        image: ghcr.io/app-vitals/mirror/library/postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           POSTGRES_USER: shipwright
           POSTGRES_PASSWORD: shipwright
@@ -443,7 +559,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       - name: Install go-task
         uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
@@ -509,7 +625,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.x"
+          bun-version: "1.5.0"
 
       # cve-gate.ts imports suppressions.ts, which needs js-yaml from the
       # lockfile (an unresolved import would exit 1 and read as a finding).
@@ -679,16 +795,19 @@ jobs:
     timeout-minutes: 5
     runs-on: ubuntu-latest
     needs:
+      - mirror-sync
       - changes
       - helm
       - ci
       - site
+      - codex-package
       - admin-docker-build
       - agent-docker-build
       - metrics-docker-build
       - e2e
       - admin-e2e
       - cve-gate
+      - secret-scan
     if: always()
     steps:
       - name: Require every job to be success or skipped

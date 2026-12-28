@@ -29,6 +29,12 @@
  * on and get one atomic write across both tables.
  */
 
+import {
+  agentScopeFromPrincipal,
+  isAdmin,
+  type Principal,
+} from "./access-policy.ts";
+import { resolveReadAccount } from "./account-scope.ts";
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import { dependencyIds } from "./dependency.ts";
@@ -44,8 +50,9 @@ import type {
 } from "./index.ts";
 import { decodeOffsetCursor, encodeOffsetCursor } from "./lib/cursor.ts";
 import {
+  type OwnerLookupStatus,
   type PrincipalLookup,
-  resolveOwnerFilter,
+  resolveOwnerFilterWithStatus,
   resolveSessionOwnerFields,
 } from "./owner-sync.ts";
 import type { OwnerType } from "./owner-types.ts";
@@ -79,6 +86,32 @@ type LookupBlockedPrNumbers = (
 ) => Promise<Set<number>>;
 
 /**
+ * One PR linked to a session, with its Perfect PR verdict. The verdict fields
+ * follow the merged-state rule: only a merged PR carries one (`perfectPr` =
+ * verdictOutcome, `strictPerfect` derived, `missedParts`); otherwise they are
+ * null / null / [].
+ */
+export interface SessionPrVerdict {
+  repo: string;
+  prNumber: number;
+  state: string;
+  perfectPr: string | null;
+  strictPerfect: boolean | null;
+  missedParts: string[];
+}
+
+/**
+ * Resolves the PRs linked to a session's tasks (by stored taskId or by the
+ * task's repo + pr) with the merged-only verdict applied. Injected like
+ * LookupBlockedPrNumbers; the default is a no-op so existing callers are
+ * unaffected.
+ */
+type LookupSessionPrVerdicts = (
+  accountId: string,
+  tasks: { id: string; repo: string | null; pr: number | null }[],
+) => Promise<SessionPrVerdict[]>;
+
+/**
  * Filters accepted by SessionService.list(). `agentScope` (auth) is distinct
  * from `agentId` (a caller-supplied narrowing filter) — see list()'s doc
  * comment.
@@ -87,8 +120,12 @@ export interface SessionListFilters {
   state?: "waiting" | "active" | "closed" | "empty" | "archived" | "all";
   /** Order results. Defaults to "lastActivityAt" desc (nulls last). "createdAt" is newest-created first. */
   sort?: "waitingSince" | "lastActivityAt" | "createdAt";
-  /** Caller filter: only sessions whose rollup.agentIds includes this agent. */
-  agentId?: string;
+  /**
+   * Caller filter: only sessions whose rollup.agentIds includes this agent, or
+   * any of these agents when an array is given (any-of). Applied before
+   * `total` and paging, so both stay correct.
+   */
+  agentId?: string | string[];
   /** Caller filter: only sessions whose rollup.repos includes any of these repos. */
   repo?: string | string[];
   /** Caller filter: only sessions with a repo whose `org/repo` org segment matches any of these orgs. */
@@ -160,6 +197,18 @@ export interface SessionListItem {
   repos: string[];
   waitingTasks: WaitingTaskEntry[];
   archived: boolean;
+  totalHours: number;
+  distinctLayers: number;
+  /**
+   * Task count per status (every status present, e.g. pending, done).
+   * Returned by the single-session read only; absent from list items.
+   */
+  taskCounts?: Record<string, number>;
+  /**
+   * The PRs linked to the session's tasks with their merged-only verdict.
+   * Returned by the single-session read only; absent from list items.
+   */
+  prs?: SessionPrVerdict[];
 }
 
 /** Paginated list result from SessionService.list. */
@@ -169,6 +218,8 @@ export interface SessionListResult {
   limit: number;
   /** Cursor for the next page; null on the last page. Route coerces undefined to null. */
   nextCursor?: string | null;
+  /** Set only when an `owner` filter was sent: whether it resolved to a principal. */
+  ownerLookup?: OwnerLookupStatus;
 }
 
 /**
@@ -249,7 +300,10 @@ export function planningLockFreeTo(
 
 /** The subset of SessionService the routes depend on. */
 export interface SessionServiceLike {
-  list(filters?: SessionListFilters): Promise<SessionListResult>;
+  list(
+    filters: SessionListFilters,
+    principal: Principal,
+  ): Promise<SessionListResult>;
   get(
     slug: string,
     agentScope: { agentId: string; repos: string[] } | undefined,
@@ -280,6 +334,13 @@ export interface SessionServiceLike {
    * the default account.
    */
   accountsForSlug?(slug: string): Promise<string[]>;
+}
+
+/** Retention operations are internal-only: require the unrestricted principal. */
+function assertSystemPrincipal(principal: Principal, op: string): void {
+  if (!isAdmin(principal)) {
+    throw new ForbiddenError(`${op} requires an unrestricted principal`);
+  }
 }
 
 /** Map key joining a Session row to its tasks: same account AND same slug. */
@@ -403,6 +464,78 @@ export function isBlankSession(session: string | null | undefined): boolean {
   );
 }
 
+/** An account id, or a lazy resolver run only once the scope gate needs it. */
+export type SessionAccountRef = string | (() => Promise<string>);
+
+const resolveAccountRef = (ref: SessionAccountRef): Promise<string> =>
+  typeof ref === "function" ? ref() : Promise.resolve(ref);
+
+/**
+ * Agent principals must be able to see the session (same rule as
+ * GET /sessions/:slug): not visible (or another account's) => 404. The
+ * unrestricted principal passes without a lookup.
+ */
+export async function assertSessionVisible(
+  sessions: Pick<SessionServiceLike, "get">,
+  principal: Principal,
+  slug: string,
+  account: SessionAccountRef,
+): Promise<void> {
+  if (isAdmin(principal)) return;
+  const visible = await sessions.get(
+    slug,
+    agentScopeFromPrincipal(principal),
+    await resolveAccountRef(account),
+  );
+  if (!visible) throw new NotFoundError("session not found");
+}
+
+/**
+ * PWE-1.1: gate a session write on the principal's scope. The unrestricted
+ * principal passes. For an agent: not visible (GET rule, own account only)
+ * => 404 so existence never leaks; visible => every repo in the session
+ * (task repos, document home + target repos) must be in its scope, and a
+ * session with no repos is admin-only => 403.
+ */
+export async function assertSessionWritable(
+  sessions: Pick<SessionServiceLike, "get">,
+  principal: Principal,
+  slug: string,
+  account: SessionAccountRef,
+): Promise<void> {
+  if (isAdmin(principal)) return;
+  const accountId = await resolveAccountRef(account);
+  const scope = principal.repos ?? [];
+
+  const visible = await sessions.get(
+    slug,
+    agentScopeFromPrincipal(principal),
+    accountId,
+  );
+  if (!visible) throw new NotFoundError("session not found");
+
+  // Unscoped read: the visible view above filters documents to the agent's
+  // scope, which would hide exactly the out-of-scope repos we must check.
+  const full = await sessions.get(slug, undefined, accountId);
+  if (!full) throw new NotFoundError("session not found");
+  const repos = new Set(full.repos);
+  for (const d of full.documents) {
+    repos.add(d.repo);
+    for (const r of d.repos) repos.add(r);
+  }
+  if (repos.size === 0) {
+    throw new ForbiddenError(
+      "session has no repos; only admin tokens may update it",
+    );
+  }
+  const outside = [...repos].filter((r) => !scope.includes(r));
+  if (outside.length > 0) {
+    throw new ForbiddenError(
+      `session spans repos outside this token's scope: ${outside.join(", ")}`,
+    );
+  }
+}
+
 export class SessionService implements SessionServiceLike {
   constructor(
     private prisma: PrismaClient,
@@ -411,7 +544,28 @@ export class SessionService implements SessionServiceLike {
       new Set<number>(),
     /** ACM-8.1: resolves an owner email to a principal; absent means no lookup. */
     private lookupPrincipal?: PrincipalLookup,
+    private lookupPrVerdicts: LookupSessionPrVerdicts = async () => [],
   ) {}
+
+  // ─── Scope gates (principal-required) ────────────────────────────────────────
+
+  /** 404 unless the principal can see the session (see assertSessionVisible). */
+  assertVisible(
+    principal: Principal,
+    slug: string,
+    account: SessionAccountRef,
+  ): Promise<void> {
+    return assertSessionVisible(this, principal, slug, account);
+  }
+
+  /** PWE-1.1 write gate (see assertSessionWritable). */
+  assertWritable(
+    principal: Principal,
+    slug: string,
+    account: SessionAccountRef,
+  ): Promise<void> {
+    return assertSessionWritable(this, principal, slug, account);
+  }
 
   // ─── Reads (SESH-2.2) ────────────────────────────────────────────────────────
 
@@ -430,8 +584,21 @@ export class SessionService implements SessionServiceLike {
    * with zero tasks is never visible under a scoped token. `agentId`/`repo`/
    * `org` are separate, caller-supplied narrowing filters applied afterward.
    */
-  async list(rawFilters: SessionListFilters = {}): Promise<SessionListResult> {
-    const filters = await resolveOwnerFilter(rawFilters, this.lookupPrincipal);
+  async list(
+    callerFilters: SessionListFilters,
+    principal: Principal,
+  ): Promise<SessionListResult> {
+    // The account scope comes from the principal (agent: pinned; admin: its
+    // ?accountId= narrowing, else every account); `callerFilters.accountId`
+    // is only an unrestricted admin's explicit override.
+    const rawFilters: SessionListFilters = {
+      ...callerFilters,
+      accountId: resolveReadAccount(principal, callerFilters.accountId),
+    };
+    const { filters, ownerLookup } = await resolveOwnerFilterWithStatus(
+      rawFilters,
+      this.lookupPrincipal,
+    );
     const where: Prisma.SessionWhereInput = {};
     if (filters.accountId != null) where.accountId = filters.accountId;
     if (filters.ownerId !== undefined) where.ownerId = filters.ownerId;
@@ -560,8 +727,12 @@ export class SessionService implements SessionServiceLike {
     }
 
     if (filters.agentId !== undefined) {
-      const agentId = filters.agentId;
-      items = items.filter((item) => item.agentIds.includes(agentId));
+      const agentIdList = Array.isArray(filters.agentId)
+        ? filters.agentId
+        : [filters.agentId];
+      items = items.filter((item) =>
+        item.agentIds.some((id) => agentIdList.includes(id)),
+      );
     }
 
     if (filters.repo !== undefined) {
@@ -616,6 +787,7 @@ export class SessionService implements SessionServiceLike {
       total,
       limit,
       nextCursor: end < total ? encodeOffsetCursor(end) : null,
+      ...(ownerLookup !== undefined ? { ownerLookup } : {}),
     };
   }
 
@@ -678,11 +850,19 @@ export class SessionService implements SessionServiceLike {
       externalByAccount.get(accountId) ?? [],
     );
 
+    const taskCounts: Record<string, number> = {};
+    for (const t of tasks) {
+      taskCounts[t.status] = (taskCounts[t.status] ?? 0) + 1;
+    }
+    const prs = await this.lookupPrVerdicts(accountId, tasks);
+
     return {
       ...session,
       owner: null,
       ...rollup,
       documents: documentViews,
+      taskCounts,
+      prs,
     };
   }
 
@@ -818,6 +998,45 @@ export class SessionService implements SessionServiceLike {
    * missing session (NotFoundError) from a live lock held by someone else
    * (ConflictError naming the holder and the time it was taken).
    */
+  // ─── Retention (system-only; SessionRetentionReaper) ─────────────────────────
+
+  /** Every non-archived Session row, across accounts. System-only. */
+  async listUnarchived(principal: Principal): Promise<Session[]> {
+    assertSystemPrincipal(principal, "listUnarchived");
+    return this.prisma.session.findMany({ where: { archivedAt: null } });
+  }
+
+  /**
+   * The tasks belonging to one session: same slug AND same account (SSP-6.7),
+   * so another account's tasks under the same slug never count. System-only.
+   */
+  async listTasksForSession(
+    principal: Principal,
+    accountId: string,
+    slug: string,
+  ): Promise<Task[]> {
+    assertSystemPrincipal(principal, "listTasksForSession");
+    return this.prisma.task.findMany({ where: { session: slug, accountId } });
+  }
+
+  /**
+   * Archive one session by its [accountId, slug] key: `archivedAt = at`,
+   * `archivedBy = "system"`. Reversible — upsert() un-archives on the next
+   * task write (SES-1.2). System-only; throws if the row is missing.
+   */
+  async archive(
+    principal: Principal,
+    accountId: string,
+    slug: string,
+    at: Date,
+  ): Promise<Session> {
+    assertSystemPrincipal(principal, "archive");
+    return this.prisma.session.update({
+      where: { accountId_slug: { accountId, slug } },
+      data: { archivedAt: at, archivedBy: "system" },
+    });
+  }
+
   async accountsForSlug(slug: string): Promise<string[]> {
     const rows = await this.prisma.session.findMany({
       where: { slug: { equals: slug, mode: "insensitive" } },

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Docs Refresher"
+  short_description: "Targeted documentation refresh sub-agent. Reads the current branch's diff against a base ref, ide..."
+
+policy:
+  allow_implicit_invocation: false

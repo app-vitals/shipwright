@@ -19,14 +19,15 @@
  *   - POST /prs/:id/heartbeat → updates heartbeatAt
  *   - POST /prs/:id/release → clears claim, reviewState=pending
  *   - POST /prs/:id/findings → persists a finding (source:"review")
- *   - POST /prs/:id/findings → 400 when source:"patch" submits a disposition
- *     other than "rejected" (server-side authority enforcement)
+ *   - POST /prs/:id/findings → 400 when source:"patch" submits
+ *     disposition:"superseded" (server-side authority enforcement)
  *   - POST /prs/:id/findings → 200/201 when source:"patch" submits
- *     disposition:"rejected" (patch's one allowed disposition)
+ *     disposition:"rejected" or "resolved" (fixed-thread evidence)
  *   - GET /prs/:id → response includes findings: PrFinding[]
  */
 
 import { describe, expect, it } from "bun:test";
+import { assertCanAccessPullRequest, type Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { ScopeResolver } from "./auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -38,8 +39,17 @@ import type {
   PullRequestListResult,
   PullRequestServiceLike,
 } from "./pull-request-service.ts";
+import {
+  assertCanCensus,
+  assertCanReadCensusCursor,
+  type ClaimInput,
+  type ClaimNextInput,
+  resolveClaimInput,
+  resolveClaimNextInput,
+} from "./pull-request-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
+import { scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 /** No-op SessionService double — session routes aren't under test here. */
@@ -142,7 +152,7 @@ function makeEvent(
 /** Admin token service (agentId: null). */
 function fakeAdminTokenService(): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(_principal: Principal, label?: string) {
       return {
         token: {
           id: "tok-1",
@@ -173,7 +183,7 @@ function fakeAdminTokenService(): TokenServiceLike {
 /** Agent token service — agentId: "agent-1", scoped repos provided via scopeResolver. */
 function fakeAgentTokenService(): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(_principal: Principal, label?: string) {
       return {
         token: {
           id: "tok-2",
@@ -264,6 +274,7 @@ function fakePrService(
       return [];
     },
     async list(
+      principal: Principal,
       filters?: PullRequestListFilters,
     ): Promise<PullRequestListResult> {
       opts.capturedListFilters?.push(filters ?? {});
@@ -286,8 +297,12 @@ function fakePrService(
           orgs.some((org) => p.repo.startsWith(`${org}/`)),
         );
       }
-      if (filters?.repoScope)
-        prs = prs.filter((p) => filters.repoScope?.includes(p.repo));
+      if (principal.repos)
+        prs = prs.filter((p) => principal.repos?.includes(p.repo));
+      if (filters?.reposNarrowing)
+        prs = prs.filter((p) => filters.reposNarrowing?.includes(p.repo));
+      if (principal.accountId !== null)
+        prs = prs.filter((p) => p.accountId === principal.accountId);
       if (filters?.staged !== undefined)
         prs = prs.filter((p) => p.staged === filters.staged);
       return {
@@ -297,14 +312,23 @@ function fakePrService(
       };
     },
 
-    async get(id: string): Promise<PullRequest | null> {
-      if ("getResult" in opts) return opts.getResult ?? null;
-      return store.get(id) ?? null;
+    async get(principal: Principal, id: string): Promise<PullRequest | null> {
+      const row =
+        "getResult" in opts
+          ? (opts.getResult ?? null)
+          : (store.get(id) ?? null);
+      if (row) assertCanAccessPullRequest(principal, row);
+      return row;
     },
 
-    async update(id: string, data: Partial<PullRequest>): Promise<PullRequest> {
+    async update(
+      principal: Principal,
+      id: string,
+      data: Partial<PullRequest>,
+    ): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, existing);
       const updated = {
         ...existing,
         ...data,
@@ -315,19 +339,24 @@ function fakePrService(
     },
 
     async claim(
-      repo: string,
-      prNumber: number,
-      commitSha: string,
-      claimedBy: string,
-      phase?: "review" | "patch" | "merge",
-      prCreatedAt?: string,
-      authorLogin?: string | null,
-      headRef?: string | null,
-      title?: string | null,
-      authorIsBot?: boolean,
-      hasAutomatedLabel?: boolean,
-      hasShipwrightLabel?: boolean,
+      principal: Principal,
+      input: ClaimInput,
+      accountOverride?: string,
     ): Promise<{ status: 200 | 201; record: PullRequest }> {
+      const {
+        repo,
+        prNumber,
+        commitSha,
+        claimedBy,
+        phase,
+        prCreatedAt,
+        authorLogin,
+        headRef,
+        title,
+        authorIsBot,
+        hasAutomatedLabel,
+        hasShipwrightLabel,
+      } = resolveClaimInput(principal, input, accountOverride);
       opts.claimCalls?.push({
         repo,
         prNumber,
@@ -366,7 +395,9 @@ function fakePrService(
       return { status: 201, record };
     },
 
-    async heartbeat(id: string): Promise<PullRequest> {
+    async heartbeat(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id) ?? makePr({ id });
       const updated = {
         ...existing,
@@ -377,7 +408,9 @@ function fakePrService(
       return updated;
     },
 
-    async complete(id: string): Promise<PullRequest> {
+    async complete(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -392,12 +425,14 @@ function fakePrService(
     },
 
     async patch(
+      principal: Principal,
       id: string,
       _commitSha?: string,
       ciFailureSignature?: string,
     ): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, existing);
       const updated = {
         ...existing,
         patchCycles: existing.patchCycles + 1,
@@ -418,7 +453,9 @@ function fakePrService(
       return updated;
     },
 
-    async release(id: string): Promise<PullRequest> {
+    async release(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -433,7 +470,13 @@ function fakePrService(
       return updated;
     },
 
-    async recordSkip(id: string, reason?: string): Promise<PullRequest> {
+    async recordSkip(
+      principal: Principal,
+      id: string,
+      reason?: string,
+    ): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -447,7 +490,9 @@ function fakePrService(
       return updated;
     },
 
-    async unblock(id: string): Promise<PullRequest> {
+    async unblock(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       if (!existing.blocked) {
@@ -469,7 +514,9 @@ function fakePrService(
       return updated;
     },
 
-    async resetSkip(id: string): Promise<PullRequest> {
+    async resetSkip(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       // Mirrors PullRequestService.resetSkip's block-clearing rule.
@@ -492,18 +539,19 @@ function fakePrService(
     },
 
     async claimNext(
-      _agentId: string,
-      _maxConcurrent: number,
-      _repos?: string[],
+      principal: Principal,
+      input: ClaimNextInput,
     ): Promise<{
       pr: PullRequest;
       phase: "review" | "patch" | "merge";
     } | null> {
+      resolveClaimNextInput(principal, input);
       if ("claimNextResult" in opts) return opts.claimNextResult ?? null;
       return null;
     },
 
     async appendFinding(
+      principal: Principal,
       prId: string,
       data: {
         ref: string;
@@ -514,6 +562,8 @@ function fakePrService(
         agentId?: string;
       },
     ): Promise<PrFinding> {
+      const scopedRow = store.get(prId);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       opts.appendFindingCalls?.push({ prId, ...data });
       if (opts.appendFindingResult !== undefined) {
         if (opts.appendFindingResult instanceof Error) {
@@ -541,9 +591,12 @@ function fakePrService(
       throw new Error("not implemented");
     },
     async getEvents(
+      principal: Principal,
       prId: string,
       eventsOpts?: { limit?: number },
     ): Promise<GetEventsResult> {
+      const scopedRow = store.get(prId);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       opts.getEventsCalls?.push({ prId, opts: eventsOpts });
       if (opts.eventsResult !== undefined) {
         if (opts.eventsResult instanceof Error) throw opts.eventsResult;
@@ -594,7 +647,8 @@ function fakePrService(
       return created;
     },
 
-    async census(entries) {
+    async census(principal, entries) {
+      assertCanCensus(principal, entries);
       const results: PullRequest[] = [];
       for (const entry of entries) {
         const existing = Array.from(store.values()).find(
@@ -643,7 +697,8 @@ function fakePrService(
       return results;
     },
 
-    async getCensusCursor(repo) {
+    async getCensusCursor(principal, repo) {
+      assertCanReadCensusCursor(principal, repo);
       const candidates = Array.from(store.values()).filter(
         (pr) => pr.repo === repo && pr.origin !== null && pr.mergedAt !== null,
       );
@@ -672,30 +727,31 @@ function fakeTaskService(): TaskServiceLike {
       return [];
     },
     async get() {
-      return null;
+      throw new NotFoundError("task not found");
     },
-    async create(data) {
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       return data as never;
     },
-    async update(_id, data) {
+    async update(_principal, _id, data) {
       return data as never;
     },
     async remove() {
       return;
     },
-    async claim(_id, _claimedBy) {
+    async claim(_principal, _id, _claimedBy) {
       return {} as never;
     },
-    async heartbeat(_id) {
+    async heartbeat(_principal, _id) {
       return {} as never;
     },
-    async complete(_id) {
+    async complete(_principal, _id) {
       return {} as never;
     },
-    async fail(_id) {
+    async fail(_principal, _id) {
       return {} as never;
     },
-    async release(_id) {
+    async release(_principal, _id) {
       return {} as never;
     },
     async recordSkip(_id) {
@@ -1504,10 +1560,11 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithCapture: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         capturedFilters = filters;
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithCapture });
@@ -1560,10 +1617,11 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithCapture: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         capturedFilters = filters;
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithCapture });
@@ -1583,10 +1641,11 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithCapture: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         capturedFilters = filters;
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithCapture });
@@ -1604,10 +1663,11 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithCapture: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         capturedFilters = filters;
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithCapture });
@@ -1627,10 +1687,11 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithCapture: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         capturedFilters = filters;
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithCapture });
@@ -1650,6 +1711,7 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithValidation: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
         if (
@@ -1660,7 +1722,7 @@ describe("/prs routes (smoke)", () => {
             `updatedSince '${filters.updatedSince}' is not a valid ISO timestamp`,
           );
         }
-        return baseFake.list(filters);
+        return baseFake.list(principal, filters);
       },
     };
     const app = makeApp({ prService: prServiceWithValidation });
@@ -1704,9 +1766,10 @@ describe("/prs routes (smoke)", () => {
     const prServiceWithSort: PullRequestServiceLike = {
       ...baseFake,
       async list(
+        principal: Principal,
         filters?: PullRequestListFilters,
       ): Promise<PullRequestListResult> {
-        const result = await baseFake.list(filters);
+        const result = await baseFake.list(principal, filters);
         const sorted = [...result.prs].sort((a, b) => {
           const diff = a.createdAt.getTime() - b.createdAt.getTime();
           return filters?.sort === "desc" ? -diff : diff;
@@ -2387,8 +2450,8 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(agentId, _maxConcurrent) {
-        capturedAgentId = agentId;
+      async claimNext(principal, input) {
+        capturedAgentId = resolveClaimNextInput(principal, input).agentId;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;
@@ -2415,8 +2478,8 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(agentId, _maxConcurrent) {
-        capturedAgentId = agentId;
+      async claimNext(principal, input) {
+        capturedAgentId = resolveClaimNextInput(principal, input).agentId;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;
@@ -2444,8 +2507,8 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(_agentId, _maxConcurrent, repos) {
-        capturedRepos = repos;
+      async claimNext(principal, input) {
+        capturedRepos = resolveClaimNextInput(principal, input).repos;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;
@@ -2472,8 +2535,8 @@ describe("/prs routes (smoke)", () => {
 
     const prServiceWithCapture: PullRequestServiceLike = {
       ...fakePrService({ claimNextResult: { pr, phase: "review" } }),
-      async claimNext(_agentId, _maxConcurrent, repos) {
-        capturedRepos = repos;
+      async claimNext(principal, input) {
+        capturedRepos = resolveClaimNextInput(principal, input).repos;
         return { pr, phase: "review" as const };
       },
     } as PullRequestServiceLike;
@@ -2521,7 +2584,38 @@ describe("/prs routes (smoke)", () => {
     expect(appendFindingCalls[0]?.source).toBe("review");
   });
 
-  it('POST /prs/:id/findings with source:"patch", disposition:"resolved" returns 400 (authority violation)', async () => {
+  it('POST /prs/:id/findings with source:"patch", disposition:"resolved" succeeds (fixed-thread evidence, as written by patch lane-findings 5c.5)', async () => {
+    const store = new Map<string, PullRequest>();
+    store.set("pr-1", makePr({ id: "pr-1" }));
+    const appendFindingCalls: CapturedAppendFindingCall[] = [];
+    const app = makeApp({
+      prService: fakePrService({ store, appendFindingCalls }),
+    });
+
+    // Same body shape as the curl in
+    // plugins/shipwright/references/patch/lane-findings.md (fixed-thread write).
+    const res = await app.request("/prs/pr-1/findings", {
+      method: "POST",
+      headers: { ...adminAuth(), "content-type": "application/json" },
+      body: JSON.stringify({
+        ref: "thread:PRRT_abc@1",
+        disposition: "resolved",
+        source: "patch",
+        evidence: "8e3dc26b6fb4e5643619d1106d4ecea688d713d2",
+        agentId: "agent-1",
+      }),
+    });
+    expect([200, 201]).toContain(res.status);
+    const body = (await res.json()) as PrFinding;
+    expect(body.ref).toBe("thread:PRRT_abc@1");
+    expect(body.disposition).toBe("resolved");
+    expect(body.source).toBe("patch");
+    expect(appendFindingCalls).toHaveLength(1);
+    expect(appendFindingCalls[0]?.disposition).toBe("resolved");
+    expect(appendFindingCalls[0]?.source).toBe("patch");
+  });
+
+  it('POST /prs/:id/findings with source:"patch", disposition:"superseded" returns 400 (authority violation)', async () => {
     const store = new Map<string, PullRequest>();
     store.set("pr-1", makePr({ id: "pr-1" }));
     const appendFindingCalls: CapturedAppendFindingCall[] = [];
@@ -2534,9 +2628,9 @@ describe("/prs routes (smoke)", () => {
       headers: { ...adminAuth(), "content-type": "application/json" },
       body: JSON.stringify({
         ref: "src/foo.ts:42",
-        disposition: "resolved",
+        disposition: "superseded",
         source: "patch",
-        evidence: "Claims to have fixed it.",
+        evidence: "Claims a later fix superseded this.",
       }),
     });
     expect(res.status).toBe(400);
@@ -2545,25 +2639,7 @@ describe("/prs routes (smoke)", () => {
     expect(appendFindingCalls).toHaveLength(0);
   });
 
-  it('POST /prs/:id/findings with source:"patch", disposition:"superseded" returns 400 (authority violation)', async () => {
-    const store = new Map<string, PullRequest>();
-    store.set("pr-1", makePr({ id: "pr-1" }));
-    const app = makeApp({ prService: fakePrService({ store }) });
-
-    const res = await app.request("/prs/pr-1/findings", {
-      method: "POST",
-      headers: { ...adminAuth(), "content-type": "application/json" },
-      body: JSON.stringify({
-        ref: "src/foo.ts:42",
-        disposition: "superseded",
-        source: "patch",
-        evidence: "Claims a later fix superseded this.",
-      }),
-    });
-    expect(res.status).toBe(400);
-  });
-
-  it('POST /prs/:id/findings with source:"patch", disposition:"rejected" succeeds (patch\'s one allowed disposition)', async () => {
+  it('POST /prs/:id/findings with source:"patch", disposition:"rejected" succeeds (rebuttal)', async () => {
     const store = new Map<string, PullRequest>();
     store.set("pr-1", makePr({ id: "pr-1" }));
     const appendFindingCalls: CapturedAppendFindingCall[] = [];

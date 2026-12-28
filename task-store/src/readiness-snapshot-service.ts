@@ -11,6 +11,8 @@
  */
 
 import { z } from "zod";
+import type { Principal } from "./access-policy.ts";
+import { resolveWriteAccount } from "./account-scope.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ForbiddenError } from "./errors.ts";
 import type { PrismaClient, ReadinessSnapshot } from "./index.ts";
@@ -18,24 +20,18 @@ import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import { ReadinessCheckResultSchema } from "./openapi-schemas.ts";
 import { isOrgRepo } from "./validate.ts";
 
-/** Caller scope: `accountId: null` = unrestricted (admin). */
-export interface ReadinessSnapshotScope {
-  /** null = admin (any repo); an array restricts both writes and reads. */
-  repos: string[] | null;
-  /** null = no account restriction (admin); a string restricts reads to it. */
-  accountId: string | null;
-}
-
-const UNRESTRICTED_SCOPE: ReadinessSnapshotScope = {
-  repos: null,
-  accountId: null,
-};
+/** Caller identity; the service applies its account and repo scope. */
+export type ReadinessSnapshotScope = Principal;
 
 const ChecksSchema = z.array(ReadinessCheckResultSchema);
 
 export interface RecordReadinessSnapshotInput {
-  /** Account the row is stamped with (resolved by the route). */
-  accountId: string;
+  /**
+   * Admin-token account override (the request body's `accountId`). The
+   * service resolves the stamped account from the principal: an agent's own,
+   * else this, else the principal's `?accountId=`, else a 422.
+   */
+  accountId?: string;
   repo: string;
   commitSha: string;
   level: number;
@@ -73,15 +69,15 @@ export interface RecordReadinessSnapshotResult {
 export interface ReadinessSnapshotServiceLike {
   record(
     data: RecordReadinessSnapshotInput,
-    scope?: ReadinessSnapshotScope,
+    scope: ReadinessSnapshotScope,
   ): Promise<RecordReadinessSnapshotResult>;
   list(
-    opts?: ListReadinessSnapshotsOptions,
-    scope?: ReadinessSnapshotScope,
+    opts: ListReadinessSnapshotsOptions | undefined,
+    scope: ReadinessSnapshotScope,
   ): Promise<ListReadinessSnapshotsResult>;
   /** Newest snapshot per repo, or just `repo`'s newest when given. */
   latest(
-    scope?: ReadinessSnapshotScope,
+    scope: ReadinessSnapshotScope,
     repo?: string,
   ): Promise<ReadinessSnapshot[]>;
 }
@@ -98,8 +94,10 @@ export class ReadinessSnapshotService implements ReadinessSnapshotServiceLike {
 
   async record(
     data: RecordReadinessSnapshotInput,
-    scope: ReadinessSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: ReadinessSnapshotScope,
   ): Promise<RecordReadinessSnapshotResult> {
+    // Resolved first so an unresolvable account is a 403/422 before any 400.
+    const accountId = resolveWriteAccount(scope, data.accountId);
     if (!data.repo || !isOrgRepo(data.repo)) {
       throw new BadRequestError("repo must be in 'owner/repo' form");
     }
@@ -149,7 +147,7 @@ export class ReadinessSnapshotService implements ReadinessSnapshotServiceLike {
       measuredAt,
     };
     const key = {
-      accountId: data.accountId,
+      accountId,
       repo: data.repo,
       commitSha: data.commitSha,
     };
@@ -169,7 +167,7 @@ export class ReadinessSnapshotService implements ReadinessSnapshotServiceLike {
 
   async list(
     opts: ListReadinessSnapshotsOptions = {},
-    scope: ReadinessSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: ReadinessSnapshotScope,
   ): Promise<ListReadinessSnapshotsResult> {
     const limit = opts.limit ?? 50;
     // An empty repo scope can see nothing; an out-of-scope ?repo= likewise
@@ -215,7 +213,7 @@ export class ReadinessSnapshotService implements ReadinessSnapshotServiceLike {
   }
 
   async latest(
-    scope: ReadinessSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: ReadinessSnapshotScope,
     repo?: string,
   ): Promise<ReadinessSnapshot[]> {
     if (scope.repos !== null) {

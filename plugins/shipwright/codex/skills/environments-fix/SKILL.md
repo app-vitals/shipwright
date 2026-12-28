@@ -1,0 +1,102 @@
+---
+name: environments-fix
+description: "Route a repo's environment readiness findings as task-store tasks (auto / review / plan), one task per check, and record the patrol run. Requires --repo org/repo and /environments-scan first. Flags: --dry-run."
+---
+
+# Environments Fix
+
+Read the handoff `/environments-scan` left for one repo and queue one task per open check,
+routed auto / review / plan per the finding-routing contract in
+[docs/task-store.md](../../../../docs/task-store.md) ("Finding routing" and "System-cron
+contract"). Records exactly one `environments` run for the task. Findings never become direct PRs.
+
+> If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
+> `$shipwright:task-store` for setup.
+
+## Patrol contract
+
+- **Goal:** `environments`: agents can build, run and observe the repo.
+- **Scan:** `environments-scan`. Changes no code.
+- **Fix:** `environments-fix` queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `dependencies-pinned`, `preview-environment`.
+
+## Setup: Parse Arguments
+
+`--repo org/repo` is **required**. If missing, print this and stop without touching the task store:
+
+```
+Usage: $shipwright:environments-fix --repo org/repo [--dry-run]
+```
+
+`--dry-run` prints what would be queued; it neither queries nor writes the task store and records no run.
+
+## Step 1: Locate the handoff
+
+Use the most recently modified `{dirname}-docs-environments-patrol-{YYYYMMDD}` worktree under
+`$SHIPWRIGHT_WORKTREE_DIR` and read `.environments-patrol/findings.json`. If it is missing,
+print `No environments scan handoff found for {org/repo}. Run /environments-scan --repo {org/repo} first.`
+and stop. If the handoff's repo differs from `--repo`, stop with an error.
+
+## Step 2: Routes
+
+| Route | Checks | Task shape |
+|---|---|---|
+| **auto** | lockfile, tool-versions | `kind: dev`, `pending`, `hitl: false` |
+| **review** | structured-logging, error-tracking | `kind: dev`, created `blocked`, `blockedReason` starting `needs-review:` with the choice (for error tracking, which provider) |
+| **plan** | preview-environment, tracing-metrics, staged-canary | `kind: prd`, `hitl: true`, draft problem statement plus the finding |
+
+Every task is written with `"priority": "low"` (patrol work never outranks planned work), on all
+three routes.
+
+`hitl: true` is used only on plan-route `kind: prd` tasks. Every task carries
+`originKind: "cron"`, `originRef: "environments"` and `repo`. The scan already planned the
+tasks (`tasks` in the handoff) with ids `environments-{check}-{repo-slug}-{YYYY-Www}`.
+
+Every task description (and every finding in `docs/patrols/environments.md`) carries four sections
+from the guidance table in `scripts/environments-guidance.ts`: **Why** (the outcome the check
+protects), **To pass** (the exact criteria the detector accepts), **Fit to this repo** (choose the
+smallest option that suits the repo's stack; do not force a fixed setup) and **Waiver** (how to
+waive the check). The `preview-environment` task names no specific repo: any bring-up entry point
+that starts the stack from the PR's source plus a CI workflow that runs it and the smoke/e2e layer
+passes.
+
+**Waivers:** a check can be waived per repo with a `rule: environment` entry in
+`.shipwright/suppressions.yml` (`match: { check: <check-id> }`): `status: false_positive` when the
+check does not apply, `accepted_risk` with `expires` to defer it. Waived checks never reach the
+handoff, so no finding or task is created for them; they are listed with their reason under "Waived
+checks" in `docs/patrols/environments.md`. See the environments-scan skill, "Waiving a check". An
+invalid suppressions file fails the scan. Cancelling a task is not a waiver.
+
+## Step 3: Dedup and queue
+
+The scan's planned tasks already exclude checks with an active task. Re-check right before
+writing: query `pending`, `in_progress`, `pr_open` and `blocked` tasks for the repo (`limit=1000`, follow
+`nextCursor` until it is null) and drop any planned task whose check already has an id starting
+`environments-{check}-{repo-slug}-`. Then `POST /tasks/bulk` the rest. A re-run on an unchanged
+repo therefore queues nothing. Count the accepted tasks per route.
+
+## Step 4: Record the run
+
+Skip under `--dry-run`. `outcome` is `ok` when anything was queued or the docs changed, `no_op`
+otherwise, `failed` on error (`"error": 1`).
+
+```bash
+echo '{"outcome":"ok","metrics":{"findings":7,"auto":2,"review":2,"plan":3}}' > /tmp/environments-result.json
+bun run "../../../scripts/cron-run-recorder.ts" record --cron environments \
+  --repo {org}/{repo} --commit {handoff.commitSha} --result /tmp/environments-result.json
+```
+
+Add `--task {SC-... id}` when dispatched from a system-cron task. Print a 3-5 line summary.
+
+## Error Handling
+
+Task-store query or bulk-append failure: record a `failed` run and stop. Re-running is safe
+because dedup skips checks that already have an active task.
+
+## Constraints (Do Not Violate)
+
+- **`--repo` is required.**
+- **One task per check**, never bundled.
+- **Queue only** — never opens PRs or edits code.
+- **No local state** beyond the handoff scratch.

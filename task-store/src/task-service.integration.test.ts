@@ -17,6 +17,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import {
   BadRequestError,
@@ -26,6 +27,7 @@ import {
 import type { Prisma, Task } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -74,8 +76,8 @@ describeOrSkip(
       // affect the row, the other affects zero rows and must throw
       // ConflictError.
       const results = await Promise.allSettled([
-        service.claim(task.id, "agent-a"),
-        service.claim(task.id, "agent-b"),
+        service.claim(SYSTEM_PRINCIPAL, task.id, "agent-a"),
+        service.claim(SYSTEM_PRINCIPAL, task.id, "agent-b"),
       ]);
 
       const fulfilled = results.filter((r) => r.status === "fulfilled");
@@ -125,7 +127,7 @@ describeOrSkip(
       });
 
       // First claim wins outright.
-      const first = await service.claim(task.id, "agent-a");
+      const first = await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-a");
       expect(first.claimedBy).toBe("agent-a");
       expect(first.status).toBe("in_progress");
 
@@ -134,7 +136,7 @@ describeOrSkip(
       // reliably in the sequential case as in the concurrent race above.
       let caught: unknown;
       try {
-        await service.claim(task.id, "agent-b");
+        await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-b");
       } catch (err) {
         caught = err;
       }
@@ -155,7 +157,7 @@ describeOrSkip(
         },
       });
 
-      const claimed = await service.claim(task.id, "agent-a");
+      const claimed = await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-a");
       expect(claimed.status).toBe("in_progress");
 
       const events = await prisma.taskEvent.findMany({
@@ -206,7 +208,7 @@ describeOrSkip(
           status: "pending",
         },
       });
-      await service.claim(task.id, "agent-a");
+      await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-a");
 
       const eventsBefore = await prisma.taskEvent.count({
         where: { taskId: task.id },
@@ -216,7 +218,7 @@ describeOrSkip(
       // TaskEvent's FK is ON DELETE RESTRICT — a naive prisma.task.delete()
       // would throw a foreign-key violation here. remove() must clear the
       // task's TaskEvent rows first, in the same transaction.
-      await service.remove(task.id);
+      await service.remove(SYSTEM_PRINCIPAL, task.id);
 
       const row = await prisma.task.findUnique({ where: { id: task.id } });
       expect(row).toBeNull();
@@ -236,10 +238,10 @@ describeOrSkip(
         },
       });
 
-      await service.claim(task.id, "agent-x");
-      await service.release(task.id);
+      await service.claim(SYSTEM_PRINCIPAL, task.id, "agent-x");
+      await service.release(SYSTEM_PRINCIPAL, task.id);
 
-      const result = await service.getEvents(task.id);
+      const result = await service.getEvents(SYSTEM_PRINCIPAL, task.id);
 
       // claim() writes 4 rows (status/claimedBy/claimedAt/startedAt) and
       // release() writes 3 rows (status/claimedBy/claimedAt) — both
@@ -308,11 +310,14 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
     const service = new TaskService(prisma, undefined, throwingDispatcher());
 
     await expect(
-      service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        title: "should-not-persist",
-        status: "pending",
-      }),
+      service.create(
+        TEST_PRINCIPAL,
+        {
+          title: "should-not-persist",
+          status: "pending",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      ),
     ).rejects.toBeInstanceOf(WebhookDeliveryError);
 
     const rows = await prisma.task.findMany({
@@ -332,7 +337,7 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
     const service = new TaskService(prisma, undefined, throwingDispatcher());
 
     await expect(
-      service.update(seeded.id, { title: "new-title" }),
+      service.update(SYSTEM_PRINCIPAL, seeded.id, { title: "new-title" }),
     ).rejects.toBeInstanceOf(WebhookDeliveryError);
 
     const row = await prisma.task.findUnique({ where: { id: seeded.id } });
@@ -349,9 +354,9 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
     });
     const service = new TaskService(prisma, undefined, throwingDispatcher());
 
-    await expect(service.claim(seeded.id, "agent-a")).rejects.toBeInstanceOf(
-      WebhookDeliveryError,
-    );
+    await expect(
+      service.claim(SYSTEM_PRINCIPAL, seeded.id, "agent-a"),
+    ).rejects.toBeInstanceOf(WebhookDeliveryError);
 
     const row = await prisma.task.findUnique({ where: { id: seeded.id } });
     expect(row?.status).toBe("pending");
@@ -374,7 +379,7 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
     };
     const service = new TaskService(prisma, undefined, dispatcher);
 
-    const result = await service.complete(seeded.id);
+    const result = await service.complete(SYSTEM_PRINCIPAL, seeded.id);
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.type).toBe("task.write");
@@ -443,7 +448,7 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
         branch: "feat/b",
       },
     });
-    const updated = await service.update("NEW-1", { pr: 42 });
+    const updated = await service.update(SYSTEM_PRINCIPAL, "NEW-1", { pr: 42 });
     expect(updated.pr).toBe(42);
     expect(collisionWarnings()).toHaveLength(1);
     expect(collisionWarnings()[0]).toContain("HOLDER-1");
@@ -451,81 +456,97 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
 
   it("create() with a colliding pr warns and still succeeds", async () => {
     await seedHolder();
-    const created = await service.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "NEW-2",
-      title: "new",
-      status: "pr_open",
-      repo: "org/repo",
-      branch: "feat/b",
-      pr: 42,
-    });
-    expect(created.pr).toBe(42);
-    expect(collisionWarnings()).toHaveLength(1);
-  });
-
-  it("bulk() with a colliding pr warns and still succeeds", async () => {
-    await seedHolder();
-    const res = await service.bulk([
+    const created = await service.create(
+      TEST_PRINCIPAL,
       {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "NEW-3",
+        id: "NEW-2",
         title: "new",
         status: "pr_open",
         repo: "org/repo",
         branch: "feat/b",
         pr: 42,
       },
-    ]);
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    expect(created.pr).toBe(42);
+    expect(collisionWarnings()).toHaveLength(1);
+  });
+
+  it("bulk() with a colliding pr warns and still succeeds", async () => {
+    await seedHolder();
+    const res = await service.bulk(
+      TEST_PRINCIPAL,
+      [
+        {
+          id: "NEW-3",
+          title: "new",
+          status: "pr_open",
+          repo: "org/repo",
+          branch: "feat/b",
+          pr: 42,
+        },
+      ],
+      undefined,
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(res.inserted).toBe(1);
     expect(collisionWarnings()).toHaveLength(1);
   });
 
   it("does not warn for same-branch bundle-mates", async () => {
     await seedHolder();
-    await service.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "NEW-4",
-      title: "mate",
-      status: "pr_open",
-      repo: "org/repo",
-      branch: "feat/a",
-      pr: 42,
-    });
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "NEW-4",
+        title: "mate",
+        status: "pr_open",
+        repo: "org/repo",
+        branch: "feat/a",
+        pr: 42,
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(collisionWarnings()).toHaveLength(0);
   });
 
   it("does not warn when the holder is terminal", async () => {
     await seedHolder({ status: "merged" });
-    await service.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "NEW-5",
-      title: "new",
-      status: "pr_open",
-      repo: "org/repo",
-      branch: "feat/b",
-      pr: 42,
-    });
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "NEW-5",
+        title: "new",
+        status: "pr_open",
+        repo: "org/repo",
+        branch: "feat/b",
+        pr: 42,
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(collisionWarnings()).toHaveLength(0);
   });
 
   it("does not warn for a different repo", async () => {
     await seedHolder();
-    await service.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "NEW-6",
-      title: "new",
-      status: "pr_open",
-      repo: "org/other",
-      branch: "feat/b",
-      pr: 42,
-    });
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "NEW-6",
+        title: "new",
+        status: "pr_open",
+        repo: "org/other",
+        branch: "feat/b",
+        pr: 42,
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(collisionWarnings()).toHaveLength(0);
   });
 
   it("does not warn when re-setting the task's own pr", async () => {
     await seedHolder();
-    await service.update("HOLDER-1", { pr: 42 });
+    await service.update(SYSTEM_PRINCIPAL, "HOLDER-1", { pr: 42 });
     expect(collisionWarnings()).toHaveLength(0);
   });
 });
@@ -560,69 +581,88 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
   });
 
   it("create() derives the session and creates the Session row", async () => {
-    const t = await service.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "CS-1",
-      title: "t",
-      ...cron,
-    });
+    const t = await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "CS-1",
+        title: "t",
+        ...cron,
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(t.session).toBe("error-patrol-shipwright");
     expect(await sessionRow("error-patrol-shipwright")).not.toBeNull();
   });
 
   it("create() keeps an explicit session", async () => {
-    const t = await service.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "CS-2",
-      title: "t",
-      session: "mine",
-      ...cron,
-    });
+    const t = await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "CS-2",
+        title: "t",
+        session: "mine",
+        ...cron,
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(t.session).toBe("mine");
     expect(await sessionRow("error-patrol-shipwright")).toBeNull();
   });
 
   it("create() derives nothing for non-cron origin or blank repo", async () => {
-    const a = await service.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "CS-3",
-      title: "t",
-      ...cron,
-      originKind: "document",
-    });
-    const b = await service.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "CS-4",
-      title: "t",
-      ...cron,
-      repo: "",
-    });
+    const a = await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "CS-3",
+        title: "t",
+        ...cron,
+        originKind: "document",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
+    const b = await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "CS-4",
+        title: "t",
+        ...cron,
+        repo: "",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(a.session).toBeNull();
     expect(b.session).toBeNull();
   });
 
   it("create() with an invalid-slug originRef succeeds with no session", async () => {
-    const t = await service.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "CS-5",
-      title: "t",
-      ...cron,
-      originRef: "9 bad",
-    });
+    const t = await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "CS-5",
+        title: "t",
+        ...cron,
+        originRef: "9 bad",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(t.session).toBeNull();
   });
 
   it("bulk() derives sessions and keeps explicit ones", async () => {
-    await service.bulk([
-      { accountId: DEFAULT_ACCOUNT_ID, id: "CS-6", title: "t", ...cron },
-      {
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "CS-7",
-        title: "t",
-        session: "explicit",
-        ...cron,
-      },
-    ]);
+    await service.bulk(
+      TEST_PRINCIPAL,
+      [
+        { id: "CS-6", title: "t", ...cron },
+        {
+          id: "CS-7",
+          title: "t",
+          session: "explicit",
+          ...cron,
+        },
+      ],
+      undefined,
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(
       (await prisma.task.findUnique({ where: { id: "CS-6" } }))?.session,
     ).toBe("error-patrol-shipwright");
@@ -634,14 +674,19 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
   });
 
   it("update() with a non-blank session creates the Session row", async () => {
-    await service.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      id: "CS-8",
-      title: "t",
-      status: "pending",
-    });
+    await service.create(
+      TEST_PRINCIPAL,
+      {
+        id: "CS-8",
+        title: "t",
+        status: "pending",
+      },
+      { accountOverride: DEFAULT_ACCOUNT_ID },
+    );
     expect(await sessionRow("patched-session")).toBeNull();
-    await service.update("CS-8", { session: "patched-session" });
+    await service.update(SYSTEM_PRINCIPAL, "CS-8", {
+      session: "patched-session",
+    });
     expect(await sessionRow("patched-session")).not.toBeNull();
   });
 });
@@ -664,43 +709,58 @@ describeOrSkip(
     });
 
     it("merges nested objects, null deletes a key, arrays replace", async () => {
-      await service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "MP-1",
-        title: "t",
-        status: "pending",
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "MP-1",
+          title: "t",
+          status: "pending",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
+      await service.update(SYSTEM_PRINCIPAL, "MP-1", {
+        metadata: { a: { b: 1 }, list: [1, 2] },
       });
-      await service.update("MP-1", { metadata: { a: { b: 1 }, list: [1, 2] } });
-      const merged = await service.update("MP-1", {
+      const merged = await service.update(SYSTEM_PRINCIPAL, "MP-1", {
         metadata: { a: { c: 2 }, list: [3] },
       });
       expect(merged.metadata).toEqual({ a: { b: 1, c: 2 }, list: [3] });
-      const deleted = await service.update("MP-1", { metadata: { a: null } });
+      const deleted = await service.update(SYSTEM_PRINCIPAL, "MP-1", {
+        metadata: { a: null },
+      });
       expect(deleted.metadata).toEqual({ list: [3] });
     });
 
     it("creates the object when the stored metadata is null", async () => {
-      await service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "MP-2",
-        title: "t",
-        status: "pending",
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "MP-2",
+          title: "t",
+          status: "pending",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
+      const updated = await service.update(SYSTEM_PRINCIPAL, "MP-2", {
+        metadata: { k: "v" },
       });
-      const updated = await service.update("MP-2", { metadata: { k: "v" } });
       expect(updated.metadata).toEqual({ k: "v" });
     });
 
     it("rejects a non-object metadata body with BadRequestError", async () => {
-      await service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "MP-3",
-        title: "t",
-        status: "pending",
-      });
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "MP-3",
+          title: "t",
+          status: "pending",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       for (const bad of [[1], "str", 5, null]) {
         await expect(
           (async () =>
-            service.update("MP-3", {
+            service.update(SYSTEM_PRINCIPAL, "MP-3", {
               metadata: bad as unknown as Prisma.InputJsonValue,
             }))(),
         ).rejects.toBeInstanceOf(BadRequestError);
@@ -708,27 +768,37 @@ describeOrSkip(
     });
 
     it("leaves metadata untouched when the PATCH omits it", async () => {
-      await service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "MP-4",
-        title: "t",
-        status: "pending",
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "MP-4",
+          title: "t",
+          status: "pending",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
+      await service.update(SYSTEM_PRINCIPAL, "MP-4", { metadata: { keep: 1 } });
+      const updated = await service.update(SYSTEM_PRINCIPAL, "MP-4", {
+        note: "x",
       });
-      await service.update("MP-4", { metadata: { keep: 1 } });
-      const updated = await service.update("MP-4", { note: "x" });
       expect(updated.metadata).toEqual({ keep: 1 });
     });
 
     it("concurrent writers of different top-level keys both survive", async () => {
-      await service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "MP-5",
-        title: "t",
-        status: "pending",
-      });
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "MP-5",
+          title: "t",
+          status: "pending",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
       await Promise.all(
         Array.from({ length: 8 }, (_, i) =>
-          service.update("MP-5", { metadata: { [`writer${i}`]: { n: i } } }),
+          service.update(SYSTEM_PRINCIPAL, "MP-5", {
+            metadata: { [`writer${i}`]: { n: i } },
+          }),
         ),
       );
       const row = await prisma.task.findUnique({ where: { id: "MP-5" } });
@@ -738,14 +808,17 @@ describeOrSkip(
     });
 
     it("records a metadata change in the task-transition audit event", async () => {
-      await service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "MP-6",
-        title: "t",
-        status: "pending",
-      });
-      await service.update("MP-6", { metadata: { a: 1 } });
-      await service.update("MP-6", { metadata: { b: 2 } });
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "MP-6",
+          title: "t",
+          status: "pending",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
+      await service.update(SYSTEM_PRINCIPAL, "MP-6", { metadata: { a: 1 } });
+      await service.update(SYSTEM_PRINCIPAL, "MP-6", { metadata: { b: 2 } });
       const events = await prisma.taskEvent.findMany({
         where: { taskId: "MP-6", field: "metadata" },
         orderBy: { createdAt: "asc" },
@@ -774,44 +847,56 @@ describeOrSkip(
     });
 
     it("get() resolves ID@released against the bare dependency id", async () => {
-      await service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "FD-B",
-        title: "dep",
-        status: "merged",
-      });
-      await service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "FD-A",
-        title: "a",
-        status: "pending",
-        dependencies: ["FD-B@released"],
-      });
-      const blocked = await service.get("FD-A");
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "FD-B",
+          title: "dep",
+          status: "merged",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "FD-A",
+          title: "a",
+          status: "pending",
+          dependencies: ["FD-B@released"],
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
+      const blocked = await service.get(SYSTEM_PRINCIPAL, "FD-A");
       expect(blocked?.blockedBy).toEqual([
         { type: "dependency", id: "FD-B", status: "merged" },
       ]);
 
-      await service.update("FD-B", { status: "released" });
-      const cleared = await service.get("FD-A");
+      await service.update(SYSTEM_PRINCIPAL, "FD-B", { status: "released" });
+      const cleared = await service.get(SYSTEM_PRINCIPAL, "FD-A");
       expect(cleared?.blockedBy).toEqual([]);
     });
 
     it("list(state=blocked) resolves flagged dependency entries", async () => {
-      await service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "FD-D",
-        title: "dep",
-        status: "pr_open",
-      });
-      await service.create({
-        accountId: DEFAULT_ACCOUNT_ID,
-        id: "FD-C",
-        title: "c",
-        status: "pending",
-        dependencies: ["FD-D@deployed"],
-      });
-      const blocked = await service.listBlocked();
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "FD-D",
+          title: "dep",
+          status: "pr_open",
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
+      await service.create(
+        TEST_PRINCIPAL,
+        {
+          id: "FD-C",
+          title: "c",
+          status: "pending",
+          dependencies: ["FD-D@deployed"],
+        },
+        { accountOverride: DEFAULT_ACCOUNT_ID },
+      );
+      const blocked = await service.listBlocked(TEST_PRINCIPAL);
       const c = blocked.find((t) => t.id === "FD-C");
       expect(c?.blockedBy).toEqual([
         { type: "dependency", id: "FD-D", status: "pr_open" },

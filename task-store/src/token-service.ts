@@ -7,6 +7,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
+import { assertAdminForbidden, type Principal } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import type { PrismaClient, TaskToken } from "./index.ts";
 
@@ -33,17 +34,37 @@ export type TaskTokenRecord = Omit<TaskToken, "readOnly"> & {
 /** The subset of TaskTokenService the auth middleware and routes depend on. */
 export interface TokenServiceLike {
   create(
+    principal: Principal,
     label?: string,
     agentId?: string,
     readOnly?: boolean,
   ): Promise<{ token: TaskTokenRecord; rawToken: string }>;
   validate(raw: string): Promise<TaskTokenValidated | null>;
-  revoke(tokenId: string): Promise<TaskTokenRecord | null>;
-  list(): Promise<TaskTokenRecord[]>;
+  revoke(
+    principal: Principal,
+    tokenId: string,
+  ): Promise<TaskTokenRecord | null>;
+  list(principal: Principal): Promise<TaskTokenRecord[]>;
   update(
+    principal: Principal,
     tokenId: string,
     data: { label?: string; agentId?: string },
   ): Promise<TaskTokenRecord | null>;
+}
+
+/** Label of the bootstrap admin seed token. */
+const SEED_LABEL = "seed";
+/** Label of the bootstrap read-only seed token. */
+const SEED_READONLY_LABEL = "seed-readonly";
+
+/**
+ * Token management is admin-only: agent principals get 403. Every
+ * TaskTokenService management method calls this; the tokens routes also call
+ * it before request validation so a denied caller gets 403, not a
+ * body-validation error.
+ */
+export function assertTokenAdmin(principal: Principal): void {
+  assertAdminForbidden(principal, "token management requires an admin token");
 }
 
 function hashToken(raw: string): string {
@@ -65,10 +86,12 @@ export class TaskTokenService implements TokenServiceLike {
    * the only opportunity to read the raw value.
    */
   async create(
+    principal: Principal,
     label?: string,
     agentId?: string,
     readOnly?: boolean,
   ): Promise<{ token: TaskToken; rawToken: string }> {
+    assertTokenAdmin(principal);
     const rawToken = generateRawToken();
     const hashed = hashToken(rawToken);
     const token = await this.prisma.taskToken.create({
@@ -104,7 +127,11 @@ export class TaskTokenService implements TokenServiceLike {
    * Revoke a token by id. Returns the updated record, or null if not found.
    * Re-throws all errors other than Prisma's "record not found" (P2025).
    */
-  async revoke(tokenId: string): Promise<TaskToken | null> {
+  async revoke(
+    principal: Principal,
+    tokenId: string,
+  ): Promise<TaskToken | null> {
+    assertTokenAdmin(principal);
     try {
       return await this.prisma.taskToken.update({
         where: { id: tokenId },
@@ -129,9 +156,11 @@ export class TaskTokenService implements TokenServiceLike {
    * Re-throws all errors other than Prisma's "record not found" (P2025).
    */
   async update(
+    principal: Principal,
     tokenId: string,
     data: { label?: string; agentId?: string },
   ): Promise<TaskToken | null> {
+    assertTokenAdmin(principal);
     try {
       // Fetch the token first to check if it's revoked.
       const existing = await this.prisma.taskToken.findUnique({
@@ -175,7 +204,8 @@ export class TaskTokenService implements TokenServiceLike {
   }
 
   /** List all tokens (hash + metadata, never the raw value). */
-  async list(): Promise<TaskToken[]> {
+  async list(principal: Principal): Promise<TaskToken[]> {
+    assertTokenAdmin(principal);
     return this.prisma.taskToken.findMany({ orderBy: { createdAt: "asc" } });
   }
 
@@ -184,21 +214,55 @@ export class TaskTokenService implements TokenServiceLike {
    * `rawToken` as an admin token (agentId: null, label "seed") with revokedAt
    * cleared, and revokes every other not-yet-revoked row labelled "seed" — so
    * rotating the seed invalidates the previous value, and rotating back to an
-   * earlier value revives it. Rows with other labels are untouched.
+   * earlier value revives it. Rows with other labels are untouched. Throws
+   * if the hash already exists with a different label or readOnly flag.
    * Returns the number of rows revoked. No-ops (returns 0) when `rawToken` is
    * empty. Revocation is immediate: validate() reads the database every call.
    */
   async seed(rawToken: string): Promise<number> {
+    return this.seedLabelled(rawToken, SEED_LABEL, false);
+  }
+
+  /**
+   * Seed the bootstrap read-only token (all accounts: agentId null, readOnly
+   * true, label "seed-readonly"). Same rotate-on-change behaviour as seed(),
+   * scoped to its own label so the two seeds never revoke each other.
+   */
+  async seedReadOnly(rawToken: string): Promise<number> {
+    return this.seedLabelled(rawToken, SEED_READONLY_LABEL, true);
+  }
+
+  private async seedLabelled(
+    rawToken: string,
+    label: string,
+    readOnly: boolean,
+  ): Promise<number> {
     if (!rawToken) return 0;
     const hashed = hashToken(rawToken);
     return this.prisma.$transaction(async (tx) => {
+      // The upsert's update branch only clears revokedAt, so a pre-existing
+      // row with this hash under another label or scope would keep it (e.g.
+      // a read-only seed equal to the admin seed would stay writable). Fail
+      // loudly instead of silently seeding the wrong scope.
+      const existing = await tx.taskToken.findUnique({
+        where: { token: hashed },
+        select: { label: true, readOnly: true },
+      });
+      if (
+        existing &&
+        (existing.label !== label || existing.readOnly !== readOnly)
+      ) {
+        throw new Error(
+          `seed token for label "${label}" (readOnly=${readOnly}) matches an existing token with label "${existing.label}" (readOnly=${existing.readOnly}); use a distinct value`,
+        );
+      }
       await tx.taskToken.upsert({
         where: { token: hashed },
         update: { revokedAt: null },
-        create: { token: hashed, agentId: null, label: "seed" },
+        create: { token: hashed, agentId: null, label, readOnly },
       });
       const { count } = await tx.taskToken.updateMany({
-        where: { label: "seed", revokedAt: null, NOT: { token: hashed } },
+        where: { label, revokedAt: null, NOT: { token: hashed } },
         data: { revokedAt: this.clock.now() },
       });
       return count;

@@ -9,8 +9,8 @@
 
 import { describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "../app.ts";
-import { EditedAfterPlanningService } from "../edited-after-planning-service.ts";
 import type { ScopeResolver } from "../auth.ts";
+import { EditedAfterPlanningService } from "../edited-after-planning-service.ts";
 import type { SessionServiceLike } from "../session-service.ts";
 import type { TaskServiceLike } from "../task-service.ts";
 import type { TokenServiceLike } from "../token-service.ts";

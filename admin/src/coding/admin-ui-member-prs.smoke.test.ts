@@ -68,8 +68,15 @@ function makeApp(seenParams: URLSearchParams[] = []) {
       );
       return { prs: rows, total: rows.length, limit: 50 };
     },
-    fetchTaskStorePrById: async (id: string) =>
-      PRS.find((p) => p.id === id) ?? null,
+    // Mirrors the task-store's scoped single read: out of scope is null.
+    fetchTaskStorePrById: async (
+      id: string,
+      _accountId?: string,
+      repos?: string[],
+    ) => {
+      const pr = PRS.find((p) => p.id === id) ?? null;
+      return pr && repos && !repos.includes(pr.repo) ? null : pr;
+    },
     fetchDistinctTaskValues: async () => ({
       sessions: [],
       repos: ["org/other"],

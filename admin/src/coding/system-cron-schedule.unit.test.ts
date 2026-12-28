@@ -274,9 +274,9 @@ describe("nextSlot", () => {
 
   it("evaluates the schedule in the given timezone", () => {
     // 09:00 in Los Angeles (PST, UTC-8) in November.
-    expect(next("0 9 * * *", "America/Los_Angeles", "2026-11-14T00:00:00Z")).toBe(
-      "2026-11-14T17:00:00.000Z",
-    );
+    expect(
+      next("0 9 * * *", "America/Los_Angeles", "2026-11-14T00:00:00Z"),
+    ).toBe("2026-11-14T17:00:00.000Z");
   });
 
   it("finds a leap-day slot years away and returns null for an impossible date", () => {

@@ -1,0 +1,425 @@
+/**
+ * task-store/src/adherence-fact-read-service.integration.test.ts
+ *
+ * AdherenceFactReadService against a real Postgres DB:
+ *   - tasks carry their verification checks, and tasks and PR records their
+ *     gate events and closing-message events, joined server-side
+ *   - a cursor walk returns every task then every PR exactly once
+ *   - taskIds / prRefs / since select as documented
+ *   - the Principal's account and repos scope tasks, PRs and the joined rows
+ *
+ * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
+ */
+
+import { afterAll, beforeEach, describe, expect, it } from "bun:test";
+import { type Principal, SYSTEM_PRINCIPAL } from "./access-policy.ts";
+import {
+  AdherenceFactReadService,
+  type AdherenceFactResult,
+} from "./adherence-fact-read-service.ts";
+import { closingMessageEventValue } from "./closing-message.ts";
+import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+
+const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
+const describeOrSkip = TEST_DB ? describe : describe.skip;
+
+const REPO_IN = "org/af-in";
+const REPO_OUT = "org/af-out";
+const ACCT_A = "acct-af-a";
+const ACCT_B = "acct-af-b";
+const T0 = Date.parse("2026-12-01T00:00:00.000Z");
+const at = (minutes: number) => new Date(T0 + minutes * 60_000);
+
+const agentA: Principal = {
+  agentId: "agent-af",
+  repos: [REPO_IN],
+  accountId: ACCT_A,
+};
+
+describeOrSkip("AdherenceFactReadService (integration)", () => {
+  let prisma: PrismaClient;
+  let service: AdherenceFactReadService;
+  let prIds: Record<string, string>;
+
+  async function walk(
+    principal: Principal,
+    filter: Parameters<AdherenceFactReadService["list"]>[1] = {},
+  ): Promise<AdherenceFactResult[]> {
+    const pages: AdherenceFactResult[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await service.list(principal, { ...filter, cursor });
+      pages.push(page);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined && pages.length < 50);
+    return pages;
+  }
+  const taskIdsOf = (pages: AdherenceFactResult[]) =>
+    pages.flatMap((p) => p.tasks.map((t) => t.id));
+  const prKeysOf = (pages: AdherenceFactResult[]) =>
+    pages.flatMap((p) => p.prs.map((r) => `${r.repo}#${r.prNumber}`));
+  const taskOf = (pages: AdherenceFactResult[], id: string) =>
+    pages.flatMap((p) => p.tasks).find((t) => t.id === id);
+  const prOf = (pages: AdherenceFactResult[], prNumber: number) =>
+    pages.flatMap((p) => p.prs).find((p) => p.prNumber === prNumber);
+
+  const taskEvent = (
+    taskId: string,
+    field: string,
+    method: string,
+    newValue: string | null,
+    minutes = 0,
+  ) =>
+    prisma.taskEvent.create({
+      data: {
+        taskId,
+        field,
+        method,
+        newValue,
+        at: at(minutes).toISOString(),
+        createdAt: at(minutes),
+      },
+    });
+  const prEvent = (
+    key: string,
+    field: string,
+    method: string,
+    newValue: string | null,
+    minutes = 0,
+  ) =>
+    prisma.pullRequestEvent.create({
+      data: {
+        prRecordId: prIds[key] as string,
+        field,
+        method,
+        newValue,
+        at: at(minutes).toISOString(),
+        createdAt: at(minutes),
+      },
+    });
+  const taskClosing = (
+    taskId: string,
+    newValue: string | null,
+    minutes?: number,
+  ) =>
+    taskEvent(
+      taskId,
+      "closingMessage",
+      "recordClosingMessage",
+      newValue,
+      minutes,
+    );
+  const prClosing = (key: string, newValue: string | null, minutes?: number) =>
+    prEvent(
+      key,
+      "closingMessage",
+      "recordClosingMessage",
+      newValue,
+      minutes,
+    );
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    await prisma.verificationCheck.deleteMany();
+    await prisma.pullRequestEvent.deleteMany();
+    await prisma.prFinding.deleteMany();
+    await prisma.pullRequest.deleteMany();
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    service = new AdherenceFactReadService(prisma);
+
+    const mkTask = (
+      id: string,
+      minutes: number,
+      accountId: string,
+      repo: string,
+      pr?: number,
+    ) =>
+      prisma.task.create({
+        data: {
+          id,
+          accountId,
+          title: id,
+          status: "pending",
+          repo,
+          pr,
+          updatedAt: at(minutes),
+        },
+      });
+    await mkTask("af-t1", 0, ACCT_A, REPO_IN, 7);
+    await mkTask("af-t2", 1, ACCT_A, REPO_IN);
+    await mkTask("af-t3", 2, ACCT_A, REPO_IN);
+    await mkTask("af-t-out-repo", 1, ACCT_A, REPO_OUT);
+    await mkTask("af-t-other-acct", 1, ACCT_B, REPO_IN);
+
+    const mkPr = (
+      key: string,
+      minutes: number,
+      accountId: string,
+      repo: string,
+      prNumber: number,
+    ) =>
+      prisma.pullRequest
+        .create({
+          data: { accountId, repo, prNumber, updatedAt: at(minutes) },
+        })
+        .then((r) => {
+          prIds[key] = r.id;
+        });
+    prIds = {};
+    await mkPr("p7", 3, ACCT_A, REPO_IN, 7);
+    await mkPr("p8", 4, ACCT_A, REPO_IN, 8);
+    await mkPr("p9", 5, ACCT_A, REPO_IN, 9);
+    await mkPr("p-out-repo", 4, ACCT_A, REPO_OUT, 7);
+    await mkPr("p-other-acct", 4, ACCT_B, REPO_IN, 7);
+
+    const mkCheck = (taskId: string, accountId: string, status: string) =>
+      prisma.verificationCheck.create({
+        data: {
+          accountId,
+          taskId,
+          repo: REPO_IN,
+          checkName: "lint",
+          status: status as "ran_passed",
+          at: "2026-12-01T00:00:00.000Z",
+        },
+      });
+    await mkCheck("af-t1", ACCT_A, "ran_passed");
+    await mkCheck("af-t1", ACCT_A, "ran_failed");
+    await mkCheck("af-t-other-acct", ACCT_B, "ran_passed");
+
+    const mkEvent = (key: string, field: string, method: string) =>
+      prisma.pullRequestEvent.create({
+        data: {
+          prRecordId: prIds[key] as string,
+          field,
+          method,
+          newValue: JSON.stringify({ outcome: "pass" }),
+          at: "2026-12-01T00:00:00.000Z",
+        },
+      });
+    await mkEvent("p7", "gate", "recordGate");
+    await mkEvent("p7", "reviewState", "patch");
+    await mkEvent("p8", "gate", "recordGate");
+  });
+
+  afterAll(async () => {
+    // Leave no rows behind: other integration files delete tasks/PRs without
+    // clearing these children and would hit FK violations.
+    await prisma?.verificationCheck.deleteMany();
+    await prisma?.pullRequestEvent.deleteMany();
+    await prisma?.prFinding.deleteMany();
+    await prisma?.pullRequest.deleteMany();
+    await prisma?.taskEvent.deleteMany();
+    await prisma?.task.deleteMany();
+    await prisma?.$disconnect();
+  });
+
+  it("joins checks onto tasks and gate events onto PRs", async () => {
+    const pages = await walk(agentA);
+    const t1 = pages.flatMap((p) => p.tasks).find((t) => t.id === "af-t1");
+    expect(t1?.checks.map((c) => c.status).sort()).toEqual([
+      "ran_failed",
+      "ran_passed",
+    ]);
+    const prs = pages.flatMap((p) => p.prs);
+    expect(prs.find((p) => p.prNumber === 7)?.gateEvents).toHaveLength(1);
+    expect(prs.find((p) => p.prNumber === 8)?.gateEvents).toHaveLength(1);
+    expect(prs.find((p) => p.prNumber === 9)?.gateEvents).toEqual([]);
+  });
+
+  it("returns a task's gate events on its row, oldest first", async () => {
+    const gate = (runId: string, minutes: number) =>
+      taskEvent(
+        "af-t1",
+        "gate",
+        "recordGate",
+        JSON.stringify({ outcome: "miss", runId }),
+        minutes,
+      );
+    // Inserted newest first, so insertion order cannot stand in for the sort.
+    const second = await gate("run-2", 20);
+    const first = await gate("run-1", 10);
+    await taskEvent("af-t1", "status", "patch", "in_progress", 5);
+    await taskEvent("af-t1", "gate", "patch", "other-method", 6);
+
+    const pages = await walk(agentA);
+
+    expect(taskOf(pages, "af-t1")?.gateEvents).toEqual(
+      [first, second].map((e) => ({
+        id: e.id,
+        field: "gate",
+        method: "recordGate",
+        newValue: e.newValue,
+        at: e.at,
+      })),
+    );
+    expect(taskOf(pages, "af-t2")?.gateEvents).toEqual([]);
+  });
+
+  it("scopes task events to the principal's account and repos like the task", async () => {
+    for (const id of ["af-t1", "af-t-out-repo", "af-t-other-acct"]) {
+      await taskEvent(id, "gate", "recordGate", JSON.stringify({ task: id }));
+      await taskClosing(
+        id,
+        closingMessageEventValue({ runId: `run-${id}`, message: "text" }),
+      );
+    }
+    const runsOf = (pages: AdherenceFactResult[]) =>
+      pages
+        .flatMap((p) => p.tasks)
+        .flatMap((t) => t.closingEvents.map((e) => e.runId));
+    const gatesOf = (pages: AdherenceFactResult[]) =>
+      pages.flatMap((p) => p.tasks).flatMap((t) => t.gateEvents);
+
+    const scoped = await walk(agentA, {
+      taskIds: ["af-t1", "af-t-out-repo", "af-t-other-acct"],
+    });
+    expect(runsOf(scoped)).toEqual(["run-af-t1"]);
+    expect(gatesOf(scoped)).toHaveLength(1);
+
+    const all = await walk(SYSTEM_PRINCIPAL);
+    expect(runsOf(all).sort()).toEqual([
+      "run-af-t-other-acct",
+      "run-af-t-out-repo",
+      "run-af-t1",
+    ]);
+    expect(gatesOf(all)).toHaveLength(3);
+  });
+
+  it("returns closing events on task and PR rows, with or without stated lines, oldest first", async () => {
+    const statedReasons = [{ step: "6.5", reason: "nothing to verify" }];
+    const stepsRan = [{ step: "9.5", result: "ran it" }];
+    const stated = (runId: string) =>
+      closingMessageEventValue({
+        runId,
+        phase: "patch",
+        message: "text",
+        statedReasons,
+        stepsRan,
+      });
+    const bare = (runId: string) =>
+      closingMessageEventValue({ runId, message: "text" });
+    await taskClosing("af-t1", bare("task-run-2"), 20);
+    await taskClosing("af-t1", stated("task-run-1"), 10);
+    await prClosing("p7", bare("pr-run-2"), 20);
+    await prClosing("p7", stated("pr-run-1"), 10);
+
+    const pages = await walk(agentA);
+
+    const expected = (prefix: string) => [
+      { runId: `${prefix}-run-1`, statedReasons, stepsRan },
+      { runId: `${prefix}-run-2`, statedReasons: [], stepsRan: [] },
+    ];
+    expect(taskOf(pages, "af-t1")?.closingEvents).toEqual(expected("task"));
+    expect(prOf(pages, 7)?.closingEvents).toEqual(expected("pr"));
+    expect(taskOf(pages, "af-t2")?.closingEvents).toEqual([]);
+    expect(prOf(pages, 9)?.closingEvents).toEqual([]);
+    // Closing events are not gate events.
+    expect(taskOf(pages, "af-t1")?.gateEvents).toEqual([]);
+    expect(prOf(pages, 7)?.gateEvents).toHaveLength(1);
+  });
+
+  it("never returns closing message text", async () => {
+    const secret = "CLOSING-TEXT-SENTINEL";
+    const value = JSON.stringify({
+      runId: "run-1",
+      message: secret,
+      statedReasons: [{ step: "s", reason: "r", message: secret }],
+      stepsRan: [{ step: "s", result: "ok", message: secret }],
+      extra: secret,
+    });
+    await taskClosing("af-t1", value);
+    await prClosing("p7", value);
+
+    const pages = await walk(agentA);
+
+    expect(taskOf(pages, "af-t1")?.closingEvents).toHaveLength(1);
+    expect(prOf(pages, 7)?.closingEvents).toHaveLength(1);
+    expect(JSON.stringify(pages)).not.toContain(secret);
+  });
+
+  it("skips malformed closing payloads and drops malformed entries", async () => {
+    const bad = [
+      null,
+      "not json",
+      "null",
+      "42",
+      "[]",
+      JSON.stringify({ message: "no run id" }),
+      JSON.stringify({ runId: "", message: "empty run id" }),
+      JSON.stringify({ runId: 7, message: "numeric run id" }),
+    ];
+    for (const value of bad) {
+      await taskClosing("af-t1", value);
+      await prClosing("p7", value);
+    }
+    const partial = JSON.stringify({
+      runId: "run-partial",
+      statedReasons: [null, "x", { step: "s" }, { step: "s", reason: "r" }],
+      stepsRan: "not-an-array",
+    });
+    await taskClosing("af-t1", partial, 1);
+    await prClosing("p7", partial, 1);
+
+    const pages = await walk(agentA);
+
+    const expected = [
+      {
+        runId: "run-partial",
+        statedReasons: [{ step: "s", reason: "r" }],
+        stepsRan: [],
+      },
+    ];
+    expect(taskOf(pages, "af-t1")?.closingEvents).toEqual(expected);
+    expect(prOf(pages, 7)?.closingEvents).toEqual(expected);
+  });
+
+  it("walks every task then every PR exactly once across small pages", async () => {
+    const pages = await walk(agentA, { limit: 2 });
+    expect(taskIdsOf(pages)).toEqual(["af-t1", "af-t2", "af-t3"]);
+    expect(prKeysOf(pages)).toEqual([
+      `${REPO_IN}#7`,
+      `${REPO_IN}#8`,
+      `${REPO_IN}#9`,
+    ]);
+    expect(pages.at(-1)?.nextCursor).toBeNull();
+    expect(pages.slice(0, -1).every((p) => p.nextCursor !== null)).toBe(true);
+  });
+
+  it("selects by since, taskIds and prRefs", async () => {
+    const since = await walk(agentA, { since: at(2).toISOString() });
+    expect(taskIdsOf(since)).toEqual(["af-t3"]);
+    const byTask = await walk(agentA, { taskIds: ["af-t1", "af-t2"] });
+    expect(taskIdsOf(byTask)).toEqual(["af-t1", "af-t2"]);
+    expect(prKeysOf(byTask)).toEqual([`${REPO_IN}#7`]);
+    const byRef = await walk(agentA, { prRefs: [`${REPO_IN}#8`] });
+    expect(taskIdsOf(byRef)).toEqual([]);
+    expect(prKeysOf(byRef)).toEqual([`${REPO_IN}#8`]);
+  });
+
+  it("scopes rows and joined data to the principal's account and repos", async () => {
+    const pages = await walk(agentA, {
+      taskIds: ["af-t-out-repo", "af-t-other-acct", "af-t1"],
+      prRefs: [`${REPO_OUT}#7`],
+    });
+    expect(taskIdsOf(pages)).toEqual(["af-t1"]);
+    expect(prKeysOf(pages)).toEqual([`${REPO_IN}#7`]);
+    const none = await walk({ ...agentA, repos: [] });
+    expect(taskIdsOf(none)).toEqual([]);
+    expect(prKeysOf(none)).toEqual([]);
+    const noAccess = await walk({ ...agentA, accountId: "" });
+    expect(taskIdsOf(noAccess)).toEqual([]);
+  });
+
+  it("an unrestricted principal reads every account; accountId narrows", async () => {
+    const all = await walk(SYSTEM_PRINCIPAL);
+    expect(taskIdsOf(all)).toHaveLength(5);
+    expect(prKeysOf(all)).toHaveLength(5);
+    const b = await walk({ ...SYSTEM_PRINCIPAL, accountId: ACCT_B });
+    expect(taskIdsOf(b)).toEqual(["af-t-other-acct"]);
+    expect(
+      b.flatMap((p) => p.tasks).find((t) => t.id === "af-t-other-acct")?.checks,
+    ).toHaveLength(1);
+  });
+});

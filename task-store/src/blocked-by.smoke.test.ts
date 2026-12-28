@@ -8,8 +8,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { computeBlockedBy } from "./blocked-by.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type {
@@ -17,6 +19,8 @@ import type {
   TaskServiceLike,
   TaskWithBlockedBy,
 } from "./task-service.ts";
+import { classifyTaskState } from "./task-state.ts";
+import { scopeAll, scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 // ─── Fakes ────────────────────────────────────────────────────────────────────
@@ -25,7 +29,7 @@ const VALID_TOKEN = "valid-token";
 
 function fakeTokenService(): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(_principal: Principal, label?: string) {
       return {
         token: {
           id: "tok-1",
@@ -99,7 +103,12 @@ function makeTask(overrides: Partial<Task> = {}): Task {
 
 /** Attach blockedBy to a Task using the real computeBlockedBy helper. */
 function withBlockedBy(task: Task, allTasks: Task[]): TaskWithBlockedBy {
-  return { ...task, blockedBy: computeBlockedBy(task, allTasks) };
+  const blockedBy = computeBlockedBy(task, allTasks);
+  return {
+    ...task,
+    blockedBy,
+    state: classifyTaskState({ ...task, blockedBy }),
+  };
 }
 
 /** Task service fake that returns configured tasks for get/list. */
@@ -117,7 +126,7 @@ function fakeTaskService(
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters?: TaskListFilters) {
+    async list(_principal: Principal, filters?: TaskListFilters) {
       const tasks = opts.listResult ?? allTasks;
       const tasksWithBlockedBy = tasks.map((t) => withBlockedBy(t, allTasks));
       return {
@@ -134,51 +143,53 @@ function fakeTaskService(
         withBlockedBy(t, allTasks),
       );
     },
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       if ("getResult" in opts) {
         if (!opts.getResult) return null;
         return withBlockedBy(opts.getResult, allTasks);
       }
       const found = allTasks.find((t) => t.id === id) ?? makeTask({ id });
       return withBlockedBy(found, allTasks);
-    },
-    async create(data) {
+    }),
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
-    async update(id, data) {
+    async update(_principal: Principal, id, data) {
       return makeTask({ ...(data as Partial<Task>), id });
     },
     async remove() {
       return;
     },
-    async claim(id: string, claimedBy: string) {
+    async claim(_principal: Principal, id: string, claimedBy?: string) {
       return makeTask({ id, status: "in_progress", claimedBy });
     },
-    async heartbeat(id: string) {
+    async heartbeat(_principal: Principal, id: string) {
       return makeTask({ id, status: "in_progress" });
     },
-    async complete(id: string) {
+    async complete(_principal: Principal, id: string) {
       return makeTask({ id, status: "done" });
     },
-    async fail(id: string) {
+    async fail(_principal: Principal, id: string) {
       return makeTask({ id, status: "blocked" });
     },
-    async release(id: string) {
+    async release(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async recordSkip(id: string) {
+    async recordSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 1 });
     },
-    async resetSkip(id: string) {
+    async resetSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 0 });
     },
-    async unblock(id: string) {
+    async unblock(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async bulk(_tasks) {
+    async bulk(principal: Principal, _tasks) {
+      _tasks = scopeAll(principal, _tasks);
       return { inserted: 0, updated: 0, skipped: [] };
     },
-    async distinct(_agentId?) {
+    async distinct(_principal) {
       return { sessions: [], repos: [], orgs: [] };
     },
     async recordGate() {
@@ -187,7 +198,7 @@ function fakeTaskService(
     async recordClosingMessage() {
       throw new Error("not implemented");
     },
-    async getEvents(_id, _opts) {
+    async getEvents(_principal, _id, _opts) {
       return { events: [], total: 0 };
     },
   };
@@ -259,5 +270,42 @@ describe("blockedBy field on API responses (smoke)", () => {
     const body = (await res.json()) as { tasks: TaskWithBlockedBy[] };
     expect(Array.isArray(body.tasks[0].blockedBy)).toBe(true);
     expect(body.tasks[0].blockedBy).toContainEqual({ type: "hitl" });
+  });
+
+  // ─── Derived `state` (service-layer-consolidation 14.2) ────────────────────
+
+  it("GET /tasks/:id includes the derived state next to blockedBy", async () => {
+    const task = makeTask({ id: "t1", status: "in_progress", hitl: true });
+    const app = makeApp(fakeTaskService({ getResult: task }));
+    const res = await app.request("/tasks/t1", { headers: auth() });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as TaskWithBlockedBy;
+    expect(body.state).toBe("blocked");
+  });
+
+  it("GET /tasks includes the derived state on each task", async () => {
+    const tasks = [
+      makeTask({ id: "r", status: "pending" }),
+      makeTask({ id: "p", status: "in_progress" }),
+      makeTask({ id: "c", status: "done" }),
+    ];
+    const app = makeApp(
+      fakeTaskService({ listResult: tasks, allTasks: tasks }),
+    );
+    const res = await app.request("/tasks", { headers: auth() });
+    const body = (await res.json()) as { tasks: TaskWithBlockedBy[] };
+    expect(Object.fromEntries(body.tasks.map((t) => [t.id, t.state]))).toEqual({
+      r: "ready",
+      p: "in_progress",
+      c: "closed",
+    });
+  });
+
+  it("GET /tasks?fields=state is an accepted projection", async () => {
+    const app = makeApp(
+      fakeTaskService({ listResult: [makeTask({ id: "t1" })] }),
+    );
+    const res = await app.request("/tasks?fields=state", { headers: auth() });
+    expect(res.status).toBe(200);
   });
 });

@@ -1097,6 +1097,43 @@ describe("buildMergedWorkQueueRows", () => {
     expect(rows[0].eligibleAgentIds).toEqual([]);
   });
 
+  test("a task item carrying its own repo gets that repo's loop-enabled agents as eligible, and keeps its repo", () => {
+    const rows = buildMergedWorkQueueRows(
+      [
+        {
+          agentId: "agent-a",
+          items: [
+            {
+              type: "task",
+              id: "WLS-2.2",
+              title: "A task",
+              phase: "dev-task",
+              age: "2026-06-01T08:00:00Z",
+              repo: "app-vitals/shipwright",
+            },
+          ],
+        },
+      ],
+      [
+        { id: "agent-a", repos: ["app-vitals/shipwright"], loopEnabled: true },
+        { id: "agent-b", repos: ["app-vitals/shipwright"], loopEnabled: false },
+        { id: "agent-c", repos: ["app-vitals/other-repo"], loopEnabled: true },
+      ],
+    );
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].repo).toBe("app-vitals/shipwright");
+    expect(rows[0].eligibleAgentIds).toEqual(["agent-a"]);
+  });
+
+  test("rows whose snapshot item had no repo do not gain a repo field", () => {
+    const rows = buildMergedWorkQueueRows(
+      [{ agentId: "agent-a", items: [prItem()] }],
+      [{ id: "agent-a", repos: ["app-vitals/shipwright"], loopEnabled: true }],
+    );
+    expect("repo" in rows[0]).toBe(false);
+  });
+
   test("keeps distinct (type, id) items as separate rows", () => {
     const rows = buildMergedWorkQueueRows(
       [

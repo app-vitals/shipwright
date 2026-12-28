@@ -458,3 +458,37 @@ describe("bearer auth middleware — account scope", () => {
     expect(body.reason).toBe("account_required");
   });
 });
+
+describe("principal on context", () => {
+  it("exposes SYSTEM_PRINCIPAL for admin and a scoped principal for agents", async () => {
+    const { SYSTEM_PRINCIPAL } = await import("./access-policy.ts");
+    const mk = async (agentId: string | null) => {
+      const app = new Hono<TaskStoreAuthEnv>();
+      app.use(
+        "*",
+        createBearerAuthMiddleware({
+          tokenService: {
+            validate: async () => ({ id: "t", agentId, readOnly: false }),
+          } as unknown as TokenServiceLike,
+          scopeResolver: async () => ({ repos: ["org/r"], accountId: "acc" }),
+        }),
+      );
+      app.get("/", (c) =>
+        c.json({
+          same: c.get("principal") === SYSTEM_PRINCIPAL,
+          p: c.get("principal"),
+        }),
+      );
+      const r = await app.request("/", {
+        headers: { Authorization: "Bearer x" },
+      });
+      return r.json();
+    };
+    expect((await mk(null)).same).toBe(true);
+    expect((await mk("a1")).p).toEqual({
+      agentId: "a1",
+      repos: ["org/r"],
+      accountId: "acc",
+    });
+  });
+});

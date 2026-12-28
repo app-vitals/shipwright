@@ -14,28 +14,24 @@
  * account; admin → the request's accountId) and passes it in.
  */
 
+import type { Principal } from "./access-policy.ts";
+import { resolveWriteAccount } from "./account-scope.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ForbiddenError } from "./errors.ts";
 import type { CoverageSnapshot, PrismaClient } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import { isOrgRepo } from "./validate.ts";
 
-/** Caller scope: `accountId: null` = unrestricted (admin). */
-export interface CoverageSnapshotScope {
-  /** null = admin (any repo); an array restricts both writes and reads. */
-  repos: string[] | null;
-  /** null = no account restriction (admin); a string restricts reads to it. */
-  accountId: string | null;
-}
-
-const UNRESTRICTED_SCOPE: CoverageSnapshotScope = {
-  repos: null,
-  accountId: null,
-};
+/** Caller identity; the service applies its account and repo scope. */
+export type CoverageSnapshotScope = Principal;
 
 export interface RecordCoverageSnapshotInput {
-  /** Account the row is stamped with (resolved by the route). */
-  accountId: string;
+  /**
+   * Admin-token account override (the request body's `accountId`). The
+   * service resolves the stamped account from the principal: an agent's own,
+   * else this, else the principal's `?accountId=`, else a 422.
+   */
+  accountId?: string;
   repo: string;
   branch: string;
   commitSha: string;
@@ -73,16 +69,25 @@ export interface RecordCoverageSnapshotResult {
 }
 
 /** The subset of CoverageSnapshotService the routes depend on. */
+/** Options for the latest-per-repo read. */
+export interface LatestCoverageSnapshotsOptions {
+  /** Narrow to these repos (repeatable `repo`); empty/omitted = every visible repo. */
+  repos?: string[];
+}
+
 export interface CoverageSnapshotServiceLike {
   record(
     data: RecordCoverageSnapshotInput,
-    scope?: CoverageSnapshotScope,
+    scope: CoverageSnapshotScope,
   ): Promise<RecordCoverageSnapshotResult>;
   list(
-    opts?: ListCoverageSnapshotsOptions,
-    scope?: CoverageSnapshotScope,
+    opts: ListCoverageSnapshotsOptions | undefined,
+    scope: CoverageSnapshotScope,
   ): Promise<ListCoverageSnapshotsResult>;
-  latest(scope?: CoverageSnapshotScope): Promise<CoverageSnapshot[]>;
+  latest(
+    scope: CoverageSnapshotScope,
+    opts?: LatestCoverageSnapshotsOptions,
+  ): Promise<CoverageSnapshot[]>;
 }
 
 function isCount(n: unknown): n is number {
@@ -130,8 +135,10 @@ export class CoverageSnapshotService implements CoverageSnapshotServiceLike {
 
   async record(
     data: RecordCoverageSnapshotInput,
-    scope: CoverageSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: CoverageSnapshotScope,
   ): Promise<RecordCoverageSnapshotResult> {
+    // Resolved first so an unresolvable account is a 403/422 before any 400.
+    const accountId = resolveWriteAccount(scope, data.accountId);
     if (!data.repo || !isOrgRepo(data.repo)) {
       throw new BadRequestError("repo must be in 'owner/repo' form");
     }
@@ -196,7 +203,7 @@ export class CoverageSnapshotService implements CoverageSnapshotServiceLike {
     };
 
     const key = {
-      accountId: data.accountId,
+      accountId,
       repo: data.repo,
       commitSha: data.commitSha,
     };
@@ -216,7 +223,7 @@ export class CoverageSnapshotService implements CoverageSnapshotServiceLike {
 
   async list(
     opts: ListCoverageSnapshotsOptions = {},
-    scope: CoverageSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: CoverageSnapshotScope,
   ): Promise<ListCoverageSnapshotsResult> {
     const limit = opts.limit ?? 50;
     // An empty repo scope can see nothing; an out-of-scope ?repo= likewise
@@ -262,13 +269,24 @@ export class CoverageSnapshotService implements CoverageSnapshotServiceLike {
   }
 
   async latest(
-    scope: CoverageSnapshotScope = UNRESTRICTED_SCOPE,
+    scope: CoverageSnapshotScope,
+    opts: LatestCoverageSnapshotsOptions = {},
   ): Promise<CoverageSnapshot[]> {
-    if (scope.repos !== null && scope.repos.length === 0) return [];
+    const requested = [...new Set(opts.repos ?? [])];
+    // Requested repos outside the token's scope are ignored, never an error.
+    const repos =
+      scope.repos !== null
+        ? requested.length > 0
+          ? requested.filter((r) => scope.repos?.includes(r))
+          : scope.repos
+        : requested.length > 0
+          ? requested
+          : null;
+    if (repos !== null && repos.length === 0) return [];
     return this.prisma.coverageSnapshot.findMany({
       where: {
         ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
-        ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
+        ...(repos !== null ? { repo: { in: repos } } : {}),
       },
       // distinct keeps the first row per repo in the given order → newest.
       orderBy: [{ repo: "asc" }, { measuredAt: "desc" }],

@@ -404,6 +404,14 @@ function buildSpecApp() {
       adminApiKeys,
       agentTokenService: { validate: async () => null },
     },
+    chatApi: {
+      agents: {} as never,
+      callerScopeResolver: async () => ({ kind: "all" }),
+      isAdminEmail: () => false,
+      sessionSecret: SESSION_SECRET,
+      adminApiKeys,
+      agentTokenService: { validate: async () => null },
+    },
   });
   // Shipwright's extension API routes, mounted after the platform as the real
   // boot does. Resolved against a stub context: only route registration matters.

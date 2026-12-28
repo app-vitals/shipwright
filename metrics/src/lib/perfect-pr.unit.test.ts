@@ -100,13 +100,9 @@ describe("aggregatePerfectPrs", () => {
     expect(r.parts.ci).toMatchObject({ pass: 2, miss: 1, unknown: 0 });
   });
 
-  test("non-Shipwright origin and out-of-range PRs are excluded", () => {
+  test("non-Shipwright origin PRs are excluded; range filtering is the task store's job", () => {
     const r = aggregatePerfectPrs(
-      [
-        pr({ id: "a" }),
-        pr({ id: "b", origin: "human" }),
-        pr({ id: "c", mergedAt: "2026-01-01T00:00:00Z" }),
-      ] as never,
+      [pr({ id: "a" }), pr({ id: "b", origin: "human" })] as never,
       { ...win, weekOf },
     );
     expect(r.headline.perfect).toBe(1);
@@ -169,5 +165,33 @@ describe("aggregatePerfectPrs", () => {
       { ...win, weekOf },
     );
     expect(r.strict).toEqual({ perfect: 1, known: 3, rate: 1 / 3 });
+  });
+});
+
+describe("daily grouping", () => {
+  test("weeksInRange with a 1-day step yields every day, no gaps", () => {
+    const dayOf = (ts: string) => ts.slice(0, 10);
+    expect(
+      weeksInRange(
+        "2026-12-16T08:00:00.000Z",
+        "2026-12-17T07:59:59.999Z",
+        dayOf,
+        1,
+      ),
+    ).toEqual(["2026-12-16", "2026-12-17"]);
+  });
+
+  test("aggregatePerfectPrs buckets by the given function and reports the grouping", () => {
+    const r = aggregatePerfectPrs([], {
+      from: "2026-12-16T08:00:00.000Z",
+      to: "2026-12-17T07:59:59.999Z",
+      weekOf: (ts) => ts.slice(0, 10),
+      groupBy: "day",
+    });
+    expect(r.trend.groupBy).toBe("day");
+    expect(r.trend.weeks.map((w) => w.week)).toEqual([
+      "2026-12-16",
+      "2026-12-17",
+    ]);
   });
 });

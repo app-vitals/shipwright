@@ -11,8 +11,8 @@
  * a `dev` task or a task outside an agent's repo scope is left alone.
  */
 
-import { CLOSED_STATUSES } from "./statuses.ts";
 import type { Prisma } from "./index.ts";
+import { CLOSED_STATUSES } from "./statuses.ts";
 
 /** Task kinds a document write may close (the "intent" tasks, not dev work). */
 export const CLOSABLE_KINDS = ["initiative", "idea", "prd"] as const;

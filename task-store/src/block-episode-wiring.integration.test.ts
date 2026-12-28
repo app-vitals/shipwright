@@ -8,6 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { BlockEpisodeService } from "./block-episode-service.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
@@ -96,7 +97,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
   describe("tasks", () => {
     it("block then unblock leaves one closed episode ended by a human", async () => {
       await seedTask("T-1", { hitl: true });
-      await tasks.update("T-1", {
+      await tasks.update(SYSTEM_PRINCIPAL, "T-1", {
         status: "blocked",
         blockedReason: GATE_TEXT,
       });
@@ -110,7 +111,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
         endTime: null,
       });
 
-      await tasks.unblock("T-1");
+      await tasks.unblock(SYSTEM_PRINCIPAL, "T-1");
       const closed = await taskEpisodes("T-1");
       expect(closed).toHaveLength(1);
       expect(closed[0]?.endedBy).toBe("human");
@@ -119,8 +120,11 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("fail() blocks and a PATCH back to pending closes it as auto", async () => {
       await seedTask("T-2");
-      await tasks.fail("T-2", "pr_creation_failed");
-      await tasks.update("T-2", { status: "pending", blockedReason: null });
+      await tasks.fail(SYSTEM_PRINCIPAL, "T-2", "pr_creation_failed");
+      await tasks.update(SYSTEM_PRINCIPAL, "T-2", {
+        status: "pending",
+        blockedReason: null,
+      });
       const [e] = await taskEpisodes("T-2");
       expect([e?.reasonCode, e?.endedBy]).toEqual([
         "pr_creation_failed",
@@ -130,8 +134,11 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("merging a blocked task closes the episode as merged", async () => {
       await seedTask("T-3");
-      await tasks.update("T-3", { status: "blocked", blockedReason: "x" });
-      await tasks.update("T-3", { status: "merged" });
+      await tasks.update(SYSTEM_PRINCIPAL, "T-3", {
+        status: "blocked",
+        blockedReason: "x",
+      });
+      await tasks.update(SYSTEM_PRINCIPAL, "T-3", { status: "merged" });
       const all = await taskEpisodes("T-3");
       expect(all).toHaveLength(1);
       expect(all[0]?.endedBy).toBe("merged");
@@ -139,8 +146,11 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("cancelling a blocked task closes the episode as cancelled", async () => {
       await seedTask("T-4");
-      await tasks.update("T-4", { status: "blocked", blockedReason: "x" });
-      await tasks.update("T-4", { status: "cancelled" });
+      await tasks.update(SYSTEM_PRINCIPAL, "T-4", {
+        status: "blocked",
+        blockedReason: "x",
+      });
+      await tasks.update(SYSTEM_PRINCIPAL, "T-4", { status: "cancelled" });
       const all = await taskEpisodes("T-4");
       expect(all).toHaveLength(1);
       expect(all[0]?.endedBy).toBe("cancelled");
@@ -148,36 +158,43 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("the skip-threshold auto-block opens a skip_spin episode", async () => {
       await seedTask("T-5");
-      await tasks.recordSkip("T-5", "nothing to do");
-      await tasks.recordSkip("T-5", "nothing to do");
+      await tasks.recordSkip(SYSTEM_PRINCIPAL, "T-5", "nothing to do");
+      await tasks.recordSkip(SYSTEM_PRINCIPAL, "T-5", "nothing to do");
       expect(await taskEpisodes("T-5")).toHaveLength(0);
-      await tasks.recordSkip("T-5", "nothing to do");
+      await tasks.recordSkip(SYSTEM_PRINCIPAL, "T-5", "nothing to do");
       const all = await taskEpisodes("T-5");
       expect(all).toHaveLength(1);
       expect(all[0]?.reasonCode).toBe("skip_spin");
-      await tasks.unblock("T-5");
+      await tasks.unblock(SYSTEM_PRINCIPAL, "T-5");
       expect((await taskEpisodes("T-5"))[0]?.endedBy).toBe("human");
     });
 
     it("an explicit blockedReasonCode wins over parsing and is returned on read", async () => {
       await seedTask("T-6");
-      await tasks.update("T-6", {
+      await tasks.update(SYSTEM_PRINCIPAL, "T-6", {
         status: "blocked",
         blockedReason: GATE_TEXT,
         blockedReasonCode: "needs_decision",
       });
       const [e] = await taskEpisodes("T-6");
       expect([e?.reasonCode, e?.resolver]).toEqual(["needs_decision", "human"]);
-      expect((await tasks.get("T-6"))?.blockedReasonCode).toBe(
-        "needs_decision",
-      );
-      await tasks.unblock("T-6");
-      expect((await tasks.get("T-6"))?.blockedReasonCode).toBeNull();
+      expect(
+        (await tasks.get(SYSTEM_PRINCIPAL, "T-6"))?.blockedReasonCode,
+      ).toBe("needs_decision");
+      await tasks.unblock(SYSTEM_PRINCIPAL, "T-6");
+      expect(
+        (await tasks.get(SYSTEM_PRINCIPAL, "T-6"))?.blockedReasonCode,
+      ).toBeNull();
     });
 
     it("an unseeded explicit code is stored as given with resolver unknown", async () => {
       await seedTask("T-7");
-      await tasks.fail("T-7", "something odd", "brand_new_code");
+      await tasks.fail(
+        SYSTEM_PRINCIPAL,
+        "T-7",
+        "something odd",
+        "brand_new_code",
+      );
       const [e] = await taskEpisodes("T-7");
       expect([e?.reasonCode, e?.resolver]).toEqual([
         "brand_new_code",
@@ -199,7 +216,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
           },
         );
         await seedTask("T-8");
-        const updated = await throwing.update("T-8", {
+        const updated = await throwing.update(SYSTEM_PRINCIPAL, "T-8", {
           status: "blocked",
           blockedReason: "x",
         });
@@ -228,7 +245,10 @@ describeOrSkip("block episodes through the services (integration)", () => {
         },
       );
       await seedTask("T-9");
-      await probing.update("T-9", { status: "blocked", blockedReason: "x" });
+      await probing.update(SYSTEM_PRINCIPAL, "T-9", {
+        status: "blocked",
+        blockedReason: "x",
+      });
       expect(seen).toBe("blocked");
     });
 
@@ -245,15 +265,20 @@ describeOrSkip("block episodes through the services (integration)", () => {
         },
       );
       await seedTask("T-10");
-      await expect(svc.update("T-10", { status: "pr_open" })).rejects.toThrow();
+      await expect(
+        svc.update(SYSTEM_PRINCIPAL, "T-10", { status: "pr_open" }),
+      ).rejects.toThrow();
       expect(calls).toEqual([]);
     });
 
     it("a service with no callback behaves as before and records nothing", async () => {
       const plain = new TaskService(prisma);
       await seedTask("T-11");
-      await plain.update("T-11", { status: "blocked", blockedReason: "x" });
-      await plain.unblock("T-11");
+      await plain.update(SYSTEM_PRINCIPAL, "T-11", {
+        status: "blocked",
+        blockedReason: "x",
+      });
+      await plain.unblock(SYSTEM_PRINCIPAL, "T-11");
       expect(await taskEpisodes("T-11")).toHaveLength(0);
     });
 
@@ -271,10 +296,16 @@ describeOrSkip("block episodes through the services (integration)", () => {
         lastSkipReason: "reaped without progress",
       });
       const reaper = new StaleClaimReaper(
-        prisma,
+        new TaskService(
+          prisma,
+          FixedClock(NOW),
+          undefined,
+          undefined,
+          undefined,
+          createBlockEpisodeRecorder(prisma).task,
+        ),
+        new PullRequestService(prisma, FixedClock(NOW)),
         FixedClock(NOW),
-        undefined,
-        createBlockEpisodeRecorder(prisma).task,
       );
       // Align the streak reason with the reaper's fixed reason first.
       const { NO_PROGRESS_SKIP_REASON } = await import("./task-service.ts");
@@ -287,8 +318,8 @@ describeOrSkip("block episodes through the services (integration)", () => {
       expect(task?.status).toBe("blocked");
       const open = await taskEpisodes("T-12");
       expect(open).toHaveLength(1);
-      expect(open[0]).toMatchObject({ hitl: true, endTime: null });
-      await tasks.unblock("T-12");
+      expect(open[0]).toMatchObject({ hitl: false, endTime: null });
+      await tasks.unblock(SYSTEM_PRINCIPAL, "T-12");
       expect((await taskEpisodes("T-12"))[0]?.endedBy).toBe("human");
     });
   });
@@ -296,7 +327,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
   describe("pull requests", () => {
     it("block then unblock leaves one closed episode ended by a human", async () => {
       const pr = await seedPr(1);
-      await prs.update(pr.id, {
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
         blocked: true,
         blockedReason: "main_red: main @ abc1234 is failing build",
       });
@@ -309,7 +340,7 @@ describeOrSkip("block episodes through the services (integration)", () => {
         hitl: false,
         endTime: null,
       });
-      await prs.unblock(pr.id);
+      await prs.unblock(SYSTEM_PRINCIPAL, pr.id);
       const closed = await prEpisodes(pr.id);
       expect(closed).toHaveLength(1);
       expect(closed[0]?.endedBy).toBe("human");
@@ -317,24 +348,32 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("a PATCH that lifts the block closes it as auto and drops the code", async () => {
       const pr = await seedPr(2);
-      await prs.update(pr.id, {
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
         blocked: true,
         blockedReason: "x",
         blockedReasonCode: "needs_decision",
       });
-      await prs.update(pr.id, { blocked: false, blockedReason: null });
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
+        blocked: false,
+        blockedReason: null,
+      });
       const [e] = await prEpisodes(pr.id);
       expect([e?.reasonCode, e?.endedBy]).toEqual(["needs_decision", "auto"]);
-      expect((await prs.get(pr.id))?.blockedReasonCode).toBeNull();
+      expect(
+        (await prs.get(SYSTEM_PRINCIPAL, pr.id))?.blockedReasonCode,
+      ).toBeNull();
     });
 
     it("merging a blocked PR closes the episode as merged", async () => {
       const pr = await seedPr(3);
-      await prs.update(pr.id, {
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
         blocked: true,
         blockedReason: "Squash merge failed",
       });
-      await prs.update(pr.id, { state: "merged", blocked: true });
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
+        state: "merged",
+        blocked: true,
+      });
       const all = await prEpisodes(pr.id);
       expect(all).toHaveLength(1);
       expect(all[0]?.endedBy).toBe("merged");
@@ -342,8 +381,11 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("closing a blocked PR closes the episode as cancelled", async () => {
       const pr = await seedPr(4);
-      await prs.update(pr.id, { blocked: true, blockedReason: "x" });
-      await prs.update(pr.id, { state: "closed" });
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, {
+        blocked: true,
+        blockedReason: "x",
+      });
+      await prs.update(SYSTEM_PRINCIPAL, pr.id, { state: "closed" });
       const all = await prEpisodes(pr.id);
       expect(all).toHaveLength(1);
       expect(all[0]?.endedBy).toBe("cancelled");
@@ -351,26 +393,26 @@ describeOrSkip("block episodes through the services (integration)", () => {
 
     it("the skip-threshold auto-block opens a skip_spin episode", async () => {
       const pr = await seedPr(5);
-      await prs.recordSkip(pr.id);
-      await prs.recordSkip(pr.id);
+      await prs.recordSkip(SYSTEM_PRINCIPAL, pr.id);
+      await prs.recordSkip(SYSTEM_PRINCIPAL, pr.id);
       expect(await prEpisodes(pr.id)).toHaveLength(0);
-      await prs.recordSkip(pr.id);
+      await prs.recordSkip(SYSTEM_PRINCIPAL, pr.id);
       const all = await prEpisodes(pr.id);
       expect(all).toHaveLength(1);
       expect(all[0]?.reasonCode).toBe("skip_spin");
-      await prs.unblock(pr.id);
+      await prs.unblock(SYSTEM_PRINCIPAL, pr.id);
       expect((await prEpisodes(pr.id))[0]?.endedBy).toBe("human");
     });
 
     it("an explicit code wins; an unseeded code is stored as given with resolver unknown", async () => {
       const a = await seedPr(6);
-      await prs.update(a.id, {
+      await prs.update(SYSTEM_PRINCIPAL, a.id, {
         blocked: true,
         blockedReason: GATE_TEXT,
         blockedReasonCode: "brand_new_code",
       });
       const b = await seedPr(7);
-      await prs.update(b.id, {
+      await prs.update(SYSTEM_PRINCIPAL, b.id, {
         blocked: true,
         blockedReason: "free text",
         blockedReasonCode: "access_required",
@@ -399,14 +441,14 @@ describeOrSkip("block episodes through the services (integration)", () => {
           },
         );
         const pr = await seedPr(8);
-        const updated = await throwing.update(pr.id, {
+        const updated = await throwing.update(SYSTEM_PRINCIPAL, pr.id, {
           blocked: true,
           blockedReason: "x",
         });
         expect(updated.blocked).toBe(true);
-        expect((await prs.get(pr.id))?.blocked).toBe(true);
-        await throwing.unblock(pr.id);
-        expect((await prs.get(pr.id))?.blocked).toBe(false);
+        expect((await prs.get(SYSTEM_PRINCIPAL, pr.id))?.blocked).toBe(true);
+        await throwing.unblock(SYSTEM_PRINCIPAL, pr.id);
+        expect((await prs.get(SYSTEM_PRINCIPAL, pr.id))?.blocked).toBe(false);
         expect(warn).toHaveBeenCalledTimes(2);
         expect(await prEpisodes(pr.id)).toHaveLength(0);
       } finally {
@@ -417,8 +459,11 @@ describeOrSkip("block episodes through the services (integration)", () => {
     it("a service with no callback behaves as before and records nothing", async () => {
       const plain = new PullRequestService(prisma);
       const pr = await seedPr(9);
-      await plain.update(pr.id, { blocked: true, blockedReason: "x" });
-      await plain.unblock(pr.id);
+      await plain.update(SYSTEM_PRINCIPAL, pr.id, {
+        blocked: true,
+        blockedReason: "x",
+      });
+      await plain.unblock(SYSTEM_PRINCIPAL, pr.id);
       expect(await prEpisodes(pr.id)).toHaveLength(0);
     });
   });

@@ -1,0 +1,1 @@
+~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl

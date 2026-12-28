@@ -4,15 +4,18 @@
  * Route contracts for the three optional dev-task hand-off fields on Task:
  * docsSkipReason, specComplianceResult and ciGateResult. POST/PATCH accept
  * them and a read returns them; omitting them still succeeds; a malformed
- * specComplianceResult is a 400.
+ * value is a 400 on POST and, on PATCH, is ignored and named in ignoredFields.
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
+import { scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 const TOKEN = "valid-token";
@@ -37,7 +40,8 @@ const tokenService: TokenServiceLike = {
 function makeApp() {
   const store = new Map<string, Record<string, unknown>>();
   const taskService = {
-    async create(data: unknown) {
+    async create(principal: Principal, data: unknown) {
+      data = scopeOne(principal, data);
       const row = {
         ...(data as object),
         id: `t${store.size + 1}`,
@@ -46,10 +50,10 @@ function makeApp() {
       store.set(row.id as string, row);
       return row as unknown as Task;
     },
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       return store.get(id) ?? null;
-    },
-    async update(id: string, data: unknown) {
+    }),
+    async update(_principal: Principal, id: string, data: unknown) {
       const next = { ...store.get(id), ...(data as object) };
       store.set(id, next);
       return next;
@@ -139,11 +143,8 @@ describe("dev-task hand-off fields", () => {
     expect(clear.status).toBe(200);
   });
 
-  it("rejects a malformed specComplianceResult with 400", async () => {
+  it("rejects a malformed specComplianceResult on POST with 400", async () => {
     const { app } = makeApp();
-    await send(app, "/tasks", "POST", {
-      ...base,
-    });
     for (const bad of [
       "met",
       { criterion: "a", result: "met" },
@@ -151,10 +152,6 @@ describe("dev-task hand-off fields", () => {
       [{ result: "met" }],
       [{ criterion: 1, result: "met" }],
     ]) {
-      const res = await send(app, "/tasks/t1", "PATCH", {
-        specComplianceResult: bad,
-      });
-      expect(res.status).toBe(400);
       const post = await send(app, "/tasks", "POST", {
         ...base,
         specComplianceResult: bad,
@@ -163,13 +160,112 @@ describe("dev-task hand-off fields", () => {
     }
   });
 
-  it("rejects non-string docsSkipReason / ciGateResult with 400", async () => {
+  it("PATCH with a malformed specComplianceResult applies the rest and names the field", async () => {
+    const { app } = makeApp();
+    await send(app, "/tasks", "POST", { ...base, specComplianceResult: SPEC });
+    const res = await send(app, "/tasks/t1", "PATCH", {
+      status: "pr_open",
+      pr: 42,
+      specComplianceResult: "MET",
+    });
+    expect(res.status).toBe(200);
+    const out = await res.json();
+    expect(out.ignoredFields).toHaveLength(1);
+    expect(out.ignoredFields[0].field).toBe("specComplianceResult");
+    expect(out.ignoredFields[0].reason).toContain("array");
+    const got = await (await send(app, "/tasks/t1", "GET")).json();
+    expect(got.status).toBe("pr_open");
+    expect(got.pr).toBe(42);
+    expect(got.specComplianceResult).toEqual(SPEC);
+  });
+
+  it("PATCH ignores non-string ciGateResult / docsSkipReason and keeps stored values", async () => {
     const { app } = makeApp();
     await send(app, "/tasks", "POST", {
       ...base,
+      ciGateResult: "passed",
+      docsSkipReason: "none",
     });
+    const res = await send(app, "/tasks/t1", "PATCH", {
+      status: "pr_open",
+      ciGateResult: 5,
+      docsSkipReason: { a: 1 },
+    });
+    expect(res.status).toBe(200);
+    const out = await res.json();
+    expect(
+      out.ignoredFields.map((i: { field: string }) => i.field).sort(),
+    ).toEqual(["ciGateResult", "docsSkipReason"]);
+    const got = await (await send(app, "/tasks/t1", "GET")).json();
+    expect(got.status).toBe("pr_open");
+    expect(got.ciGateResult).toBe("passed");
+    expect(got.docsSkipReason).toBe("none");
+  });
+
+  it("PATCH stores MET / PARTIAL / NOT MET as met / partial / not_met", async () => {
+    const { app } = makeApp();
+    await send(app, "/tasks", "POST", { ...base });
+    const res = await send(app, "/tasks/t1", "PATCH", {
+      specComplianceResult: [
+        { criterion: "accepts the fields", result: "MET" },
+        { criterion: "documents them", result: "PARTIAL" },
+        { criterion: "migrates", result: "NOT MET" },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).ignoredFields).toBeUndefined();
+    const got = await (await send(app, "/tasks/t1", "GET")).json();
+    expect(got.specComplianceResult).toEqual(SPEC);
+  });
+
+  it("PATCH ignores an array with an unknown result as a whole", async () => {
+    const { app } = makeApp();
+    await send(app, "/tasks", "POST", { ...base, specComplianceResult: SPEC });
+    const res = await send(app, "/tasks/t1", "PATCH", {
+      specComplianceResult: [
+        { criterion: "a", result: "MET" },
+        { criterion: "b", result: "maybe" },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).ignoredFields[0].field).toBe(
+      "specComplianceResult",
+    );
+    const got = await (await send(app, "/tasks/t1", "GET")).json();
+    expect(got.specComplianceResult).toEqual(SPEC);
+  });
+
+  it("PATCH with valid reporting fields names no ignored fields", async () => {
+    const { app } = makeApp();
+    await send(app, "/tasks", "POST", { ...base });
+    const res = await send(app, "/tasks/t1", "PATCH", {
+      specComplianceResult: SPEC,
+      ciGateResult: "passed",
+      docsSkipReason: "x",
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).ignoredFields).toBeUndefined();
+  });
+
+  it("an invalid value in another field is still a 400 and changes nothing", async () => {
+    const { app } = makeApp();
+    await send(app, "/tasks", "POST", { ...base });
+    const res = await send(app, "/tasks/t1", "PATCH", {
+      status: "pr_open",
+      ciGateResult: "passed",
+      specComplianceResult: "MET",
+      hitl: "yes",
+    });
+    expect(res.status).toBe(400);
+    const got = await (await send(app, "/tasks/t1", "GET")).json();
+    expect(got.status).toBe("pending");
+    expect(got.ciGateResult ?? null).toBeNull();
+  });
+
+  it("rejects non-string docsSkipReason / ciGateResult on POST with 400", async () => {
+    const { app } = makeApp();
     for (const f of ["docsSkipReason", "ciGateResult"]) {
-      const res = await send(app, "/tasks/t1", "PATCH", { [f]: 5 });
+      const res = await send(app, "/tasks", "POST", { ...base, [f]: 5 });
       expect(res.status).toBe(400);
     }
   });

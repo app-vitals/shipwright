@@ -29,8 +29,8 @@ describe("dev-task.md — framed as an implementation-agnostic interface contrac
     expect(content.toLowerCase()).toMatch(/any (?:dev-task-phase )?subagent|custom subagent/);
   });
 
-  it("references commands/dev-task.md as the reference implementation", () => {
-    expect(content).toContain("commands/dev-task.md");
+  it("references skills/dev-task/SKILL.md as the reference implementation", () => {
+    expect(content).toContain("skills/dev-task/SKILL.md");
   });
 
   it("references the AgentPhaseMethodology override with the dev-task phase value", () => {

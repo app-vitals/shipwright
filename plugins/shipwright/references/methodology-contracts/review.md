@@ -42,6 +42,19 @@ wire shape, not review policy or grading logic.
   **each** entry, whether the issue that prior review originally described is still present
   in the current diff, and report its determination per-entry in the output's
   `priorFindingsStatus[]` field.
+- **`siblingReposPath`** (optional) — path to `pr_{pr}_siblings.txt`, one sibling repo per line (tab separated: `org/repo`,
+  absolute path or `-`, visibility, commit, commit date, status `fresh`, `stale` or `unavailable`). Omitted entirely when there
+  are no siblings. When present, the siblings are read-only reference: findings must be about this PR, a finding that relies
+  on a sibling cites its listed commit (unless `repoVisibility` withholds it), and a mismatch that relies on a `stale`
+  sibling says so. A subagent that ignores it keeps working unchanged.
+- **`repoVisibility`** (optional) — the visibility rule for this review: `private` (the PR repo is private; any sibling may
+  be named and cited) or `public` (a `public` sibling may be cited; a `private` sibling may be read but described only in
+  general terms, with no name, path, commit or quoted code). Treat an absent value as `public`.
+- **`patternLens`** (optional) — the repo's declared standards for this PR, prepared in review Step 5.9: `selfExemption` (PR changes
+  to `.shipwright/patterns/**` or `SECURITY.md`, other than removed baseline or allow-list entries, and new or widened `patternExemptions` entries), new pattern violations, covered patterns with `canonical_home`, overlapping open
+  duplication candidates and the base branch's `SECURITY.md` Security model excerpt. Omitted entirely when the lens has nothing to
+  pass. The rules for turning it into findings (including a pattern hit's severity) are in
+  [pattern-lens.md](../review/pattern-lens.md) "Reviewer inputs"; a compliant subagent applies them.
 - **Policy thresholds** — `min_confidence` (default 75) and `max_findings` (default 5). The
   subagent filters/scopes its findings against these; the caller may additionally re-apply
   them, but a compliant subagent should not emit findings below `min_confidence`.
@@ -134,7 +147,7 @@ receives identical inputs and must return the same output shape, and a single-en
 the ordinary single-reviewer path. Everything else is owned by the caller, not by the
 reviewers:
 
-- **Fan-out** — the caller dispatches all reviewers in one parallel Agent call. A reviewer
+- **Fan-out** — the caller dispatches all reviewers in one parallel Agent call, each with `run_in_background: false`. A reviewer
   that fails is retried once; if it still fails, the whole review fails (claim released, nothing posted).
 - **Merge** — the caller dedupes findings across reviewers (same file, lines within 3, similar
   title), keeping the highest severity and the highest confidence, and records an agreement
@@ -154,7 +167,7 @@ reviewers:
   unchanged, and the output shape above is unchanged.
 
 A compliant reviewer needs no awareness of any of this; the merged result conforms to the
-output shape above. See `commands/review.md` Step 7 for the full procedure.
+output shape above. See `skills/review/SKILL.md` Step 7 for the full procedure.
 
 ## Scope
 

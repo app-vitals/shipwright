@@ -377,6 +377,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         ${stagedStatus("readiness")}
         <div id="readiness-content">
           <p class="readiness-legend">Level on a 0 to 5 scale, highest first. The arrow shows the change over the selected date range.${infoIcon("Expand a repo to see each owning system cron with its level and status")}</p>
+          <div id="readiness-trend" class="readiness-trend" aria-label="Weekly readiness trend" style="display:none"></div>
           <div id="readiness-list" class="readiness-list"></div>
         </div>
         <p id="readiness-empty" class="empty-state" style="display:none">No readiness snapshots yet. A repo starts reporting once the agent-readiness cron has scored it; it then appears here with its level.</p>
@@ -528,6 +529,13 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
             <table class="features-table" id="plan-complexity-table">
               ${planHead("Complexity")}
               <tbody id="plan-complexity-tbody"></tbody>
+            </table>
+          </div>
+          <h3 class="panel-title">By starting point</h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-entry-point-table">
+              ${planHead("Starting point")}
+              <tbody id="plan-entry-point-tbody"></tbody>
             </table>
           </div>
           <h3 class="panel-title">By planned model</h3>
@@ -703,9 +711,13 @@ ${stageCardsMarkup()}
   ];
   const adherenceBlocks = adherenceCommands
     .map(
-      ([cmd, label]) => `        <div class="adherence-command" data-command="${cmd}">
+      ([
+        cmd,
+        label,
+      ]) => `        <div class="adherence-command" data-command="${cmd}">
           <h3 class="panel-title">${label}</h3>
           <p class="pp-headline"><span class="pp-headline-value" id="adherence-${cmd}-rate" data-field="rate">--</span> <span class="pp-headline-label">of runs followed every measured step${infoIcon("Runs that followed every measured required step, out of runs judged")}</span></p>
+          <p class="pp-note" id="adherence-${cmd}-notjudged" data-field="notjudged" style="display:none"></p>
           <p class="pp-note" id="adherence-${cmd}-truncated" style="display:none">Some runs in this range were scored without their task details.</p>
           <div class="features-table-wrapper">
             <table class="features-table" id="adherence-${cmd}-table">

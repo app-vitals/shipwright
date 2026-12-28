@@ -47,7 +47,7 @@ describe("GET /metrics/quality/stages", () => {
     const seen: QueryDateRange[] = [];
     const app = makeApp({
       ...base,
-      stages: async (range) => {
+      stages: async (_s, range) => {
         seen.push(range);
         return RESULT;
       },

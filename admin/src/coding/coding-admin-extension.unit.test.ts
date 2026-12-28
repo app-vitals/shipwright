@@ -9,6 +9,7 @@ import {
 import {
   CODING_HEADER_LOGO_URL,
   CODING_PWA_ASSETS_DIR,
+  CODING_RUNTIME_TOKEN_POLICY,
   CODING_TOOLS_TOKEN_POLICY,
   codingAdminExtension,
   taskStoreFetchers,
@@ -42,9 +43,14 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
         "POST /agents/{id}/work-queue deny",
         "GET /agents/{id}/phase-methodology allow",
         "GET /agents/{id}/work-queue allow",
-        "GET /agents/{id}/dev-task-adherence allow",
-        "GET /agents/all/cron-runs/dev-task-adherence deny",
+        "GET /agents/{id}/adherence allow",
+        "GET /agents/all/cron-runs/adherence deny",
         "GET /agents/all/cron-runs/adherence-summary deny",
+        "GET /agents/all/cron-runs/adherence-trend deny",
+        "GET /agents/all/cron-runs/adherence-skipped deny",
+        "GET /agents/all/cron-runs/adherence-runs deny",
+        "GET /agents/all/cron-runs/adherence-compare deny",
+        "GET /agents/all/cron-runs/summary deny",
       ].sort(),
     );
   });
@@ -56,22 +62,41 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
     expect(d("POST", "/agents/a1/work-queue")).toBe("deny");
     expect(d("GET", "/agents/a1/phase-methodology")).toBe("allow");
     expect(d("GET", "/agents/a1/work-queue")).toBe("allow");
-    expect(d("GET", "/agents/a1/dev-task-adherence")).toBe("allow");
+    expect(d("GET", "/agents/a1/adherence")).toBe("allow");
   });
 
   it("explicitly denies the admin-only fleet adherence route", () => {
     const rule = CODING_TOOLS_TOKEN_POLICY.find(
-      (r) => r.path === "/agents/all/cron-runs/dev-task-adherence",
+      (r) => r.path === "/agents/all/cron-runs/adherence",
     );
     expect(rule).toMatchObject({ method: "GET", decision: "deny" });
     expect(rule?.note).toBeTruthy();
     expect(
       toolsTokenDecision(
         "GET",
-        "/agents/all/cron-runs/dev-task-adherence",
+        "/agents/all/cron-runs/adherence",
         CODING_TOOLS_TOKEN_POLICY,
       ),
     ).toBe("deny");
+  });
+});
+
+describe("codingAdminExtension runtimeTokenPolicy", () => {
+  it("is contributed through the extension hook", () => {
+    const resolved = resolveAdminExtensions([codingAdminExtension], ctx);
+    expect(resolved.runtimeTokenPolicy).toEqual([
+      ...CODING_RUNTIME_TOKEN_POLICY,
+    ]);
+  });
+
+  it("declares exactly the coding routes the runtime calls", () => {
+    expect(
+      CODING_RUNTIME_TOKEN_POLICY.map((r) => `${r.method} ${r.path}`),
+    ).toEqual(["POST /agents/{id}/work-queue", "GET /agents/{id}/work-queue"]);
+  });
+
+  it("leaves the tools-token declarations unchanged", () => {
+    expect(CODING_TOOLS_TOKEN_POLICY).toHaveLength(13);
   });
 });
 
@@ -111,7 +136,7 @@ describe("codingAdminExtension", () => {
     ).toEqual([
       ["verification-activity", "header"],
       ["github-installations", "header"],
-      ["phase-methodology", "configuration"],
+      ["phase-methodology", "policy"],
     ]);
   });
 
@@ -122,9 +147,14 @@ describe("codingAdminExtension", () => {
       codingAdminExtension,
     ]);
     expect(Object.keys(paths).sort()).toEqual([
+      "/agents/all/cron-runs/adherence",
+      "/agents/all/cron-runs/adherence-compare",
+      "/agents/all/cron-runs/adherence-runs",
+      "/agents/all/cron-runs/adherence-skipped",
       "/agents/all/cron-runs/adherence-summary",
-      "/agents/all/cron-runs/dev-task-adherence",
-      "/agents/{id}/dev-task-adherence",
+      "/agents/all/cron-runs/adherence-trend",
+      "/agents/all/cron-runs/summary",
+      "/agents/{id}/adherence",
       "/agents/{id}/phase-methodology",
       "/agents/{id}/phase-methodology/{phase}",
       "/agents/{id}/work-queue",

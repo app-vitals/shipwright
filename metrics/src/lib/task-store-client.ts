@@ -14,7 +14,6 @@
  */
 
 import type { components } from "../../../admin/src/coding/task-store-types.ts";
-import { qualityPrAnchor } from "./perfect-pr.ts";
 
 // ─── Record types derived from the generated task-store schema ───────────────
 //
@@ -202,7 +201,13 @@ export type ExportTaskRecord = Pick<
   | "originRef"
   | "planDocumentId"
   | "specDocumentId"
->;
+> & {
+  /**
+   * Added with the plugin stamp, so the generated schema may lag it. Null or
+   * absent on tasks handed off by older plugins; blank in the CSV.
+   */
+  pluginVersion?: string | null;
+};
 
 const EXPORT_TASK_KEYS = {
   id: true,
@@ -227,6 +232,7 @@ const EXPORT_TASK_KEYS = {
   originRef: true,
   planDocumentId: true,
   specDocumentId: true,
+  pluginVersion: true,
 } satisfies Record<keyof ExportTaskRecord, true>;
 
 /** Every ExportTaskRecord key — the `fields` for export task reads. */
@@ -378,7 +384,13 @@ export type ExportPrRecord = QualityPrRecord &
       | "patchCycles"
       | "verdictMissedParts"
     >
-  >;
+  > & {
+    /**
+     * Added with the plugin stamp, so the generated schema may lag it. Null or
+     * absent on PRs no patch cycle stamped; blank in the CSV.
+     */
+    patchPluginVersion?: string | null;
+  };
 
 const EXPORT_PR_KEYS = {
   ...QUALITY_PR_KEYS,
@@ -388,6 +400,7 @@ const EXPORT_PR_KEYS = {
   reviewCycles: true,
   patchCycles: true,
   verdictMissedParts: true,
+  patchPluginVersion: true,
 } satisfies Record<keyof ExportPrRecord, true>;
 
 /** Every ExportPrRecord key — the `fields` for the perfect-PR export read. */
@@ -415,7 +428,30 @@ export type ReviewFindingRecord = Pick<
   | "line"
   | "title"
   | "createdAt"
->;
+> & {
+  /**
+   * Added after the first findings were stored, so the generated schema may
+   * not carry them yet; older rows read back null or absent. Blank in the CSV.
+   */
+  severity?: string | null;
+  category?: string | null;
+  confidence?: number | string | null;
+  criteriaCoverage?: string | null;
+  /** Added with the derived outcome; absent from older stores. Blank in the CSV. */
+  threadId?: string | null;
+  outcome?: string | null;
+};
+
+/**
+ * One review pass of a PR as GET /prs/:id/review-passes serves it, narrowed to
+ * the fields the findings export reads. The version is pass level: every
+ * finding of the pass carries it. Null or absent on passes recorded before the
+ * stamp existed; blank in the CSV.
+ */
+export interface ReviewPassVersionRecord {
+  passKey: string;
+  pluginVersion?: string | null;
+}
 
 /** A registered spec document (GET /documents?kind=spec) — what the stage route reads. */
 export interface SpecDocumentRecord {
@@ -466,6 +502,7 @@ export type PlanTaskRecord = Pick<
   | "pr"
   | "planDocumentId"
   | "specDocumentId"
+  | "originKind"
   | "startedAt"
   | "completedAt"
   | "mergedAt"
@@ -482,6 +519,7 @@ const PLAN_TASK_KEYS = {
   pr: true,
   planDocumentId: true,
   specDocumentId: true,
+  originKind: true,
   startedAt: true,
   completedAt: true,
   mergedAt: true,
@@ -616,6 +654,49 @@ export interface ReviewPassSummaryQuery extends AccountScope {
   until?: string;
 }
 
+/**
+ * One reviewer row of the task store's GET /review-passes/sibling-usage:
+ * pass-level sibling usage plus the siblings this reviewer opened. Pass-level
+ * numbers and repo names only, no text.
+ */
+export interface SiblingUsageRecord {
+  id: string;
+  prRecordId: string;
+  passKey: string;
+  repo: string;
+  reviewerType: string;
+  siblingMode: string | null;
+  siblingsOffered: string[];
+  siblingsOpened: string[];
+  privateScanStatus: string | null;
+  privateScanReason: string | null;
+  privateScanMs: number | null;
+  createdAt: string;
+}
+
+/**
+ * The fields of an advisory finding from GET /review-findings/advisory-siblings
+ * that the sibling usefulness figures use. The store returns more (never
+ * `originalText`); the figures read none of the finding's text.
+ */
+export interface AdvisorySiblingFindingRecord {
+  id: string;
+  prRecordId: string;
+  passKey: string;
+  repo: string;
+  reviewers: string[];
+  verification: string;
+  siblingsRelied: string[];
+  createdAt: string;
+}
+
+/** Range of the sibling reads: `from` inclusive, `to` exclusive. */
+export interface SiblingUsageQuery extends AccountScope {
+  repo?: RepoScope;
+  from: string;
+  to: string;
+}
+
 /** One (checkName, status) count of GET /verification-checks/summary. */
 export interface VerificationCheckSummaryRow {
   checkName: string;
@@ -660,6 +741,10 @@ export interface ReadinessRepoRecord {
   failingChecks: ReadinessFailingCheck[];
   scoredAt: string;
   stale: boolean;
+  /** Catalogue version of the latest snapshot; null when unrecorded. */
+  catalogueVersion: number | null;
+  /** True when the latest snapshot is from an older catalogue and awaits a re-score. */
+  rescorePending: boolean;
   /** Level (0-5) per system cron id; null for a stale repo. */
   cronLevels: Record<string, number> | null;
   /** Level change over the change window; null when unknown or stale. */
@@ -675,6 +760,10 @@ export interface ReadinessTrendPoint {
   weekEnd: string;
   percentAtOrAboveFloor: number | null;
   repoCount: number;
+  /** Distinct catalogue versions among the bucket's snapshots, ascending. */
+  catalogueVersions: number[];
+  /** True when the bucket includes an older-catalogue snapshot. */
+  catalogueChange: boolean;
 }
 
 export interface ReadinessSummaryRecord {
@@ -683,6 +772,8 @@ export interface ReadinessSummaryRecord {
   percentAtOrAboveFloor: number | null;
   repoCount: number;
   staleCount: number;
+  /** Repos whose latest snapshot is from an older catalogue (subset of stale). */
+  rescorePendingCount: number;
   levelDistribution: Record<string, number>;
   repos: ReadinessRepoRecord[];
   trend: ReadinessTrendPoint[];
@@ -761,14 +852,14 @@ export interface TaskStoreClient {
     from?: string;
     to?: string;
     status?: string;
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
   }): Promise<TaskRecord[]>;
   listPrs(params: {
     from?: string;
     to?: string;
     reviewState?: string;
-    repo?: string;
+    repo?: RepoScope;
     state?: string;
     accountId?: string;
   }): Promise<PrRecord[]>;
@@ -791,7 +882,10 @@ export interface TaskStoreClient {
    */
   listPrsUpdatedSince(
     since: string,
-    params?: AccountScope,
+    params?: AccountScope & {
+      /** Exclusive ISO upper bound on updatedAt (`updatedBefore`). */
+      until?: string;
+    },
   ): Promise<PrRecord[]>;
   /**
    * Tasks in [from, to] with the plan route's own field list (plan and spec
@@ -800,7 +894,7 @@ export interface TaskStoreClient {
   listPlanTasks(params: {
     from?: string;
     to?: string;
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
   }): Promise<PlanTaskRecord[]>;
   /**
@@ -839,9 +933,18 @@ export interface TaskStoreClient {
     from?: string;
     to?: string;
   }): AsyncIterable<ReviewFindingRecord[]>;
+  /**
+   * The review passes a PR holds, for the findings export's plugin_version
+   * (GET /prs/:id/review-passes). Optional: only the HTTP client and the
+   * recorded double implement it; without it the column stays blank.
+   */
+  reviewPassVersions?(params: {
+    prRecordId: string;
+    accountId?: string;
+  }): Promise<ReviewPassVersionRecord[]>;
   /** Newest snapshot per repo (GET /coverage-snapshots/latest). */
   listLatestCoverage(params: {
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
   }): Promise<CoverageSnapshotRecord[]>;
   /**
@@ -849,7 +952,7 @@ export interface TaskStoreClient {
    * only that many are returned (one page); without it every page is walked.
    */
   listCoverageHistory(params: {
-    repo?: string;
+    repo?: RepoScope;
     since?: string;
     limit?: number;
     accountId?: string;
@@ -863,7 +966,7 @@ export interface TaskStoreClient {
   listStageTasks(params: {
     from: string;
     to: string;
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
   }): Promise<StageTaskRecord[]>;
   /**
@@ -873,7 +976,7 @@ export interface TaskStoreClient {
   listStagePrs(params: {
     from?: string;
     to?: string;
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
   }): Promise<StagePrRecord[]>;
   /**
@@ -884,8 +987,10 @@ export interface TaskStoreClient {
   listQualityPrs(params: {
     from: string;
     to: string;
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
+    /** Columns read beyond QUALITY_PR_FIELDS (per-account split, missed list). */
+    extraFields?: readonly string[];
   }): Promise<QualityPrRecord[]>;
   /** Registered specs (GET /documents?kind=spec), one request. */
   listSpecs(params?: AccountScope): Promise<SpecDocumentRecord[]>;
@@ -899,6 +1004,12 @@ export interface TaskStoreClient {
   getReviewPassSummary(
     params?: ReviewPassSummaryQuery,
   ): Promise<ReviewPassSummaryRecord>;
+  /** Per-reviewer sibling usage of review passes in a range (GET /review-passes/sibling-usage), every page. */
+  listSiblingUsage(params: SiblingUsageQuery): Promise<SiblingUsageRecord[]>;
+  /** Advisory sibling findings created in a range (GET /review-findings/advisory-siblings), every page. */
+  listAdvisorySiblingFindings(
+    params: SiblingUsageQuery,
+  ): Promise<AdvisorySiblingFindingRecord[]>;
   /** Verification checks counted by check name and status (GET /verification-checks/summary). */
   getVerificationCheckSummary(
     params: VerificationCheckSummaryQuery,
@@ -911,12 +1022,11 @@ export interface TaskStoreClient {
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
 //
-// The live task store accepts `updatedSince` (mapped from `from`) as a coarse,
-// inclusive-only pre-filter — it has no window-end (`to`) equivalent and is not
-// a precise sync anchor. The client must still window-filter the rows it
-// fetches to apply the exact [from, to] boundary. These helpers are the single
-// source of truth for that filtering — the recorded test double imports them
-// so the cassette path and the live HTTP path apply byte-identical windowing.
+// The live HTTP client sends the window to the store (`anchorFrom`/`anchorTo`,
+// `verdictFrom`/`verdictTo`, `createdFrom`/`createdTo`, `since`/`until`) and the
+// repo scope as repeated `repo` params, so it does not re-filter rows. These
+// helpers remain the single source of truth for the recorded test double and
+// the providers' in-memory windowing.
 
 /** Pick the timestamp a task is "anchored" to for window filtering. */
 export function taskAnchor(t: TaskRecord): string | null {
@@ -947,10 +1057,50 @@ export function prAnchor(p: PrRecord): string | null {
  */
 export function matchesRepo(
   recordRepo: string | null | undefined,
-  repo: string | undefined,
+  repo: RepoScope | undefined,
 ): boolean {
   if (repo === undefined || repo === "") return true;
+  if (typeof repo !== "string")
+    return !!recordRepo && repo.includes(recordRepo);
   return recordRepo === repo;
+}
+
+/**
+ * A repo scope: one `org/repo`, or several (the repeatable `repo` filter). An
+ * empty list matches no record.
+ */
+export type RepoScope = string | readonly string[];
+
+/**
+ * Documented fallback, not a re-filter of server-filtered reads: the coverage
+ * history, sibling-usage and advisory-sibling routes take a single `repo`
+ * only, so a scope of several repos is sent unscoped (see serverRepo) and
+ * narrowed here. A single repo was sent to the store, which already filtered,
+ * so its rows pass untouched. Remove once those routes accept repeatable repo.
+ */
+export function keepRepoScope<T extends { repo?: string | null }>(
+  rows: T[],
+  repo: RepoScope | undefined,
+): T[] {
+  if (repo === undefined || typeof repo === "string" || repo.length === 1) {
+    return rows;
+  }
+  return rows.filter((r) => matchesRepo(r.repo, repo));
+}
+
+/**
+ * The repo to send to the store as its single-repo filter: the repo itself, or
+ * the only one of a one-element list. A scope of several repos is not sent (the
+ * store filters one repo at a time); the caller's own matchesRepo pass narrows.
+ */
+export function serverRepo(repo: RepoScope | undefined): string | undefined {
+  if (typeof repo === "string" || repo === undefined) return repo;
+  return repo.length === 1 ? repo[0] : undefined;
+}
+
+/** An empty repo list matches no record, so no request is needed. */
+function isEmptyScope(repo: RepoScope | undefined): boolean {
+  return typeof repo !== "string" && repo !== undefined && repo.length === 0;
 }
 
 /**
@@ -990,6 +1140,7 @@ type PageEnvelope<T> = {
   snapshots?: T[];
   sessions?: T[];
   findings?: T[];
+  rows?: T[];
 };
 
 /** Minimal `fetch` shape — injectable so the client is testable without
@@ -1052,10 +1203,16 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     return res.json() as Promise<T>;
   }
 
-  private static query(params: Record<string, string | undefined>): string {
+  private static query(
+    params: Record<string, string | readonly string[] | undefined>,
+  ): string {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== "") qs.set(k, v);
+      if (typeof v === "string") {
+        if (v !== "") qs.set(k, v);
+      } else if (v !== undefined) {
+        for (const item of v) qs.append(k, item);
+      }
     }
     const s = qs.toString();
     return s ? `?${s}` : "";
@@ -1072,7 +1229,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
   private async fetchAllPages<T>(
     path: string,
     dataKey: "tasks" | "prs" | "snapshots" | "sessions",
-    baseParams: Record<string, string | undefined>,
+    baseParams: Record<string, string | readonly string[] | undefined>,
     fieldList?: readonly string[],
   ): Promise<T[]> {
     // Window reads (tasks/prs) are projected; coverage snapshots are not.
@@ -1089,7 +1246,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     // Hard cap on iterations as a belt-and-suspenders guard against a server
     // that never advances past the same page.
     for (let guard = 0; guard < 10_000; guard++) {
-      const params: Record<string, string | undefined> = {
+      const params: Record<string, string | readonly string[] | undefined> = {
         ...baseParams,
         limit: String(PAGE_LIMIT),
         fields,
@@ -1159,6 +1316,29 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     }
   }
 
+  /**
+   * Passes of one PR, read fresh (never cached) for the findings export. Only
+   * `passKey` and `pluginVersion` are kept; the route also returns outcomes and
+   * findings, which the export does not use.
+   */
+  async reviewPassVersions(params: {
+    prRecordId: string;
+    accountId?: string;
+  }): Promise<ReviewPassVersionRecord[]> {
+    const qs = HttpTaskStoreClient.query({
+      accountId: this.account(params.accountId),
+    });
+    const res = await this.fetch<{
+      passes?: ReviewPassVersionRecord[];
+    }>(`/prs/${encodeURIComponent(params.prRecordId)}/review-passes${qs}`, {
+      "Cache-Control": "no-cache",
+    });
+    return (res.passes ?? []).map((p) => ({
+      passKey: p.passKey,
+      pluginVersion: p.pluginVersion ?? null,
+    }));
+  }
+
   /** Review-finding counterpart of {@link exportPrPages}: one store page per yield. */
   async *exportReviewFindingPages(
     params: {
@@ -1200,57 +1380,50 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     from?: string;
     to?: string;
     status?: string;
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
   }): Promise<TaskRecord[]> {
-    // `updatedSince`/`repo` narrow server-side to cut down what's fetched over
-    // the wire, but `updatedSince` is a conservative pre-filter (inclusive-only,
-    // no window-end) rather than a precise sync anchor — the client-side
-    // taskAnchor/inWindow/matchesRepo filtering below still runs as the precise
-    // final filter, since `to` has no server-side equivalent.
-    const tasks = await this.fetchAllPages<TaskRecord>("/tasks", "tasks", {
+    // Repo scope and the anchor window are applied by the store (repeated
+    // `repo`, inclusive `anchorFrom`/`anchorTo`), so no local re-filter.
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<TaskRecord>("/tasks", "tasks", {
       status: params.status,
-      updatedSince: params.from,
+      anchorFrom: params.from,
+      anchorTo: params.to,
       repo: params.repo,
       accountId: this.account(params.accountId),
     });
-    return tasks.filter(
-      (t) =>
-        matchesRepo(t.repo, params.repo) && inWindow(taskAnchor(t), params),
-    );
   }
 
   async listPrs(params: {
     from?: string;
     to?: string;
     reviewState?: string;
-    repo?: string;
+    repo?: RepoScope;
     state?: string;
     accountId?: string;
   }): Promise<PrRecord[]> {
-    // Same server-side pre-filter / client-side precise-filter split as
-    // listTasks() above. `state` (open|merged|closed) is a live GET /prs
-    // query param — passed straight through server-side, same as
-    // reviewState, with no client-side re-filter needed.
-    const prs = await this.fetchAllPages<PrRecord>("/prs", "prs", {
+    // Filtered by the store like listTasks() above; `state` (open|merged|closed)
+    // and reviewState are passed straight through too.
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<PrRecord>("/prs", "prs", {
       reviewState: params.reviewState,
       state: params.state,
-      updatedSince: params.from,
+      anchorFrom: params.from,
+      anchorTo: params.to,
       repo: params.repo,
       accountId: this.account(params.accountId),
     });
-    return prs.filter(
-      (p) => matchesRepo(p.repo, params.repo) && inWindow(prAnchor(p), params),
-    );
   }
 
   async listStageTasks(params: {
     from: string;
     to: string;
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
   }): Promise<StageTaskRecord[]> {
-    const tasks = await this.fetchAllPages<StageTaskRecord>(
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<StageTaskRecord>(
       "/tasks",
       "tasks",
       {
@@ -1262,52 +1435,48 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       },
       STAGE_TASK_FIELDS,
     );
-    return tasks.filter((t) => matchesRepo(t.repo, params.repo));
   }
 
   async listStagePrs(params: {
     from?: string;
     to?: string;
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
   }): Promise<StagePrRecord[]> {
-    const prs = await this.fetchAllPages<StagePrRecord>(
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<StagePrRecord>(
       "/prs",
       "prs",
       {
-        updatedSince: params.from,
+        anchorFrom: params.from,
+        anchorTo: params.to,
         repo: params.repo,
         accountId: this.account(params.accountId),
       },
       STAGE_PR_FIELDS,
-    );
-    return prs.filter(
-      (p) =>
-        matchesRepo(p.repo, params.repo) &&
-        inWindow(p.mergedAt ?? p.createdAt ?? null, params),
     );
   }
 
   async listQualityPrs(params: {
     from: string;
     to: string;
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
+    extraFields?: readonly string[];
   }): Promise<QualityPrRecord[]> {
-    const prs = await this.fetchAllPages<QualityPrRecord>(
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<QualityPrRecord>(
       "/prs",
       "prs",
       {
-        updatedSince: params.from,
+        verdictFrom: params.from,
+        verdictTo: params.to,
         repo: params.repo,
         accountId: this.account(params.accountId),
       },
-      QUALITY_PR_FIELDS,
-    );
-    return prs.filter(
-      (p) =>
-        matchesRepo(p.repo, params.repo) &&
-        inWindow(qualityPrAnchor(p), params),
+      params.extraFields?.length
+        ? [...QUALITY_PR_FIELDS, ...params.extraFields]
+        : QUALITY_PR_FIELDS,
     );
   }
 
@@ -1324,23 +1493,20 @@ export class HttpTaskStoreClient implements TaskStoreClient {
   async listPlanTasks(params: {
     from?: string;
     to?: string;
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
   }): Promise<PlanTaskRecord[]> {
-    const tasks = await this.fetchAllPages<PlanTaskRecord>(
+    if (isEmptyScope(params.repo)) return [];
+    return this.fetchAllPages<PlanTaskRecord>(
       "/tasks",
       "tasks",
       {
-        updatedSince: params.from,
+        anchorFrom: params.from,
+        anchorTo: params.to,
         repo: params.repo,
         accountId: this.account(params.accountId),
       },
       PLAN_TASK_FIELDS,
-    );
-    return tasks.filter(
-      (t) =>
-        matchesRepo(t.repo, params.repo) &&
-        inWindow(taskAnchor(t as TaskRecord), params),
     );
   }
 
@@ -1386,35 +1552,37 @@ export class HttpTaskStoreClient implements TaskStoreClient {
 
   async listPrsUpdatedSince(
     since: string,
-    params: AccountScope = {},
+    params: AccountScope & { until?: string } = {},
   ): Promise<PrRecord[]> {
     return this.fetchAllPages<PrRecord>("/prs", "prs", {
       updatedSince: since,
+      updatedBefore: params.until,
       accountId: this.account(params.accountId),
     });
   }
 
   async listLatestCoverage(params: {
-    repo?: string;
+    repo?: RepoScope;
     accountId?: string;
   }): Promise<CoverageSnapshotRecord[]> {
-    // The latest route takes no repo filter, so scope client-side.
+    if (isEmptyScope(params.repo)) return [];
     const res = await this.fetch<{ snapshots?: CoverageSnapshotRecord[] }>(
-      `/coverage-snapshots/latest${HttpTaskStoreClient.query({ accountId: this.account(params.accountId) })}`,
+      `/coverage-snapshots/latest${HttpTaskStoreClient.query({
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+      })}`,
     );
-    return (res.snapshots ?? []).filter((s) =>
-      matchesRepo(s.repo, params.repo),
-    );
+    return res.snapshots ?? [];
   }
 
   async listCoverageHistory(params: {
-    repo?: string;
+    repo?: RepoScope;
     since?: string;
     limit?: number;
     accountId?: string;
   }): Promise<CoverageSnapshotRecord[]> {
     const baseParams = {
-      repo: params.repo,
+      repo: serverRepo(params.repo),
       since: params.since,
       accountId: this.account(params.accountId),
     };
@@ -1425,13 +1593,14 @@ export class HttpTaskStoreClient implements TaskStoreClient {
           limit: String(params.limit),
         })}`,
       );
-      return res.snapshots ?? [];
+      return keepRepoScope(res.snapshots ?? [], params.repo);
     }
-    return this.fetchAllPages<CoverageSnapshotRecord>(
+    const all = await this.fetchAllPages<CoverageSnapshotRecord>(
       "/coverage-snapshots",
       "snapshots",
       baseParams,
     );
+    return keepRepoScope(all, params.repo);
   }
 
   async listWaitingSessions(
@@ -1472,6 +1641,52 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         accountId: this.account(params.accountId),
       })}`,
     );
+  }
+
+  async listSiblingUsage(
+    params: SiblingUsageQuery,
+  ): Promise<SiblingUsageRecord[]> {
+    const out: SiblingUsageRecord[] = [];
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const res: PageEnvelope<SiblingUsageRecord> = await this.fetch(
+        `/review-passes/sibling-usage${HttpTaskStoreClient.query({
+          repo: serverRepo(params.repo),
+          since: params.from,
+          until: params.to,
+          accountId: this.account(params.accountId),
+          limit: "1000",
+          cursor: cursor ?? undefined,
+        })}`,
+      );
+      out.push(...keepRepoScope(res.rows ?? [], params.repo));
+      cursor = res.nextCursor ?? null;
+      if (cursor === null) break;
+    }
+    return out;
+  }
+
+  async listAdvisorySiblingFindings(
+    params: SiblingUsageQuery,
+  ): Promise<AdvisorySiblingFindingRecord[]> {
+    const out: AdvisorySiblingFindingRecord[] = [];
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const res: PageEnvelope<AdvisorySiblingFindingRecord> = await this.fetch(
+        `/review-findings/advisory-siblings${HttpTaskStoreClient.query({
+          repo: serverRepo(params.repo),
+          since: params.from,
+          until: params.to,
+          accountId: this.account(params.accountId),
+          limit: "500",
+          cursor: cursor ?? undefined,
+        })}`,
+      );
+      out.push(...keepRepoScope(res.findings ?? [], params.repo));
+      cursor = res.nextCursor ?? null;
+      if (cursor === null) break;
+    }
+    return out;
   }
 
   async getEditedAfterPlanning(

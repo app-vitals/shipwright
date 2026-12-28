@@ -7,8 +7,10 @@ NetworkPolicy.
 Caller matrix (pod/container port: admitted callers):
   admin       3001  agent pods; ingress/gateway namespace when exposed   (library);
                     plus in-release callers: metrics pods (when metrics.enabled
-                    and metrics.provider.adminUrl is set), the helm test pod
-                    (test-connection). Admin policy only.
+                    and metrics.provider.adminUrl is set), mcp-server pods
+                    (when mcpServer.enabled and mcpServer.chat.enabled; they
+                    call the chat API), the helm test pod (test-connection).
+                    Admin policy only.
   chat        3000  admin pods; agent pods                               (library);
                     plus the helm test pod (test-connection probes /health)
   whisper     9000  agent pods                                           (library)
@@ -16,9 +18,11 @@ Caller matrix (pod/container port: admitted callers):
                     namespace when taskStore.expose.enabled; plus the helm test
                     pod (test-connection probes /health)
   metrics     3460  ingress/gateway namespace when exposed (/dashboard); plus the
-                    helm test pod (test-connection probes /dashboard), so with no
-                    other peers (ClusterIP, no extraIngress) only the test pod is admitted
-  mcp-server  3010  agent pods
+                    helm test pod (test-connection probes /dashboard), and mcp-server
+                    pods when mcpServer.enabled and mcpServer.metricsUrl are set (its
+                    startup check GETs /metrics/summary), so with no other peers
+                    (ClusterIP, no extraIngress) only those in-release pods are admitted
+  mcp-server  3010  agent pods; ingress/gateway namespace when mcpServer.expose.enabled
 The helm test pod is admitted only to the services test-connection probes
 directly (admin, chat, task-store, metrics); never whisper or mcp-server.
 networkPolicy.services.extraIngress peers are appended to every policy.
@@ -32,6 +36,10 @@ admin policy only (not via extraIngress, which fans out to every policy). */}}
 {{- $ns := dict "kubernetes.io/metadata.name" .Release.Namespace }}
 {{- if and .Values.metrics.enabled .Values.metrics.provider.adminUrl }}
 {{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (include "shipwright.metrics.selectorLabels" . | fromYaml))) }}
+{{- end }}
+{{- /* mcp-server's chat tools call the admin chat API. */}}
+{{- if and .Values.mcpServer.enabled (.Values.mcpServer.chat | default dict).enabled }}
+{{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (include "shipwright.mcpServer.selectorLabels" . | fromYaml))) }}
 {{- end }}
 {{- $callerBase := dict "app.kubernetes.io/name" (include "shipwright.name" .) "app.kubernetes.io/instance" .Release.Name }}
 {{- $testPeer := dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (merge (dict "app.kubernetes.io/component" "test-connection") $callerBase)) }}
@@ -75,10 +83,15 @@ reads as allow-all — render deny-all (no ingress rules) instead. */}}
 {{- end }}
 {{- /* Helm test pod probes /dashboard: separate rule so the peer rule above is untouched. */}}
 {{- $_ := set $mp.spec "ingress" (append ($mp.spec.ingress | default list) (dict "from" (list $testPeer) "ports" (list (dict "protocol" "TCP" "port" 3460)))) }}
+{{- /* mcp-server startup check GETs /metrics/summary when metricsUrl is set. */}}
+{{- if and .Values.mcpServer.enabled .Values.mcpServer.metricsUrl }}
+{{- $mcpPeer := dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (include "shipwright.mcpServer.selectorLabels" . | fromYaml)) }}
+{{- $_ := set $mp.spec "ingress" (append ($mp.spec.ingress | default list) (dict "from" (list $mcpPeer) "ports" (list (dict "protocol" "TCP" "port" 3460)))) }}
+{{- end }}
 {{- $docs = append $docs (toYaml $mp | trim) }}
 {{- end }}
 {{- if .Values.mcpServer.enabled }}
-{{- $docs = append $docs (include "agent-platform.serviceNetworkPolicy" (dict "context" . "component" "mcp-server" "ports" (list 3010) "fromAgents" true) | trim) }}
+{{- $docs = append $docs (include "agent-platform.serviceNetworkPolicy" (dict "context" . "component" "mcp-server" "ports" (list 3010) "fromAgents" true "fromExposure" .Values.mcpServer.expose.enabled) | trim) }}
 {{- end }}
 {{- range $i, $d := $docs }}
 {{- if $i }}

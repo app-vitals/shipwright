@@ -209,18 +209,38 @@ function makeApp(opts: { repoLookupFails?: boolean } = {}) {
       );
       return { tasks: rows, total: rows.length, limit: 50 };
     },
-    fetchTaskStoreTask: async (id: string, accountId?: string) =>
-      scoped(TASKS, new URLSearchParams(), accountId).find(
-        (t) => t.id === id,
-      ) ?? null,
+    fetchTaskStoreTask: async (
+      id: string,
+      accountId?: string,
+      scope?: { agentIds: string[]; repos: string[] },
+    ) =>
+      scoped(
+        TASKS,
+        new URLSearchParams(
+          scope
+            ? {
+                scopeAgentIds: scope.agentIds.join(","),
+                scopeRepos: scope.repos.join(","),
+              }
+            : {},
+        ),
+        accountId,
+      ).find((t) => t.id === id) ?? null,
     fetchTaskStorePrs: async (params: URLSearchParams, accountId?: string) => {
       seen.prs.push({ params, accountId });
       const rows = scoped(PRS, params, accountId);
       return { prs: rows, total: rows.length, limit: 50 };
     },
-    fetchTaskStorePrById: async (id: string, accountId?: string) =>
-      scoped(PRS, new URLSearchParams(), accountId).find((p) => p.id === id) ??
-      null,
+    fetchTaskStorePrById: async (
+      id: string,
+      accountId?: string,
+      repos?: string[],
+    ) =>
+      scoped(
+        PRS,
+        new URLSearchParams(repos ? { repos: repos.join(",") } : {}),
+        accountId,
+      ).find((p) => p.id === id) ?? null,
     fetchTaskStoreSessions: async (
       params: URLSearchParams,
       accountId?: string,

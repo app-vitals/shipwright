@@ -12,12 +12,12 @@
  * depends on it.
  */
 
-import type { PullRequest, Task } from "./index.ts";
 import { type EpisodeAction, episodeAction } from "./block-episode.ts";
 import {
   BlockEpisodeService,
   type BlockSubjectKindName,
 } from "./block-episode-service.ts";
+import type { PullRequest, Task } from "./index.ts";
 import type { PrismaClient } from "./prisma-client.ts";
 
 export type TransitionCallback<T> = (

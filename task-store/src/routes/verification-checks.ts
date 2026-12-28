@@ -27,7 +27,9 @@
  *   GET  /verification-checks  list outcomes for a task, a PR, or a
  *                              repo+checkName pair (LVB-4.4)
  *                              (?taskId= XOR ?prId= XOR (?repo=+?checkName=),
- *                               ?limit, ?cursor; returns nextCursor)
+ *                               ?limit, ?cursor; returns nextCursor;
+ *                               ?latest=true keeps only the most recent
+ *                               check per checkName)
  *
  * The third mode — ?repo=+?checkName= — answers "the last few outcomes for
  * check X on repo Y, across ALL tasks/PRs" rather than scoping to one parent.
@@ -43,7 +45,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { resolveAccountScope } from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError } from "../errors.ts";
 import type {
@@ -110,7 +112,7 @@ const listRoute = createRoute({
   summary:
     "List verification checks for a task, a PR, a repo+checkName pair, or a time window",
   description:
-    "Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.",
+    "Returns `{ checks, total, limit, nextCursor }` for exactly one of four mutually-exclusive modes: `?taskId=`, `?prId=`, `?repo=`+`?checkName=` together, or `?since=` (supplying none, or more than one mode, or only half of the repo+checkName pair, is `400`). The `?taskId=`/`?prId=` modes are ordered by `at` ascending (oldest first, default `limit=50`) and `404` if the referenced task/pr doesn't exist. The `?repo=`+`?checkName=` mode (LVB-4.4) spans every task/PR that recorded that repo+check — there's no single parent to `404` on, so an unmatched pair returns `200` with an empty list — and is ordered by `at` DESCENDING (most recent first) so a caller can walk backward from the latest outcome to detect a consecutive skipped/timed_out streak. The `?since=` mode returns every check whose `at` is at or after that ISO timestamp, across all tasks and PRs, ordered by `at` ascending (oldest first); a malformed `since` is `400`. It lets a reader collect a window's checks in a few pages rather than one read per task. Agent tokens only see rows in their own account; an out-of-scope `?taskId=`/`?prId=` is `404`, and an out-of-scope `?repo=` returns an empty list; `?since=` returns only rows in the token's account and repos. Admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Add `?latest=true` to any mode to reduce the result to the most recent check per `checkName` (max `at`, sorted by `checkName`) — all names are returned in one response, `limit`/`cursor` are ignored and `nextCursor` is `null`; `latest` other than `true`/`false` is `400`.",
   request: {
     query: VerificationCheckListQuerySchema,
   },
@@ -158,11 +160,6 @@ const summaryRoute = createRoute({
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
-/** Caller scope: repos null = admin; accountId null = admin without ?accountId=. */
-function callerScope(c: Context<TaskStoreAuthEnv>): VerificationCheckScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
-
 export function createVerificationChecksRoutes(
   service: VerificationCheckServiceLike,
 ): OpenAPIHono<TaskStoreAuthEnv> {
@@ -178,7 +175,7 @@ export function createVerificationChecksRoutes(
     if (!from || !to) {
       throw new BadRequestError("from and to are required");
     }
-    const result = await service.summary({ from, to }, callerScope(c));
+    const result = await service.summary({ from, to }, principalFromContext(c));
     return c.json({ from, to, checks: result.checks }, 200);
   });
 
@@ -207,7 +204,7 @@ export function createVerificationChecksRoutes(
           typeof body.durationMs === "number" ? body.durationMs : undefined,
         at: typeof at === "string" && at ? at : undefined,
       },
-      callerScope(c),
+      principalFromContext(c),
     );
 
     return c.json(check, 201);
@@ -222,32 +219,15 @@ export function createVerificationChecksRoutes(
     const checkName = c.req.query("checkName");
     const since = c.req.query("since");
 
-    const hasTask = Boolean(taskId);
-    const hasPr = Boolean(prId);
-    const hasSince = Boolean(since);
-    const hasRepoCheck = Boolean(repo) && Boolean(checkName);
-    const hasPartialRepoCheck =
-      (Boolean(repo) || Boolean(checkName)) && !hasRepoCheck;
-
-    if (hasPartialRepoCheck) {
-      throw new BadRequestError(
-        "?repo= and ?checkName= must both be supplied together",
-      );
+    const latestRaw = c.req.query("latest");
+    if (
+      latestRaw !== undefined &&
+      latestRaw !== "true" &&
+      latestRaw !== "false"
+    ) {
+      throw new BadRequestError("latest must be 'true' or 'false'");
     }
-
-    const modeCount = [hasTask, hasPr, hasRepoCheck, hasSince].filter(
-      Boolean,
-    ).length;
-    if (modeCount === 0) {
-      throw new BadRequestError(
-        "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — none was provided",
-      );
-    }
-    if (modeCount > 1) {
-      throw new BadRequestError(
-        "exactly one of ?taskId=, ?prId=, (?repo=+?checkName=) or ?since= is required — more than one was provided",
-      );
-    }
+    const latest = latestRaw === "true";
 
     const limitRaw = c.req.query("limit");
     const cursor = c.req.query("cursor");
@@ -256,19 +236,11 @@ export function createVerificationChecksRoutes(
         ? Number.parseInt(limitRaw, 10) || undefined
         : undefined;
 
-    const scope = callerScope(c);
-    const result = hasTask
-      ? await service.listForTask(taskId as string, { limit, cursor }, scope)
-      : hasPr
-        ? await service.listForPr(prId as string, { limit, cursor }, scope)
-        : hasSince
-          ? await service.listSince(since as string, { limit, cursor }, scope)
-          : await service.listByRepoAndCheck(
-              repo as string,
-              checkName as string,
-              { limit, cursor },
-              scope,
-            );
+    const result = await service.listByQuery(
+      { taskId, prId, repo, checkName, since },
+      { limit, cursor, latest },
+      principalFromContext(c),
+    );
 
     return c.json(
       {

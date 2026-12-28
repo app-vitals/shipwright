@@ -1,6 +1,6 @@
 # patch: model tier and subagent type resolution
 
-Mechanics for `commands/patch.md` Steps 2.1 and 2.2. Both run once, right after Step 2 resolves
+Mechanics for `skills/patch/SKILL.md` Steps 2.1 and 2.2. Both run once, right after Step 2 resolves
 the target PR, independent of claim state; every dispatch (4b, 5b, 6c, 6.5b) reuses the values.
 
 ## Step 2.1: Resolve `PATCH_MODEL` (MTR-2.1)
@@ -42,8 +42,7 @@ PR_TASK_ID=$(echo "$MATCHED_TASKS" | jq -r --argjson rank "$TIER_RANK" '
 ```
 
 `PR_TASK_ID` is the id of the task that produced the highest tier (first match on a tie). It stays a
-single scalar: the escalation sequence (`commands/references/escalation-pattern.md`) only ever PATCHes
-one task. Sites 4c, 5a.6b, 5a.7 and 5c reuse it; 6d instead reuses 6b.6's first-match `PR_TASK_ID`.
+single scalar used for model resolution only: the escalation sequence (`references/escalation-pattern.md`) PATCHes the PR record, never the task. Sites 4c, 5a.6b, 5a.7 and 5c reuse it; 6d instead reuses 6b.6's first-match `PR_TASK_ID`.
 
 **Zero matches, or the `curl -sf` fails**: plain `sonnet`, no escalation, empty `PR_TASK_ID`; warn and
 continue (not a hard stop):

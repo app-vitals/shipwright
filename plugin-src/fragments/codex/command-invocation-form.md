@@ -1,0 +1,1 @@
+ A command in the description is written as `/plugin:name args`; invoke each one as `$plugin:name args`, the same plugin and name with its arguments unchanged (`/shipwright:error-scan --repo org/repo` runs as `$shipwright:error-scan --repo org/repo`). The task store text is read inside this turn, so nothing translates it for you.

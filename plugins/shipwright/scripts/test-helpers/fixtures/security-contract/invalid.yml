@@ -1,0 +1,6 @@
+auth:
+  model: [not, a, string]
+  public_routes:
+    - path: /x
+custom_rules: nope
+notes: 5

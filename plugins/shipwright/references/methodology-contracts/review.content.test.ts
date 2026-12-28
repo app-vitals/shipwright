@@ -142,3 +142,20 @@ describe("review.md — optional riskAssessment output", () => {
     expect(content.toLowerCase()).toContain("person-based");
   });
 });
+
+describe("review.md — sibling repo inputs (review-sibling-repos-3.1)", () => {
+  it("documents siblingReposPath as optional and omitted when there are no siblings", () => {
+    expect(content).toMatch(/\*\*`siblingReposPath`\*\* \(optional\)/);
+    expect(content).toContain("Omitted entirely when there\n  are no siblings");
+  });
+
+  it("documents repoVisibility as optional with both values", () => {
+    expect(content).toMatch(/\*\*`repoVisibility`\*\* \(optional\)/);
+    expect(content).toContain("`private`");
+    expect(content).toContain("`public`");
+  });
+
+  it("says a subagent that ignores the inputs keeps working", () => {
+    expect(content).toContain("keeps working unchanged");
+  });
+});

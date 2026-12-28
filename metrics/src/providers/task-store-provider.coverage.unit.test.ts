@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import type { CoverageSnapshotRecord } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import type { QueryDateRange } from "../metrics-provider.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   RecordedAdminMetricsClient,
@@ -68,7 +69,7 @@ async function run(
   kind: "repo" | "trend",
   range: QueryDateRange = "30d",
 ) {
-  const t = await provider.query({ kind: "coverage", range });
+  const t = await provider.query({ ...OWN_SCOPE, kind: "coverage", range });
   return t.results
     .map((r) => Object.fromEntries(t.columns.map((c, i) => [c, r[i]])) as Row)
     .filter((r) => r.kind === kind);
@@ -166,7 +167,7 @@ describe("TaskStoreProvider coverage query", () => {
       ],
       NOW,
     );
-    const t = await provider.query({ kind: "coverage" });
+    const t = await provider.query({ ...OWN_SCOPE, kind: "coverage" });
     const trend = t.results.filter((r) => r[0] === "trend");
     expect(trend).toHaveLength(1);
   });
@@ -210,7 +211,10 @@ describe("TaskStoreProvider coverage query", () => {
   });
 
   test("no snapshots → empty table", async () => {
-    const t = await buildProvider([], NOW).query({ kind: "coverage" });
+    const t = await buildProvider([], NOW).query({
+      ...OWN_SCOPE,
+      kind: "coverage",
+    });
     expect(t.results).toEqual([]);
   });
 });

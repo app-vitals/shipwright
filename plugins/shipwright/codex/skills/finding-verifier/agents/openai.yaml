@@ -1,0 +1,6 @@
+interface:
+  display_name: "Finding Verifier"
+  short_description: "Built-in verifier for multi-reviewer runs. Re-checks each merged review finding against the PR di..."
+
+policy:
+  allow_implicit_invocation: false

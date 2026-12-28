@@ -14,8 +14,8 @@ global:
   # -- Override the registry for ALL images (chart + subcharts) in one place.
   # Shipwright service images (admin, metrics, taskStore, chat) default to
   # fully-qualified ghcr.io/app-vitals/shipwright-<svc> repositories, so this is
-  # mainly relevant for the Bitnami PostgreSQL subchart and the whisper/cloud-sql
-  # sidecar images. Set this to a mirror registry if the pinned Bitnami
+  # mainly relevant for the Bitnami PostgreSQL subchart and the cloud-sql
+  # sidecar image. Set this to a mirror registry if the pinned Bitnami
   # PostgreSQL digest becomes unavailable. See README "Bitnami registry risk".
   #
   # Fully-qualified-repository detection (DCC-3.1): setting this does NOT
@@ -24,12 +24,19 @@ global:
   # "docker.io", "localhost:5000"). This avoids double-prefixing the
   # ghcr.io/app-vitals defaults (which would render registry/ghcr.io/...). Only
   # BARE repository names (no registry host, e.g. an override like
-  # "shipwright-admin", or the whisper "onerahmet/..." image) receive the prefix.
+  # "shipwright-admin") receive the prefix. The same rule applies to
+  # agent.voice.whisper.image: its ghcr.io mirror default renders verbatim, and
+  # only a bare override (e.g. "onerahmet/...") gets the prefix.
   imageRegistry: ""
   # -- Global image pull secrets (list of secret names) applied to all pods.
   imagePullSecrets: []
   # -- Global storage class for PersistentVolumeClaims (chart + subcharts).
   storageClass: ""
+  # -- Bitnami subchart image verification. The default PostgreSQL image is the
+  # digest-identical copy under ghcr.io/app-vitals/mirror, which the Bitnami
+  # chart does not recognise as an original container, so the check is skipped.
+  security:
+    allowInsecureImages: true
 
 # -- Default image pull policy for shipwright service images.
 imagePullPolicy: IfNotPresent
@@ -713,7 +720,7 @@ agent:
       # `audio_file`, query task=transcribe&output=txt). Pinned to v2.0.1 — do
       # not float to :latest; the plain-text /asr contract is tightly coupled to
       # this tag and a silent image update on helm upgrade can break it.
-      image: onerahmet/openai-whisper-asr-webservice:v2.0.1
+      image: ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
       # -- Service exposing the Whisper pod in-cluster. The container listens on
       # 9000 (the image default); the Service port becomes WHISPER_SERVICE_URL.
       service:
@@ -873,8 +880,8 @@ postgresql:
   # target. See README "Bitnami registry risk" for the full explanation and how
   # to re-pin when bumping further.
   image:
-    registry: docker.io
-    repository: bitnami/postgresql
+    registry: ghcr.io
+    repository: app-vitals/mirror/bitnami/postgresql
     digest: sha256:b69d1fca390fb131639e86e820f248acfc5d911339dc884796f8009260c598d7
   auth:
     # -- Default database name created on first boot.
@@ -947,6 +954,10 @@ ingress-nginx:
 # controller subchart (ingress-nginx OR traefik) should be enabled at a time;
 # enabling both fails the render (templates/_validation.tpl).
 traefik:
+  # NOTE: the subchart's default image (docker.io/traefik/traefik) stays on Docker
+  # Hub on purpose — mirror/images.json lists only traefik/whoami, not
+  # traefik/traefik, so there is no mirrored digest to point at. Revisit once
+  # traefik/traefik is added to the mirror manifest.
   # -- Deploy the bundled Traefik subchart.
   enabled: false
   ingressClass:
@@ -1048,6 +1059,12 @@ taskStore:
     # shadowed.
     pathPrefix: /task-store
   replicas: 1
+  # -- pg connection pool size for the task-store. Rendered as
+  # SHIPWRIGHT_TASK_STORE_POOL_MAX only when set (positive integer); it takes
+  # precedence over `connection_limit` in the database URL. Unset keeps the
+  # existing behaviour (the URL's connection_limit, else pg's default of 10).
+  pool:
+    max: ""
   # -- Compute resources for the task-store container. Small-cluster defaults.
   resources:
     requests:
@@ -1148,8 +1165,9 @@ taskStore:
 #
 # SAFETY: mcp-server proxies a privileged SHIPWRIGHT_TASK_STORE_TOKEN. Enabling
 # this component only renders a ClusterIP Service — it does NOT expose anything
-# externally. Deliberately exposing it (e.g. via networking.type=ingress/gateway)
-# is a separate, human decision outside this chart.
+# externally. External exposure is a deliberate opt-in: set mcpServer.expose.enabled
+# (see below) when the chart renders its own Gateway routes, or route the paths
+# listed under expose at your own edge.
 #
 # Image provenance: the base image in mcp-server/Dockerfile is a floating tag
 # (oven/bun:1-slim), not a digest. Anyone running the image outside our own
@@ -1180,6 +1198,69 @@ mcpServer:
   # http://<release>-task-store:3000) or at a task-store outside this chart;
   # the chart does not auto-derive it from taskStore.* so either is supported.
   taskStoreUrl: ""
+  # -- Optional metrics service base URL (sets SHIPWRIGHT_METRICS_URL). When set,
+  # the API key is read from auth.existingSecret / auth.metricsApiKeyKey.
+  metricsUrl: ""
+  # -- MCP chat tools: a signed-in person talks to agents through the admin's
+  # chat API (/chat-api). Off by default. With enabled=true the render fails
+  # unless ALL of these are set:
+  #   - admin.enabled=true and chat.enabled=true
+  #   - admin.extraEnv has SHIPWRIGHT_ADMIN_API_KEYS (from a Secret) holding a
+  #     `name:<chat key>:chat` entry for the same key this block references
+  #   - mcpServer.chat.adminUrl
+  # With networkPolicy.services.enabled it also admits this server to the admin
+  # pods on the admin port. Chat tools also need OAuth sign-in (oauth.enabled):
+  # the service token is always refused.
+  chat:
+    # -- Turn the MCP chat tools on.
+    enabled: false
+    # -- In-cluster base URL of the admin service (sets
+    # SHIPWRIGHT_MCP_SERVER_ADMIN_URL), e.g. http://<release>-admin:3001.
+    adminUrl: ""
+    # -- Secret reference for the chat key (sets
+    # SHIPWRIGHT_MCP_SERVER_CHAT_KEY). The key is never a plain value; the
+    # chart does not generate or store it.
+    chatKey:
+      # -- Name of the Secret holding the chat key. Empty = auth.existingSecret.
+      existingSecret: ""
+      # -- Key within that Secret.
+      key: SHIPWRIGHT_MCP_SERVER_CHAT_KEY
+    # -- Longest reply wait of chat_send / chat_wait, in seconds, 1 to 180
+    # (SHIPWRIGHT_MCP_SERVER_CHAT_MAX_WAIT_SECONDS). null = app default (45).
+    maxWaitSeconds: null
+    # -- Largest inline file chat_send accepts, in decoded bytes, 1 to 10485760
+    # (SHIPWRIGHT_MCP_SERVER_CHAT_MAX_FILE_BYTES). null = app default (1048576).
+    maxFileBytes: null
+  # -- Let account owners and members sign in, limited to the chat tools (sets
+  # SHIPWRIGHT_MCP_SERVER_MEMBER_SIGN_IN=true; nothing is rendered when false).
+  # Off by default: only platform admins can sign in. Read tools stay hidden
+  # from and refused to them; their token refresh re-checks the account
+  # membership through the metrics identity route. With true the render fails
+  # unless oauth.enabled, chat.enabled and metricsUrl are all set.
+  memberSignIn: false
+  # -- Public https origin of this server (sets SHIPWRIGHT_MCP_SERVER_PUBLIC_URL).
+  # Required when oauth.enabled=true.
+  publicUrl: ""
+  # -- Opt-in external routes for the server. Default OFF. When enabled with
+  # networking.type=gateway, httproute.yaml adds one HTTPRoute to the server with
+  # four path rules, none prefix-stripped, so the Service sees the full path:
+  #   /mcp, /mcp/oauth, /.well-known/oauth-authorization-server and
+  #   /.well-known/oauth-protected-resource.
+  # With networkPolicy.services.enabled it also admits the gateway/ingress
+  # namespace to the server's policy (the server reaching the metrics and
+  # task-store services is already covered by their policies). Deployments that
+  # route at their own edge leave this off and forward those same four paths.
+  # Requires mcpServer.enabled=true (no-op otherwise) and oauth.enabled=true is
+  # advised, since /mcp then no longer relies on the static token alone.
+  expose:
+    # -- Whether to render external routes and the exposure NetworkPolicy peer.
+    enabled: false
+  oauth:
+    # -- Turn on OAuth for /mcp. Requires publicUrl and auth.signingKeySecret;
+    # the static service token then becomes optional. Off by default.
+    # Also requires auth.mode=google|okta with that block's existingSecret: the MCP
+    # server reads SHIPWRIGHT_ADMIN_ALLOWED_EMAILS from the admin's Secret (allowedEmailsRef).
+    enabled: false
   # -- Auth wiring: both the inbound bearer token mcp-server itself requires
   # (SHIPWRIGHT_MCP_SERVER_TOKEN — main.ts refuses to start without it) and the
   # outbound task-store bearer token (SHIPWRIGHT_TASK_STORE_TOKEN) are ALWAYS
@@ -1194,6 +1275,17 @@ mcpServer:
     mcpServerTokenKey: SHIPWRIGHT_MCP_SERVER_TOKEN
     # -- Key in existingSecret that holds SHIPWRIGHT_TASK_STORE_TOKEN.
     taskStoreTokenKey: SHIPWRIGHT_TASK_STORE_TOKEN
+    # -- Key in existingSecret that holds SHIPWRIGHT_METRICS_API_KEY (used when metricsUrl is set).
+    metricsApiKeyKey: SHIPWRIGHT_METRICS_API_KEY
+    # -- Name of the pre-existing Secret holding the OAuth signing key. Required
+    # when oauth.enabled=true; deliberately has no fallback to existingSecret.
+    signingKeySecret: ""
+    # -- Key in signingKeySecret that holds SHIPWRIGHT_MCP_SERVER_SIGNING_KEY.
+    signingKeyKey: SHIPWRIGHT_MCP_SERVER_SIGNING_KEY
+  # -- Extra exact-match OAuth redirect URIs, comma-separated absolute https
+  # URLs (sets SHIPWRIGHT_MCP_SERVER_EXTRA_REDIRECT_URIS). Empty = only the
+  # built-in allow list. An invalid entry fails startup (exit 78).
+  extraRedirectUris: ""
   # -- Extra env vars to inject into the mcp-server container. Appended LAST so
   # caller overrides win.
   extraEnv: []

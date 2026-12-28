@@ -1,29 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
 
 /**
- * Runs the check-review-prepost.ts CLI the way /review Step 10.6 does: reads
- * reviewer responses from <workspaceRoot>/state/reviews/ for `type@model`
- * entries, prints {valid, error?} and exits 1 when invalid.
+ * Runs the check-review-prepost.ts CLI the way /review Step 10.6 does: takes
+ * `reviewers` and `body` as a JSON arg, prints {valid, error?} and exits 1
+ * when invalid. It reads no files.
  */
 
 const SCRIPT = join(import.meta.dir, "check-review-prepost.ts");
-const RESPONSE_FILE = "pr_12_reviewer_shipwright_code-reviewer.json";
-
-let root: string;
-let reviews: string;
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "prepost-cli-"));
-  reviews = join(root, "state", "reviews");
-  mkdirSync(reviews, { recursive: true });
-});
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+const A = "shipwright:code-reviewer";
+const B = "security:reviewer";
+const ROSTER = `Reviewers:\n- ${A} (sonnet, no findings)\n- ${B} (opus, 1 finding)`;
 
 function run(input: object): {
   exitCode: number;
@@ -40,35 +27,39 @@ function run(input: object): {
 }
 
 describe("check-review-prepost CLI", () => {
-  const input = () => ({
-    reviewers: ["shipwright:code-reviewer@opus"],
-    workspaceRoot: root,
-    pr: 12,
-    body: "Verdict: APPROVE",
+  const input = (body: string) => ({
+    reviewers: [`${A}@opus`, B],
+    body,
   });
 
-  it("passes when the saved response exists for a type@model reviewer, fails once it is removed", () => {
-    const file = join(reviews, RESPONSE_FILE);
-    writeFileSync(file, JSON.stringify({ findings: [] }));
-
-    const ok = run(input());
+  it("passes on a full roster, fails with exit 1 once a line is missing", () => {
+    const ok = run(input(`Verdict: COMMENT\n\n${ROSTER}`));
     expect(ok.result).toEqual({ valid: true });
     expect(ok.exitCode).toBe(0);
 
-    rmSync(file);
-
-    const missing = run(input());
+    const missing = run(
+      input(`Verdict: COMMENT\n\nReviewers:\n- ${B} (opus, 1 finding)`),
+    );
     expect(missing.result.valid).toBe(false);
-    expect(missing.result.error).toContain("shipwright:code-reviewer");
+    expect(missing.result.error).toContain(A);
     expect(missing.result.error).not.toContain("@opus");
     expect(missing.exitCode).toBe(1);
   });
 
-  it("rejects input missing workspaceRoot with exit 1", () => {
-    const { workspaceRoot: _omit, ...rest } = input();
-    const bad = run(rest);
+  it("ignores the extra workspaceRoot and pr keys an older skill text sends", () => {
+    const ok = run({
+      ...input(`Verdict: COMMENT\n\n${ROSTER}`),
+      workspaceRoot: "/nonexistent-workspace",
+      pr: 12,
+    });
+    expect(ok.result).toEqual({ valid: true });
+    expect(ok.exitCode).toBe(0);
+  });
+
+  it("rejects input missing reviewers with exit 1", () => {
+    const bad = run({ body: "Verdict: APPROVE" });
     expect(bad.result.valid).toBe(false);
-    expect(bad.result.error).toContain("workspaceRoot");
+    expect(bad.result.error).toContain("reviewers");
     expect(bad.exitCode).toBe(1);
   });
 });

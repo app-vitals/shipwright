@@ -8,8 +8,9 @@ const PATCH_MD_PATH = join(
   import.meta.dir,
   "..",
   "..",
-  "commands",
-  "patch.md",
+  "skills",
+  "patch",
+  "SKILL.md",
 );
 
 interface RequiredStep {
@@ -176,18 +177,17 @@ describe("patch.json — escalation guard steps", () => {
     expect(stepNumbers).toContain("6b.6");
   });
 
-  it("escalation guard steps have measurable: false and 'marker needed' or 'unmeasured' in proofOfRunning", () => {
+  it("escalation guard steps are measurable and self-reported", () => {
     patchRequiredStepsContent = loadPatchRequiredSteps();
     const escalationSteps = ["5a.6b", "5a.7", "6b.6"];
-    patchRequiredStepsContent?.steps?.forEach((step) => {
-      if (escalationSteps.includes(step.stepNumber)) {
-        expect(step.measurable).toBe(false);
-        const proof = step.proofOfRunning.toLowerCase();
-        expect(proof.includes("marker") || proof.includes("unmeasured")).toBe(
-          true,
-        );
-      }
-    });
+    for (const id of escalationSteps) {
+      const step = patchRequiredStepsContent?.steps?.find(
+        (s) => s.stepNumber === id,
+      ) as (RequiredStep & { proofKind: string }) | undefined;
+      expect(step?.measurable).toBe(true);
+      expect(step?.proofKind).toBe("selfReported");
+      expect(step?.proofOfRunning).toContain(`step-ran:${id}`);
+    }
   });
 });
 

@@ -1,0 +1,85 @@
+{
+  "steps": [
+    {
+      "stepNumber": "1a",
+      "title": "Own-PRs-Only Check",
+      "mandatory": true,
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:1a] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
+      "lane": "any"
+    },
+    {
+      "stepNumber": "1b",
+      "title": "Bundle Completeness Gate",
+      "mandatory": true,
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:1b] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
+      "lane": "any"
+    },
+    {
+      "stepNumber": "2a",
+      "title": "Verify PR Approval",
+      "mandatory": true,
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:2a] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
+      "lane": "any"
+    },
+    {
+      "stepNumber": "2b",
+      "title": "Verify All Checks Are Green",
+      "mandatory": true,
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:2b] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
+      "lane": "any"
+    },
+    {
+      "stepNumber": "3a",
+      "title": "Claim PR Record (pre-merge lock)",
+      "mandatory": true,
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:3a] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
+      "lane": "any"
+    },
+    {
+      "stepNumber": "3b",
+      "title": "Squash Merge",
+      "mandatory": true,
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:3b] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
+      "lane": "any"
+    },
+    {
+      "stepNumber": "3c",
+      "title": "Update PullRequest Record (post-merge)",
+      "mandatory": true,
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:3c] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
+      "lane": "any"
+    },
+    {
+      "stepNumber": "4",
+      "title": "Post-Merge CI Watch",
+      "mandatory": true,
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:4] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
+      "lane": "any"
+    },
+    {
+      "stepNumber": "5",
+      "title": "Print Handoff",
+      "mandatory": true,
+      "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:5] <result>` line. No line reads unmeasured, never skipped",
+      "measurable": true,
+      "proofKind": "selfReported",
+      "lane": "any"
+    }
+  ]
+}

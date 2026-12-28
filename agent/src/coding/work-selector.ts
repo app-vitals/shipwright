@@ -133,6 +133,12 @@ export interface RankedWorkItem {
   age: string;
   /** Normalized declared priority (before low-aging), surfaced in the snapshot. */
   priority: Priority;
+  /**
+   * The task's `org/repo`, present only for task items whose candidate carried
+   * one. PR ids already encode their repo (`org/repo#N`), so PR items omit it.
+   * Lets the admin annotate eligible agents for task rows.
+   */
+  repo?: string;
 }
 
 // ─── Priority ranking (mirrors task-store/src/priority.ts) ───────────────────
@@ -265,6 +271,7 @@ export function rankWorkItems(
           phase: item.task.phase ?? "dev-task",
           age,
           priority,
+          ...(item.task.repo ? { repo: item.task.repo } : {}),
         };
       }
       return {

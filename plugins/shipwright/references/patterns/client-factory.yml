@@ -1,0 +1,15 @@
+id: shipwright/client-factory
+kind: enforce
+description: >-
+  No inline client or auth-header construction. Build API clients and
+  Authorization headers in one client factory and import it; a route, service
+  or tool that does `new SomeClient(...)` or writes a Bearer header itself is a
+  violation.
+canonical_home: clients/
+detector:
+  type: forbidden-pattern
+  pattern: "\\bnew\\s+(?:Octokit|PrismaClient|S3Client|Anthropic|OpenAI|WebClient)\\s*\\(|[Aa]uthorization[\"']?\\s*:\\s*[`\"']Bearer\\b"
+paths: ["**/routes/**/*.ts", "**/handlers/**/*.ts", "**/services/**/*.ts", "**/tools/**/*.ts"]
+applies_when: ["**/clients/**/*.ts", "**/client.ts"]
+severity: medium
+route: review

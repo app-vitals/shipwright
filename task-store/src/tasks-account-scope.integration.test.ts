@@ -12,13 +12,16 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { ScopeResolver } from "./auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { NotFoundError } from "./errors.ts";
 import type { Task } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SessionService } from "./session-service.ts";
 import { TaskService, type TaskWithBlockedBy } from "./task-service.ts";
+import { TEST_PRINCIPAL, testPrincipal } from "./test-principal.ts";
 import { TaskTokenService } from "./token-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -86,12 +89,7 @@ describeOrSkip("Task account scope — TaskService (integration)", () => {
     await seed(prisma, { id: "A-2", accountId: ACCT_A });
     await seed(prisma, { id: "B-1", accountId: ACCT_B });
 
-    const ready = await service.listReady(
-      undefined,
-      undefined,
-      undefined,
-      ACCT_A,
-    );
+    const ready = await service.listReady(testPrincipal({ accountId: ACCT_A }));
     expect(ready.map((t) => t.id)).toEqual(["A-2"]);
   });
 
@@ -106,12 +104,7 @@ describeOrSkip("Task account scope — TaskService (integration)", () => {
     });
     await seed(prisma, { id: "A-1", accountId: ACCT_A, branch: "feat/shared" });
 
-    const ready = await service.listReady(
-      undefined,
-      undefined,
-      undefined,
-      ACCT_A,
-    );
+    const ready = await service.listReady(testPrincipal({ accountId: ACCT_A }));
     expect(ready.map((t) => t.id)).toEqual(["A-1"]);
   });
 
@@ -135,7 +128,7 @@ describeOrSkip("Task account scope — TaskService (integration)", () => {
       createdAt: new Date("2026-01-03T00:00:00Z"),
     });
 
-    const ready = await service.listReady();
+    const ready = await service.listReady(TEST_PRINCIPAL);
     // A-1's only dependency lives in B → not satisfied; B-1's resolves in B.
     expect(ready.map((t) => t.id)).toEqual(["B-1", "D-1"]);
   });
@@ -150,11 +143,7 @@ describeOrSkip("Task account scope — TaskService (integration)", () => {
     await seed(prisma, { id: "B-BLK", accountId: ACCT_B, status: "blocked" });
 
     const blocked = await service.listBlocked(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      ACCT_A,
+      testPrincipal({ accountId: ACCT_A }),
     );
     expect(blocked.map((t) => t.id)).toEqual(["A-1"]);
     expect(blocked[0]?.blockedBy.length).toBeGreaterThan(0);
@@ -173,7 +162,7 @@ describeOrSkip("Task account scope — TaskService (integration)", () => {
       dependencies: ["B-DEP-1"],
     });
 
-    const blocked = await service.listBlocked();
+    const blocked = await service.listBlocked(TEST_PRINCIPAL);
     expect(blocked.map((t) => t.id)).toEqual(["A-1"]);
   });
 
@@ -186,32 +175,36 @@ describeOrSkip("Task account scope — TaskService (integration)", () => {
     });
     await seed(prisma, { id: "B-1", accountId: ACCT_B });
 
-    const result = await service.list({ accountId: ACCT_A });
+    const result = await service.list(testPrincipal({ accountId: ACCT_A }));
     expect(result.tasks.map((t) => t.id)).toEqual(["A-1"]);
     expect(result.total).toBe(1);
     expect(result.tasks[0]?.blockedBy.length).toBeGreaterThan(0);
 
     // Admin (unrestricted) view: the cross-account dep still doesn't resolve.
-    const all = await service.list();
+    const all = await service.list(TEST_PRINCIPAL);
     const a1 = all.tasks.find((t) => t.id === "A-1") as TaskWithBlockedBy;
     expect(a1.blockedBy.length).toBeGreaterThan(0);
     expect(all.total).toBe(3);
   });
 
-  it("get(id, accountId) returns null for another account's task", async () => {
+  it("get(principal, id) throws NotFoundError for another account's task", async () => {
     await seed(prisma, { id: "B-1", accountId: ACCT_B });
-    expect(await service.get("B-1", ACCT_A)).toBeNull();
-    expect((await service.get("B-1", ACCT_B))?.id).toBe("B-1");
-    expect((await service.get("B-1"))?.id).toBe("B-1");
+    await expect(
+      service.get({ ...SYSTEM_PRINCIPAL, accountId: ACCT_A }, "B-1"),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(
+      (await service.get({ ...SYSTEM_PRINCIPAL, accountId: ACCT_B }, "B-1")).id,
+    ).toBe("B-1");
+    expect((await service.get(SYSTEM_PRINCIPAL, "B-1")).id).toBe("B-1");
   });
 
   it("distinct(…, accountId) only surfaces the account's sessions", async () => {
     await seed(prisma, { id: "A-1", accountId: ACCT_A, session: "SESS-A" });
     await seed(prisma, { id: "B-1", accountId: ACCT_B, session: "SESS-B" });
 
-    const a = await service.distinct(undefined, undefined, ACCT_A);
+    const a = await service.distinct(testPrincipal({ accountId: ACCT_A }));
     expect(a.sessions).toEqual(["SESS-A"]);
-    const all = await service.distinct();
+    const all = await service.distinct(TEST_PRINCIPAL);
     expect(all.sessions).toEqual(["SESS-A", "SESS-B"]);
   });
 });
@@ -249,11 +242,21 @@ describeOrSkip("Task account scope — HTTP (integration)", () => {
     await prisma.task.deleteMany();
 
     const tokenService = new TaskTokenService(prisma);
-    tokens.admin = (await tokenService.create("admin")).rawToken;
-    tokens.a = (await tokenService.create("a", "agent-a")).rawToken;
-    tokens.b = (await tokenService.create("b", "agent-b")).rawToken;
-    tokens.def = (await tokenService.create("def", "agent-def")).rawToken;
-    tokens.none = (await tokenService.create("none", "agent-none")).rawToken;
+    tokens.admin = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "admin")
+    ).rawToken;
+    tokens.a = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "a", "agent-a")
+    ).rawToken;
+    tokens.b = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "b", "agent-b")
+    ).rawToken;
+    tokens.def = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "def", "agent-def")
+    ).rawToken;
+    tokens.none = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "none", "agent-none")
+    ).rawToken;
 
     app = createTaskStoreApp({
       taskService: new TaskService(prisma),

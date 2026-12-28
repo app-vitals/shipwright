@@ -16,28 +16,37 @@ import { registerGracefulShutdown } from "@app-vitals/agent-lib/graceful-shutdow
 import { initSentry } from "@app-vitals/agent-lib/sentry";
 import * as Sentry from "@sentry/bun";
 import { resolveAccountLookupFromEnv } from "./account-lookup.ts";
+import { AdherenceFactReadService } from "./adherence-fact-read-service.ts";
+import { AdvisorySiblingFindingReadService } from "./advisory-sibling-finding-read-service.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
+import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { BlockEpisodeService } from "./block-episode-service.ts";
-import { EditedAfterPlanningService } from "./edited-after-planning-service.ts";
+import { CachedBlockedSummaryService } from "./blocked-summary-cache.ts";
+import { BlockedSummaryService } from "./blocked-summary-service.ts";
 import { CiResultReadService } from "./ci-result-read-service.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { DocumentService } from "./document-service.ts";
+import { EditedAfterPlanningService } from "./edited-after-planning-service.ts";
+import { GateEventReadService } from "./gate-event-read-service.ts";
 import { createPrincipalLookup } from "./owner-sync.ts";
 import { PatrolFindingService } from "./patrol-finding-service.ts";
+import { enableEventLoopLag } from "./event-loop-lag.ts";
+import { enablePoolMetrics } from "./pool-metrics.ts";
 import {
   createPrismaClientWithPool,
   enablePoolObservability,
 } from "./prisma-client.ts";
-import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { ReadinessSnapshotService } from "./readiness-snapshot-service.ts";
 import { ReadinessSummaryService } from "./readiness-summary-service.ts";
 import { RepoCronRunService } from "./repo-cron-run-service.ts";
 import { ReviewFindingReadService } from "./review-finding-read-service.ts";
+import { ReviewFindingSummaryService } from "./review-finding-summary-service.ts";
 import { ReviewPassService } from "./review-pass-service.ts";
+import { ReviewPassSiblingUsageReadService } from "./review-pass-sibling-usage-read-service.ts";
 import { ReviewPassSummaryService } from "./review-pass-summary-service.ts";
 import { SessionPlanService } from "./session-plan-service.ts";
 import { SessionRetentionReaper } from "./session-retention-reaper.ts";
@@ -83,6 +92,22 @@ export async function checkDbReady(prisma: {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Refuses identical admin and read-only seed values: one hash can back only
+ * one token row, so the read-only seed would otherwise land on the writable
+ * admin row. Throws so startup fails fast with a clear message.
+ */
+export function assertDistinctSeedTokens(
+  adminSeed: string | undefined,
+  readOnlySeed: string | undefined,
+): void {
+  if (adminSeed && readOnlySeed && adminSeed === readOnlySeed) {
+    throw new Error(
+      "TASK_STORE_SEED_READONLY_TOKEN must differ from TASK_STORE_SEED_ADMIN_TOKEN",
+    );
   }
 }
 
@@ -175,6 +200,17 @@ async function startServer(): Promise<void> {
   // Observability only (Sentry VITALS-OS-5T): logs long connection holds and
   // waiting clients; stopped on graceful shutdown below.
   const stopPoolObservability = enablePoolObservability(pool);
+  // No-op unless Sentry is configured; also feeds the pg_pool error context.
+  const poolMetrics = enablePoolMetrics(
+    pool,
+    process.env.SENTRY_DSN ? Sentry : undefined,
+  );
+
+  // No-op unless Sentry is configured; distinguishes a blocked event loop
+  // from slow SQL when pool acquires stall.
+  const eventLoopLag = enableEventLoopLag(
+    process.env.SENTRY_DSN ? Sentry : undefined,
+  );
 
   // Build the outbound event dispatcher when a webhook URL is configured.
   // createWebhookDispatcher itself returns a no-op when the URL is unset, so
@@ -260,6 +296,8 @@ async function startServer(): Promise<void> {
     undefined,
     (pairs) => pullRequestService.lookupBlockedPrNumbers(pairs),
     principalLookup,
+    (accountId, tasks) =>
+      pullRequestService.lookupSessionPrVerdicts(accountId, tasks),
   );
   const verificationCheckService = new VerificationCheckService(prisma);
   const documentService = new DocumentService(prisma, principalLookup);
@@ -297,6 +335,16 @@ async function startServer(): Promise<void> {
 
   const ciResultReadService = new CiResultReadService(prisma);
   const reviewFindingReadService = new ReviewFindingReadService(prisma);
+  const reviewFindingSummaryService = new ReviewFindingSummaryService(prisma);
+  const advisorySiblingFindingReadService =
+    new AdvisorySiblingFindingReadService(prisma);
+  const reviewPassSiblingUsageReadService =
+    new ReviewPassSiblingUsageReadService(prisma);
+  const gateEventReadService = new GateEventReadService(prisma);
+  const adherenceFactReadService = new AdherenceFactReadService(prisma);
+  const blockedSummaryService = new CachedBlockedSummaryService(
+    new BlockedSummaryService(prisma, taskService, pullRequestService),
+  );
   const reviewPassSummaryService = new ReviewPassSummaryService(prisma);
 
   const readinessSummaryService = new ReadinessSummaryService(
@@ -308,10 +356,19 @@ async function startServer(): Promise<void> {
   // every read; nothing is seeded at boot.
 
   const seedToken = process.env.TASK_STORE_SEED_ADMIN_TOKEN;
+  const readOnlySeedToken = process.env.TASK_STORE_SEED_READONLY_TOKEN;
+  assertDistinctSeedTokens(seedToken, readOnlySeedToken);
   if (seedToken) {
     const revoked = await tokenService.seed(seedToken);
     console.log(
       `[task-store] admin seed token upserted; revoked ${revoked} stale seed token(s)`,
+    );
+  }
+
+  if (readOnlySeedToken) {
+    const revoked = await tokenService.seedReadOnly(readOnlySeedToken);
+    console.log(
+      `[task-store] read-only seed token upserted; revoked ${revoked} stale read-only seed token(s)`,
     );
   }
 
@@ -352,6 +409,12 @@ async function startServer(): Promise<void> {
     readinessSummaryService,
     ciResultReadService,
     reviewFindingReadService,
+    reviewFindingSummaryService,
+    advisorySiblingFindingReadService,
+    reviewPassSiblingUsageReadService,
+    gateEventReadService,
+    adherenceFactReadService,
+    blockedSummaryService,
     reviewPassSummaryService,
     repoCronRunService,
     patrolFindingService,
@@ -363,6 +426,7 @@ async function startServer(): Promise<void> {
     standaloneAccountId: accountConfig.accountId,
     sentryClient: process.env.SENTRY_DSN ? Sentry : undefined,
     pool,
+    poolMetrics,
     // Once a shutdown signal has been received, fail readiness immediately
     // (no DB round-trip) so Kubernetes pulls this pod from Service endpoints
     // as early as possible — see @app-vitals/agent-lib/graceful-shutdown.
@@ -370,12 +434,9 @@ async function startServer(): Promise<void> {
       isShuttingDown() ? Promise.resolve(false) : checkDbReady(prisma),
   });
 
-  const reaper = new StaleClaimReaper(
-    prisma,
-    undefined,
-    undefined,
-    episodes.task,
-  );
+  // taskService carries the episodes.task after-commit hook, so reaped tasks
+  // still feed block-episode recording.
+  const reaper = new StaleClaimReaper(taskService, pullRequestService);
 
   // Opt-in sanity check: task-store and the agent are separate deployables
   // with independent env surfaces, so task-store can't read the agent's
@@ -407,10 +468,7 @@ async function startServer(): Promise<void> {
   // Reuses the single `sessionService` constructed above (which also backs the
   // app's blocked-PR lookup) rather than building a second instance — one
   // SessionService per process, shared by the HTTP surface and this sweep.
-  const sessionRetentionReaper = new SessionRetentionReaper(
-    prisma,
-    sessionService,
-  );
+  const sessionRetentionReaper = new SessionRetentionReaper(sessionService);
 
   if (sessionRetentionReaper.archiveAfterDays === 0) {
     console.log(
@@ -429,7 +487,14 @@ async function startServer(): Promise<void> {
 
   const shutdown = registerGracefulShutdown({
     server,
-    cleanup: [async () => stopPoolObservability(), () => prisma.$disconnect()],
+    cleanup: [
+      async () => {
+        poolMetrics.stop();
+        eventLoopLag.stop();
+        stopPoolObservability();
+      },
+      () => prisma.$disconnect(),
+    ],
     serviceName: "task-store",
   });
   isShuttingDown = shutdown.isShuttingDown;

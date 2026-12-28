@@ -25,6 +25,18 @@ export const pluginEnvVars: ConfigVar[] = [
     desc: "Direct workspace path override. Takes precedence over AGENT_HOME-based discovery when set.",
   },
   {
+    name: "SHIPWRIGHT_TASK_STORE_POOL_MAX",
+    type: "number",
+    def: "10",
+    desc: "Task-store only. Maximum size of the pg connection pool (positive integer). Takes precedence over connection_limit in DATABASE_URL_SHIPWRIGHT_TASK_STORE; when neither is set pg's default of 10 applies. Invalid values are ignored with a warning. The effective max is logged once at startup. Helm: taskStore.pool.max.",
+  },
+  {
+    name: "SHIPWRIGHT_TASK_STORE_POOL_IDLE_TIMEOUT_MS",
+    type: "number",
+    def: "60000",
+    desc: "Task-store only. Milliseconds a pg pool client may sit idle before it is closed. Raised from pg's 10s default to avoid idle-reaping redial churn. Invalid or non-positive values are ignored with a warning. The effective value is logged once at startup.",
+  },
+  {
     name: "SHIPWRIGHT_TASK_STORE_URL",
     type: "string",
     def: "—",
@@ -308,6 +320,12 @@ export const agentDevVars: ConfigVar[] = [
     type: "string",
     def: "—",
     desc: "Bootstrap admin token seeded into the task-store on startup. Used only in local dev (task stack) to provision a bootstrapped admin token without manual token creation. Authoritative: rotating it revokes other non-revoked tokens labelled seed (including API-created ones); environments sharing a database with different seeds revoke each other. Ignored if empty.",
+  },
+  {
+    name: "TASK_STORE_SEED_READONLY_TOKEN",
+    type: "string",
+    def: "—",
+    desc: "Bootstrap read-only, all-accounts token seeded into the task-store on startup (label seed-readonly). Reads succeed; every write gets 403. Authoritative: rotating it revokes other non-revoked seed-readonly tokens, never the admin seed. Must differ from TASK_STORE_SEED_ADMIN_TOKEN. Ignored if empty.",
   },
 ];
 

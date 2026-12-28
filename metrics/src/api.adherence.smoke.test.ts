@@ -23,6 +23,7 @@ import {
   RecordedAdminMetricsClient,
   RecordedTaskStoreClient,
 } from "./providers/task-store-recorded.ts";
+import { AdherenceResultSchema } from "./schemas.ts";
 
 const ZERO_AGG = {
   input: 0,
@@ -59,7 +60,12 @@ const SUMMARY: AdherenceSummary = {
           title: "Load the task",
           proofKind: "apiCall",
           followed: 4,
-          skipped: 1,
+          skipped: 3,
+          skippedWithReason: 2,
+          skippedNoReason: 1,
+          skippedNoReasonGiven: 1,
+          skippedNotRecorded: 0,
+          skippedWithReasonBySource: { "self-reported": 2 },
           unmeasured: 0,
         },
       ],
@@ -115,6 +121,49 @@ describe("GET /metrics/quality/adherence", () => {
     const body = await res.json();
     expect(body.data).toEqual(SUMMARY);
     expect(body.meta.dateRange).toBeDefined();
+  });
+
+  test("passes a summary without the no-reason split through", async () => {
+    const older: AdherenceSummary = {
+      ...SUMMARY,
+      commands: [
+        {
+          ...SUMMARY.commands[0],
+          steps: SUMMARY.commands[0].steps.map(
+            ({ skippedNoReasonGiven, skippedNotRecorded, ...step }) => step,
+          ),
+        },
+      ],
+    };
+    const { app } = makeApp({ adherence: async () => older });
+    const res = await app.request("/metrics/quality/adherence?preset=7d", AUTH);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual(older);
+    expect(AdherenceResultSchema.parse(older)).toEqual(older);
+  });
+
+  test("the response schema documents the no-reason split", () => {
+    expect(AdherenceResultSchema.parse(SUMMARY)).toEqual(SUMMARY);
+  });
+
+  test("passes the not-judged count through", async () => {
+    const withCount: AdherenceSummary = {
+      ...SUMMARY,
+      commands: [{ ...SUMMARY.commands[0], notJudgedRuns: 2 }],
+    };
+    const { app } = makeApp({ adherence: async () => withCount });
+    const res = await app.request("/metrics/quality/adherence?preset=7d", AUTH);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.commands[0].notJudgedRuns).toBe(2);
+  });
+
+  test("the panel explains the not-judged count for both causes", async () => {
+    const js = await Bun.file(
+      new URL("./dashboard/app.js", import.meta.url),
+    ).text();
+    expect(js).toContain(
+      "run did not finish, or the reviewer list at the time is not known",
+    );
   });
 
   test("answers the 7-, 30- and 90-day presets from the recorded admin response", async () => {

@@ -24,11 +24,7 @@ import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AccountLookup } from "../account-lookup.ts";
-import {
-  resolveAccountScope,
-  resolveCreateAccountId,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type {
   DocumentListFilters,
@@ -152,10 +148,6 @@ const patchRoute = createRoute({
   },
 });
 
-function callerScope(c: Context<TaskStoreAuthEnv>): DocumentScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
-
 function optString(
   body: Record<string, unknown>,
   key: string,
@@ -207,17 +199,9 @@ export function createDocumentsRoutes(
       }
       input.repos = body.repos as string[];
     }
-    // multi-account-3.2: an admin document without ?accountId= goes to the
-    // one account its home and target repos resolve to. A missing repo is
-    // left for the service's 400 rather than asking for an account.
-    const accountId = input.repo
-      ? await resolveCreateAccountId(
-          c,
-          [input.repo, ...(input.repos ?? [])],
-          opts.accountLookup,
-        )
-      : resolveWriteAccountId(c);
-    const doc = await service.register(input, accountId, callerScope(c));
+    const doc = await service.create(input, principalFromContext(c), {
+      accountLookup: opts.accountLookup,
+    });
     return c.json(doc, 200);
   });
 
@@ -237,7 +221,7 @@ export function createDocumentsRoutes(
       kind: kind as DocumentListFilters["kind"],
       planned: planned === undefined ? undefined : planned === "true",
     };
-    return c.json(await service.list(filters, callerScope(c)), 200);
+    return c.json(await service.list(filters, principalFromContext(c)), 200);
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: see above
@@ -247,7 +231,11 @@ export function createDocumentsRoutes(
     const prUrl = optString(body, "prUrl");
     if (prUrl !== undefined) patch.prUrl = prUrl;
     // ACM-8.6: ownerId/ownerType (and owner) are accepted and ignored.
-    const doc = await service.patch(c.req.param("id"), patch, callerScope(c));
+    const doc = await service.patch(
+      c.req.param("id"),
+      patch,
+      principalFromContext(c),
+    );
     return c.json(doc, 200);
   });
 

@@ -499,3 +499,31 @@ tests:
     template: templates/NOTES.txt
     asserts:
       - failedTemplate: {}
+
+  - it: rejects an unknown key under mcpServer.chat
+    set:
+      mcpServer.chat.adminURL: http://x
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/mcpServer/chat': additional properties 'adminURL' not allowed"
+
+  - it: rejects an unknown key under mcpServer.chat.chatKey (no inline key)
+    set:
+      mcpServer.chat.chatKey.value: not-a-real-key
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/mcpServer/chat/chatKey': additional properties 'value' not allowed"
+
+  - it: rejects a maximum wait over the server's ceiling
+    set:
+      mcpServer.chat.maxWaitSeconds: 181
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/mcpServer/chat/maxWaitSeconds'"
+
+  - it: rejects an inline file size over the platform's limit
+    set:
+      mcpServer.chat.maxFileBytes: 10485761
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/mcpServer/chat/maxFileBytes'"

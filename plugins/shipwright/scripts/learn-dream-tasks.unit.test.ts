@@ -250,27 +250,18 @@ describe("fetchCoveredRepos", () => {
 });
 
 describe("fetchActiveTasks", () => {
-  it("covers all three statuses and follows nextCursor", async () => {
+  it("sends one multi-value status query and follows nextCursor", async () => {
     const calls: URL[] = [];
     const fetchFn = (async (url: string) => {
       const u = new URL(url);
       calls.push(u);
-      const status = u.searchParams.get("status");
-      const cursor = u.searchParams.get("cursor");
-      if (status === "pending" && !cursor)
+      if (!u.searchParams.get("cursor"))
         return Response.json({
-          tasks: [{ id: "p1", repo: "a/b", branch: "b1" }],
+          tasks: [
+            { id: "p1", repo: "a/b", branch: "b1" },
+            { id: "i1", repo: "a/b", branch: "b3" },
+          ],
           nextCursor: "c2",
-        });
-      if (status === "pending" && cursor === "c2")
-        return Response.json({
-          tasks: [{ id: "p2", repo: "a/b", branch: null }],
-          nextCursor: null,
-        });
-      if (status === "in_progress")
-        return Response.json({
-          tasks: [{ id: "i1", repo: "a/b", branch: "b3" }],
-          nextCursor: null,
         });
       return Response.json({
         tasks: [{ id: "k1", repo: null }],
@@ -282,15 +273,16 @@ describe("fetchActiveTasks", () => {
       token: "t",
       fetchFn,
     });
-    expect(tasks.map((t) => t.id).sort()).toEqual(["i1", "k1", "p1", "p2"]);
-    expect(new Set(calls.map((u) => u.searchParams.get("status")))).toEqual(
-      new Set(["pending", "in_progress", "blocked"]),
-    );
+    expect(tasks.map((t) => t.id)).toEqual(["p1", "i1", "k1"]);
+    expect(calls).toHaveLength(2);
+    expect(
+      calls.every(
+        (u) => u.searchParams.get("status") === "pending,in_progress,blocked",
+      ),
+    ).toBe(true);
     expect(calls.every((u) => u.searchParams.get("limit") === "1000")).toBe(
       true,
     );
-    expect(
-      calls.filter((u) => u.searchParams.get("cursor") === "c2"),
-    ).toHaveLength(1);
+    expect(calls[1].searchParams.get("cursor")).toBe("c2");
   });
 });

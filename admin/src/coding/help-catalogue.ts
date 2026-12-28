@@ -606,7 +606,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "agent-detail-overview": {
     summary:
-      "The page for one agent, split into five sections: General, Automation, Configuration, Access and Extensions. Platform admins and the owner of the agent's account can change it; the agent's members get a read-only view.",
+      "The page for one agent, split into six tabs: Overview, Automation, Environment & repos, Integrations, Access & identity and Policy. Platform admins, account owners and the agent's members can configure it; creating and deleting agents stays with owners and admins.",
     anchor: "agent-detail-overview",
   },
   "github-installation-in-scope": {
@@ -641,7 +641,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "phase-methodology-subagent-type": {
     summary:
-      "The kind of helper agent that handles the phase; Default means the built-in choice. Use subagent_type, or subagent_type@model (haiku, sonnet or opus) on review, which also accepts up to five.",
+      "The kind of helper agent that handles the phase; Default means the built-in choice. Use subagent_type, or subagent_type@model (haiku, sonnet, opus or a Codex slug such as gpt-5.5) on review, which also accepts up to five.",
     anchor: "phase-methodology-subagent-type",
   },
 };

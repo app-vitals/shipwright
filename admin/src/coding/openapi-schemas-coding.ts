@@ -82,6 +82,11 @@ const RankedWorkItemSchema = z
       example: "2026-01-01T00:00:00.000Z",
       description: "ISO timestamp",
     }),
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description:
+        "The task's `org/repo`, present on task items whose candidate carried one (PR items encode their repo in the id). Used to annotate eligible agents for task rows.",
+    }),
   })
   .openapi("RankedWorkItem");
 

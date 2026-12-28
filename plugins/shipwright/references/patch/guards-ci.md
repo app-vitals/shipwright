@@ -1,6 +1,6 @@
 # patch: CI-lane guards (CFE-1.1, PH-1.1, PCC-1.1, SLS-2.2)
 
-Mechanics for `commands/patch.md` Steps 6b.6 → 6b.7 → 6b.8 → 6b.9. They run in that order after
+Mechanics for `skills/patch/SKILL.md` Steps 6b.6 → 6b.7 → 6b.8 → 6b.9. They run in that order after
 the 6b.5 claim and before the 6c dispatch. Each one that stops the lane releases the claim with
 [lane-shared.md](lane-shared.md)'s release snippet first.
 
@@ -21,12 +21,12 @@ subagent would contradict the recorded HITL decision every cycle.
    MATCHED_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks?repo={org}/{repo}&pr={pr}")
    TASK_BLOCKED=$(echo "$MATCHED_TASKS" | jq -r \
-     '[.tasks[]? | select(.hitl == true or .status == "blocked")] | length > 0')
+     '[.tasks[]? | select(.status == "blocked")] | length > 0')
    PR_TASK_ID=$(echo "$MATCHED_TASKS" | jq -r '.tasks[0].id // empty')
    ```
-   `TASK_BLOCKED` is an **OR across every matched task** (mirrors `isTaskBlockedForDispatch` in
-   `agent/src/check-helpers.ts`, PTL-1.1). `PR_TASK_ID` is the first match (or empty) and is the value
-   Step 6d's BLOCKED escalation reuses.
+   `TASK_BLOCKED` is an **OR across every matched task** of `status == "blocked"` — `hitl` is not a PR gate
+   (mirrors `isTaskBlockedForDispatch` in `agent/src/coding/check-helpers.ts`, PTL-1.1). `PR_TASK_ID` is the first match (or empty) and is
+   the value Step 6d's model resolution reuses. Existing task blocks still stop dispatch here; new escalations block the PR record only.
 
 **`PR_BLOCKED` is `true` OR `TASK_BLOCKED` is `true`** → do not dispatch. Release the claim, print
 `⏸ PR #{pr} already has an unresolved HITL escalation — skipping CI-fix dispatch.`, and end the CI
@@ -42,11 +42,12 @@ the command directly bypasses it, and a bundle-mate can start or block between s
 Re-query right before the CI-fix dispatch (mirrors merge.md's live-state re-check):
 
 ```bash
-BRANCH_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks?branch={branch}&repo={org}/{repo}" 2>/dev/null || echo '{"tasks":[],"nextCursor":null}')
 # Unbundled branch (listed in the repo's .shipwright/branches.json): only the task that owns this PR gates it.
 UNBUNDLED=$(jq -r --arg b "{branch}" '(.unbundled // []) | index($b) != null' "repos/{repo}/.shipwright/branches.json" 2>/dev/null || echo false)
-[ "$UNBUNDLED" = "true" ] && BRANCH_TASKS=$(echo "$BRANCH_TASKS" | jq --argjson pr {pr} '{tasks: [.tasks[] | select(.pr == $pr)]}')
-INCOMPLETE_TASKS=$(echo "$BRANCH_TASKS" | jq '[.tasks[] | select(.status == "pending" or .status == "in_progress" or .status == "blocked") | {id, status}]')
+PR_FILTER=""; [ "$UNBUNDLED" = "true" ] && PR_FILTER="&pr={pr}"
+# The server filters by in-flight status (and by pr when unbundled); no client-side selection.
+BRANCH_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks?branch={branch}&repo={org}/{repo}&status=pending,in_progress,blocked$PR_FILTER" 2>/dev/null || echo '{"tasks":[],"nextCursor":null}')
+INCOMPLETE_TASKS=$(echo "$BRANCH_TASKS" | jq '[.tasks[]? | {id, status}]')
 INCOMPLETE=$(echo "$INCOMPLETE_TASKS" | jq 'length')
 ```
 
@@ -117,8 +118,7 @@ Having read the 6b logs, decide whether the failing check is caused by this PR.
 **Main-red path (MRB-1.1) — check first.** Before judging out of scope, check that the same failing
 jobs (`CI_FAILURE_SIGNATURE`) are failing on the latest completed CI run of the base branch
 (`gh run list --repo {org}/{repo} --branch {base} --status completed --limit 1`). If so, escalate via
-`commands/references/escalation-pattern.md` (task blocked, or PR record `blocked: true` when no linked
-task) with a `blockedReason` starting `main_red:` naming main's sha and the signature; post one PR
+`references/escalation-pattern.md` (PR record `blocked: true`) with a `blockedReason` starting `main_red:` naming main's sha and the signature; post one PR
 comment saying the PR is waiting on main and how to resume (re-run CI or update the branch once main is
 green, then `/shipwright:unblock`); release the claim and skip 6c–6d.5. **Do NOT write the `ci:` ledger
 entry on this path** (an unblock at the same SHA would stay settled). This path ends blocked, so it never
@@ -135,8 +135,7 @@ gh api "repos/{org}/{repo}/contents/.shipwright/ci-escalations.json?ref={base}" 
 The file is a JSON list of `{check, logPattern, reason}` (schema:
 [ci-escalations-schema.md](../ci-escalations-schema.md)). An entry matches when a failing job named
 `check` has a 6b log matching `logPattern` (a regex). On the first match, escalate via
-`commands/references/escalation-pattern.md` (task blocked, or PR record `blocked: true` when no linked
-task) with `blockedReason` `ci_needs_human: {reason}` and temp-file slug `ci-needs-human`. Post ONE PR
+`references/escalation-pattern.md` (PR record `blocked: true`) with `blockedReason` `ci_needs_human: {reason}` and temp-file slug `ci-needs-human`. Post ONE PR
 comment naming the failing check and the reason, and saying how to resume: a human or planning pass
 resolves it, then `/shipwright:unblock`. Release the claim and skip 6c–6d.5. **Do NOT write the `ci:` ledger
 entry on this path.** It runs before the external-CI and rerun judgments because a declared match is
@@ -162,8 +161,7 @@ blocks, so it never ends `[silent]`.
 
 ### External-CI block
 
-Escalate via `commands/references/escalation-pattern.md` (linked task `blocked`, or PR record
-`blocked: true` when no task is linked) with `blockedReason`
+Escalate via `references/escalation-pattern.md` (PR record `blocked: true`) with `blockedReason`
 `external_ci: {failing check} — {cause outside this repo}` and temp-file slug `external-ci`. Post one PR
 comment naming the failing check, the cause, and how to resume: fix the cause, rerun the failed check,
 then `/shipwright:unblock`. Release the claim and skip 6c–6d.5.

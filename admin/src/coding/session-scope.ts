@@ -147,18 +147,18 @@ export function agentIdScopeFromCallerScope(scope: {
 // ─── Derivation from a session's tasks ──────────────────────────────────────
 
 /**
- * Derive a SessionForVisibility from a session's own task rows, for callers
- * that already have the tasks in hand and would otherwise have to refetch
- * the session rollup (e.g. the session detail route).
+ * Derive a SessionForVisibility from the session task rows the caller is
+ * allowed to see, for callers that already have those tasks in hand and would
+ * otherwise have to refetch the session.
  *
- * Deliberately mirrors task-store/src/session-rollup.ts's rollup derivation
- * exactly — `claimedBy ?? assignee` (ONE agent id per task, `claimedBy`
- * wins) for agentIds, and `repo` for repos — so a locally-derived scope
- * check matches the one the list page performs against the task-store's own
- * rollup `agentIds`. Unioning both fields instead would produce a superset:
+ * This is a scoped view, not the session's rollup: a member's tasks are
+ * already narrowed to their agents' repos, so the agent ids and repos here
+ * cover only what that caller can see, and the session read's own
+ * `agentIds`/`repos` (the whole session) are deliberately not used for the
+ * check. A task carries ONE agent id — `claimedBy` wins over `assignee` — so
  * a task reassigned from agent-a to agent-b (`assignee: "agent-a"`,
- * `claimedBy: "agent-b"`) rolls up to `["agent-b"]`, so agent-a's members
- * must not retain access.
+ * `claimedBy: "agent-b"`) yields `["agent-b"]` and agent-a's members don't
+ * retain access; unioning both fields would widen it.
  */
 export function deriveSessionVisibilityFromTasks(
   tasks: TaskForVisibility[],
@@ -225,39 +225,4 @@ function intersects(a: string[], b: string[]): boolean {
   if (a.length === 0 || b.length === 0) return false;
   const set = new Set(b);
   return a.some((value) => set.has(value));
-}
-
-// ─── Task visibility ────────────────────────────────────────────────────────
-
-/**
- * Decide whether a single task is visible under the given scope (MPV-1.2):
- * always under the "all" scope, otherwise iff the task's assignee is one of
- * the scope's agent ids OR its repo is one of the scope's repos. An empty
- * scope sees nothing. Mirrors the task-store's `scopeAgentIds`/`scopeRepos`
- * list filter, so the detail check agrees with the list.
- */
-export function isTaskVisible(
-  task: { assignee?: string | null; repo?: string | null },
-  scope: VisibilityScope,
-): boolean {
-  if (scope.agentIds === "all") return true;
-  return (
-    (!!task.assignee && scope.agentIds.includes(task.assignee)) ||
-    (!!task.repo && scope.repos.includes(task.repo))
-  );
-}
-
-// ─── PR visibility ──────────────────────────────────────────────────────────
-
-/**
- * Decide whether a single PR is visible under the given scope (MPV-1.3):
- * always under the "all" scope, otherwise iff the PR's repo is one of the
- * scope's repos (the task-store PR scope rule). An empty scope sees nothing.
- */
-export function isPrVisible(
-  pr: { repo?: string | null },
-  scope: VisibilityScope,
-): boolean {
-  if (scope.agentIds === "all") return true;
-  return !!pr.repo && scope.repos.includes(pr.repo);
 }

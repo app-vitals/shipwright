@@ -28,6 +28,7 @@ const PKG_PATHS = [
   "package.json",
   "plugins/shipwright/package.json",
   "plugins/shipwright/.claude-plugin/plugin.json",
+  "plugins/shipwright/.codex-plugin/plugin.json",
   "metrics/package.json",
   "agent/package.json",
 ];
@@ -77,13 +78,21 @@ afterEach(() => {
 });
 
 describe("syncVersion", () => {
-  it("updates all 5 package.json/plugin.json files with the new version", () => {
+  it("updates all 6 package.json/plugin.json files with the new version", () => {
     syncVersion("1.2.3", tmpDir);
     for (const rel of PKG_PATHS) {
       const content = readFileSync(resolve(tmpDir, rel), "utf8");
       const pkg = JSON.parse(content) as { version: string };
       expect(pkg.version).toBe("1.2.3");
     }
+  });
+
+  it("stamps the Codex plugin manifest with the same version", () => {
+    syncVersion("2.0.0", tmpDir);
+    const codex = JSON.parse(
+      readFileSync(resolve(tmpDir, "plugins/shipwright/.codex-plugin/plugin.json"), "utf8"),
+    );
+    expect(codex.version).toBe("2.0.0");
   });
 
   it("updates version.txt with the new version and a trailing newline", () => {

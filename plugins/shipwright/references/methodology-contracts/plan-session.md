@@ -2,7 +2,7 @@
 
 The interface any subagent plugged into the "plan-session" pipeline phase's decomposition
 step must satisfy — whether that's the built-in behavior (Steps 2 through 5.5 of
-`plugins/shipwright/commands/plan-session.md`) or a custom, operator-supplied subagent
+`plugins/shipwright/skills/plan-session/SKILL.md`) or a custom, operator-supplied subagent
 swapped in via a per-agent, per-phase `AgentPhaseMethodology` override (`phase ->
 subagentType or null`, phase value `"plan-session"`). The `/shipwright:plan-session` command
 is the caller: it owns Step 1 (loading CLAUDE.md, scanning for existing/duplicate tasks in
@@ -16,9 +16,10 @@ drop-in replacement for the built-in decomposition step must accept exactly thes
 return exactly this output shape — the caller has no other integration point and does no
 phase-specific adaptation.
 
-`plugins/shipwright/commands/plan-session.md`'s Steps 2 through 5.5 are the **reference
+`plugins/shipwright/skills/plan-session/SKILL.md`'s Steps 2 through 5.5 are the **reference
 implementation** this contract was extracted from — codebase exploration across four layers
-(business logic / views / APIs / DB), complexity-risk and breaking-change flagging, optional
+(business logic / views / APIs / DB), complexity-risk and breaking-change flagging (defined in
+[breaking-changes.md](../breaking-changes.md)), optional
 web research, design proposal (iterate-until-approved interactively, or accept-first-pass
 under `--autonomous`), task breakdown with complexity/model scoring and bundle-model
 inheritance, and Type-A HITL detection. Consult it for the full built-in decomposition logic;
@@ -53,8 +54,8 @@ this doc only specifies the wire shape, not decomposition policy.
   (unit / integration / smoke / e2e) exactly as the reference implementation's Step 2 does,
   and must not guess a project-specific set instead.
 - **`principles`** (optional) — the verbatim contents of the loaded principles file: a
-  project-level `.claude/shipwright/principles.md` override when present, otherwise the
-  default `plugins/shipwright/references/principles.md`. Its `architecture`, `testing`, and
+  project-level `.shipwright/principles.yml` (merged by id; legacy `.claude/shipwright/principles.md` as a deprecated fallback) when present, otherwise the
+  default `plugins/shipwright/references/principles.yml`. Its `architecture`, `testing`, and
   `security` domain entries inform task scope and acceptance criteria (e.g. respecting
   `architecture_layering` when splitting a task across layers, citing a relevant
   `security_*` entry in a security-specific acceptance criterion).
@@ -191,7 +192,7 @@ This contract covers only the wire shape between the caller and the plan-session
 decomposition subagent — what goes in, what comes back. It says nothing about how the
 subagent internally explores the codebase, scores complexity, decides bundle groupings, or
 applies HITL judgment; those are the concrete implementation's concern (see
-`commands/plan-session.md` Steps 2 through 5.5 for the reference implementation's full
+`skills/plan-session/SKILL.md` Steps 2 through 5.5 for the reference implementation's full
 heuristics). It also says nothing about what the caller does with the output afterwards: the
 `/shipwright:plan-session` wrapper continues to own writing `planning/{session}/PLAN.md` to
 disk, writing `tasks[]` through `POST /sessions/{session}/plan`, transitioning the originating PRD task to `done` on

@@ -8,6 +8,8 @@
  * slash strip, typed error).
  */
 
+import type { components } from "../../../admin/src/coding/admin-types.ts";
+
 // ─── Token aggregate shapes ───────────────────────────────────────────────────
 
 /** A single rolled-up token aggregate. */
@@ -84,7 +86,7 @@ export interface ContextBaselineAggregate {
   lastSeen: string;
 }
 
-// ─── Adherence summary shapes (mirrors admin/src/coding/dev-task-adherence.ts) ─
+// ─── Adherence summary shapes (mirrors admin/src/coding/adherence.ts) ─
 
 export interface AdherenceSummaryStep {
   stepNumber: string;
@@ -92,6 +94,17 @@ export interface AdherenceSummaryStep {
   proofKind: string;
   followed: number;
   skipped: number;
+  /** skippedWithReason + skippedNoReason = skipped. */
+  skippedWithReason: number;
+  skippedNoReason: number;
+  /**
+   * The split of skippedNoReason: the run gave none, or nothing was recorded.
+   * The two sum to it; absent from older admin builds.
+   */
+  skippedNoReasonGiven?: number;
+  skippedNotRecorded?: number;
+  /** skippedWithReason by where the reason came from. */
+  skippedWithReasonBySource: Record<string, number>;
   unmeasured: number;
 }
 
@@ -99,6 +112,8 @@ export interface AdherenceCommandSummary {
   command: string;
   runs: number;
   adherentRuns: number;
+  /** Runs not judged because a run's record was lost; absent from older admin builds. */
+  notJudgedRuns?: number;
   steps: AdherenceSummaryStep[];
   truncated?: true;
 }
@@ -111,6 +126,27 @@ export interface AdherenceSummary {
   truncated?: true;
 }
 
+// ─── Run summary shapes (mirrors admin/src/coding/runs-summary.ts) ───────────
+
+export interface RunsSummaryGroup {
+  runs: number;
+  costUsd: number;
+  tokens: TokenAggregate;
+  /** Sum of completedAt - startedAt; runs that never completed add nothing. */
+  durationMs: number;
+}
+
+export interface RunsSummary {
+  from: string | null;
+  to: string | null;
+  accountId: string | null;
+  totals: RunsSummaryGroup;
+  byCommand: Array<{ command: string } & RunsSummaryGroup>;
+  byAgent: Array<{ agentId: string } & RunsSummaryGroup>;
+  byDay: Array<{ day: string } & RunsSummaryGroup>;
+  truncated?: true;
+}
+
 // ─── Per-run adherence rows (mirrors ItemRunRow in the admin service) ────────
 
 export interface AdherenceRunStep {
@@ -119,6 +155,8 @@ export interface AdherenceRunStep {
   status: "ran" | "skipped" | "unmeasured";
   /** Skipped steps only: the stored reason, or "not recorded". */
   reason?: string;
+  /** Where `reason` came from (e.g. "self-reported"); absent when unattributed. */
+  reasonSource?: string;
 }
 
 export interface AdherenceRunRow {
@@ -129,6 +167,26 @@ export interface AdherenceRunRow {
   state: "counted" | "did nothing" | "exempt";
   steps: AdherenceRunStep[];
   reason?: string;
+}
+
+// ─── Adherence trend / compare / skipped / item runs (admin JSON reads) ──────
+
+type AdminSchemas = components["schemas"];
+
+/** GET /agents/all/cron-runs/adherence-trend. */
+export type AdherenceTrend = AdminSchemas["AdherenceTrend"];
+/** GET /agents/all/cron-runs/adherence-compare. */
+export type AdherenceCompare = AdminSchemas["AdherenceCompare"];
+/** GET /agents/all/cron-runs/adherence-skipped. */
+export type AdherenceSkipped = AdminSchemas["AdherenceSkipped"];
+/** GET /agents/all/cron-runs/adherence-runs. */
+export type AdherenceItemRuns = AdminSchemas["AdherenceItemRuns"];
+
+/** Filters the adherence reads share (admin names: `repo`, `agent`, `command`). */
+export interface AdherenceReadFilters {
+  repo?: string;
+  command?: string;
+  agent?: string;
 }
 
 // ─── Error type ───────────────────────────────────────────────────────────────
@@ -176,6 +234,15 @@ export interface AdminMetricsClient {
     accountId?: string;
   }): Promise<AdherenceSummary>;
   /**
+   * Runs, cost, tokens and duration by command, agent and day. Optional: only
+   * the HTTP client implements it.
+   */
+  runsSummary?(params: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<RunsSummary>;
+  /**
    * Per-run rows (with each run's steps) for one command, from the detailed
    * report's `itemRuns=all`. Optional: only the HTTP client implements it.
    */
@@ -185,6 +252,44 @@ export interface AdminMetricsClient {
     to?: string;
     accountId?: string;
   }): Promise<AdherenceRunRow[]>;
+  /** Adherence bucketed by day or week. Optional: only the HTTP client implements it. */
+  adherenceTrend?(
+    params: AdherenceReadFilters & {
+      from?: string;
+      to?: string;
+      accountId?: string;
+      bucket?: "day" | "week";
+    },
+  ): Promise<AdherenceTrend>;
+  /** One command over a period and a baseline. Optional: only the HTTP client implements it. */
+  adherenceCompare?(
+    params: AdherenceReadFilters & {
+      from: string;
+      to: string;
+      baselineFrom?: string;
+      baselineTo?: string;
+      accountId?: string;
+      minRuns?: number;
+    },
+  ): Promise<AdherenceCompare>;
+  /** Skipped-step rows, paged. Optional: only the HTTP client implements it. */
+  adherenceSkippedSteps?(
+    params: AdherenceReadFilters & {
+      from?: string;
+      to?: string;
+      accountId?: string;
+      limit?: number;
+      offset?: number;
+    },
+  ): Promise<AdherenceSkipped>;
+  /** Every run on one task or PR with its steps. Optional: only the HTTP client implements it. */
+  adherenceItemRuns?(params: {
+    itemId: string;
+    command?: string;
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<AdherenceItemRuns>;
 }
 
 // ─── HTTP implementation ──────────────────────────────────────────────────────
@@ -265,10 +370,12 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
     }
   }
 
-  private static query(params: Record<string, string | undefined>): string {
+  private static query(params: object): string {
     const qs = new URLSearchParams();
-    for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== "") qs.set(k, v);
+    for (const [k, v] of Object.entries(params) as Array<
+      [string, string | number | undefined]
+    >) {
+      if (v !== undefined && v !== "") qs.set(k, String(v));
     }
     const s = qs.toString();
     return s ? `?${s}` : "";
@@ -295,6 +402,16 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
     );
   }
 
+  async runsSummary(params: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }): Promise<RunsSummary> {
+    return this.fetch<RunsSummary>(
+      `/agents/all/cron-runs/summary${HttpAdminMetricsClient.query(params)}`,
+    );
+  }
+
   async adherenceRuns(params: {
     command: string;
     from?: string;
@@ -302,8 +419,42 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
     accountId?: string;
   }): Promise<AdherenceRunRow[]> {
     const report = await this.fetch<{ itemRuns?: AdherenceRunRow[] }>(
-      `/agents/all/cron-runs/dev-task-adherence${HttpAdminMetricsClient.query({ ...params, itemRuns: "all" })}`,
+      `/agents/all/cron-runs/adherence${HttpAdminMetricsClient.query({ ...params, itemRuns: "all" })}`,
     );
     return report.itemRuns ?? [];
+  }
+
+  async adherenceTrend(
+    params: Parameters<NonNullable<AdminMetricsClient["adherenceTrend"]>>[0],
+  ): Promise<AdherenceTrend> {
+    return this.fetch<AdherenceTrend>(
+      `/agents/all/cron-runs/adherence-trend${HttpAdminMetricsClient.query(params)}`,
+    );
+  }
+
+  async adherenceCompare(
+    params: Parameters<NonNullable<AdminMetricsClient["adherenceCompare"]>>[0],
+  ): Promise<AdherenceCompare> {
+    return this.fetch<AdherenceCompare>(
+      `/agents/all/cron-runs/adherence-compare${HttpAdminMetricsClient.query(params)}`,
+    );
+  }
+
+  async adherenceSkippedSteps(
+    params: Parameters<
+      NonNullable<AdminMetricsClient["adherenceSkippedSteps"]>
+    >[0],
+  ): Promise<AdherenceSkipped> {
+    return this.fetch<AdherenceSkipped>(
+      `/agents/all/cron-runs/adherence-skipped${HttpAdminMetricsClient.query(params)}`,
+    );
+  }
+
+  async adherenceItemRuns(
+    params: Parameters<NonNullable<AdminMetricsClient["adherenceItemRuns"]>>[0],
+  ): Promise<AdherenceItemRuns> {
+    return this.fetch<AdherenceItemRuns>(
+      `/agents/all/cron-runs/adherence-runs${HttpAdminMetricsClient.query(params)}`,
+    );
   }
 }

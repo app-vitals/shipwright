@@ -11,6 +11,7 @@ import { BadRequestError } from "./errors.ts";
 import { encodeCursor } from "./lib/cursor.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL, testPrincipal } from "./test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -70,7 +71,12 @@ describeOrSkip("TaskService.list keyset cursor (integration)", () => {
     const ids: string[] = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 50; guard++) {
-      const page = await service.list({ limit, sort, cursor, ...extra });
+      const page = await service.list(TEST_PRINCIPAL, {
+        limit,
+        sort,
+        cursor,
+        ...extra,
+      });
       expect(page.total).toBe(ROWS.length);
       ids.push(...page.tasks.map((t) => t.id));
       if (page.nextCursor === null || page.nextCursor === undefined) {
@@ -104,16 +110,16 @@ describeOrSkip("TaskService.list keyset cursor (integration)", () => {
   }
 
   it("nextCursor is null when the page is exactly the remainder", async () => {
-    const page = await service.list({ limit: ROWS.length });
+    const page = await service.list(TEST_PRINCIPAL, { limit: ROWS.length });
     expect(page.tasks).toHaveLength(ROWS.length);
     expect(page.nextCursor).toBeNull();
   });
 
   it("a cursor whose row was deleted still resumes at its position", async () => {
-    const first = await service.list({ limit: 5 });
+    const first = await service.list(TEST_PRINCIPAL, { limit: 5 });
     const lastId = first.tasks[4]?.id as string;
     await prisma.task.delete({ where: { id: lastId } });
-    const next = await service.list({
+    const next = await service.list(TEST_PRINCIPAL, {
       limit: 50,
       cursor: first.nextCursor as string,
     });
@@ -127,14 +133,14 @@ describeOrSkip("TaskService.list keyset cursor (integration)", () => {
       where: { id: "k-10" },
       data: { status: "done" },
     });
-    const page = await service.list({ cursor, status: "done" });
+    const page = await service.list(TEST_PRINCIPAL, { cursor, status: "done" });
     expect(page.tasks.map((t) => t.id)).toEqual(["k-10"]);
     expect(page.total).toBe(1);
   });
 
   it("works for a cursor that never matched any row", async () => {
     const cursor = encodeCursor({ createdAt: T2, id: "zzz" });
-    const page = await service.list({ cursor, limit: 100 });
+    const page = await service.list(TEST_PRINCIPAL, { cursor, limit: 100 });
     expect(page.tasks.map((t) => t.id)).toEqual([
       "k-04",
       "k-06",
@@ -152,11 +158,17 @@ describeOrSkip("TaskService.list keyset cursor (integration)", () => {
       where: { id: { in: ["k-04", "k-05"] } },
       data: { repo: "org/pool" },
     });
-    const agentScope = { agentId: "agent-a", repos: ["org/pool"] };
+    const agentPrincipal = testPrincipal({
+      agentId: "agent-a",
+      repos: ["org/pool"],
+    });
     const ids: string[] = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 10; guard++) {
-      const page = await service.list({ limit: 2, cursor, agentScope });
+      const page = await service.list(agentPrincipal, {
+        limit: 2,
+        cursor,
+      });
       expect(page.total).toBe(5);
       ids.push(...page.tasks.map((t) => t.id));
       if (!page.nextCursor) break;
@@ -174,7 +186,11 @@ describeOrSkip("TaskService.list keyset cursor (integration)", () => {
     const ids: string[] = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 10; guard++) {
-      const page = await service.list({ limit: 1, cursor, org: ["org-a"] });
+      const page = await service.list(TEST_PRINCIPAL, {
+        limit: 1,
+        cursor,
+        org: ["org-a"],
+      });
       ids.push(...page.tasks.map((t) => t.id));
       if (!page.nextCursor) break;
       cursor = page.nextCursor;
@@ -183,8 +199,8 @@ describeOrSkip("TaskService.list keyset cursor (integration)", () => {
   });
 
   it("rejects malformed cursors with BadRequestError", async () => {
-    await expect(service.list({ cursor: "garbage!!" })).rejects.toBeInstanceOf(
-      BadRequestError,
-    );
+    await expect(
+      service.list(TEST_PRINCIPAL, { cursor: "garbage!!" }),
+    ).rejects.toBeInstanceOf(BadRequestError);
   });
 });

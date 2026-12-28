@@ -13,6 +13,7 @@ import { parseFields } from "./lib/fields-projection.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TASK_FIELDS_SPEC } from "./routes/tasks.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL } from "./test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -67,7 +68,11 @@ describeOrSkip("TaskService.list fields projection (integration)", () => {
     const cursors: Array<string | null | undefined> = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 50; guard++) {
-      const page = await service.list({ limit, cursor, fields });
+      const page = await service.list(TEST_PRINCIPAL, {
+        limit,
+        cursor,
+        fields,
+      });
       ids.push(...page.tasks.map((t) => t.id));
       cursors.push(page.nextCursor);
       if (!page.nextCursor) return { ids, cursors };
@@ -91,7 +96,7 @@ describeOrSkip("TaskService.list fields projection (integration)", () => {
 
   it("selects only the needed columns and computes derived fields on request", async () => {
     const fields = parseFields("blockedBy", TASK_FIELDS_SPEC);
-    const page = await service.list({ limit: 50, fields });
+    const page = await service.list(TEST_PRINCIPAL, { limit: 50, fields });
     const t7 = page.tasks.find((t) => t.id === "f-07") as unknown as Record<
       string,
       unknown
@@ -100,7 +105,7 @@ describeOrSkip("TaskService.list fields projection (integration)", () => {
       { type: "dependency", id: "f-01", status: "pending" },
     ]);
     expect(t7).not.toHaveProperty("description");
-    const noDerived = await service.list({
+    const noDerived = await service.list(TEST_PRINCIPAL, {
       limit: 50,
       fields: parseFields("status", TASK_FIELDS_SPEC),
     });

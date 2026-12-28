@@ -15,6 +15,7 @@ import {
   HttpTaskStoreClient,
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 
 const NOW = "2026-11-18T12:00:00.000Z";
@@ -138,7 +139,7 @@ function make(repo?: string, account?: string) {
 describe("TaskStoreProvider.reviewPassSummary", () => {
   test("one row per reviewer type present in range; out-of-range types are absent", async () => {
     const { p } = make();
-    const { reviewers } = await p.reviewPassSummary("7d");
+    const { reviewers } = await p.reviewPassSummary(OWN_SCOPE, "7d");
     expect(reviewers.map((r) => r.reviewerType)).toEqual([
       "code-reviewer",
       "silent-reviewer",
@@ -149,7 +150,9 @@ describe("TaskStoreProvider.reviewPassSummary", () => {
 
   test("a reviewer that returned nothing has a null share upheld", async () => {
     const { p } = make();
-    const rows = (await p.reviewPassSummary("7d")).reviewers.map(toReviewerRow);
+    const rows = (await p.reviewPassSummary(OWN_SCOPE, "7d")).reviewers.map(
+      toReviewerRow,
+    );
     expect(rows[0]?.shareUpheld.ratio).toBeCloseTo(4 / 6);
     expect(rows[1]?.shareUpheld).toEqual({
       survived: 0,
@@ -160,7 +163,7 @@ describe("TaskStoreProvider.reviewPassSummary", () => {
 
   test("custom range: since is the range start, until is exclusive just past the end day", async () => {
     const { p, urls } = make();
-    const { reviewers } = await p.reviewPassSummary({
+    const { reviewers } = await p.reviewPassSummary(OWN_SCOPE, {
       from: "2026-11-17",
       to: "2026-11-17",
     } as never);
@@ -176,7 +179,7 @@ describe("TaskStoreProvider.reviewPassSummary", () => {
 
   test("repo scope and account reach the wire", async () => {
     const { p, urls } = make("o/b", "acc1");
-    const { reviewers } = await p.reviewPassSummary("7d");
+    const { reviewers } = await p.reviewPassSummary(OWN_SCOPE, "7d");
     const url = new URL(urls[0] as string);
     expect(url.searchParams.get("repo")).toBe("o/b");
     expect(url.searchParams.get("accountId")).toBe("acc1");

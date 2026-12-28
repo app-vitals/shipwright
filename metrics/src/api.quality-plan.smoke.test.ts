@@ -30,6 +30,16 @@ const RESULT: BackToThePlan = {
       overall: rate(2, 3),
     },
   ],
+  byEntryPoint: [
+    {
+      key: "prd",
+      tasks: 5,
+      commits: rate(3, 4),
+      ci: rate(4, 4),
+      review: rate(3, 3),
+      overall: rate(3, 4),
+    },
+  ],
   byModel: [
     {
       key: null,
@@ -77,7 +87,7 @@ describe("GET /metrics/quality/plan", () => {
     const seen: QueryDateRange[] = [];
     const app = makeApp({
       query: EMPTY,
-      backToThePlan: async (range) => {
+      backToThePlan: async (_s, range) => {
         seen.push(range);
         return RESULT;
       },
@@ -89,6 +99,11 @@ describe("GET /metrics/quality/plan", () => {
     expect(body.plans[0].perfect).toEqual({ pass: 4, known: 10 });
     expect(body.plans[0].editedAfterPlanning).toEqual({ edited: 3, tasks: 10 });
     expect(body.byModel[0].key).toBeNull();
+    expect(body.byEntryPoint[0]).toMatchObject({
+      key: "prd",
+      tasks: 5,
+      overall: { pass: 3, known: 4 },
+    });
     expect(seen).toEqual(["7d"]);
   });
 
@@ -96,7 +111,7 @@ describe("GET /metrics/quality/plan", () => {
     const seen: QueryDateRange[] = [];
     const app = makeApp({
       query: EMPTY,
-      backToThePlan: async (range) => {
+      backToThePlan: async (_s, range) => {
         seen.push(range);
         return RESULT;
       },

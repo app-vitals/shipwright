@@ -164,6 +164,22 @@ describe("admin UI — public task board", () => {
     expect(capturedParams[0].get("sort")).toBe("desc");
   });
 
+  it("GET /public/tasks requests excludeKind=idea so ideas stay off the public board", async () => {
+    const capturedParams: URLSearchParams[] = [];
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        publicRepo: PUBLIC_REPO,
+        fetchTaskStoreTasks: async (params) => {
+          capturedParams.push(params);
+          return { tasks: [], total: 0, limit: 50 };
+        },
+      }),
+    );
+    await app.request("/public/tasks?source=entropy-fix");
+    expect(capturedParams.length).toBe(1);
+    expect(capturedParams[0].get("excludeKind")).toBe("idea");
+  });
+
   it("GET /public/tasks renders task rows but NO create/edit/release controls", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({

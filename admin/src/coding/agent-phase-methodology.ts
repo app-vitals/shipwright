@@ -34,13 +34,29 @@ export const MULTI_SUBAGENT_PHASE = "review";
 /** Maximum entries in a comma-separated subagent list (after de-duplication). */
 export const MAX_SUBAGENTS = 5;
 
-/** Models accepted in a `subagent_type@model` review entry. */
+/** Tier names accepted in a `subagent_type@model` review entry. */
 export const REVIEW_MODELS = ["haiku", "sonnet", "opus"] as const;
+
+/** Codex model slug accepted in place of a tier name, e.g. `gpt-5.5`. */
+const CODEX_MODEL_SLUG = /^gpt-[a-z0-9][a-z0-9._-]*$/;
+
+function isAcceptedModel(model: string): boolean {
+  return (
+    (REVIEW_MODELS as readonly string[]).includes(model) ||
+    CODEX_MODEL_SLUG.test(model)
+  );
+}
+
+/** Drop a single leading `$` (Codex skill-style prefix) from a subagent type. */
+function stripTypePrefix(type: string): string {
+  return type.startsWith("$") ? type.slice(1).trim() : type;
+}
 
 /**
  * Normalize a `subagentType` value for a phase. `null` passes through.
  * The `review` phase accepts a single entry or a comma-separated list; each
- * entry is `subagent_type` or `subagent_type@model` (model in REVIEW_MODELS).
+ * entry is `subagent_type` or `subagent_type@model` (model a REVIEW_MODELS tier or a `gpt-` slug).
+ * A leading `$` on the type is accepted and stripped.
  * Whitespace around entries, types and models is trimmed and the result is
  * stored as `type@model` with no spaces. Duplicates are detected by subagent
  * type ignoring model: identical entries collapse (first wins), the same type
@@ -64,7 +80,7 @@ export function normalizeSubagentList(
         `subagentType may carry an @model suffix only for the ${MULTI_SUBAGENT_PHASE} phase`,
       );
     }
-    return subagentType;
+    return stripTypePrefix(subagentType);
   }
   const seen = new Map<string, string>();
   for (const raw of subagentType.split(",")) {
@@ -75,19 +91,18 @@ export function normalizeSubagentList(
       );
     }
     const at = entry.indexOf("@");
-    const type = (at === -1 ? entry : entry.slice(0, at)).trim();
+    const type = stripTypePrefix(
+      (at === -1 ? entry : entry.slice(0, at)).trim(),
+    );
     const model = at === -1 ? null : entry.slice(at + 1).trim();
     if (type === "") {
       throw new BadRequestError(
         "subagentType entries must have a subagent type before any @model suffix",
       );
     }
-    if (
-      model !== null &&
-      !(REVIEW_MODELS as readonly string[]).includes(model)
-    ) {
+    if (model !== null && !isAcceptedModel(model)) {
       throw new BadRequestError(
-        `subagentType model must be one of: ${REVIEW_MODELS.join(", ")}`,
+        `subagentType model must be one of: ${REVIEW_MODELS.join(", ")}, or a Codex model slug such as gpt-5.5`,
       );
     }
     const normalized = model === null ? type : `${type}@${model}`;

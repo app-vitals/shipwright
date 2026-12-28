@@ -16,6 +16,7 @@ import type { AuthEnv } from "./lib/api-auth.ts";
 import { type CsvCell, csvStream } from "./lib/csv.ts";
 import type { createExportSessionGuard } from "./lib/export-guard.ts";
 import {
+  accountOnly,
   DASHBOARD_TZ,
   EXPORT_COLUMNS,
   EXPORT_GROUPS,
@@ -46,12 +47,12 @@ export function registerExportRoutes(
   deps: {
     provider: MetricsProvider;
     accountsClient: AccountsClient;
-    guard: ReturnType<typeof createExportSessionGuard>;
+    exportSessionGuard: ReturnType<typeof createExportSessionGuard>;
     /** Quality export groups register only while the Quality tab switch is on. */
     qualityTabEnabled?: boolean;
   },
 ): void {
-  const { provider, accountsClient, guard } = deps;
+  const { provider, accountsClient, exportSessionGuard } = deps;
 
   const groups: {
     group: ExportGroup | QualityExportGroup;
@@ -67,7 +68,7 @@ export function registerExportRoutes(
   }
 
   for (const { group, columns: groupColumns } of groups) {
-    app.get(`/metrics/export/${group}`, guard, async (c) => {
+    app.get(`/metrics/export/${group}`, exportSessionGuard, async (c) => {
       const parsed = DateRangeQuerySchema.safeParse(c.req.query());
       if (!parsed.success) {
         return c.json(
@@ -105,13 +106,13 @@ export function registerExportRoutes(
       const columns = single ? [...groupColumns] : ["account", ...groupColumns];
       async function* rows(): AsyncGenerator<CsvCell[]> {
         if (single) {
-          yield* exportRows(group, range, accountSel);
+          yield* exportRows(accountOnly(accountSel), group, range);
         } else if (accountIds.length === 0) {
-          for await (const r of exportRows(group, range, null))
+          for await (const r of exportRows(accountOnly(null), group, range))
             yield ["", ...r];
         } else {
           for (const id of accountIds) {
-            for await (const r of exportRows(group, range, id))
+            for await (const r of exportRows(accountOnly(id), group, range))
               yield [id, ...r];
           }
         }

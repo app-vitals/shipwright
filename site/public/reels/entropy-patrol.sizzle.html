@@ -325,7 +325,7 @@ tr:last-child td { border-bottom: none; }
 <div class="slide-main">
 <h2>What it checks</h2>
 <div class="phase-list">
-  <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>Principles with a detection instruction</h4><p>The repo's own <code>.claude/shipwright/principles.md</code>, or the defaults.</p></div></div>
+  <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>Principles with a detection instruction</h4><p>The repo's <code>.shipwright/principles.yml</code> over the defaults.</p></div></div>
   <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>A built-in tooling baseline</h4><p>Six checks that run on every repo with no configuration.</p></div></div>
   <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>Minus what you have suppressed</h4><p>Findings listed in <code>.shipwright/suppressions.yml</code> are dropped.</p></div></div>
 </div>
@@ -430,7 +430,7 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>You want</th><th>You change</th></tr></thead>
   <tbody>
     <tr><td><strong>Only some repos</strong></td><td>The cron's scope on the system-crons page</td></tr>
-    <tr><td><strong>Your own rules</strong></td><td><code>.claude/shipwright/principles.md</code>, merged to the repo's main branch</td></tr>
+    <tr><td><strong>Your own rules</strong></td><td><code>.shipwright/principles.yml</code>, merged to the repo's main branch</td></tr>
     <tr><td><strong>A rule to queue tasks, or not</strong></td><td>Its <code>PR-worthy</code> and <code>HITL</code> fields</td></tr>
     <tr><td><strong>To accept one finding</strong></td><td><code>.shipwright/suppressions.yml</code> in the repo</td></tr>
     <tr><td><strong>A preview</strong></td><td>Run both commands with <code>--dry-run</code></td></tr>
@@ -439,17 +439,15 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="slide-detail" hidden>
 <div class="detail-label">Adding a rule and accepting a finding</div>
-<pre><code><span class="comment"># .claude/shipwright/principles.md</span>
-### `no_console_log_in_prod`
-
-**Domain:** architecture
-**Severity:** medium
-
-console.log calls in non-test source files.
-
-**Detection:** Search .ts files under src/ for console.log() calls.
-**PR-worthy:** true
-**HITL:** never
+<pre><code><span class="comment"># .shipwright/principles.yml</span>
+principles:
+  - id: no_console_log_in_prod
+    domain: architecture
+    severity: medium
+    statement: console.log calls in non-test source files.
+    detection: Search .ts files under src/ for console.log() calls.
+    pr_worthy: true
+    hitl: never
 
 <span class="comment"># .shipwright/suppressions.yml</span>
 suppressions:

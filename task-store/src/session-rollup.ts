@@ -48,7 +48,7 @@
  * unmet dependency.
  */
 
-import { computeBlockedBy } from "./blocked-by.ts";
+import { blockedByResolver } from "./blocked-by.ts";
 import type { Clock } from "./clock.ts";
 import type { ReadyTaskLike } from "./ready.ts";
 import { CLOSED_STATUSES } from "./statuses.ts";
@@ -63,6 +63,10 @@ export interface SessionRollupTaskLike extends ReadyTaskLike {
   claimedBy?: string | null;
   createdAt: string | Date;
   updatedAt: string | Date;
+  /** Estimated hours; null/absent counts as 0 in `totalHours`. */
+  hours?: number | null;
+  /** Free-form layer label; null/absent/empty is not counted. */
+  layer?: string | null;
 }
 
 /** The minimal Session shape needed to report `archived`. See the file-level
@@ -96,6 +100,10 @@ export interface SessionRollup {
   repos: string[];
   waitingTasks: WaitingTaskEntry[];
   archived: boolean;
+  /** Sum of every session task's `hours` (null counts as 0), any status. */
+  totalHours: number;
+  /** Count of distinct non-empty `layer` values across the session's tasks. */
+  distinctLayers: number;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -124,7 +132,7 @@ function isArchived(session?: SessionRollupSessionLike): boolean {
  */
 function classifyWaiting(
   task: SessionRollupTaskLike,
-  dependencyPool: SessionRollupTaskLike[],
+  blockedByOf: ReturnType<typeof blockedByResolver>,
   prBlockedSet: Set<number>,
 ): WaitingKind | null {
   if (task.status === "blocked") {
@@ -136,7 +144,7 @@ function classifyWaiting(
   }
 
   if (task.hitl === true) {
-    const blockedBy = computeBlockedBy(task, dependencyPool);
+    const blockedBy = blockedByOf(task);
     const hasUnmetDependency = blockedBy.some(
       (entry) => entry.type === "dependency",
     );
@@ -183,6 +191,8 @@ export function computeSessionRollup(
       repos: [],
       waitingTasks: [],
       archived,
+      totalHours: 0,
+      distinctLayers: 0,
     };
   }
 
@@ -191,9 +201,10 @@ export function computeSessionRollup(
 
   const dependencyPool =
     externalTasks.length > 0 ? [...tasks, ...externalTasks] : tasks;
+  const blockedByOf = blockedByResolver(dependencyPool);
   const waitingTasks: WaitingTaskEntry[] = [];
   for (const task of openTasks) {
-    const kind = classifyWaiting(task, dependencyPool, prBlockedSet);
+    const kind = classifyWaiting(task, blockedByOf, prBlockedSet);
     if (kind) {
       waitingTasks.push({ id: task.id, kind, title: task.title });
     }
@@ -257,5 +268,11 @@ export function computeSessionRollup(
     repos,
     waitingTasks,
     archived,
+    // Rendered as served by the admin session page's "Est. Hours" / "Layers"
+    // stat cards.
+    totalHours: tasks.reduce((sum, t) => sum + (t.hours ?? 0), 0),
+    distinctLayers: new Set(
+      tasks.map((t) => t.layer).filter((l): l is string => !!l),
+    ).size,
   };
 }

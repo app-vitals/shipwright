@@ -172,8 +172,8 @@ describe("diagnoseReviewCandidacy", () => {
     });
   });
 
-  test("excluded: task-blocked via linked task hitl:true", async () => {
-    const linkedTask: LinkedTaskInfo = { status: "pr_open", hitl: true };
+  test("excluded: task-blocked via linked task status blocked", async () => {
+    const linkedTask: LinkedTaskInfo = { status: "blocked" };
     const deps = makeDeps({
       fetchPrInfo: async () => makePr({ headRefOid: "sha111" }),
       queryTaskStatus: async () => linkedTask,
@@ -181,8 +181,7 @@ describe("diagnoseReviewCandidacy", () => {
     const result = await diagnoseReviewCandidacy(target, deps);
     expect(result.trace).toEqual({
       check: "task-blocked",
-      hitl: true,
-      taskStatus: "pr_open",
+      taskStatus: "blocked",
       taskIds: [],
       skipReason: "task-blocked",
     });
@@ -267,8 +266,7 @@ describe("formatTraceOutput", () => {
     const eligible = formatTraceOutput(pr, { check: "eligible" });
     const excluded = formatTraceOutput(pr, {
       check: "task-blocked",
-      hitl: true,
-      taskStatus: "pr_open",
+      taskStatus: "blocked",
       taskIds: [],
       skipReason: "task-blocked",
     });

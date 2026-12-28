@@ -83,7 +83,7 @@ describe("bot reviewing a bot-authored PR", () => {
 describe("review.md live-review pre-check jq", () => {
   test("canonicalizes both sides of the own-login comparison", () => {
     const md = readFileSync(
-      new URL("../commands/review.md", import.meta.url),
+      new URL("../skills/review/SKILL.md", import.meta.url),
       "utf8",
     );
     expect(md).toContain('def canon: sub("^app/"; "") | sub("\\\\[bot\\\\]$"; "") | ascii_downcase;');

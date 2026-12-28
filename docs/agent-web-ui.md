@@ -58,6 +58,14 @@ The module deliberately takes already-resolved `isAdmin`/`memberships`/session d
 
 **As of 2026-09-12, this visibility model is wired into the session detail page** (`GET /admin/sessions/:id`, `admin-ui.ts` — SESH-4.2 — via `resolveVisibilityScope()`/`deriveSessionVisibilityFromTasks()`/`isSessionVisible()`; an admin always sees the page, a member only when one of the session's own tasks is assigned/claimed by one of their agents or is in one of those agents' repos, and a session outside the caller's scope 404s rather than 403s so its existence isn't leaked), **into the sessions list page** (`GET /admin/sessions`, `admin-ui-sessions-list.ts` — SESH-4.1/4.2 — via the same `resolveVisibilityScope()`/`isSessionVisible()`/`visibleAgentIdsFor()`; an admin sees every session, a non-admin member sees only sessions with a task assigned to one of their agents or in one of those agents' repos, and a member with zero `AgentMember` rows sees an empty page rather than an error). Other session-related routes are not covered by this model.
 
+## Agent page, Settings and who can edit
+
+The platform pages around the coding views are described in [admin-service.md](./platform/admin-service.md) and, for the plain-English version, the [Admin Console Glossary](../site/src/content/docs/admin-console-glossary.mdx) and [Admin Console](../site/src/content/docs/admin-console.mdx) walkthrough.
+
+- **Agent page.** One page per agent with six tabs: Overview, Automation, Environment & repos, Integrations, Access & identity and Policy (`/admin/agents/:id`, then `/automation`, `/environment`, `/integrations`, `/access`, `/policy`). The retired `/configuration` and `/extensions` addresses redirect to Environment & repos and Integrations. Extension cards from `agentDetailCards` land on a tab through their placement; `coding/admin-ui-agent-cards.ts` places the coding cards.
+- **Settings.** A sidebar with Personal, Account and Platform sections, listing only the pages the role may open. This repo adds **System crons** to the Account section (`settingsNavItems`, owner-only); templates, images, the Slack config token and the rest come from the platform.
+- **Who can edit.** Agent members configure the agents they belong to on every tab; platform admins and account owners also create and delete agents. The coding views (Tasks, PRs, Sessions, Queue & Activity) are read-scoped by role through `coding/view-scope.ts`: admins see every row, owners their account, members the repositories of their agents.
+
 ## Timezones
 
 Coding pages (queue activity, tasks, PRs, sessions) render times in the requesting user's timezone: the platform resolves it per request (the user's saved `UserPrefs.timezone`, then the browser `tz` cookie, then `SHIPWRIGHT_ADMIN_TZ`) and exposes it as `c.var.timezone`. `createCodingAdminUIApp`'s `timezone` dep is only the fallback when the platform provides none (default `America/Los_Angeles`); there is no boot-time timezone closure.

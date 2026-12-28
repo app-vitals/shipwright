@@ -1,0 +1,1 @@
+ An entry model that is not `haiku`, `sonnet` or `opus` (a Codex slug such as `gpt-5.5`, which the API accepts for Codex-runtime agents) is not a Claude model: never pass it to the Agent tool; resolve that reviewer as if its entry had no model.

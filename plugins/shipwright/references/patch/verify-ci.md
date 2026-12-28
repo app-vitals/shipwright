@@ -68,8 +68,7 @@ CI-fix subagent with the Step 6c template from [lane-ci.md](lane-ci.md), substit
 reports back, whatever the outcome — a single bonus attempt, not a new fix loop.
 
 - **DONE / DONE_WITH_CONCERNS with a push**: log the fix, go to Step 7.
-- **BLOCKED**: reuse Step 6d's escalation exactly (same `status: 'blocked'` PATCH to the linked task,
-  or the PR record when none is linked; same comment convention; same claim release). Log the blocker
+- **BLOCKED**: reuse Step 6d's escalation exactly (same `blocked: true` PATCH to the PR record; same comment convention; same claim release). Log the blocker
   and go to Step 7.
 
 ## Step 7: report template

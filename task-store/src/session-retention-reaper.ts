@@ -27,8 +27,9 @@
  * written into it (SES-1.2). This reaper only ever archives; purge is cut
  * from scope entirely (see PLAN.md) and never deletes a Session or its Tasks.
  *
- * ─── Design choice: typed Prisma queries + computeSessionRollup, not raw SQL ──
- * Task.session is a free-text field (not a FK) matching Session.slug, and
+ * ─── Design choice: computeSessionRollup over service reads, not raw SQL ──
+ * All reads and the archive write go through SessionService under
+ * SYSTEM_PRINCIPAL (listUnarchived / listTasksForSession / archive). Task.session is a free-text field (not a FK) matching Session.slug, and
  * Task.status is a Postgres enum while Task.updatedAt is a real `timestamptz`
  * column (unlike StaleClaimReaper's claim fields, which are plain String
  * columns holding ISO text — a lexicographic string compare is sufficient
@@ -36,8 +37,8 @@
  * getting enum-list and timestamp parameter binding exactly right with no
  * existing precedent in this codebase to copy. `computeSessionRollup` (see
  * ./session-rollup.ts) already implements and unit-tests the exact
- * open/total/lastActivityAt computation this reaper needs — reusing it via
- * Prisma's typed `findMany` is simpler and safer than re-deriving the same
+ * open/total/lastActivityAt computation this reaper needs — reusing it over
+ * the service's task read is simpler and safer than re-deriving the same
  * logic in raw SQL, at the cost of one query per candidate session rather
  * than a single bulk statement. Given this sweep runs hourly against a
  * background housekeeping table (not a hot path), that cost is acceptable.
@@ -55,8 +56,8 @@
  * Usage: register via setInterval(() => reaper.sweep(), 3_600_000) in main.ts.
  */
 
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
-import type { PrismaClient } from "./index.ts";
 import { computeSessionRollup } from "./session-rollup.ts";
 import type { SessionService } from "./session-service.ts";
 
@@ -73,20 +74,10 @@ export class SessionRetentionReaper {
   readonly archiveAfterDays: number;
 
   constructor(
-    private readonly prisma: PrismaClient,
-    // Accepted per the SESH-8.1 constructor contract, but sweep() below
-    // performs its own direct Prisma reads/writes against Session rather
-    // than going through SessionService — SessionService today only exposes
-    // upsert() (an un-archive-on-write hook, SES-1.2), which isn't the
-    // operation this reaper needs. Kept as a constructor parameter (not
-    // read) so callers/tests can construct this the same way main.ts does,
-    // and so a future SessionService.archive()-style method can be adopted
-    // here without a constructor signature change.
     private readonly sessionService: SessionService,
     private readonly clock: Clock = SystemClock(),
     opts?: SessionRetentionReaperOptions,
   ) {
-    void this.sessionService;
     this.archiveAfterDays =
       opts?.archiveAfterDays ??
       Number(
@@ -110,9 +101,8 @@ export class SessionRetentionReaper {
     const now = this.clock.now();
     const cutoffMs = now.getTime() - this.archiveAfterDays * DAY_MS;
 
-    const candidates = await this.prisma.session.findMany({
-      where: { archivedAt: null },
-    });
+    const candidates =
+      await this.sessionService.listUnarchived(SYSTEM_PRINCIPAL);
 
     let archivedCount = 0;
 
@@ -120,9 +110,11 @@ export class SessionRetentionReaper {
       try {
         // SSP-6.7: only this session's own account's tasks count — another
         // account's tasks under the same slug never keep it alive or age it.
-        const tasks = await this.prisma.task.findMany({
-          where: { session: session.slug, accountId: session.accountId },
-        });
+        const tasks = await this.sessionService.listTasksForSession(
+          SYSTEM_PRINCIPAL,
+          session.accountId,
+          session.slug,
+        );
 
         const rollup = computeSessionRollup(tasks, new Set(), this.clock);
 
@@ -134,15 +126,12 @@ export class SessionRetentionReaper {
 
         if (!isStale) continue;
 
-        await this.prisma.session.update({
-          where: {
-            accountId_slug: {
-              accountId: session.accountId,
-              slug: session.slug,
-            },
-          },
-          data: { archivedAt: now, archivedBy: "system" },
-        });
+        await this.sessionService.archive(
+          SYSTEM_PRINCIPAL,
+          session.accountId,
+          session.slug,
+          now,
+        );
 
         archivedCount++;
         console.log(

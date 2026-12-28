@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -46,8 +47,11 @@ describeOrSkip("closing-message routes (integration)", () => {
     await resetTables(prisma);
     const clock = FixedClock(new Date(NOW));
     const tokenService = new TaskTokenService(prisma);
-    adminToken = (await tokenService.create("admin")).rawToken;
-    agentToken = (await tokenService.create("agent", "agent-cm")).rawToken;
+    adminToken = (await tokenService.create(SYSTEM_PRINCIPAL, "admin"))
+      .rawToken;
+    agentToken = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "agent", "agent-cm")
+    ).rawToken;
     app = createTaskStoreApp({
       taskService: new TaskService(prisma, clock),
       tokenService,
@@ -134,6 +138,65 @@ describeOrSkip("closing-message routes (integration)", () => {
       where: { id: task.id },
     });
     expect(after).toEqual(task);
+  });
+
+  it("stores statedReasons in the event value only", async () => {
+    const task = await prisma.task.create({
+      data: {
+        id: "cm-task-2",
+        accountId: ACCOUNT_A,
+        title: "t",
+        status: "pr_open",
+        repo: REPO,
+      },
+    });
+    const statedReasons = [{ step: "6.5", reason: "nothing to verify" }];
+    const res = await post(`/tasks/${task.id}/closing-message`, {
+      runId: "run-3",
+      phase: "patch",
+      message: "done",
+      statedReasons,
+    });
+    expect(res.status).toBe(200);
+    const events = await prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+    });
+    expect(events).toHaveLength(1);
+    expect(JSON.parse(events[0]?.newValue ?? "null")).toEqual({
+      runId: "run-3",
+      phase: "patch",
+      message: "done",
+      statedReasons,
+    });
+  });
+
+  it("stores stepsRan in the event value only", async () => {
+    const task = await prisma.task.create({
+      data: {
+        id: "cm-task-3",
+        accountId: ACCOUNT_A,
+        title: "t",
+        status: "pr_open",
+        repo: REPO,
+      },
+    });
+    const stepsRan = [{ step: "4c.5", result: "pushed" }];
+    const res = await post(`/tasks/${task.id}/closing-message`, {
+      runId: "run-4",
+      phase: "patch",
+      message: "done",
+      stepsRan,
+    });
+    expect(res.status).toBe(200);
+    const events = await prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+    });
+    expect(JSON.parse(events[0]?.newValue ?? "null")).toEqual({
+      runId: "run-4",
+      phase: "patch",
+      message: "done",
+      stepsRan,
+    });
   });
 
   it("404 on a missing PR or task, writing nothing", async () => {

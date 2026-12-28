@@ -1,0 +1,10 @@
+[
+  "chat_agents_list",
+  "chat_attachment_get",
+  "chat_cancel",
+  "chat_send",
+  "chat_thread_get",
+  "chat_thread_rename",
+  "chat_threads_list",
+  "chat_wait"
+]

@@ -9,8 +9,7 @@ components or when creating the marketplace manifest (MKT-1.2).
 plugins/shipwright/
 ├── .claude-plugin/
 │   └── plugin.json          # Required: plugin manifest
-├── commands/                # Optional: slash commands (*.md)
-├── skills/                  # Optional: skill definitions
+├── skills/                  # Every invocable unit, slash commands included
 │   └── <skill-name>/
 │       ├── SKILL.md
 │       ├── references/      # On-demand guidance docs

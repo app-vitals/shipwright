@@ -31,7 +31,7 @@ describe("boot.ts boot sequence", () => {
       "ensureAgentHome(config.paths.home)",
       "startHealthServer(",
       "await runMiseStartup(",
-      "await installPlugins();",
+      "await installPlugins(",
       "new HttpShipwrightRuntimeClient(",
       "await syncConfig();",
       "runtimeClient.reconcileSystemCrons(agentId)",
@@ -67,7 +67,7 @@ describe("boot.ts boot sequence", () => {
 describe("index.ts composition root", () => {
   it("imports no coding modules other than the single coding extension", () => {
     const codingImport =
-      /from "\.\/(check-|loop-|pr-|claim-invariant|work-|allow-self-review|review-author|patch-author|cleanup-merged)[^"]*"/;
+      /from "\.\/(check-|loop-|pr-|work-|allow-self-review|review-author|patch-author|cleanup-merged)[^"]*"/;
     expect(entrySource).not.toMatch(codingImport);
     expect(entrySource).toContain('from "./coding/extension.ts"');
   });

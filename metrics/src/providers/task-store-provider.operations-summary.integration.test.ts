@@ -18,6 +18,7 @@ import type {
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import type { QueryDateRange } from "../metrics-provider.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
@@ -202,7 +203,7 @@ async function summary(
   provider: TaskStoreProvider,
   range: QueryDateRange = "30d",
 ): Promise<Record<string, unknown>> {
-  const t = await provider.query({ kind: "summary", range });
+  const t = await provider.query({ ...OWN_SCOPE, kind: "summary", range });
   return Object.fromEntries(t.columns.map((c, i) => [c, t.results[0][i]]));
 }
 
@@ -269,7 +270,7 @@ describe("operations summary — cron tasks", () => {
     for (const account of ["acc-a", "acc-b"]) {
       const { provider } = build({ account });
       const s = await summary(provider, "30d");
-      const table = await provider.systemCrons("30d");
+      const table = await provider.systemCrons(OWN_SCOPE, "30d");
       const sumCreated = table.crons.reduce(
         (n, c) => n + c.tasksCreated.count,
         0,

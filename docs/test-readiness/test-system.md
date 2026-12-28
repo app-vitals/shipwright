@@ -36,6 +36,10 @@
   by `bun test`). This blueprint adopts the five declared suffixes and the unofficial shell
   layer as-is — see "Framework matrix" and "Naming convention" below for why no override is
   warranted here.
+- **Generated plugin output:** `plugin-src/` (provider-neutral sources) renders into the checked-in
+  `plugins/shipwright/` tree for Claude and Codex via `scripts/generate-plugin.ts`; the drift gate
+  (`check:plugin`) and the `codex-package` job are the tests of that output. The only external
+  tool is the Codex CLI, installed per CI run into an isolated `CODEX_HOME`, never a live service.
 - **Deploy model (declared in CLAUDE.md):** `direct` — ships via Helm chart + GHCR-pinned image
   tags, **no staging/production GitHub Environments, no deploy→canary→promote pipeline**. This
   has a direct, load-bearing effect on the Canary execution contract section below.
@@ -51,7 +55,7 @@
 | Integration | `bun test` + testcontainers (Postgres) / recorded-fixture doubles for every non-DB boundary | Stack-profile default. Per the Step 3 pattern: Prisma-backed services wrap ORM calls behind a typed service-layer interface (the repo already has one `service.ts` per Prisma model area per workspace); integration tests exercise that interface against a real Postgres, never a mocked ORM. |
 | Smoke | `bun test` + Hono's in-process `app.request()` (real `Bun.serve()` boot only when no app-factory seam exists) | **Override of the stack-profile default** (`supertest`). Hono ships its own zero-dependency in-process request helper (`app.request()`); reaching for `supertest` would add a second HTTP-test dependency for no capability gain, and this is already the convention CLAUDE.md declares for every one of the HTTP services. Step 2 permits overriding the matrix when "existing build infra makes one choice radically cheaper" — that applies here. |
 | E2E | Playwright (`*.spec.ts` in `site/`, `*.e2e.ts` in `admin/e2e/` and `metrics/e2e/`) | Canonical TS browser-E2E framework; already the only E2E tooling this monorepo needs (three Playwright surfaces, not per-workspace duplication). |
-| Content (5th, repo-specific) | `bun test` (`*.content.test.ts`) | No I/O boundary — asserts on the text/structure of command/skill/agent markdown files (`plugins/shipwright/commands/*.md`, `skills/*/SKILL.md`, `agents/*.md`, ~100+ files total per inventory). Cheap enough to share the unit layer's runner and speed budget. |
+| Content (5th, repo-specific) | `bun test` (`*.content.test.ts`) | No I/O boundary — asserts on the text/structure of command/skill/agent markdown files (`plugins/shipwright/skills/*/SKILL.md`, `skills/*/SKILL.md`, `agents/*.md`, ~100+ files total per inventory). Cheap enough to share the unit layer's runner and speed budget. |
 | Shell (6th, unofficial per inventory) | `bash <file>.sh` assertion scripts | `.github/workflows/lib/chart-tag-utils.sh` / `chart-drift-check.sh` are pure string/tag-parsing bash with no network calls — outside the `bun test` runner's reach entirely. This blueprint keeps them on plain bash rather than porting to a TS test just to fit one runner; see Ambiguous-item note in the inventory recommending CLAUDE.md formally adopt this as a sixth documented layer. |
 
 ## Local execution architecture
@@ -63,8 +67,9 @@ system may require a hosted external service.
 |---|---|---|
 | Postgres (task-store; admin via `@app-vitals/agent-admin`'s schema, one DB per service via Prisma) | Real DB per test run. CI: native GitHub Actions `services: postgres` container (already the convention — `postgres:18`, see `.github/workflows/ci.yml`), schema synced with `prisma migrate deploy` per workspace. Local dev: testcontainers-managed Postgres 18 — **deferred / not implemented**; today's local-dev flow remains `task db:provision` against a developer-run Postgres (or `task store:local`), and `testcontainers` is not yet a dependency anywhere in the repo. Integration tests hit the DB only through each service's typed Prisma-service-layer interface (`task-service.ts`, `pull-request-service.ts`, `session-service.ts`, `system-cron-service.ts`, `repo-cron-run-service.ts`, `patrol-finding-service.ts`, `readiness-snapshot-service.ts`, `readiness-summary-service.ts`, etc.); unit tests mock that interface, never the ORM/SQL layer directly. | `docker/docker-compose.test.yml` (local-dev convenience only, **not yet created**; CI needs no compose file) |
 | GitHub REST/GraphQL API (`gh` shellouts in `agent/src/coding/check-*.ts`, `plugins/shipwright/scripts/check-helpers.ts`, `readiness-api-detectors.ts`) | Recorded fixture doubles (hand-authored JSON) against the typed client interface; `gh` CLI shellouts get an injected-exec double (interface + fake), mirroring the pattern in `scripts/command-runner.ts` and `scripts/agent-workspace-pull.ts`. | `plugins/shipwright/scripts/` injected-client fakes |
-| Internal HTTP services (`metrics` → task-store/accounts/admin-metrics clients; `admin` coding extension → task-store provisioning/fetchers and the platform principal lookup (`owner-display.ts`, `view-scope.ts`); `mcp-server` → task-store; `plugins/shipwright/scripts/cron-run-recorder.ts` → task-store) | Recorded fixture doubles by default, against each client's typed interface. In-process Hono app-factory boot (two services in one test process) only for the rare test where a real multi-service round-trip is worth the setup cost. | `metrics/src/fixtures/`, `admin/src/coding/fixtures/` (task-store provisioning), `mcp-server/src/fixtures/` (MCP tool-caller) |
-| Sentry (`plugins/shipwright/scripts/error-patrol/repo-filter.ts` — unresolved-issue fetch for `error-scan`) | Injected Sentry client with recorded issue payloads; no live network in tests. | `plugins/shipwright/scripts/error-patrol/` fixtures |
+| Internal HTTP services (`metrics` → task-store/accounts/admin-metrics clients; `admin` coding extension → task-store provisioning/fetchers and the platform principal lookup (`owner-display.ts`, `view-scope.ts`); `mcp-server` → task-store/metrics (and metrics `/metrics/me` for the OAuth admin-session sign-in, faked through the injected upstream reader); `plugins/shipwright/scripts/cron-run-recorder.ts` → task-store) | Recorded fixture doubles by default, against each client's typed interface. In-process Hono app-factory boot (two services in one test process) only for the rare test where a real multi-service round-trip is worth the setup cost. | `metrics/src/fixtures/`, `admin/src/coding/fixtures/` (task-store provisioning) |
+| Error-tracking providers (`plugins/shipwright/scripts/error-patrol/{provider,sentry,datadog}.ts`, `repo-filter.ts` — unresolved-issue fetch for `error-scan`; Sentry default, Datadog when its keys are set) | Injected fetch with recorded issue payloads (e.g. `fixtures/datadog-search-page.json`) behind the `ErrorProvider` interface; no live network in tests. | `plugins/shipwright/scripts/error-patrol/` fixtures |
+| Pattern and security-contract inputs (`plugins/shipwright/scripts/{patterns,baselines,pattern-*,security-contract*,security-access-control,principles}.ts`; `sast-ingest.ts` SARIF artifacts; `leak-scan/gitleaks.ts` binary) | Throwaway temp repos holding hand-written pattern, baseline and `security.yml` files for the loaders and detectors; hand-authored SARIF 2.1.0 payloads behind an injected artifact client; an injected subprocess double for `gitleaks`. No live GitHub or scanner service. | `plugins/shipwright/scripts/test-helpers/fixtures/`, inline temp-repo builders |
 | Agent platform image (`ghcr.io/app-vitals/agent` base; `agent/Dockerfile`) | A real local `docker build` of `agent/Dockerfile`, then contract smoke tests against the built image, opt-in via `SHIPWRIGHT_CONTRACT_BASE_IMAGE` (Docker is the substitute — there is no cheaper faithful double for "does the image boot as uid 1000 and register the marketplace"). | `agent/src/contract/*.smoke.test.ts` |
 | Headless Chromium (Playwright E2E, `agent/scripts/verify-browser-launch.ts`) | Not a hosted external service — a bundled, build-time binary the agent fully controls. Runs directly, sandboxed; no substitute needed. | n/a |
 | `gh` / `git` / `helm` / `docker` shellouts across dev and CI scripts (`scripts/hitl.ts`, `preview-env.ts`, `local-image-resolve.ts`, `local/entrypoint.sh` + `local/smoke.sh` (all-in-one local trial image; boot probed by `smoke.sh` in the manual `local-image.yml` publish workflow, not in the PR gate), `agent/src/coding/worktree-cleanup.ts` (injectable `GitRunner`; integration tests drive real `git` against throwaway temp repos), `plugins/shipwright/scripts/open-docs-pr.ts`, `agent-workspace-pull.ts`, `local-store.sh`, `check-downstream-compat.sh`, `platform-bump-*.ts`) | Injected-exec double (interface + fake) for TS scripts; fake-binary-on-`PATH` harnesses for shell scripts (`local-store.unit.test.ts`, `doctor.unit.test.ts`, `check-platform-pin.unit.test.ts`). | `scripts/` injected-exec interfaces; fake-binary fixtures beside each shell test |
@@ -126,7 +131,7 @@ suite-wall-time deploy-gate budget.
   simpler and doesn't fight the app code's own transaction usage.
 - **Factories vs. fixtures:** factories (e.g. `createTestTask()`, `createTestAgent()`,
   `createTestPullRequest()`) for anything that needs variability across test cases; fixtures
-  (recorded GitHub, task-store and Sentry JSON payloads) for stable golden cases
+  (recorded GitHub, task-store, Sentry and Datadog JSON payloads) for stable golden cases
   where the shape of a third-party response is the thing under test, not the local state.
 - **Seed strategy:** explicit, named seed sets per feature area — e.g. `seedMinimalOrg()`,
   `seedAgentWithCrons()`, `seedReadyTaskQueue()` — never "whatever the Prisma migration happens
@@ -161,23 +166,28 @@ PR opened / synchronized
   │            mechanism, without paying per-layer job setup/checkout overhead 3x):
   │       1. lint (Biome)
   │       2. check-strings (banned/confidential-string scan) + check-private-terms (PRIVATE_TERMS env; skipped on fork PRs)
-  │       3. shell layer — bash .github/workflows/test-{chart-release,library-pin,check-chart-drift}.sh
-  │       4. typecheck (incl. compile-time `*.check.ts` parity files)
-  │       5. check-config-docs
-  │       6. generated-artifact drift (admin spec + types: `git diff --exit-code`)
-  │       7. create test DBs + `prisma migrate deploy` (admin, task-store)
-  │       8. unit + content   — bun test '**/*.unit.test.ts' '**/*.content.test.ts'
-  │       9. integration      — bun test '**/*.integration.test.ts'  (real Postgres)
-  │      10. smoke            — bun test '**/*.smoke.test.ts'
-  │      11. coverage gate    — scripts/check-coverage.ts against the merged lcov report
+  │       3. pattern check — `scripts/pattern-check-ci.ts` fails on new or stale violations
+  │          against the committed `.shipwright/patterns/` baselines
+  │       4. shell layer — bash .github/workflows/test-{chart-release,library-pin,check-chart-drift}.sh
+  │       5. typecheck (incl. compile-time `*.check.ts` parity files)
+  │       6. check-config-docs
+  │       7. generated-artifact drift (admin spec + types: `git diff --exit-code`;
+  │          plugin output: `bun run check:plugin` renders `plugin-src/` and fails on stale or orphaned files)
+  │       8. create test DBs + `prisma migrate deploy` (admin, task-store)
+  │       9. unit + content   — bun test '**/*.unit.test.ts' '**/*.content.test.ts'
+  │      10. integration      — bun test '**/*.integration.test.ts'  (real Postgres)
+  │      11. smoke            — bun test '**/*.smoke.test.ts'
+  │      12. coverage gate    — scripts/check-coverage.ts against the merged lcov report
   │          + find-hidden-dir-tests (dot-directory tests invisible to `bun test`)
-  │      12. upload `shipwright-coverage` artifact (lcov), secret scan (gitleaks)
+  │      13. upload `shipwright-coverage` artifact (lcov), secret scan (gitleaks)
   │
   ├─▶ site        — Astro build → brand-lint → Playwright (*.spec.ts), path-filtered to site/**
   │
   ├─▶ agent-docker-build — build agent/Dockerfile, layered-deps check, browser-launch and
   │                        gh-wrapper checks under sandbox restrictions, base-image contract
   │                        + platform real-boot smoke tests, cgroup-mode report (never gates)
+  ├─▶ codex-package — installs the generated Codex plugin with the real Codex CLI into an isolated
+  │                   CODEX_HOME and asserts the skill list (scripts/check-codex-package.ts); joins the `gate` job
   ├─▶ admin-docker-build / metrics-docker-build — build validation
   ├─▶ helm (path-filtered on charts/**) — helm lint + helm-unittest
   │
@@ -259,6 +269,10 @@ Step 2 override rule: no reason exists to invent a different one):
 - **Bun (`bunfig.toml`)** — already excludes `site/**` (Astro's own Playwright suite),
   `metrics/e2e/**`, `admin/e2e/**` and `preview/e2e/**` (Playwright `*.e2e.ts`), and `*.canary.test.ts` (preview-env suite, run separately)
   from the default `bun test` walk via `[test] pathIgnorePatterns`. No change needed.
+- **Machine git config** — the `[test] preload` (`scripts/test-env-preload.ts`) hides the global
+  and system git config so a developer's or agent's `~/.gitconfig` cannot change the result of a
+  test that creates real git repos. A test that runs git through `Bun.spawn` / `Bun.spawnSync`
+  must pass `env: { ...process.env }`, or the child keeps the original config.
 - **Layer-scoped invocation** — since Bun's `bun test` has no real `--filter`/`--dry-run` flag
   (confirmed against current Bun CLI behavior — any such flag is silently ignored, not
   enforced), layer selection is done via **positional glob arguments**, e.g.
@@ -267,7 +281,7 @@ Step 2 override rule: no reason exists to invent a different one):
   `admin/playwright.config.ts`, `metrics/playwright.config.ts` and
   `preview/e2e/playwright.config.ts` each scoped (`testMatch: "**/*.e2e.ts"`) to their own `e2e/`
   directory.
-- **Coverage config `exclude`** — exclude generated code (`admin/src/coding/admin-types.ts`, `mcp-server/src/generated-tools.ts`), test infra
+- **Coverage config `exclude`** — exclude generated code (`admin/src/coding/admin-types.ts`), test infra
   (`metrics/src/lib/test-helpers.ts`, `scripts/test-env-preload.ts`),
   and fixture directories (`**/fixtures/**`, `**/*.fixtures.ts`) from the lcov report —
   these inflate or deflate the floor without reflecting real source coverage.
@@ -335,7 +349,7 @@ a guideline.
 ## Shared helpers / utilities to build
 
 - **HTTP request builders** — shared auth-header builders per service's auth model: bearer
-  token (task-store, mcp-server), dual session-or-bearer (metrics' `api-auth.ts` / session
+  token (task-store, mcp-server static token; mcp-server OAuth routes use a signed-cookie + consent flow, exercised via `app.request()` with a fake session lookup), dual session-or-bearer (metrics' `api-auth.ts` / session
   middleware pattern), and the admin coding-extension's session-or-bearer routes.
 - **Test-user / test-agent factories** — `createTestAgent()`, `createTestTask()`,
   `createTestPullRequest()`, `mintTestBearerToken()`, seeded through each service's own
@@ -346,13 +360,13 @@ a guideline.
   `prisma migrate deploy` for the relevant schema, and returns a scoped `PrismaClient` —
   reusable across admin/task-store integration suites.
 - **Time freezer** — a `FakeClock` test double per workspace's injectable `Clock`
-  interface (`task-store/src/clock.ts`, `mcp-server/src/clock.ts`, `metrics/src/lib/clock.ts`,
+  interface (`task-store/src/clock.ts`, `metrics/src/lib/clock.ts`,
   `plugins/shipwright/scripts/clock.ts`; admin and agent runtime clocks come from the platform
   packages) for deterministic time-dependent tests (claim-TTL logic,
   stale-claim reaping, session retention).
 - **Recorded-fixture loader** — one shared recorded-fixture-double-loading utility (`loadFixture(name)`) for
   the JSON fixture directories listed in the Local execution architecture table (GitHub plan
-  reads, task-store provisioning fixture, MCP tool-caller fixture, metrics task-store/accounts
+  reads, task-store provisioning fixture, metrics task-store/accounts
   fixtures).
 - **Injected-exec double** — one shared interface + fake implementation for `gh`/`git`/`helm`/
   `docker` shellouts, reused across `scripts/hitl.ts`, `preview-env.ts`,

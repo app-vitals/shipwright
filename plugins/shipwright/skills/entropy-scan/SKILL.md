@@ -1,6 +1,6 @@
 ---
 name: entropy-scan
-description: "Scan one repo for principle deviations and write docs/patrols/entropy.md. Requires --repo org/repo. Report only — no code changes."
+description: "Scan one repo for golden principle violations and write docs/patrols/entropy.md (docs PR on material change). Requires --repo org/repo. Report only — no code changes. Flags: --init (create starter config), --summary (print summary only, write nothing), --trend (print trend from recorded runs, skip scan), --dry-run (no PR, no run record)."
 argument-hint: "--repo org/repo [--init] [--summary] [--trend] [--dry-run]"
 ---
 
@@ -15,6 +15,16 @@ Run by the admin's `entropy-patrol` system cron, one task per repo, as
 `/shipwright:entropy-scan --repo {repo}` then `/shipwright:entropy-fix --repo {repo}`
 (the system-cron contract: [docs/task-store.md](../../../../docs/task-store.md), "System-cron contract").
 
+## Patrol contract
+
+- **Goal:** `entropy-patrol`: code follows the repo's principles and patterns.
+- **Scan:** `entropy-scan`. Changes no code.
+- **Fix:** `entropy-fix` queues routed tasks.
+- **Ratchet metric:** `patternBaselineTotal` (may only shrink).
+- **Readiness check:** e.g. `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings`.
+- **Pattern flow:** Step 2.5 runs `pattern-check` over `.shipwright/patterns/` and the plugin defaults; each pattern with new, stale or baseline entries is one finding.
+- **Suppressions:** Step 3.5 drops findings listed in `.shipwright/suppressions.yml`; the pattern gate reads only its `patternExemptions` list.
+
 ---
 
 ## Setup: Parse Arguments
@@ -28,7 +38,7 @@ Usage: /shipwright:entropy-scan --repo org/repo [--init] [--summary] [--trend] [
 
 Other flags:
 
-- `--init` — copy the default principles file to the repo and exit (no scan)
+- `--init` — write a starter `.shipwright/principles.yml` to the repo and exit (no scan)
 - `--summary` — print category counts to stdout; skip writing `docs/patrols/entropy.md` and the handoff file
 - `--trend` — print a trend summary from this repo's recorded `entropy-patrol` runs (`GET /cron-runs`); skip the scan entirely
 - `--dry-run` — run the full scan and print the summary, but write no docs PR, no commit and no run record: no run is recorded and no PR is opened (the handoff file for `/entropy-fix --dry-run` is still written, locally only)
@@ -126,12 +136,10 @@ SUPPRESSED  {first} → {last}
 
 If the `--init` flag was passed:
 
-1. Check if `.claude/shipwright/principles.md` already exists in the repo worktree.
-   - If it exists, print: "Config already exists at `.claude/shipwright/principles.md`. Edit it to customize principles for this project." and stop.
-2. If it does not exist, create the directory and copy the default principles file:
-   - Source: `references/principles.md` (relative to the plugin root — the plugin's own shared principles file)
-   - Destination: `.claude/shipwright/principles.md` in the repo worktree
-3. Print: "Created `.claude/shipwright/principles.md`. Edit it to customize principles for this project. Re-run `/entropy-scan` to start scanning."
+1. Check whether `.shipwright/principles.yml` or the deprecated `.claude/shipwright/principles.md` already exists in the repo worktree.
+   - If either exists, print: "Config already exists at `<that path>`. Edit it to customize principles for this project." and stop. If only the legacy file exists, also print: "Deprecated: `.claude/shipwright/principles.md` is read as a fallback. Move it to `.shipwright/principles.yml`."
+2. If neither exists, create `.shipwright/` and write `.shipwright/principles.yml` in the repo worktree: an empty `principles:` list plus a comment showing how to override a principle by id, disable one with a reason, or add one (shape: `references/principles-pattern.md`, "Resolution"). Never write under `.claude/shipwright` — agents cannot write there.
+3. Print: "Created `.shipwright/principles.yml`. Edit it to customize principles for this project. Re-run `/entropy-scan` to start scanning."
 4. Stop — do not run the scan.
 
 ---
@@ -162,24 +170,61 @@ If the recorder errors, log it and continue with no prior state.
 
 ## Step 2: Load Principles
 
-1. Check for a project-level override: `.claude/shipwright/principles.md` in the project root.
-2. If it exists, load it. Print: "Using project config: `.claude/shipwright/principles.md`"
-3. If it does not exist, load the plugin default: `references/principles.md` (relative to the plugin root). Print: "No project config found. Using default principles. Run `/entropy-scan --init` to customize."
-4. If neither file exists, print: "No principles found. Run `/entropy-scan --init` to get started." and skip to Step 3.2 — the built-in baseline still runs with no principles.
-5. Parse the markdown. Each `###` heading starting a rule entry; read its `**Domain:**`, `**Severity:**`, prose statement, and (if present) `**Detection:**`, `**PR-worthy:**`, and `**HITL:**` fields. `todo_max_age_days` defaults to 90 (no per-project override in this format — a project's `.claude/shipwright/principles.md` override can adjust the `stale_todo` entry's own Detection text if a different threshold is needed).
-6. **Filter to only entries containing a `**Detection:**` field** — these are the entropy-scannable rules; everything else is judgment-only (read by `review`/`plan-session`/`dev-task`, never mechanically scanned). Map each scannable entry's `**Domain:**` to a report category: `security` → `security`, `dead_code` → `dead_code`, `todo_debt` → `todo_debt`, `architecture` → `inconsistent_patterns`, `docs` → `documentation_gaps`. Print the count of scannable entries.
+1. Resolve per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` first, merged by id over the plugin default (a principle with `disabled:` is not scanned); else the deprecated `.claude/shipwright/principles.md`, used in full; else the plugin default `references/principles.yml`. Run the loader from the repo worktree: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --default "${CLAUDE_PLUGIN_ROOT}/references/principles.yml" --legacy-dir ".claude/shipwright" "$PWD"`. It prints JSON (`source`, `path`, `notices`, `principles`, `disabled`); if it exits non-zero, print its stderr (each error names the file and field) and stop.
+2. Print the source used: "Using project config: `.shipwright/principles.yml` (merged over defaults)", or for the legacy file "Deprecated: `.claude/shipwright/principles.md` is read as a fallback. Move it to `.shipwright/principles.yml`.", or "No project config found. Using default principles. Run `/entropy-scan --init` to customize."
+3. If no source exists, print: "No principles found. Run `/entropy-scan --init` to get started." and skip to Step 3.2 — the built-in baseline still runs with no principles.
+4. Print each disabled principle with its reason.
+5. Use the entries the loader returns (it normalises the YAML default, the YAML override and the deprecated markdown file to the same objects): `domain`, `severity`, `statement`, and (if present) `detection`, `pr_worthy` and `hitl`. `todo_max_age_days` defaults to 90 (no per-project field — override the `stale_todo` entry's `detection` in `.shipwright/principles.yml` if a different threshold is needed).
+6. **Filter to only entries with a `detection` field** — these are the entropy-scannable rules; everything else is judgment-only (read by `review`/`plan-session`/`dev-task`, never mechanically scanned). Map each scannable entry's `domain` to a report category: `security` → `security`, `dead_code` → `dead_code`, `todo_debt` → `todo_debt`, `architecture` → `inconsistent_patterns`, `docs` → `documentation_gaps`. Print the count of scannable entries.
+
+---
+
+## Step 2.5: Run Patterns
+
+Patterns (`references/patterns-schema.md`) are deterministic, baselined rules declared in
+`.shipwright/patterns/` plus the plugin defaults. Run them before Step 3:
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/pattern-check.ts" --repo . --defaults "${CLAUDE_PLUGIN_ROOT}/scripts/../references/patterns" --metrics > /tmp/pattern-check.json
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/pattern-findings.ts" /tmp/pattern-check.json
+```
+
+`pattern-check` exits 1 when a pattern has new or stale violations, an exemption is stale or a config
+file is invalid (`configErrors`); that is a result, not a failure. Exit 2 (load error) prints `errors`: note it in the summary and carry on with no
+pattern findings. `pattern-findings` prints `{findings, linkedPrinciples, metrics, exempted, staleExemptions}`:
+
+- **One finding per pattern** with new, known or stale entries: new plus known baseline entries
+  count, `severity` comes from the pattern (`critical` reports as `high`), `ruleId` is
+  `pattern:{id}`, `symbol` is the pattern id, and `route` is the pattern's route. Merge them into
+  the Step 3 findings; `/entropy-fix` routes them by that stamped `route`.
+- **Linked principles.** Every principle id in `linkedPrinciples` (a pattern's `principle`
+  field, for a pattern that applies to this repo) is **not** scanned by Step 3: skip its
+  natural-language Detection entirely, so the runner is the only source of its findings and
+  nothing is reported twice. A principle with no linked pattern keeps its Detection unchanged.
+- **Metrics.** Keep `metrics`: flat numbers only, one `patternBaseline.{id}` key (baseline size)
+  per pattern plus `patternBaselineTotal`. Step 4.1 writes them to the handoff so the run record
+  can trend them.
+- **Exemptions.** `exempted` counts the occurrences that `patternExemptions` entries in
+  `.shipwright/suppressions.yml` leave out of the findings. Each `staleExemptions` item
+  (`pattern`, `file`) matches nothing and fails the pattern gate until removed. It is an open item:
+  never drop it. List it in `docs/patrols/entropy.md`, the handoff and the summary.
+
+The defaults path goes through `scripts/..` on purpose: the `.yml` defaults live only in the
+plugin's top-level `references/patterns/`, so every rendering must resolve to that directory.
 
 ---
 
 ## Step 3: Run the Scan
 
-For each active rule (in order: security first, then high → medium → low severity within each category), run the detection described in the rule's `detection_hint`. Use Read, Grep, and Glob tools to gather evidence.
+For each active rule that Step 2.5 did not link to a pattern (in order: security first, then high → medium → low severity within each category), run the detection described in the rule's `detection_hint`. Use Read, Grep, and Glob tools to gather evidence.
 
 **Important:**
 - Work category by category, not rule by rule — this reduces redundant file reads
 - For each finding, record: `file_path`, `line_number` (if applicable), `rule_id`, `severity`, `description` (one line describing the specific issue), `estimated_fix_effort` (trivial / small / medium)
 - Stick to the `detection_hint` — do not expand scope or make judgment calls beyond what the hint describes
 - If a rule scan turns up nothing, that is a valid result ("no violations")
+- For `dead_exports` and `unreferenced_files`, an import from a test file counts as use, and every
+  finding is only a candidate until Step 3.6 classifies it
 - Cap the scan: if any single category scan takes more than 20 sequential tool calls, record a note: "Scan capped — partial results for this category" and move on
 
 **Order of categories:**
@@ -236,7 +281,7 @@ are human-reviewed entries in `.shipwright/suppressions.yml` in the **scanned re
 2. **Filter.** Write the candidates to a temp JSON array and run the shared script from the
    repo being scanned:
    ```bash
-   bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
    ```
    It prints `{kept, suppressed, expired}`. A missing suppressions file is valid (nothing
    suppressed). A non-zero exit means the file is invalid — print the error, treat it as "no
@@ -246,8 +291,44 @@ are human-reviewed entries in `.shipwright/suppressions.yml` in the **scanned re
    record's `findings`, `high`, `medium` or `low` metrics.
 4. **Track the counts** for Steps 4-5: `suppressed_count` = `suppressed.length`, and the
    `expired` entries (rule, match key, `expires`) — keep only those with `rule == "entropy"`;
-   the file is shared with osv/grype/posture, whose expired entries are not this scan's to report. Expired entries stop suppressing, so their
+   the file is shared with osv/grype/posture/environment, whose expired entries are not this scan's to report. Expired entries stop suppressing, so their
    findings stay in `kept` and surface normally.
+
+---
+
+## Step 3.6: Published Surface
+
+Removing anything from a published package's surface is a breaking change, so it is never an
+automatic fix. A script decides what is published surface, never your own judgment: a package is
+published when its `package.json` is not private and has `publishConfig` or `files`, and its surface
+is what is reachable from its `exports`, `main` and `bin` entry points. The script also counts every
+import, test files included, as use.
+
+Write every surviving `dead_exports` and `unreferenced_files` finding to a temp JSON array, the same
+`{rule_id, file, symbol, line}` objects as Step 3.5 (`symbol` per `references/suppressions.md`), and
+run from the repo being scanned:
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/published-surface.ts" filter . candidates.json
+```
+
+It prints `{kept, publishedSurface, used, warnings}`:
+
+- `kept` — unpublished and unused: these stay findings.
+- `publishedSurface` — published and unused in this repo: remove them from the findings, so they are
+  not counted and never create a task. List them in the report and the handoff (Step 4).
+- `used` — something imports them: false positives, drop them.
+- `warnings` — the script could not resolve a package's entry points, so it treated the whole package
+  as published surface. Print each one in the summary.
+
+`bun "${CLAUDE_PLUGIN_ROOT}/scripts/published-surface.ts" scan .` lists the files and symbols reachable
+from each published entry point, if you need to see why something is published.
+
+**If the script fails** (non-zero exit, or output that is not this JSON), drop every `dead_exports`
+and `unreferenced_files` finding from the findings and the handoff: none of them may become a task
+unchecked. Set `publishedSurfaceError` to the error text in the handoff, print it in the summary, and
+list them in the report under one `- **Unverified dead code** — published-surface check failed, no
+tasks` bullet.
 
 ---
 
@@ -265,7 +346,11 @@ never committed:
   "commitSha": "<git rev-parse HEAD>",
   "generatedAt": "<UTC ISO-8601>",
   "suppressed": 0,
+  "patternMetrics": {"patternBaseline.no-raw-sql": 4, "patternBaselineTotal": 4},
+  "exempted": 0,
+  "staleExemptions": [{"pattern": "no-raw-sql", "file": "src/x.ts"}],
   "expired": [{"file": "...", "symbol": "...", "expires": "YYYY-MM-DD"}],
+  "publishedSurface": [{"rule_id": "dead_exports", "file": "src/api.ts", "symbol": "bar"}],
   "findings": [
     {"ruleId": "dead_exports", "severity": "high|medium|low", "category": "dead_code",
      "file": "src/x.ts", "line": 12, "symbol": "foo",
@@ -273,6 +358,14 @@ never committed:
   ]
 }
 ```
+
+`patternMetrics` is Step 2.5's `metrics` object (omit it when no pattern ran); `/entropy-fix`
+copies it into the run record's `metrics`. `exempted` and `staleExemptions` are Step 2.5's values
+(0 and `[]` when no pattern ran). `publishedSurface` is Step 3.6's list (`[]` when empty); it is
+never part of `findings`.
+
+A pattern finding also carries `route`, `baseline` and `locations`: copy them from Step 2.5's
+output into the handoff unchanged, because `/entropy-fix` builds the fix task from them.
 
 **4.2 The docs file.** The run writes **exactly one file under `docs/patrols/`**:
 `docs/patrols/entropy.md`. It is readable detail for anyone working in the repo: current open
@@ -287,6 +380,23 @@ Open items, highest priority first.
 
 - **{rule.id}: {rule.description}** — {why it matters, one line} (`{path}`, `{path}`)
 ```
+
+Each stale exemption is also an open item:
+`- **Stale exemption: {pattern}** — matches nothing; remove it from the suppressions file (`{file}`)`.
+
+When Step 3.6 returned `publishedSurface` entries, add them after the open items, one bullet per
+file. These are not open items and get no task:
+
+```markdown
+## Published surface
+
+No use in this repo, but outside users may import these. Removal is a breaking change, so no task.
+
+- `{path}` — `{symbol}`, `{symbol}`
+```
+
+A published file that nothing imports is listed by its path alone. If they do not all fit, finish
+with one line saying the rest are in the published package's entry points.
 
 Group a rule's findings into one bullet listing up to 5 paths. Hard rules, enforced by the
 checker: at most 150 lines; no count or summary-number tables; no run-history section; no
@@ -337,10 +447,11 @@ this to a channel where nobody can reply in the moment, so **cap the final respo
 suppressions) stays in `docs/patrols/entropy.md` and the handoff file — never repeat it here.
 
 ```
-ENTROPY SCAN COMPLETE — {org/repo}: {N} findings across {N} rules (suppressed: {N})
+ENTROPY SCAN COMPLETE — {org/repo}: {N} findings across {N} rules (suppressed: {N}) (exempted: {N}) (published surface: {N})
 HIGH {N} · MEDIUM {N} · LOW {N}
 {If high-severity findings: "Next: /entropy-fix --repo {org/repo} to queue tasks."}  {If zero: "✓ No violations."}
-{If expired suppressions: "Expired suppressions: {N} — see handoff."}
+{If published-surface warnings or failure: "Published-surface check: {first warning or error}"}
+{If expired suppressions: "Expired suppressions: {N} — see handoff."}  {If stale exemptions: "Stale pattern exemptions: {N} — remove them from .shipwright/suppressions.yml."}
 {--summary: "Summary only — nothing written."} {--dry-run: "Dry run — no PR, no run recorded."} {else: "Docs: docs/patrols/entropy.md ({PR url | unchanged})"}
 ```
 
@@ -368,9 +479,11 @@ bun run "${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts" record --cron entro
 - **Exactly one file under `docs/patrols/`** (`entropy.md`), validated by `check-patrol-docs.ts`. No report file at the clone root or anywhere else.
 - **PR only on material change.** No change, or only a timestamp/reorder change, means no commit and no PR. `--dry-run` opens no PR and records no run.
 - **No local state.** Prior state comes from `/cron-runs/latest`; the legacy `state/` ledger is touched only by the Step 1.5 one-time import, through the recorder.
+- **Published surface is never a finding.** Every `dead_exports` / `unreferenced_files` finding goes
+  through Step 3.6's script; if it fails, none of them reaches the handoff's `findings`.
 - **No task creation.** `entropy-scan` never creates tasks — routing findings into task-store tasks belongs to `/entropy-fix`.
 - **No network calls for detection.** All detection is local file inspection (the recorder and `gh` calls above are bookkeeping only).
-- **Respect the project override.** If a project's `.claude/shipwright/principles.md` omits an entry present in the plugin default, treat it as not scanned — not even "just to check."
+- **Respect the project override.** If a project's `.shipwright/principles.yml` disables an entry (or a legacy `.claude/shipwright/principles.md` omits one) present in the plugin default, treat it as not scanned — not even "just to check."
 - **Never report a finding suppressed in `.shipwright/suppressions.yml`.** Step 3.5 drops matching findings before the docs file, handoff and summary — they must not appear in `docs/patrols/entropy.md` or the run record's counts (`findings`, `high`, `medium`, `low`). Expired entries are not suppressions: list them in the handoff and let their findings through.
 - **One scan, one picture.** Each run fully rewrites the docs file's content; resolved items drop out and previous results are not preserved in the repo (run history is in the task store).
 - **Trend comes from the run records.** `--trend` reads `GET /cron-runs` for this repo; there is no local quality log, under `.entropy-patrol/` or `state/`.

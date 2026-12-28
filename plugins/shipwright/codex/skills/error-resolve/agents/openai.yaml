@@ -1,0 +1,6 @@
+interface:
+  display_name: "Error Resolve"
+  short_description: "Read error PatrolFindings and each linked task's current status from the task store (required --r..."
+
+policy:
+  allow_implicit_invocation: false

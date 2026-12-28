@@ -70,6 +70,7 @@ async function hit(err: unknown, rec: ReturnType<typeof recordingClient>) {
     sessionService,
     sentryClient: rec.client,
     pool,
+    poolMetrics: { stats: () => ({ lastAcquireMs: 12.5, removeCount: 3 }) },
   });
   const spy = spyOn(console, "error").mockImplementation(() => {});
   try {
@@ -96,6 +97,8 @@ describe("onError — pool observability", () => {
       idle: 0,
       waiting: 4,
       max: 10,
+      lastAcquireMs: 12.5,
+      removeCount: 3,
     });
     expect((rec.contexts.pg_pool as { route: string }).route).toContain(
       "GET /tasks/",

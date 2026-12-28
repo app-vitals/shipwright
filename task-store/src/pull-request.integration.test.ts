@@ -8,10 +8,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
+import { claimNextPr, claimPr } from "./pr-claim-test-helpers.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { SessionService } from "./session-service.ts";
@@ -234,7 +236,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
 
     // Race two simultaneous claim() calls against an empty table.
     const results = await Promise.allSettled([
-      service.claim(
+      claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -249,7 +252,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
         undefined,
         DEFAULT_ACCOUNT_ID,
       ),
-      service.claim(
+      claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -302,7 +306,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     const commitSha = "def456";
 
     // First claim — creates the record
-    const first = await service.claim(
+    const first = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -323,7 +328,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     // Second claim with same commitSha — should conflict (same sha + in_progress)
     let threw = false;
     try {
-      await service.claim(
+      await claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -349,7 +355,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     const prNumber = 300;
 
     // First claim
-    await service.claim(
+    await claimPr(
+      service,
       repo,
       prNumber,
       "sha-1",
@@ -366,7 +373,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     );
 
     // Second claim with different sha — should reset (200)
-    const second = await service.claim(
+    const second = await claimPr(
+      service,
       repo,
       prNumber,
       "sha-2",
@@ -404,7 +412,8 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     });
 
     // Claim should succeed (200) even with same sha because reviewState is pending
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -463,7 +472,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     });
 
     // Claim with phase=patch — should NOT reset reviewState to pending/in_progress
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -506,7 +516,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
         },
       });
 
-      const result = await service.claim(
+      const result = await claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -543,7 +554,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
       },
     });
 
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -568,7 +580,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     const prNumber = 702;
     const commitSha = "sha-review";
 
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -597,7 +610,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     const prNumber = 704;
     const commitSha = "sha-review-created";
 
-    const result = await svc.claim(
+    const result = await claimPr(
+      svc,
       repo,
       prNumber,
       commitSha,
@@ -621,7 +635,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     const prNumber = 705;
     const commitSha = "sha-patch-created";
 
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -663,7 +678,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
 
     let threw = false;
     try {
-      await service.claim(
+      await claimPr(
+        service,
         repo,
         prNumber,
         commitSha,
@@ -691,7 +707,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     const commitSha = "sha-idle-reclaim";
 
     // First claim creates the record and reviews it.
-    const first = await service.claim(
+    const first = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -711,7 +728,7 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     // Simulate the review flow completing: reviewState -> posted, claim
     // released (mirrors complete()/release()'s real behavior — claimedBy,
     // claimedAt, heartbeatAt, and phase are all cleared).
-    await service.complete(first.record.id);
+    await service.complete(SYSTEM_PRINCIPAL, first.record.id);
 
     const idle = await prisma.pullRequest.findUnique({
       where: { id: first.record.id },
@@ -723,7 +740,8 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     // A fresh-author-reply re-candidacy claim attempt at the SAME commitSha
     // for phase=review must succeed (200), not 409 — nobody actually holds
     // the claim, so the legacy guard must not block it.
-    const result = await service.claim(
+    const result = await claimPr(
+      service,
       repo,
       prNumber,
       commitSha,
@@ -771,7 +789,8 @@ describeOrSkip(
       const prNumber = 800;
       const prCreatedAt = "2026-01-01T00:00:00.000Z";
 
-      const result = await service.claim(
+      const result = await claimPr(
+        service,
         repo,
         prNumber,
         "sha-1",
@@ -795,7 +814,8 @@ describeOrSkip(
       const repo = "app-vitals/shipwright";
       const prNumber = 801;
 
-      const result = await service.claim(
+      const result = await claimPr(
+        service,
         repo,
         prNumber,
         "sha-1",
@@ -821,7 +841,8 @@ describeOrSkip(
       const originalPrCreatedAt = "2026-01-01T00:00:00.000Z";
 
       // First claim sets prCreatedAt.
-      await service.claim(
+      await claimPr(
+        service,
         repo,
         prNumber,
         "sha-1",
@@ -850,9 +871,10 @@ describeOrSkip(
         },
       });
       if (!releaseTarget) throw new Error("expected record to exist");
-      await service.release(releaseTarget.id);
+      await service.release(SYSTEM_PRINCIPAL, releaseTarget.id);
 
-      const second = await service.claim(
+      const second = await claimPr(
+        service,
         repo,
         prNumber,
         "sha-2",
@@ -900,7 +922,8 @@ describeOrSkip(
       const clock = FixedClock(now);
       const svc = new PullRequestService(prisma, clock);
 
-      const { record: created } = await svc.claim(
+      const { record: created } = await claimPr(
+        svc,
         "app-vitals/shipwright",
         800,
         "sha-complete",
@@ -916,7 +939,7 @@ describeOrSkip(
         DEFAULT_ACCOUNT_ID,
       );
 
-      const completed = await svc.complete(created.id);
+      const completed = await svc.complete(SYSTEM_PRINCIPAL, created.id);
       expect(completed.reviewState).toBe("posted");
       expect(completed.reviewedAt).toBe(now.toISOString());
       expect(completed.readyForPatchAt).toBe(now.toISOString());
@@ -927,7 +950,8 @@ describeOrSkip(
       const clock = FixedClock(now);
       const svc = new PullRequestService(prisma, clock);
 
-      const { record: created } = await svc.claim(
+      const { record: created } = await claimPr(
+        svc,
         "app-vitals/shipwright",
         801,
         "sha-approve",
@@ -944,7 +968,9 @@ describeOrSkip(
       );
       expect(created.readyForMergeAt).toBeNull();
 
-      const updated = await svc.update(created.id, { reviewState: "approved" });
+      const updated = await svc.update(SYSTEM_PRINCIPAL, created.id, {
+        reviewState: "approved",
+      });
       expect(updated.reviewState).toBe("approved");
       expect(updated.readyForMergeAt).toBe(now.toISOString());
     });
@@ -954,7 +980,8 @@ describeOrSkip(
       const clock = FixedClock(now);
       const svc = new PullRequestService(prisma, clock);
 
-      const { record: created } = await svc.claim(
+      const { record: created } = await claimPr(
+        svc,
         "app-vitals/shipwright",
         802,
         "sha-approve-2",
@@ -974,7 +1001,7 @@ describeOrSkip(
       const later = new Date("2026-07-01T13:00:00.000Z");
       const laterClock = FixedClock(later);
       const svcLater = new PullRequestService(prisma, laterClock);
-      const updated = await svcLater.update(created.id, {
+      const updated = await svcLater.update(SYSTEM_PRINCIPAL, created.id, {
         reviewState: "approved",
       });
       expect(updated.readyForMergeAt).toBe(now.toISOString());
@@ -985,7 +1012,8 @@ describeOrSkip(
       const clock = FixedClock(now);
       const svc = new PullRequestService(prisma, clock);
 
-      const { record: created } = await svc.claim(
+      const { record: created } = await claimPr(
+        svc,
         "app-vitals/shipwright",
         803,
         "sha-approve-3",
@@ -1003,7 +1031,7 @@ describeOrSkip(
       expect(created.readyForMergeAt).toBeNull();
 
       const explicit = "2026-06-30T00:00:00.000Z";
-      const updated = await svc.update(created.id, {
+      const updated = await svc.update(SYSTEM_PRINCIPAL, created.id, {
         reviewState: "approved",
         readyForMergeAt: explicit,
       });
@@ -1014,7 +1042,7 @@ describeOrSkip(
 
 // ─── claimNext() integration tests ───────────────────────────────────────────
 
-describeOrSkip("PullRequestService.claimNext() (integration)", () => {
+describeOrSkip("claimNextPr(PullRequestService, ) (integration)", () => {
   let prisma: PrismaClient;
   let service: PullRequestService;
 
@@ -1074,7 +1102,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await service.claimNext("agent-a", 2);
+    const result = await claimNextPr(service, "agent-a", 2);
     expect(result).toBeNull();
   });
 
@@ -1122,7 +1150,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     });
 
     // Should pick PR 911 (oldest COALESCE timestamp = readyForReviewAt T+1)
-    const result = await service.claimNext("agent-z", 5);
+    const result = await claimNextPr(service, "agent-z", 5);
     expect(result).not.toBeNull();
     expect(result?.pr.prNumber).toBe(911);
     expect(result?.phase).toBe("review");
@@ -1143,7 +1171,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await service.claimNext("agent-z", 5);
+    const result = await claimNextPr(service, "agent-z", 5);
     expect(result).not.toBeNull();
     expect(result?.phase).toBe("patch");
     expect(result?.pr.phase).toBe("patch");
@@ -1166,7 +1194,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await svc.claimNext("agent-z", 5);
+    const result = await claimNextPr(svc, "agent-z", 5);
     expect(result).not.toBeNull();
     expect(result?.phase).toBe("merge");
     expect(result?.pr.phase).toBe("merge");
@@ -1190,7 +1218,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await svc.claimNext("agent-z", 5);
+    const result = await claimNextPr(svc, "agent-z", 5);
     expect(result).not.toBeNull();
     expect(result?.pr.readyForReviewAt).toBe(now.toISOString());
   });
@@ -1208,7 +1236,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await service.claimNext("agent-z", 5);
+    const result = await claimNextPr(service, "agent-z", 5);
     expect(result).toBeNull();
   });
 
@@ -1231,7 +1259,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await service.claimNext("agent-a", 5);
+    const result = await claimNextPr(service, "agent-a", 5);
     expect(result).toBeNull();
   });
 
@@ -1262,7 +1290,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
       },
     });
 
-    const result = await service.claimNext("agent-scoped", 5, [
+    const result = await claimNextPr(service, "agent-scoped", 5, [
       "app-vitals/shipwright",
     ]);
 
@@ -1308,7 +1336,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       ],
     });
 
-    const result = await service.list();
+    const result = await service.list(SYSTEM_PRINCIPAL);
     expect(result.total).toBe(2);
     expect(result.limit).toBe(50);
     expect(result.prs).toHaveLength(2);
@@ -1336,23 +1364,27 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const byRepo = await service.list({ repo: "app-vitals/shipwright" });
+    const byRepo = await service.list(SYSTEM_PRINCIPAL, {
+      repo: "app-vitals/shipwright",
+    });
     expect(byRepo.total).toBe(1);
     expect(byRepo.prs[0].prNumber).toBe(1010);
 
-    const byPrNumber = await service.list({ prNumber: 1011 });
+    const byPrNumber = await service.list(SYSTEM_PRINCIPAL, { prNumber: 1011 });
     expect(byPrNumber.total).toBe(1);
     expect(byPrNumber.prs[0].repo).toBe("app-vitals/other-repo");
 
-    const byState = await service.list({ state: "closed" });
+    const byState = await service.list(SYSTEM_PRINCIPAL, { state: "closed" });
     expect(byState.total).toBe(1);
     expect(byState.prs[0].prNumber).toBe(1011);
 
-    const byReviewState = await service.list({ reviewState: "approved" });
+    const byReviewState = await service.list(SYSTEM_PRINCIPAL, {
+      reviewState: "approved",
+    });
     expect(byReviewState.total).toBe(1);
     expect(byReviewState.prs[0].prNumber).toBe(1011);
 
-    const byStaged = await service.list({ staged: true });
+    const byStaged = await service.list(SYSTEM_PRINCIPAL, { staged: true });
     expect(byStaged.total).toBe(1);
     expect(byStaged.prs[0].prNumber).toBe(1010);
   });
@@ -1379,7 +1411,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       ],
     });
 
-    const byRepoList = await service.list({
+    const byRepoList = await service.list(SYSTEM_PRINCIPAL, {
       repo: ["app-vitals/shipwright", "acme/widgets"],
     });
     expect(byRepoList.total).toBe(2);
@@ -1387,11 +1419,11 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       2001, 2003,
     ]);
 
-    const byOrg = await service.list({ org: "app-vitals" });
+    const byOrg = await service.list(SYSTEM_PRINCIPAL, { org: "app-vitals" });
     expect(byOrg.total).toBe(2);
     expect(byOrg.prs.map((pr) => pr.prNumber).sort()).toEqual([2001, 2002]);
 
-    const combined = await service.list({
+    const combined = await service.list(SYSTEM_PRINCIPAL, {
       repo: ["app-vitals/shipwright", "acme/widgets"],
       org: "app-vitals",
     });
@@ -1420,13 +1452,13 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       ],
     });
 
-    const page1 = await service.list({ limit: 2 });
+    const page1 = await service.list(SYSTEM_PRINCIPAL, { limit: 2 });
     expect(page1.prs).toHaveLength(2);
     expect(page1.total).toBe(3);
     expect(page1.limit).toBe(2);
     expect(page1.nextCursor).not.toBeNull();
 
-    const page2 = await service.list({
+    const page2 = await service.list(SYSTEM_PRINCIPAL, {
       limit: 2,
       cursor: page1.nextCursor ?? undefined,
     });
@@ -1443,13 +1475,16 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const found = await service.get(created.id);
+    const found = await service.get(SYSTEM_PRINCIPAL, created.id);
     expect(found).not.toBeNull();
     expect(found?.id).toBe(created.id);
   });
 
   it("get() returns null when the PR does not exist", async () => {
-    const found = await service.get("00000000-0000-0000-0000-000000000000");
+    const found = await service.get(
+      SYSTEM_PRINCIPAL,
+      "00000000-0000-0000-0000-000000000000",
+    );
     expect(found).toBeNull();
   });
 
@@ -1473,7 +1508,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const readyResult = await service.list({ ready: true });
+    const readyResult = await service.list(SYSTEM_PRINCIPAL, { ready: true });
     expect(readyResult.total).toBe(1);
     expect(readyResult.prs).toHaveLength(1);
     expect(readyResult.prs[0].id).toBe(unclaimed.id);
@@ -1509,21 +1544,21 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const ascDefault = await service.list();
+    const ascDefault = await service.list(SYSTEM_PRINCIPAL);
     expect(ascDefault.prs.map((p) => p.id)).toEqual([
       first.id,
       second.id,
       third.id,
     ]);
 
-    const ascExplicit = await service.list({ sort: "asc" });
+    const ascExplicit = await service.list(SYSTEM_PRINCIPAL, { sort: "asc" });
     expect(ascExplicit.prs.map((p) => p.id)).toEqual([
       first.id,
       second.id,
       third.id,
     ]);
 
-    const desc = await service.list({ sort: "desc" });
+    const desc = await service.list(SYSTEM_PRINCIPAL, { sort: "desc" });
     expect(desc.prs.map((p) => p.id)).toEqual([third.id, second.id, first.id]);
   });
 
@@ -1547,7 +1582,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const result = await service.list();
+    const result = await service.list(SYSTEM_PRINCIPAL);
     expect(result.total).toBe(2);
     expect(result.prs).toHaveLength(2);
   });
@@ -1572,12 +1607,118 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const result = await service.list({
+    const result = await service.list(SYSTEM_PRINCIPAL, {
       updatedSince: "2026-03-01T00:00:00.000Z",
     });
 
     expect(result.prs.map((p) => p.id)).toEqual([newPr.id]);
     expect(result.prs.map((p) => p.id)).not.toContain(oldPr.id);
+  });
+
+  it("list({ updatedBefore }) is exclusive and composes with updatedSince", async () => {
+    const mk = (prNumber: number, updatedAt: string) =>
+      prisma.pullRequest.create({
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber,
+          updatedAt: new Date(updatedAt),
+        },
+      });
+    const a = await mk(1090, "2026-01-01T00:00:00.000Z");
+    const b = await mk(1091, "2026-03-01T00:00:00.000Z");
+    const c = await mk(1092, "2026-06-01T00:00:00.000Z");
+    const ids = async (f: Parameters<typeof service.list>[1]) =>
+      (await service.list(SYSTEM_PRINCIPAL, f)).prs.map((p) => p.id).sort();
+
+    // exclusive: a PR updated exactly at the bound is out
+    expect(await ids({ updatedBefore: "2026-03-01T00:00:00.000Z" })).toEqual([
+      a.id,
+    ]);
+    expect(await ids({ updatedBefore: "2026-03-01T00:00:00.001Z" })).toEqual(
+      [a.id, b.id].sort(),
+    );
+    // half-open [updatedSince, updatedBefore)
+    expect(
+      await ids({
+        updatedSince: "2026-03-01T00:00:00.000Z",
+        updatedBefore: "2026-06-01T00:00:00.000Z",
+      }),
+    ).toEqual([b.id]);
+    expect(await ids({})).toEqual([a.id, b.id, c.id].sort());
+  });
+
+  it("list({ anchorFrom, anchorTo }) filters on mergedAt ?? createdAt, inclusive both ends", async () => {
+    const mk = (prNumber: number, createdAt: string, mergedAt?: string) =>
+      prisma.pullRequest.create({
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber,
+          createdAt: new Date(createdAt),
+          ...(mergedAt ? { mergedAt } : {}),
+        },
+      });
+    // merged in window; createdAt outside (mergedAt wins)
+    const merged = await mk(
+      1100,
+      "2026-01-01T00:00:00.000Z",
+      "2026-01-12T00:00:00.000Z",
+    );
+    // open, createdAt in window (fallback)
+    const open = await mk(1101, "2026-01-16T00:00:00.000Z");
+    // createdAt in window but mergedAt after: excluded
+    const shadowed = await mk(
+      1102,
+      "2026-01-15T00:00:00.000Z",
+      "2026-02-15T00:00:00.000Z",
+    );
+    const before = await mk(1103, "2026-01-01T00:00:00.000Z");
+    const after = await mk(1104, "2026-01-25T00:00:00.000Z");
+    const ids = async (f: Parameters<typeof service.list>[1]) =>
+      (await service.list(SYSTEM_PRINCIPAL, f)).prs.map((p) => p.id).sort();
+
+    expect(
+      await ids({
+        anchorFrom: "2026-01-10T00:00:00.000Z",
+        anchorTo: "2026-01-20T00:00:00.000Z",
+      }),
+    ).toEqual([merged.id, open.id].sort());
+    // inclusive on both ends
+    expect(
+      await ids({
+        anchorFrom: "2026-01-12T00:00:00.000Z",
+        anchorTo: "2026-01-12T00:00:00.000Z",
+      }),
+    ).toEqual([merged.id]);
+    // second-precision mergedAt (GitHub form) in the bound's second is included
+    const secPrecision = await mk(
+      1105,
+      "2025-12-01T00:00:00.000Z",
+      "2026-01-13T00:00:00Z",
+    );
+    expect(
+      await ids({
+        anchorFrom: "2026-01-13T00:00:00.000Z",
+        anchorTo: "2026-01-13T00:00:00.000Z",
+      }),
+    ).toEqual([secPrecision.id]);
+    expect(await ids({ anchorFrom: "2026-02-01T00:00:00.000Z" })).toEqual([
+      shadowed.id,
+    ]);
+    expect(await ids({ anchorTo: "2026-01-01T00:00:00.000Z" })).toEqual([
+      before.id,
+    ]);
+    // composes with another filter rather than replacing it
+    expect(
+      await ids({
+        anchorFrom: "2026-01-10T00:00:00.000Z",
+        anchorTo: "2026-01-30T00:00:00.000Z",
+        repo: "app-vitals/other-repo",
+      }),
+    ).toEqual([]);
+    expect((await ids({})).length).toBe(6);
+    expect(after.id).toBeDefined();
   });
 
   it("list() without updatedSince returns PRs regardless of updatedAt (preserves current unfiltered behavior)", async () => {
@@ -1598,7 +1739,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const result = await service.list({});
+    const result = await service.list(SYSTEM_PRINCIPAL, {});
 
     expect(result.total).toBe(2);
   });
@@ -1629,7 +1770,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const result = await service.list({
+    const result = await service.list(SYSTEM_PRINCIPAL, {
       updatedSince: "2026-03-01T00:00:00.000Z",
       repo: "app-vitals/shipwright",
     });
@@ -1649,14 +1790,16 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
       },
     });
 
-    const result = await service.list({ updatedSince: cutoff });
+    const result = await service.list(SYSTEM_PRINCIPAL, {
+      updatedSince: cutoff,
+    });
 
     expect(result.prs.map((p) => p.id)).toContain(boundaryPr.id);
   });
 
   it("list({ updatedSince: 'not-a-date' }) throws instead of silently matching or 500ing", async () => {
     await expect(
-      service.list({ updatedSince: "not-a-date" }),
+      service.list(SYSTEM_PRINCIPAL, { updatedSince: "not-a-date" }),
     ).rejects.toThrow();
   });
 });
@@ -1833,7 +1976,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs.map((p) => p.id)).toEqual([ownBlocked.id]);
       expect(result.total).toBe(1);
@@ -1859,7 +2002,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs.map((p) => p.id)).toEqual([pr.id]);
       expect(result.total).toBe(1);
@@ -1893,7 +2036,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs.map((p) => p.id)).toEqual([pr.id]);
     });
@@ -1917,7 +2060,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs).toHaveLength(0);
       expect(result.total).toBe(0);
@@ -1944,7 +2087,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs).toHaveLength(0);
       expect(result.total).toBe(0);
@@ -1970,7 +2113,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs).toHaveLength(0);
       expect(result.total).toBe(0);
@@ -1994,7 +2137,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true });
+      const result = await service.list(SYSTEM_PRINCIPAL, { blocked: true });
 
       expect(result.prs.map((p) => p.id)).toEqual([ownBlockedNoTask.id]);
     });
@@ -2044,7 +2187,10 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({ blocked: true, state: "open" });
+      const result = await service.list(SYSTEM_PRINCIPAL, {
+        blocked: true,
+        state: "open",
+      });
 
       expect(result.prs.map((p) => p.id)).toEqual([blockedOpen.id]);
       expect(result.total).toBe(1);
@@ -2075,7 +2221,7 @@ describeOrSkip(
         },
       });
 
-      const result = await service.list({});
+      const result = await service.list(SYSTEM_PRINCIPAL, {});
 
       expect(result.total).toBe(2);
     });
@@ -2116,14 +2262,17 @@ describeOrSkip(
         },
       });
 
-      const updated = await svc.heartbeat(created.id);
+      const updated = await svc.heartbeat(SYSTEM_PRINCIPAL, created.id);
       expect(updated.heartbeatAt).toBe(now.toISOString());
     });
 
     it("heartbeat() throws NotFoundError when the PR does not exist", async () => {
       let caught: unknown;
       try {
-        await service.heartbeat("00000000-0000-0000-0000-000000000000");
+        await service.heartbeat(
+          SYSTEM_PRINCIPAL,
+          "00000000-0000-0000-0000-000000000000",
+        );
       } catch (err) {
         caught = err;
       }
@@ -2131,7 +2280,8 @@ describeOrSkip(
     });
 
     it("release() resets claim fields and reviewState to pending for an existing PR", async () => {
-      const { record: created } = await service.claim(
+      const { record: created } = await claimPr(
+        service,
         "app-vitals/shipwright",
         1110,
         "sha-release",
@@ -2148,7 +2298,7 @@ describeOrSkip(
       );
       expect(created.claimedBy).toBe("agent-a");
 
-      const released = await service.release(created.id);
+      const released = await service.release(SYSTEM_PRINCIPAL, created.id);
       expect(released.reviewState).toBe("pending");
       expect(released.claimedBy).toBeNull();
       expect(released.claimedAt).toBeNull();
@@ -2158,7 +2308,10 @@ describeOrSkip(
     it("release() throws NotFoundError when the PR does not exist", async () => {
       let caught: unknown;
       try {
-        await service.release("00000000-0000-0000-0000-000000000000");
+        await service.release(
+          SYSTEM_PRINCIPAL,
+          "00000000-0000-0000-0000-000000000000",
+        );
       } catch (err) {
         caught = err;
       }
@@ -2180,7 +2333,7 @@ describeOrSkip(
         },
       });
 
-      const patched = await svc.patch(created.id);
+      const patched = await svc.patch(SYSTEM_PRINCIPAL, created.id);
       expect(patched.patchCycles).toBe(2);
       expect(patched.patchedAt).toBe(now.toISOString());
       expect(patched.reviewState).toBe("pending");
@@ -2189,7 +2342,10 @@ describeOrSkip(
     it("patch() throws NotFoundError when the PR does not exist", async () => {
       let caught: unknown;
       try {
-        await service.patch("00000000-0000-0000-0000-000000000000");
+        await service.patch(
+          SYSTEM_PRINCIPAL,
+          "00000000-0000-0000-0000-000000000000",
+        );
       } catch (err) {
         caught = err;
       }
@@ -2214,18 +2370,33 @@ describeOrSkip(
       });
 
       const svc1 = new PullRequestService(prisma, FixedClock(t1));
-      const first = await svc1.patch(created.id, sha, signature);
+      const first = await svc1.patch(
+        SYSTEM_PRINCIPAL,
+        created.id,
+        sha,
+        signature,
+      );
       expect(first.consecutiveCiFailureCount).toBe(1);
       expect(first.lastCiFailureSignature).toBe(signature);
       expect(first.blocked).toBe(false);
 
       const svc2 = new PullRequestService(prisma, FixedClock(t2));
-      const second = await svc2.patch(created.id, sha, signature);
+      const second = await svc2.patch(
+        SYSTEM_PRINCIPAL,
+        created.id,
+        sha,
+        signature,
+      );
       expect(second.consecutiveCiFailureCount).toBe(2);
       expect(second.blocked).toBe(false);
 
       const svc3 = new PullRequestService(prisma, FixedClock(t3));
-      const third = await svc3.patch(created.id, sha, signature);
+      const third = await svc3.patch(
+        SYSTEM_PRINCIPAL,
+        created.id,
+        sha,
+        signature,
+      );
       expect(third.consecutiveCiFailureCount).toBe(3);
       expect(third.blocked).toBe(true);
       expect(third.blockedReason).toBeTruthy();
@@ -2253,9 +2424,10 @@ describeOrSkip(
         },
       });
 
-      await service.patch(created.id, sha, "signature-a");
-      await service.patch(created.id, sha, "signature-a");
+      await service.patch(SYSTEM_PRINCIPAL, created.id, sha, "signature-a");
+      await service.patch(SYSTEM_PRINCIPAL, created.id, sha, "signature-a");
       const afterDifferentSignature = await service.patch(
+        SYSTEM_PRINCIPAL,
         created.id,
         sha,
         "signature-b",
@@ -2280,7 +2452,7 @@ describeOrSkip(
         },
       });
 
-      const patched = await service.patch(created.id);
+      const patched = await service.patch(SYSTEM_PRINCIPAL, created.id);
       expect(patched.lastCiFailureSignature).toBe("pre-existing-signature");
       expect(patched.consecutiveCiFailureCount).toBe(2);
       expect(patched.blocked).toBe(false);
@@ -2289,9 +2461,13 @@ describeOrSkip(
     it("update() throws NotFoundError when the PR does not exist", async () => {
       let caught: unknown;
       try {
-        await service.update("00000000-0000-0000-0000-000000000000", {
-          state: "closed",
-        });
+        await service.update(
+          SYSTEM_PRINCIPAL,
+          "00000000-0000-0000-0000-000000000000",
+          {
+            state: "closed",
+          },
+        );
       } catch (err) {
         caught = err;
       }
@@ -2301,7 +2477,10 @@ describeOrSkip(
     it("complete() throws NotFoundError when the PR does not exist", async () => {
       let caught: unknown;
       try {
-        await service.complete("00000000-0000-0000-0000-000000000000");
+        await service.complete(
+          SYSTEM_PRINCIPAL,
+          "00000000-0000-0000-0000-000000000000",
+        );
       } catch (err) {
         caught = err;
       }
@@ -2333,7 +2512,8 @@ describeOrSkip(
       await prisma.pullRequest.deleteMany();
 
       const tokenService = new TaskTokenService(prisma);
-      rawToken = (await tokenService.create("integration")).rawToken;
+      rawToken = (await tokenService.create(SYSTEM_PRINCIPAL, "integration"))
+        .rawToken;
 
       app = createTaskStoreApp({
         taskService: new TaskService(prisma),
@@ -2476,7 +2656,8 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
 
     // 1. claim() — reviewState pending -> in_progress.
     const svc1 = new PullRequestService(prisma, FixedClock(t1));
-    const claimed = await svc1.claim(
+    const claimed = await claimPr(
+      svc1,
       repo,
       prNumber,
       commitSha,
@@ -2495,13 +2676,13 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
 
     // 2. complete() — reviewState in_progress -> posted.
     const svc2 = new PullRequestService(prisma, FixedClock(t2));
-    await svc2.complete(seeded.id);
+    await svc2.complete(SYSTEM_PRINCIPAL, seeded.id);
 
     // 3. patch() — patchCycles 0 -> 1, reviewState -> pending.
     const svc3 = new PullRequestService(prisma, FixedClock(t3));
-    await svc3.patch(seeded.id);
+    await svc3.patch(SYSTEM_PRINCIPAL, seeded.id);
 
-    const result = await svc3.getEvents(seeded.id);
+    const result = await svc3.getEvents(SYSTEM_PRINCIPAL, seeded.id);
 
     expect(result.total).toBeGreaterThanOrEqual(3);
     expect(result.events.length).toBe(result.total);
@@ -2535,7 +2716,7 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     });
 
     const service = new PullRequestService(prisma);
-    const result = await service.getEvents(created.id);
+    const result = await service.getEvents(SYSTEM_PRINCIPAL, created.id);
     expect(result.events).toEqual([]);
     expect(result.total).toBe(0);
   });
@@ -2544,7 +2725,10 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     const service = new PullRequestService(prisma);
     let caught: unknown;
     try {
-      await service.getEvents("00000000-0000-0000-0000-000000000000");
+      await service.getEvents(
+        SYSTEM_PRINCIPAL,
+        "00000000-0000-0000-0000-000000000000",
+      );
     } catch (err) {
       caught = err;
     }
@@ -2576,7 +2760,8 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     // claim() (pending -> in_progress), complete() (in_progress -> posted),
     // patch() (posted -> pending) — three distinct auditable transitions.
     const svcClaim = new PullRequestService(prisma, FixedClock(times[0]));
-    await svcClaim.claim(
+    await claimPr(
+      svcClaim,
       repo,
       prNumber,
       commitSha,
@@ -2593,20 +2778,22 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     );
 
     const svcComplete = new PullRequestService(prisma, FixedClock(times[1]));
-    await svcComplete.complete(seeded.id);
+    await svcComplete.complete(SYSTEM_PRINCIPAL, seeded.id);
 
     const svcPatch = new PullRequestService(prisma, FixedClock(times[2]));
-    await svcPatch.patch(seeded.id);
+    await svcPatch.patch(SYSTEM_PRINCIPAL, seeded.id);
 
-    const full = await svcPatch.getEvents(seeded.id);
+    const full = await svcPatch.getEvents(SYSTEM_PRINCIPAL, seeded.id);
     expect(full.total).toBeGreaterThanOrEqual(3);
 
-    const page1 = await svcPatch.getEvents(seeded.id, { limit: 1 });
+    const page1 = await svcPatch.getEvents(SYSTEM_PRINCIPAL, seeded.id, {
+      limit: 1,
+    });
     expect(page1.events).toHaveLength(1);
     expect(page1.total).toBe(full.total);
     expect(page1.events[0]?.at).toBe(full.events[0]?.at);
 
-    const page2 = await svcPatch.getEvents(seeded.id, {
+    const page2 = await svcPatch.getEvents(SYSTEM_PRINCIPAL, seeded.id, {
       limit: 1,
       cursor: page1.nextCursor ?? undefined,
     });

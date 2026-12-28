@@ -1,8 +1,8 @@
 /**
  * metrics/src/lib/task-store-client.unit.test.ts
  * Unit: HttpTaskStoreClient paginates past the server limit and applies
- * client-side date-window filtering (the live `/tasks` and `/prs` routes ignore
- * from/to and truncate at the default limit). Uses an injected fetch double —
+ * server-side window/repo filters (anchorFrom/anchorTo, repeated repo) over the
+ * default-limit truncation. Uses an injected fetch double —
  * no global override (Bun shares the test process).
  */
 
@@ -82,54 +82,42 @@ describe("HttpTaskStoreClient pagination", () => {
   });
 });
 
-describe("HttpTaskStoreClient client-side window filtering", () => {
-  test("listTasks drops tasks whose anchor is outside [from,to]", async () => {
+describe("HttpTaskStoreClient server-side window filtering", () => {
+  // Retired: the local tests of taskAnchor/prAnchor re-filtering through
+  // listTasks/listPrs ("drops tasks whose anchor is outside", "filters on
+  // mergedAt anchor"). The store applies the anchor range now; the anchor
+  // semantics are covered by task-store's own service tests.
+  test("listTasks sends the window as anchorFrom/anchorTo and keeps every returned row", async () => {
     const tasks: TaskRecord[] = [
-      { id: "IN-1", status: "merged", completedAt: "2026-06-05T00:00:00.000Z" },
-      {
-        id: "OUT-EARLY",
-        status: "merged",
-        completedAt: "2026-05-01T00:00:00.000Z",
-      },
-      {
-        id: "OUT-LATE",
-        status: "merged",
-        completedAt: "2026-08-01T00:00:00.000Z",
-      },
+      { id: "A", status: "merged", completedAt: "2026-06-05T00:00:00.000Z" },
+      { id: "B", status: "merged", completedAt: "2026-08-01T00:00:00.000Z" },
     ];
-    const { fetch } = pagingFetch("tasks", tasks);
+    const { fetch, calls } = pagingFetch("tasks", tasks);
     const client = new HttpTaskStoreClient("http://store", "tok", fetch);
 
     const got = await client.listTasks({
       from: "2026-06-01",
       to: "2026-06-30",
     });
-    expect(got.map((t) => t.id)).toEqual(["IN-1"]);
+    expect(got.map((t) => t.id)).toEqual(["A", "B"]);
+    const q = new URL(calls[0]).searchParams;
+    expect(q.get("anchorFrom")).toBe("2026-06-01");
+    expect(q.get("anchorTo")).toBe("2026-06-30");
   });
 
-  test("listPrs filters on mergedAt anchor, falling back to createdAt", async () => {
+  test("listPrs sends the window as anchorFrom/anchorTo and keeps every returned row", async () => {
     const prs: PrRecord[] = [
-      {
-        id: "merged-in",
-        reviewState: "approved",
-        mergedAt: "2026-06-10T00:00:00.000Z",
-      },
-      {
-        id: "created-in",
-        reviewState: "posted",
-        createdAt: "2026-06-12T00:00:00.000Z",
-      },
-      {
-        id: "out",
-        reviewState: "approved",
-        mergedAt: "2026-05-01T00:00:00.000Z",
-      },
+      { id: "merged-in", reviewState: "approved" },
+      { id: "created-in", reviewState: "posted" },
     ];
-    const { fetch } = pagingFetch("prs", prs);
+    const { fetch, calls } = pagingFetch("prs", prs);
     const client = new HttpTaskStoreClient("http://store", "tok", fetch);
 
     const got = await client.listPrs({ from: "2026-06-01", to: "2026-06-30" });
-    expect(got.map((p) => p.id).sort()).toEqual(["created-in", "merged-in"]);
+    expect(got.map((p) => p.id)).toEqual(["merged-in", "created-in"]);
+    const q = new URL(calls[0]).searchParams;
+    expect(q.get("anchorFrom")).toBe("2026-06-01");
+    expect(q.get("anchorTo")).toBe("2026-06-30");
   });
 
   test("an open window (no from/to) keeps all rows", async () => {
@@ -150,7 +138,7 @@ describe("HttpTaskStoreClient client-side window filtering", () => {
 });
 
 describe("HttpTaskStoreClient server-side query params", () => {
-  test("listTasks sends updatedSince and repo in the query string", async () => {
+  test("listTasks sends anchorFrom and repo in the query string", async () => {
     const { fetch, calls } = pagingFetch<TaskRecord>("tasks", []);
     const client = new HttpTaskStoreClient("http://store", "tok", fetch);
 
@@ -158,12 +146,13 @@ describe("HttpTaskStoreClient server-side query params", () => {
     expect(calls.length).toBeGreaterThan(0);
     for (const call of calls) {
       const url = new URL(call);
-      expect(url.searchParams.get("updatedSince")).toBe("2026-06-01");
+      expect(url.searchParams.get("anchorFrom")).toBe("2026-06-01");
+      expect(url.searchParams.has("updatedSince")).toBe(false);
       expect(url.searchParams.get("repo")).toBe("org/alpha");
     }
   });
 
-  test("listPrs sends updatedSince and repo in the query string", async () => {
+  test("listPrs sends anchorFrom and repo in the query string", async () => {
     const { fetch, calls } = pagingFetch<PrRecord>("prs", []);
     const client = new HttpTaskStoreClient("http://store", "tok", fetch);
 
@@ -171,12 +160,13 @@ describe("HttpTaskStoreClient server-side query params", () => {
     expect(calls.length).toBeGreaterThan(0);
     for (const call of calls) {
       const url = new URL(call);
-      expect(url.searchParams.get("updatedSince")).toBe("2026-06-01");
+      expect(url.searchParams.get("anchorFrom")).toBe("2026-06-01");
+      expect(url.searchParams.has("updatedSince")).toBe(false);
       expect(url.searchParams.get("repo")).toBe("org/beta");
     }
   });
 
-  test("listTasks omits updatedSince/repo from the query string when not provided", async () => {
+  test("listTasks omits anchor/repo params from the query string when not provided", async () => {
     const { fetch, calls } = pagingFetch<TaskRecord>("tasks", []);
     const client = new HttpTaskStoreClient("http://store", "tok", fetch);
 
@@ -184,12 +174,13 @@ describe("HttpTaskStoreClient server-side query params", () => {
     expect(calls.length).toBeGreaterThan(0);
     for (const call of calls) {
       const url = new URL(call);
-      expect(url.searchParams.has("updatedSince")).toBe(false);
+      expect(url.searchParams.has("anchorFrom")).toBe(false);
+      expect(url.searchParams.has("anchorTo")).toBe(false);
       expect(url.searchParams.has("repo")).toBe(false);
     }
   });
 
-  test("listPrs omits updatedSince/repo from the query string when not provided", async () => {
+  test("listPrs omits anchor/repo params from the query string when not provided", async () => {
     const { fetch, calls } = pagingFetch<PrRecord>("prs", []);
     const client = new HttpTaskStoreClient("http://store", "tok", fetch);
 
@@ -197,36 +188,56 @@ describe("HttpTaskStoreClient server-side query params", () => {
     expect(calls.length).toBeGreaterThan(0);
     for (const call of calls) {
       const url = new URL(call);
-      expect(url.searchParams.has("updatedSince")).toBe(false);
+      expect(url.searchParams.has("anchorFrom")).toBe(false);
+      expect(url.searchParams.has("anchorTo")).toBe(false);
       expect(url.searchParams.has("repo")).toBe(false);
     }
   });
 });
 
-describe("HttpTaskStoreClient repo filtering", () => {
-  test("listTasks returns only tasks matching params.repo", async () => {
+describe("HttpTaskStoreClient repo scope", () => {
+  // Retired: "returns only tasks/PRs matching params.repo" and "repo filter
+  // excludes records with a null/absent repo" tested the local matchesRepo
+  // re-filter in listTasks/listPrs, which the store now does.
+  test("a single repo is sent as one repo param", async () => {
+    const { fetch, calls } = pagingFetch<TaskRecord>("tasks", []);
+    const client = new HttpTaskStoreClient("http://store", "tok", fetch);
+    await client.listTasks({ repo: "org/alpha" });
+    expect(new URL(calls[0]).searchParams.getAll("repo")).toEqual([
+      "org/alpha",
+    ]);
+  });
+
+  test("several repos are sent as repeated repo params and rows are not re-filtered", async () => {
     const tasks: TaskRecord[] = [
       { id: "A-1", status: "merged", repo: "org/alpha" },
       { id: "B-1", status: "merged", repo: "org/beta" },
-      { id: "A-2", status: "done", repo: "org/alpha" },
     ];
-    const { fetch } = pagingFetch("tasks", tasks);
+    const { fetch, calls } = pagingFetch("tasks", tasks);
     const client = new HttpTaskStoreClient("http://store", "tok", fetch);
+    const got = await client.listTasks({ repo: ["org/alpha", "org/beta"] });
+    expect(new URL(calls[0]).searchParams.getAll("repo")).toEqual([
+      "org/alpha",
+      "org/beta",
+    ]);
+    expect(got).toHaveLength(2);
 
-    const got = await client.listTasks({ repo: "org/alpha" });
-    expect(got.map((t) => t.id).sort()).toEqual(["A-1", "A-2"]);
+    const prs = pagingFetch<PrRecord>("prs", []);
+    await new HttpTaskStoreClient("http://store", "tok", prs.fetch).listPrs({
+      repo: ["org/alpha", "org/beta"],
+    });
+    expect(new URL(prs.calls[0]).searchParams.getAll("repo")).toEqual([
+      "org/alpha",
+      "org/beta",
+    ]);
   });
 
-  test("listPrs returns only PRs matching params.repo", async () => {
-    const prs: PrRecord[] = [
-      { id: "pr-a", reviewState: "approved", repo: "org/alpha" },
-      { id: "pr-b", reviewState: "posted", repo: "org/beta" },
-    ];
-    const { fetch } = pagingFetch("prs", prs);
+  test("an empty repo list matches nothing and makes no request", async () => {
+    const { fetch, calls } = pagingFetch<TaskRecord>("tasks", []);
     const client = new HttpTaskStoreClient("http://store", "tok", fetch);
-
-    const got = await client.listPrs({ repo: "org/beta" });
-    expect(got.map((p) => p.id)).toEqual(["pr-b"]);
+    expect(await client.listTasks({ repo: [] })).toEqual([]);
+    expect(await client.listPrs({ repo: [] })).toEqual([]);
+    expect(calls).toHaveLength(0);
   });
 
   test("no repo param keeps records from every repo", async () => {
@@ -240,19 +251,6 @@ describe("HttpTaskStoreClient repo filtering", () => {
 
     const got = await client.listTasks({});
     expect(got.length).toBe(3);
-  });
-
-  test("repo filter excludes records with a null/absent repo", async () => {
-    const tasks: TaskRecord[] = [
-      { id: "A-1", status: "merged", repo: "org/alpha" },
-      { id: "N-1", status: "merged", repo: null },
-      { id: "N-2", status: "merged" },
-    ];
-    const { fetch } = pagingFetch("tasks", tasks);
-    const client = new HttpTaskStoreClient("http://store", "tok", fetch);
-
-    const got = await client.listTasks({ repo: "org/alpha" });
-    expect(got.map((t) => t.id)).toEqual(["A-1"]);
   });
 });
 
@@ -289,8 +287,38 @@ describe("HttpTaskStoreClient coverage snapshots (CVT-3.1)", () => {
     );
     expect(got).toHaveLength(2);
     const latest = await client.listLatestCoverage({ repo: "org/b" });
+    expect(calls[1]).toBe(
+      "http://store/coverage-snapshots/latest?repo=org%2Fb",
+    );
+    // Rows are returned as the store served them: scoping is server-side.
+    expect(latest.map((s) => s.commitSha)).toEqual(["1", "2"]);
+  });
+
+  test("listLatestCoverage repeats repo for a list and sends none when unscoped", async () => {
+    const calls: string[] = [];
+    const client = new HttpTaskStoreClient(
+      "http://store/",
+      "tok",
+      async (input) => {
+        calls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => ({
+            snapshots: [snap("org/a", "1"), snap("org/b", "2")],
+          }),
+        };
+      },
+    );
+    await client.listLatestCoverage({ repo: ["org/a", "org/b"] });
+    expect(calls[0]).toBe(
+      "http://store/coverage-snapshots/latest?repo=org%2Fa&repo=org%2Fb",
+    );
+    await client.listLatestCoverage({});
     expect(calls[1]).toBe("http://store/coverage-snapshots/latest");
-    expect(latest.map((s) => s.commitSha)).toEqual(["2"]);
+    expect(await client.listLatestCoverage({ repo: [] })).toEqual([]);
+    expect(calls).toHaveLength(2);
   });
 
   test("listCoverageHistory without limit pages past the server cap", async () => {
@@ -362,6 +390,18 @@ describe("HttpTaskStoreClient system-cron reads (SCM-8.3)", () => {
     expect(new URL(calls[0]).searchParams.get("updatedSince")).toBe(
       "2026-11-01T00:00:00.000Z",
     );
+    expect(new URL(calls[0]).searchParams.has("updatedBefore")).toBe(false);
+  });
+
+  test("listPrsUpdatedSince sends an optional upper bound as updatedBefore", async () => {
+    const { fetch, calls } = pagingFetch("prs", [{ id: "p" }] as PrRecord[]);
+    const client = new HttpTaskStoreClient("http://store", "tok", fetch);
+    await client.listPrsUpdatedSince("2026-11-01T00:00:00.000Z", {
+      until: "2026-12-01T00:00:00.000Z",
+    });
+    expect(new URL(calls[0]).searchParams.get("updatedBefore")).toBe(
+      "2026-12-01T00:00:00.000Z",
+    );
   });
 });
 
@@ -373,6 +413,7 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
       percentAtOrAboveFloor: 50,
       repoCount: 2,
       staleCount: 0,
+      rescorePendingCount: 0,
       levelDistribution: { "0": 0, "1": 1, "2": 0, "3": 1, "4": 0, "5": 0 },
       repos: [],
       trend: [],
@@ -479,6 +520,135 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
     });
     await client.getReviewPassSummary();
     expect(urls[1]).toBe("http://store/review-passes/summary");
+  });
+
+  test("listSiblingUsage pages GET /review-passes/sibling-usage with range, repo and account", async () => {
+    const urls: string[] = [];
+    const pages = [
+      { rows: [{ id: "a" }], nextCursor: "c2" },
+      { rows: [{ id: "b" }], nextCursor: null },
+    ];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => pages[urls.length - 1],
+        };
+      },
+    );
+    const rows = await client.listSiblingUsage({
+      repo: "o/r",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+      accountId: "acc1",
+    });
+    expect(rows.map((r) => r.id)).toEqual(["a", "b"]);
+    const first = new URL(urls[0] as string);
+    expect(first.pathname).toBe("/review-passes/sibling-usage");
+    expect(Object.fromEntries(first.searchParams)).toEqual({
+      repo: "o/r",
+      since: "2026-06-01T00:00:00.000Z",
+      until: "2026-06-02T00:00:00.000Z",
+      accountId: "acc1",
+      limit: "1000",
+    });
+    expect(new URL(urls[1] as string).searchParams.get("cursor")).toBe("c2");
+  });
+
+  // Retired: "...stops at the first finding at or after `to`" tested the local
+  // `until` guard; the route applies `until` (exclusive) itself.
+  test("listAdvisorySiblingFindings pages the route, sends until, and keeps what the store serves", async () => {
+    const urls: string[] = [];
+    const page = {
+      findings: [
+        { id: "a", createdAt: "2026-06-01T10:00:00.000Z" },
+        { id: "b", createdAt: "2026-06-02T00:00:00.000Z" },
+        { id: "c", createdAt: "2026-06-03T00:00:00.000Z" },
+      ],
+      nextCursor: null,
+    };
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => page,
+        };
+      },
+    );
+    const found = await client.listAdvisorySiblingFindings({
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+    });
+    expect(found.map((f) => f.id)).toEqual(["a", "b", "c"]);
+    expect(urls).toHaveLength(1);
+    const url = new URL(urls[0] as string);
+    expect(url.pathname).toBe("/review-findings/advisory-siblings");
+    expect(url.searchParams.get("since")).toBe("2026-06-01T00:00:00.000Z");
+    expect(url.searchParams.get("until")).toBe("2026-06-02T00:00:00.000Z");
+  });
+
+  test("listAdvisorySiblingFindings sends repo, range start and account on every page", async () => {
+    const urls: string[] = [];
+    const pages = [
+      {
+        findings: [{ id: "a", createdAt: "2026-06-01T10:00:00.000Z" }],
+        nextCursor: "c2",
+      },
+      {
+        findings: [{ id: "b", createdAt: "2026-06-01T11:00:00.000Z" }],
+        nextCursor: null,
+      },
+    ];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => pages[urls.length - 1],
+        };
+      },
+    );
+    const found = await client.listAdvisorySiblingFindings({
+      repo: "o/r",
+      accountId: "acc1",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+    });
+    expect(found.map((f) => f.id)).toEqual(["a", "b"]);
+    expect(urls).toHaveLength(2);
+    const first = new URL(urls[0] as string);
+    expect(first.pathname).toBe("/review-findings/advisory-siblings");
+    expect(Object.fromEntries(first.searchParams)).toEqual({
+      repo: "o/r",
+      since: "2026-06-01T00:00:00.000Z",
+      until: "2026-06-02T00:00:00.000Z",
+      accountId: "acc1",
+      limit: "500",
+    });
+    expect(Object.fromEntries(new URL(urls[1] as string).searchParams)).toEqual(
+      {
+        repo: "o/r",
+        since: "2026-06-01T00:00:00.000Z",
+        until: "2026-06-02T00:00:00.000Z",
+        accountId: "acc1",
+        limit: "500",
+        cursor: "c2",
+      },
+    );
   });
 
   test("getEditedAfterPlanning reads GET /task-summaries/edited-after-planning with repo, range and account", async () => {
@@ -613,5 +783,41 @@ describe("HttpTaskStoreClient default account", () => {
     expect(new URL(calls[0] as string).searchParams.has("accountId")).toBe(
       false,
     );
+  });
+});
+
+describe("HttpTaskStoreClient.reviewPassVersions", () => {
+  test("reads the review-passes route fresh, account-scoped, and maps pluginVersion", async () => {
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const fetch: FetchLike = async (input, init) => {
+      seen.push({
+        url: input,
+        headers: (init?.headers ?? {}) as Record<string, string>,
+      });
+      return {
+        ok: true,
+        status: 200,
+        text: async () => "",
+        json: async () => ({
+          passes: [
+            { passKey: "p1", pluginVersion: "1.2.3", outcome: "x" },
+            { passKey: "p2" },
+          ],
+        }),
+      };
+    };
+    const client = new HttpTaskStoreClient("http://store", "tok", fetch);
+    const out = await client.reviewPassVersions({
+      prRecordId: "pr/1",
+      accountId: "acc",
+    });
+    expect(out).toEqual([
+      { passKey: "p1", pluginVersion: "1.2.3" },
+      { passKey: "p2", pluginVersion: null },
+    ]);
+    const url = new URL(seen[0]?.url as string);
+    expect(url.pathname).toBe("/prs/pr%2F1/review-passes");
+    expect(url.searchParams.get("accountId")).toBe("acc");
+    expect(seen[0]?.headers["Cache-Control"]).toBe("no-cache");
   });
 });

@@ -28,7 +28,7 @@ ARG CHAT_IMAGE
 ARG AGENT_IMAGE
 
 # ─── services: one source build for admin, metrics and task-store ─────────────
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS services
+FROM ghcr.io/app-vitals/mirror/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS services
 ARG SOURCE_DIR=.
 WORKDIR /srv/shipwright
 COPY ${SOURCE_DIR}/ ./
@@ -73,17 +73,20 @@ RUN mkdir -p /srv /data \
     && export -p | grep -vE '^export (PWD|OLDPWD|SHLVL|HOSTNAME|_|LOCAL_IMAGE_VERSION)=' > /srv/agent-base.env \
     && echo "${LOCAL_IMAGE_VERSION}" > /srv/VERSION
 # The runtime looks for a specialty's workspace templates under
-# /app/agent-types/<specialty>/templates. The agent image ships the coding set at
-# /app/agent/workspace instead, so a Coding Agent would silently fall back to the
-# generic specialist workspace, without the Shipwright plan/build/review
-# instructions. Link the coding set where the runtime looks, and fail the build
-# if the base image stops shipping it.
+# /app/agent-types/<specialty>/templates. Older published agent images ship the
+# coding set only at /app/agent/workspace, so a Coding Agent would silently fall
+# back to the generic specialist workspace, without the Shipwright
+# plan/build/review instructions. For those, link the coding set where the
+# runtime looks; newer images ship a real directory there, which is left alone.
+# Fail the build if the base image stops shipping the set.
 RUN for f in CLAUDE SOUL IDENTITY SPECIALTY; do \
       test -s "/app/agent/workspace/$f.md.template" \
         || { echo "ERROR: agent image has no coding template $f.md.template" >&2; exit 1; }; \
     done \
     && mkdir -p /app/agent-types/coding \
-    && ln -sfn /app/agent/workspace /app/agent-types/coding/templates
+    && if [ ! -d /app/agent-types/coding/templates ]; then \
+         ln -sfn /app/agent/workspace /app/agent-types/coding/templates; \
+       fi
 COPY --from=services /srv/shipwright /srv/shipwright
 COPY --from=chat /app /srv/chat
 COPY local/entrypoint.sh /usr/local/bin/shipwright-local

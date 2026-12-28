@@ -29,13 +29,9 @@
  * = unrestricted; [] matches nothing). Two queries, however many passes.
  */
 
+import type { Principal } from "./access-policy.ts";
 import { BadRequestError } from "./errors.ts";
 import type { PrismaClient } from "./index.ts";
-
-export interface ReviewPassSummaryScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
 
 export interface ReviewPassSummaryFilter {
   repo?: string;
@@ -61,7 +57,7 @@ export interface ReviewPassSummaryResult {
 
 export interface ReviewPassSummaryServiceLike {
   summary(
-    scope: ReviewPassSummaryScope,
+    principal: Principal,
     filter: ReviewPassSummaryFilter,
   ): Promise<ReviewPassSummaryResult>;
 }
@@ -79,29 +75,31 @@ export class ReviewPassSummaryService implements ReviewPassSummaryServiceLike {
 
   /** Where clause shared by both tables; null = matches nothing. */
   private where(
-    scope: ReviewPassSummaryScope,
+    principal: Principal,
     f: ReviewPassSummaryFilter,
   ): Record<string, unknown> | null {
-    if (scope.repos !== null) {
-      if (scope.repos.length === 0) return null;
-      if (f.repo && !scope.repos.includes(f.repo)) return null;
+    if (principal.repos !== null) {
+      if (principal.repos.length === 0) return null;
+      if (f.repo && !principal.repos.includes(f.repo)) return null;
     }
     const created: Record<string, Date> = {};
     if (f.since) created.gte = parseTime("since", f.since);
     if (f.until) created.lt = parseTime("until", f.until);
     return {
-      ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
-      ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
+      ...(principal.accountId !== null
+        ? { accountId: principal.accountId }
+        : {}),
+      ...(principal.repos !== null ? { repo: { in: principal.repos } } : {}),
       ...(f.repo ? { repo: f.repo } : {}),
       ...(Object.keys(created).length > 0 ? { createdAt: created } : {}),
     };
   }
 
   async summary(
-    scope: ReviewPassSummaryScope,
+    principal: Principal,
     filter: ReviewPassSummaryFilter,
   ): Promise<ReviewPassSummaryResult> {
-    const where = this.where(scope, filter);
+    const where = this.where(principal, filter);
     if (where === null) return { reviewers: [] };
 
     const [outcomes, findings] = await this.prisma.$transaction([

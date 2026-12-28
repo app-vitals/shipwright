@@ -58,6 +58,10 @@ describe("test-fix — cites the shared decisions-registry reference doc (DRU-1.
 });
 
 describe("test-fix — Step 4 dedup query is pagination-safe", () => {
+  it("lists both active statuses in one multi-value status query", () => {
+    expect(readSkill()).toContain("status=pending,in_progress&repo=");
+  });
+
   it("raises the dedup query limit well above the API's default page size", () => {
     expect(readSkill()).toContain("limit=1000");
   });

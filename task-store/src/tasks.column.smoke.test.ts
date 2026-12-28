@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import { TASK_COLUMNS } from "./statuses.ts";
@@ -8,6 +10,7 @@ import type {
   TaskServiceLike,
   TaskWithBlockedBy,
 } from "./task-service.ts";
+import { scopeAll, scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 // ─── Fakes ────────────────────────────────────────────────────────────────────
@@ -18,7 +21,7 @@ const AGENT_ID = "agent-1";
 
 function fakeTokenService(): TokenServiceLike {
   return {
-    async create(label?: string) {
+    async create(_principal: Principal, label?: string) {
       return {
         token: {
           id: "tok-1",
@@ -116,7 +119,7 @@ function fakeTaskService(opts: {
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters?: TaskListFilters) {
+    async list(_principal: Principal, filters?: TaskListFilters) {
       if (opts.capturedListFilters && filters) {
         opts.capturedListFilters.push({ ...filters });
       }
@@ -128,16 +131,17 @@ function fakeTaskService(opts: {
         nextCursor: opts.listNextCursor,
       };
     },
-    async listReady(agentId?: string) {
+    async listReady(principal: Principal) {
+      const agentId = principal.agentId ?? undefined;
       if (opts.capturedListReadyArgs) opts.capturedListReadyArgs.push(agentId);
       return opts.listReadyResult ?? [];
     },
     async listBlocked(
-      agentId?: string,
-      _repos?: string[],
+      principal: Principal,
       sort?: "asc" | "desc",
       filters?: Record<string, unknown>,
     ) {
+      const agentId = principal.agentId ?? undefined;
       if (opts.capturedListBlockedCalls) opts.capturedListBlockedCalls.push(1);
       if (opts.capturedListBlockedArgs)
         opts.capturedListBlockedArgs.push(agentId);
@@ -147,43 +151,45 @@ function fakeTaskService(opts: {
         opts.capturedListBlockedFilters.push(filters);
       return (opts.listBlockedResult ?? []).map((t) => withBlockedBy(t));
     },
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       return withBlockedBy(makeTask({ id }));
-    },
-    async create(data) {
+    }),
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
-    async update(id, data) {
+    async update(_principal: Principal, id, data) {
       return makeTask({ ...(data as Partial<Task>), id });
     },
     async remove() {
       return;
     },
-    async claim(id: string, claimedBy: string) {
+    async claim(_principal: Principal, id: string, claimedBy?: string) {
       return makeTask({ id, status: "in_progress", claimedBy });
     },
-    async heartbeat(id: string) {
+    async heartbeat(_principal: Principal, id: string) {
       return makeTask({ id, status: "in_progress" });
     },
-    async complete(id: string) {
+    async complete(_principal: Principal, id: string) {
       return makeTask({ id, status: "done" });
     },
-    async fail(id: string) {
+    async fail(_principal: Principal, id: string) {
       return makeTask({ id, status: "blocked" });
     },
-    async release(id: string) {
+    async release(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async recordSkip(id: string) {
+    async recordSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 1 });
     },
-    async resetSkip(id: string) {
+    async resetSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 0 });
     },
-    async unblock(id: string) {
+    async unblock(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async bulk(_tasks) {
+    async bulk(principal: Principal, _tasks) {
+      _tasks = scopeAll(principal, _tasks);
       return { inserted: 0, updated: 0, skipped: [] };
     },
     async distinct() {

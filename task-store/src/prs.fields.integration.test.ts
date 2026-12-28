@@ -8,6 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { parseFields } from "./lib/fields-projection.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -74,7 +75,12 @@ describeOrSkip(
       const cursors: Array<string | null | undefined> = [];
       let cursor: string | undefined;
       for (let guard = 0; guard < 50; guard++) {
-        const page = await service.list({ limit, cursor, fields, blocked });
+        const page = await service.list(SYSTEM_PRINCIPAL, {
+          limit,
+          cursor,
+          fields,
+          blocked,
+        });
         ids.push(...page.prs.map((p) => p.id));
         cursors.push(page.nextCursor);
         if (!page.nextCursor) return { ids, cursors };
@@ -107,7 +113,7 @@ describeOrSkip(
     });
 
     it("selects only the requested columns", async () => {
-      const page = await service.list({
+      const page = await service.list(SYSTEM_PRINCIPAL, {
         limit: 50,
         fields: parseFields("prNumber", PR_FIELDS_SPEC),
       });

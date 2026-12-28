@@ -10,15 +10,23 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import {
+  assertCanAccessPullRequest,
+  type Principal,
+  SYSTEM_PRINCIPAL,
+} from "../access-policy.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { ApiError, ConflictError, NotFoundError } from "../errors.ts";
 import type { PullRequest } from "../index.ts";
 import type {
   CensusEntryInput,
+  ClaimInput,
+  ClaimNextInput,
   PullRequestListFilters,
   PullRequestListResult,
   PullRequestServiceLike,
 } from "../pull-request-service.ts";
+import { resolveClaimInput } from "../pull-request-service.ts";
 import { createPrsRoutes } from "./prs.ts";
 
 // ─── Minimal fake PR service ──────────────────────────────────────────────────
@@ -64,6 +72,7 @@ function fakePrService(
       return [];
     },
     async list(
+      principal: Principal,
       filters?: PullRequestListFilters,
     ): Promise<PullRequestListResult> {
       opts.onList?.(filters);
@@ -71,13 +80,20 @@ function fakePrService(
       return { prs, total: prs.length, limit: 50 };
     },
 
-    async get(id: string): Promise<PullRequest | null> {
-      return store.get(id) ?? null;
+    async get(principal: Principal, id: string): Promise<PullRequest | null> {
+      const row = store.get(id) ?? null;
+      if (row) assertCanAccessPullRequest(principal, row);
+      return row;
     },
 
-    async update(id: string, data: Partial<PullRequest>): Promise<PullRequest> {
+    async update(
+      principal: Principal,
+      id: string,
+      data: Partial<PullRequest>,
+    ): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, existing);
       const updated = {
         ...existing,
         ...data,
@@ -88,11 +104,15 @@ function fakePrService(
     },
 
     async claim(
-      repo: string,
-      prNumber: number,
-      commitSha: string,
-      claimedBy: string,
+      principal: Principal,
+      input: ClaimInput,
+      accountOverride?: string,
     ): Promise<{ status: 200 | 201; record: PullRequest }> {
+      const { repo, prNumber, commitSha, claimedBy } = resolveClaimInput(
+        principal,
+        input,
+        accountOverride,
+      );
       if (opts.claimResult !== undefined) {
         if (opts.claimResult instanceof Error) throw opts.claimResult;
         return opts.claimResult;
@@ -108,7 +128,9 @@ function fakePrService(
       return { status: 201, record };
     },
 
-    async heartbeat(id: string): Promise<PullRequest> {
+    async heartbeat(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const pr = store.get(id) ?? makePr({ id });
       const updated = {
         ...pr,
@@ -119,7 +141,9 @@ function fakePrService(
       return updated;
     },
 
-    async complete(id: string): Promise<PullRequest> {
+    async complete(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -133,12 +157,14 @@ function fakePrService(
     },
 
     async patch(
+      principal: Principal,
       id: string,
       _commitSha?: string,
       ciFailureSignature?: string,
     ): Promise<PullRequest> {
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, existing);
       const updated = {
         ...existing,
         patchCycles: existing.patchCycles + 1,
@@ -158,7 +184,9 @@ function fakePrService(
       return updated;
     },
 
-    async release(id: string): Promise<PullRequest> {
+    async release(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -173,7 +201,13 @@ function fakePrService(
       return updated;
     },
 
-    async recordSkip(id: string, reason?: string): Promise<PullRequest> {
+    async recordSkip(
+      principal: Principal,
+      id: string,
+      reason?: string,
+    ): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -187,7 +221,9 @@ function fakePrService(
       return updated;
     },
 
-    async unblock(id: string): Promise<PullRequest> {
+    async unblock(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       if (!existing.blocked) {
@@ -209,7 +245,9 @@ function fakePrService(
       return updated;
     },
 
-    async resetSkip(id: string): Promise<PullRequest> {
+    async resetSkip(principal: Principal, id: string): Promise<PullRequest> {
+      const scopedRow = store.get(id);
+      if (scopedRow) assertCanAccessPullRequest(principal, scopedRow);
       const existing = store.get(id);
       if (!existing) throw new NotFoundError("pr not found");
       const updated = {
@@ -224,9 +262,8 @@ function fakePrService(
     },
 
     async claimNext(
-      _agentId: string,
-      _maxConcurrent: number,
-      _repos?: string[],
+      _principal: Principal,
+      _input: ClaimNextInput,
     ): Promise<{
       pr: PullRequest;
       phase: "review" | "patch" | "merge";
@@ -256,7 +293,10 @@ function fakePrService(
       return {} as never;
     },
 
-    async census(entries: CensusEntryInput[]): Promise<PullRequest[]> {
+    async census(
+      _principal: Principal,
+      entries: CensusEntryInput[],
+    ): Promise<PullRequest[]> {
       return entries.map((entry) => {
         const record = makePr({
           id: `pr-${entry.repo}-${entry.prNumber}`,
@@ -297,6 +337,7 @@ function makeAdminParent(app: OpenAPIHono<TaskStoreAuthEnv>) {
   parent.use("*", async (c, next) => {
     c.set("agentId", null);
     c.set("repos", null);
+    c.set("principal", SYSTEM_PRINCIPAL);
     c.set("scopeDegraded", false);
     await next();
   });
@@ -353,6 +394,54 @@ describe("createPrsRoutes — OpenAPIHono migration (TSM-1.3)", () => {
     const res = await app.request(`/?updatedSince=${updatedSince}`);
     expect(res.status).toBe(200);
     expect(receivedFilters?.updatedSince).toBe(updatedSince);
+  });
+
+  it("GET /?updatedBefore&anchorFrom&anchorTo pass through to prService.list(); absent they are undefined", async () => {
+    let receivedFilters: PullRequestListFilters | undefined;
+    const app = createPrsRoutes(
+      fakePrService({
+        store: new Map(),
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+
+    const res = await app.request(
+      "/?updatedBefore=2026-07-08T00:00:00.000Z&anchorFrom=2026-07-01T00:00:00.000Z&anchorTo=2026-07-07T00:00:00.000Z",
+    );
+    expect(res.status).toBe(200);
+    expect(receivedFilters?.updatedBefore).toBe("2026-07-08T00:00:00.000Z");
+    expect(receivedFilters?.anchorFrom).toBe("2026-07-01T00:00:00.000Z");
+    expect(receivedFilters?.anchorTo).toBe("2026-07-07T00:00:00.000Z");
+
+    await app.request("/");
+    expect(receivedFilters?.updatedBefore).toBeUndefined();
+    expect(receivedFilters?.anchorFrom).toBeUndefined();
+    expect(receivedFilters?.anchorTo).toBeUndefined();
+  });
+
+  it("GET /?verdictFrom&verdictTo pass through to prService.list(); absent they are undefined", async () => {
+    let receivedFilters: PullRequestListFilters | undefined;
+    const app = createPrsRoutes(
+      fakePrService({
+        store: new Map(),
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+
+    const res = await app.request(
+      "/?verdictFrom=2026-07-01T00:00:00.000Z&verdictTo=2026-07-07T00:00:00.000Z",
+    );
+    expect(res.status).toBe(200);
+    expect(receivedFilters?.verdictFrom).toBe("2026-07-01T00:00:00.000Z");
+    expect(receivedFilters?.verdictTo).toBe("2026-07-07T00:00:00.000Z");
+
+    await app.request("/");
+    expect(receivedFilters?.verdictFrom).toBeUndefined();
+    expect(receivedFilters?.verdictTo).toBeUndefined();
   });
 
   it("GET / with no updatedSince param passes updatedSince: undefined through to prService.list() (existing behavior)", async () => {
@@ -610,5 +699,59 @@ describe("createPrsRoutes — OpenAPIHono migration (TSM-1.3)", () => {
     const app = createPrsRoutes(fakePrService({ store }));
     const res = await app.request("/pr-1/events");
     expect(res.status).not.toBe(404);
+  });
+});
+
+describe("GET /prs claimState / claimExpiresAt (SLC-26.1)", () => {
+  const minutesAgo = (m: number) =>
+    new Date(Date.now() - m * 60_000).toISOString();
+
+  it("list and get-by-id carry claimState and claimExpiresAt", async () => {
+    const hb = minutesAgo(1);
+    const store = new Map<string, PullRequest>();
+    store.set(
+      "a",
+      makePr({ id: "a", claimedAt: minutesAgo(200), heartbeatAt: hb }),
+    );
+    store.set(
+      "b",
+      makePr({ id: "b", claimedAt: minutesAgo(200), heartbeatAt: null }),
+    );
+    store.set("c", makePr({ id: "c", claimedAt: null, heartbeatAt: null }));
+    const app = makeAdminParent(createPrsRoutes(fakePrService({ store })));
+    const list = (await (await app.request("/")).json()) as {
+      prs: Array<{
+        id: string;
+        claimState: string;
+        claimExpiresAt: string | null;
+      }>;
+    };
+    const byId = Object.fromEntries(list.prs.map((p) => [p.id, p]));
+    expect(byId.a?.claimState).toBe("fresh");
+    expect(byId.a?.claimExpiresAt).toBe(
+      new Date(new Date(hb).getTime() + 3_900_000).toISOString(),
+    );
+    expect(byId.b?.claimState).toBe("stale");
+    expect(byId.c?.claimState).toBe("none");
+    expect(byId.c?.claimExpiresAt).toBeNull();
+
+    const one = (await (await app.request("/b")).json()) as {
+      claimState: string;
+    };
+    expect(one.claimState).toBe("stale");
+  });
+
+  it("?fields= omits claimState unless named", async () => {
+    const store = new Map<string, PullRequest>();
+    store.set("a", makePr({ id: "a", claimedAt: minutesAgo(40) }));
+    const app = makeAdminParent(createPrsRoutes(fakePrService({ store })));
+    const plain = (await (await app.request("/?fields=state")).json()) as {
+      prs: Array<Record<string, unknown>>;
+    };
+    expect("claimState" in (plain.prs[0] ?? {})).toBe(false);
+    const named = (await (await app.request("/?fields=claimState")).json()) as {
+      prs: Array<Record<string, unknown>>;
+    };
+    expect(named.prs[0]?.claimState).toBe("aging");
   });
 });

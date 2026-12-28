@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { PrRecord, TaskRecord } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   RecordedAdminMetricsClient,
@@ -60,7 +61,7 @@ const run = (tasks: TaskRecord[], prs: PrRecord[]) =>
     new RecordedTaskStoreClient(tasks, prs),
     admin,
     CLOCK,
-  ).query({ kind: "summary", range: "7d" });
+  ).query({ ...OWN_SCOPE, kind: "summary", range: "7d" });
 
 describe("summary() zero-PR warning (STB-1.1)", () => {
   test("fires once when completed tasks > 0 and PRs == 0, with window and counts", async () => {
@@ -99,6 +100,7 @@ describe("summary() zero-PR warning (STB-1.1)", () => {
       throw new Error("boom");
     };
     const t = await new TaskStoreProvider(store, admin, CLOCK).query({
+      ...OWN_SCOPE,
       kind: "summary",
       range: "7d",
     });

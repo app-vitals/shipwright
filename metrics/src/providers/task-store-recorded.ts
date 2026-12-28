@@ -21,6 +21,7 @@ import {
 import { qualityPrAnchor } from "../lib/perfect-pr.ts";
 import {
   type AccountScope,
+  type AdvisorySiblingFindingRecord,
   type CoverageSnapshotRecord,
   type CronTaskQuery,
   type EditedAfterPlanningQuery,
@@ -46,6 +47,9 @@ import {
   type ReviewFindingRecord,
   type ReviewPassSummaryQuery,
   type ReviewPassSummaryRecord,
+  type ReviewPassVersionRecord,
+  type SiblingUsageQuery,
+  type SiblingUsageRecord,
   type SpecDocumentRecord,
   STAGE_PR_FIELDS,
   STAGE_TASK_FIELDS,
@@ -77,6 +81,7 @@ const EMPTY_READINESS: ReadinessSummaryRecord = {
   percentAtOrAboveFloor: null,
   repoCount: 0,
   staleCount: 0,
+  rescorePendingCount: 0,
   levelDistribution: { "0": 0, "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
   repos: [],
   trend: [],
@@ -155,6 +160,15 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
       string,
       EditedAfterPlanningRecord | Error
     > = {},
+    /** Canned GET /review-passes/sibling-usage rows (rows may carry accountId), oldest first. */
+    private readonly siblingUsage: SiblingUsageRecord[] = [],
+    /** Canned GET /review-findings/advisory-siblings rows (rows may carry accountId), oldest first. */
+    private readonly advisorySiblings: AdvisorySiblingFindingRecord[] = [],
+    /** Canned GET /prs/:id/review-passes pass rows, keyed by PR record id. */
+    private readonly passVersionsByPr: Record<
+      string,
+      ReviewPassVersionRecord[]
+    > = {},
   ) {}
 
   /** Tasks created in [from, to], like the live store's createdFrom/createdTo, stage-projected. */
@@ -202,6 +216,7 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     to: string;
     repo?: string;
     accountId?: string;
+    extraFields?: readonly string[];
   }): Promise<QualityPrRecord[]> {
     const rows = this.prs.filter(
       (p) =>
@@ -210,7 +225,12 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
         inWindow(qualityPrAnchor(p as QualityPrRecord), params),
     );
     return (
-      this.projected ? projectRows(rows, QUALITY_PR_FIELDS) : rows
+      this.projected
+        ? projectRows(rows, [
+            ...QUALITY_PR_FIELDS,
+            ...(params.extraFields ?? []),
+          ])
+        : rows
     ) as QualityPrRecord[];
   }
 
@@ -295,6 +315,14 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     }
   }
 
+  /** Review passes of one PR (canned by PR record id; none for an unknown PR). */
+  async reviewPassVersions(params: {
+    prRecordId: string;
+    accountId?: string;
+  }): Promise<ReviewPassVersionRecord[]> {
+    return this.passVersionsByPr[params.prRecordId] ?? [];
+  }
+
   /** Export read double: findings in [from, to) cut into pages of `exportPageSize`. */
   async *exportReviewFindingPages(params?: {
     repo?: string;
@@ -342,6 +370,28 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     _params?: ReviewPassSummaryQuery,
   ): Promise<ReviewPassSummaryRecord> {
     return this.reviewPasses;
+  }
+
+  /** Rows created in [from, to), like the live store's since/until. */
+  async listSiblingUsage(params: SiblingUsageQuery) {
+    return this.siblingUsage.filter(
+      (r) =>
+        inAccount(r, params.accountId) &&
+        matchesRepo(r.repo, params.repo) &&
+        r.createdAt >= params.from &&
+        r.createdAt < params.to,
+    );
+  }
+
+  /** Findings created in [from, to): the live client's walk stops at `to`. */
+  async listAdvisorySiblingFindings(params: SiblingUsageQuery) {
+    return this.advisorySiblings.filter(
+      (r) =>
+        inAccount(r, params.accountId) &&
+        matchesRepo(r.repo, params.repo) &&
+        r.createdAt >= params.from &&
+        r.createdAt < params.to,
+    );
   }
 
   async getVerificationCheckSummary(
@@ -543,6 +593,14 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
     return this.inner.exportReviewFindingPages(params);
   }
 
+  reviewPassVersions(
+    params: Parameters<NonNullable<TaskStoreClient["reviewPassVersions"]>>[0],
+  ) {
+    // Not recorded: optional methods sit outside TaskStoreMethod, and no test
+    // counts pass reads.
+    return this.inner.reviewPassVersions?.(params) ?? Promise.resolve([]);
+  }
+
   listPrs(params: Parameters<TaskStoreClient["listPrs"]>[0]) {
     this.record("listPrs", params);
     return this.inner.listPrs(params);
@@ -578,7 +636,10 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listCronTasks(query);
   }
 
-  listPrsUpdatedSince(since: string, params?: AccountScope) {
+  listPrsUpdatedSince(
+    since: string,
+    params?: Parameters<TaskStoreClient["listPrsUpdatedSince"]>[1],
+  ) {
     this.record("listPrsUpdatedSince", since);
     return this.inner.listPrsUpdatedSince(since, params);
   }
@@ -615,6 +676,16 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   getReviewPassSummary(params?: ReviewPassSummaryQuery) {
     this.record("getReviewPassSummary", params);
     return this.inner.getReviewPassSummary(params);
+  }
+
+  listSiblingUsage(params: SiblingUsageQuery) {
+    this.record("listSiblingUsage", params);
+    return this.inner.listSiblingUsage(params);
+  }
+
+  listAdvisorySiblingFindings(params: SiblingUsageQuery) {
+    this.record("listAdvisorySiblingFindings", params);
+    return this.inner.listAdvisorySiblingFindings(params);
   }
 
   getVerificationCheckSummary(params: VerificationCheckSummaryQuery) {
@@ -688,7 +759,15 @@ export function createRecordedPrsFetch(
     let body: unknown;
     if (url.pathname.endsWith("/prs")) {
       const page = pagesByCursor[url.searchParams.get("cursor") ?? ""];
-      body = page ?? { prs: [], nextCursor: null };
+      // Apply the anchor window as the store does (the client no longer does).
+      const from = url.searchParams.get("anchorFrom") ?? undefined;
+      const to = url.searchParams.get("anchorTo") ?? undefined;
+      body = page
+        ? {
+            ...page,
+            prs: page.prs.filter((p) => inWindow(prAnchor(p), { from, to })),
+          }
+        : { prs: [], nextCursor: null };
     } else if (url.pathname.endsWith("/tasks")) {
       body = { tasks: emptyTasks, nextCursor: null };
     } else {

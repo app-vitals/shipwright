@@ -133,3 +133,29 @@ describe("renovate.json app-vitals agent platform group rule (AGR-4.1)", () => {
     expect(rule.addLabels).toBeUndefined();
   });
 });
+
+describe("renovate.json mirror manifest custom manager", () => {
+  type CustomManager = {
+    customType?: string;
+    fileFormat?: string;
+    managerFilePatterns?: string[];
+    matchStrings?: string[];
+    datasourceTemplate?: string;
+  };
+  const manager = () =>
+    (loadConfig() as { customManagers?: CustomManager[] }).customManagers?.find(
+      (m) => m.customType === "jsonata",
+    );
+
+  it("tracks mirror/images.json tag and digest against the docker datasource", () => {
+    const m = manager();
+    expect(m).toBeDefined();
+    expect(m?.datasourceTemplate).toBe("docker");
+    expect(m?.fileFormat).toBe("json");
+    const pattern = fromRenovatePattern(m?.managerFilePatterns?.[0] ?? "");
+    expect(pattern.test("mirror/images.json")).toBe(true);
+    expect(pattern.test("other/images.json")).toBe(false);
+    const expr = (m?.matchStrings ?? []).join(" ");
+    for (const k of ["depName", "currentValue", "currentDigest"]) expect(expr).toContain(k);
+  });
+});

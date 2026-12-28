@@ -1,0 +1,6 @@
+interface:
+  display_name: "Unblock"
+  short_description: "Human-facing triage tool for blocked tasks and PRs"
+
+policy:
+  allow_implicit_invocation: false

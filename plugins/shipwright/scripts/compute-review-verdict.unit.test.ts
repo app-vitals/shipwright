@@ -1,7 +1,7 @@
 // Unit tests for compute-review-verdict.ts — pure logic, no I/O.
 //
 // Covers the Case 1/Case 2 truth table documented in
-// plugins/shipwright/commands/review.md Step 10 (lines ~604-618) plus the
+// plugins/shipwright/skills/review/SKILL.md Step 10 (lines ~604-618) plus the
 // non-self-review clean-approve path further down that step. See review.md's
 // "Worked example" for the recurring production incident this mechanical
 // gate exists to prevent.

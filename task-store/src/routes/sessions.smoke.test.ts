@@ -16,7 +16,9 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import type { Principal } from "../access-policy.ts";
 import { createStandaloneAccountLookup } from "../account-lookup.ts";
+import { resolveReadAccount } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import {
@@ -70,7 +72,17 @@ function visible(
 function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
   const locks = new Map<string, PlanningLock>();
   return {
-    async list(filters: SessionListFilters = {}): Promise<SessionListResult> {
+    async list(
+      callerFilters: SessionListFilters = {},
+      principal?: Principal,
+    ): Promise<SessionListResult> {
+      // Mirrors SessionService.list: the account scope comes from the principal.
+      const filters = principal
+        ? {
+            ...callerFilters,
+            accountId: resolveReadAccount(principal, callerFilters.accountId),
+          }
+        : callerFilters;
       let items = records.filter((r) => visible(r, filters.agentScope));
       if (filters.repoScope !== undefined) {
         const allowed = new Set(filters.repoScope);
@@ -111,8 +123,12 @@ function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
       }
 
       if (filters.agentId !== undefined) {
-        const agentId = filters.agentId;
-        items = items.filter((r) => r.agentIds.includes(agentId));
+        const agentIdList = Array.isArray(filters.agentId)
+          ? filters.agentId
+          : [filters.agentId];
+        items = items.filter((r) =>
+          r.agentIds.some((id) => agentIdList.includes(id)),
+        );
       }
 
       if (filters.repo !== undefined) {
@@ -159,7 +175,19 @@ function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
       const total = sorted.length;
       const limit = filters.limit ?? 50;
       const paged = sorted.slice(0, limit).map(toItem);
-      return { sessions: paged, total, limit };
+      // Mirrors the real service: status only when an owner email was sent.
+      const ownerLookup =
+        filters.owner === undefined
+          ? undefined
+          : records.some((r) => r.owner === filters.owner)
+            ? ("ok" as const)
+            : ("unavailable" as const);
+      return {
+        sessions: paged,
+        total,
+        limit,
+        ...(ownerLookup ? { ownerLookup } : {}),
+      };
     },
 
     // Mirrors SessionService.accountsForSlug: the accounts holding the slug
@@ -508,6 +536,45 @@ describe("GET /sessions (smoke)", () => {
     expect(body.sessions.map((s) => s.slug).sort()).toEqual(
       ["waiting-old", "active-1", "closed-1", "archived-1"].sort(),
     );
+  });
+
+  it("?agentId repeated or comma-separated matches any-of, with total/paging over the filtered set", async () => {
+    const parent = makeAdminParent(makeApp());
+    const one = (await (
+      await parent.request("/?state=all&agentId=agent-1")
+    ).json()) as SessionListResult;
+    const nine = (await (
+      await parent.request("/?state=all&agentId=agent-9")
+    ).json()) as SessionListResult;
+    const expected = [...one.sessions, ...nine.sessions]
+      .map((s) => s.slug)
+      .sort();
+    for (const qs of [
+      "agentId=agent-1&agentId=agent-9",
+      "agentId=agent-1,agent-9",
+    ]) {
+      const res = await parent.request(`/?state=all&${qs}`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as SessionListResult;
+      expect(body.sessions.map((s) => s.slug).sort()).toEqual(expected);
+      expect(body.total).toBe(expected.length);
+    }
+    const paged = (await (
+      await parent.request(
+        "/?state=all&agentId=agent-1&agentId=agent-9&limit=2",
+      )
+    ).json()) as SessionListResult;
+    expect(paged.sessions).toHaveLength(2);
+    expect(paged.total).toBe(expected.length);
+  });
+
+  it("a blank ?agentId= still matches nothing (unchanged)", async () => {
+    const parent = makeAdminParent(makeApp());
+    const body = (await (
+      await parent.request("/?state=all&agentId=")
+    ).json()) as SessionListResult;
+    expect(body.sessions).toEqual([]);
+    expect(body.total).toBe(0);
   });
 
   it("admin ?repos= restricts to sessions wholly inside the set (ACM-7.6)", async () => {
@@ -956,6 +1023,35 @@ describe("session owner / homeRepo / repos (smoke, PLU-2.3)", () => {
     expect(body.sessions[0].documents).toEqual([]);
   });
 
+  it("GET /?owner= reports ownerLookup ok for a resolvable owner", async () => {
+    const parent = makeAdminParent(makeApp(records()));
+    const res = await parent.request("/?owner=a@example.com&state=all");
+    const body = (await res.json()) as SessionListResult;
+    expect(body.ownerLookup).toBe("ok");
+  });
+
+  it("GET /?owner= reports ownerLookup unavailable for an unresolvable owner", async () => {
+    const parent = makeAdminParent(makeApp(records()));
+    const res = await parent.request("/?owner=ghost@example.com&state=all");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SessionListResult;
+    expect(body.sessions).toEqual([]);
+    expect(body.ownerLookup).toBe("unavailable");
+  });
+
+  it("GET / without owner omits ownerLookup and keeps existing fields", async () => {
+    const parent = makeAdminParent(makeApp(records()));
+    const res = await parent.request("/?state=all");
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("ownerLookup");
+    expect(Object.keys(body).sort()).toEqual([
+      "limit",
+      "nextCursor",
+      "sessions",
+      "total",
+    ]);
+  });
+
   it("GET /?ownerId= returns only that principal's sessions (ACM-3.3)", async () => {
     const parent = makeAdminParent(
       makeApp([
@@ -1336,7 +1432,7 @@ describe("POST /sessions/:slug/plan one-spec default link (smoke)", () => {
       $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
     };
     const taskService = {
-      async bulk(rows: Record<string, unknown>[]) {
+      async bulk(_principal: unknown, rows: Record<string, unknown>[]) {
         bulked.push(rows);
         return { inserted: rows.length };
       },
@@ -1395,5 +1491,47 @@ describe("POST /sessions/:slug/plan one-spec default link (smoke)", () => {
       "spec-2",
       undefined,
     ]);
+  });
+});
+
+describe("principal builder (admin ?accountId= narrowing)", () => {
+  it("GET /sessions narrows the list to the admin's ?accountId=", async () => {
+    const app = makeAdminParent(makeApp());
+    const all = (await (await app.request("/?state=all")).json()) as {
+      sessions: { slug: string; accountId?: string }[];
+    };
+    const narrowed = (await (
+      await app.request("/?state=all&accountId=no-such-account")
+    ).json()) as { sessions: unknown[] };
+    expect(all.sessions.length).toBeGreaterThan(0);
+    expect(narrowed.sessions).toEqual([]);
+  });
+
+  it("POST /sessions/:slug/plan gives the planner a narrowed principal", async () => {
+    const principals: Principal[] = [];
+    const planner = {
+      async plan(_input: unknown, principal: Principal) {
+        principals.push(principal);
+        return { planDocumentId: "doc1", inserted: 0 };
+      },
+    };
+    // biome-ignore lint/suspicious/noExplicitAny: minimal planner double
+    const app = createSessionsRoutes(fakeSessionService([]), planner as any, {
+      accountLookup: createStandaloneAccountLookup("default"),
+    });
+    const res = await makeAdminParent(app).request(
+      "/s/plan?accountId=default",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plan: { repo: "org/home", path: "planning/s/PLAN.md" },
+          tasks: [],
+        }),
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(principals[0].agentId).toBeNull();
+    expect(principals[0].accountId).toBe("default");
   });
 });

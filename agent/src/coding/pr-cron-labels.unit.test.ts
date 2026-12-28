@@ -498,7 +498,7 @@ describe("buildProductionDeps", () => {
   const json = (body: unknown) =>
     Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
 
-  test("listTasksWithPr paginates and keeps only tasks with a PR", async () => {
+  test("listTasksWithPr paginates and requests hasPr=true", async () => {
     const urls: string[] = [];
     const deps = buildProductionDeps({
       ghJson: async () => [] as never,
@@ -507,7 +507,7 @@ describe("buildProductionDeps", () => {
       fetchFn: (url) => {
         urls.push(String(url));
         return urls.length === 1
-          ? json({ tasks: [{ pr: 1 }, { pr: null }], nextCursor: "c1" })
+          ? json({ tasks: [{ pr: 1 }], nextCursor: "c1" })
           : json({ tasks: [{ pr: 2 }] });
       },
     });
@@ -515,6 +515,7 @@ describe("buildProductionDeps", () => {
     expect(urls).toHaveLength(2);
     expect(urls[1]).toContain("cursor=c1");
     expect(urls[0]).toContain("repo=o%2Fr");
+    expect(urls[0]).toContain("hasPr=true");
   });
 
   test("listTasksWithPr throws on a non-2xx response", async () => {

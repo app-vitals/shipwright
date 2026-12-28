@@ -48,6 +48,8 @@ describeOrSkip("old-shape document bodies (integration)", () => {
     prisma = createPrismaClient(TEST_DB as string);
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
+    await prisma.pullRequestEvent.deleteMany();
+    await prisma.prFinding.deleteMany();
     await prisma.pullRequest.deleteMany();
     await prisma.planDocument.deleteMany();
     await prisma.session.deleteMany();

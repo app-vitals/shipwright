@@ -1,6 +1,6 @@
 # review: building `pr_review_{pr}.json`
 
-Mechanics for `commands/review.md` Step 10. The `event`/`verdictLabel` always come verbatim from
+Mechanics for `skills/review/SKILL.md` Step 10. The `event`/`verdictLabel` always come verbatim from
 `compute-review-verdict.ts`; nothing in this file feeds that computation. Full posting mechanics:
 `references/post-review-guide.md`.
 
@@ -34,6 +34,11 @@ When Step 5.8 triggered and `DEPENDENCY_RISK_ANALYSIS` is set, append a short, c
 `Verdict: ...` lead-in, e.g. `"Verdict: COMMENT — {code-review summary}; dependency risk:
 {DEPENDENCY_RISK_ANALYSIS.recommendation} — {DEPENDENCY_RISK_ANALYSIS.reasoning}"`. It is additive: the dependency-risk
 `recommendation` (`merge`/`review`/`hold`) never feeds the verdict. When Step 5.8 did not trigger, omit the clause.
+
+## Pattern lens load error
+
+When Step 5.9 set `PATTERN_LENS_ERROR`, append `Pattern lens could not load: {PATTERN_LENS_ERROR}` to the posted `body` after the
+`Verdict:` label, for posted and staged reviews. It never changes the verdict.
 
 ## Risk line (RSK-2.1)
 

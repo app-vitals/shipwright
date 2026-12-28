@@ -11,10 +11,16 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
+import { resolveWriteAccount } from "./account-scope.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
-import type { PullRequestServiceLike } from "./pull-request-service.ts";
+import {
+  type ClaimInput,
+  type PullRequestServiceLike,
+  resolveClaimInput,
+} from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -50,47 +56,61 @@ function makeApp(opts: { accountsForSlug?: string[] } = {}) {
   };
 
   const pullRequestService = {
-    async claim(...args: unknown[]) {
-      record(args[args.length - 1]);
+    async claim(
+      principal: Principal,
+      input: ClaimInput,
+      accountOverride?: string,
+    ) {
+      record(resolveClaimInput(principal, input, accountOverride).accountId);
       return { status: 201, record: { id: "pr-1" } };
     },
-    async census(_entries: unknown, accountId: string) {
-      record(accountId);
+    async census(
+      principal: Principal,
+      _entries: unknown,
+      accountOverride?: string,
+    ) {
+      record(resolveWriteAccount(principal, accountOverride));
       return [];
     },
   } as unknown as PullRequestServiceLike;
 
   const systemCronService = {
-    async create(data: { id: string }, accountId: string) {
+    assertCanWrite() {},
+    async create(
+      principal: Principal,
+      data: { id: string },
+      accountOverride?: string,
+    ) {
+      const accountId = resolveWriteAccount(principal, accountOverride);
       record(accountId);
       return { id: data.id, accountId };
     },
   } as unknown as SystemCronServiceLike;
 
   const patrolFindingService = {
-    async upsertBatch(input: { accountId: string }) {
-      record(input.accountId);
+    async upsertBatch(input: { accountId?: string }, scope: Principal) {
+      record(resolveWriteAccount(scope, input.accountId));
       return [];
     },
   } as unknown as PatrolFindingServiceLike;
 
   const repoCronRunService = {
-    async record(input: { accountId: string }) {
-      record(input.accountId);
+    async record(input: { accountId?: string }, scope: Principal) {
+      record(resolveWriteAccount(scope, input.accountId));
       return { id: "run-1" };
     },
   } as unknown as RepoCronRunServiceLike;
 
   const coverageSnapshotService = {
-    async record(input: { accountId: string }) {
-      record(input.accountId);
+    async record(input: { accountId?: string }, scope: Principal) {
+      record(resolveWriteAccount(scope, input.accountId));
       return { snapshot: { id: "cov-1" }, created: true };
     },
   } as unknown as CoverageSnapshotServiceLike;
 
   const readinessSnapshotService = {
-    async record(input: { accountId: string }) {
-      record(input.accountId);
+    async record(input: { accountId?: string }, scope: Principal) {
+      record(resolveWriteAccount(scope, input.accountId));
       return { snapshot: { id: "rdy-1" }, created: true };
     },
   } as unknown as ReadinessSnapshotServiceLike;

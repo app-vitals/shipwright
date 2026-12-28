@@ -38,77 +38,277 @@ export const DateRangeQuerySchema = AccountIdQuerySchema.extend({
     }),
 });
 
-export const TrendsQuerySchema = DateRangeQuerySchema.extend({
+/** `org/repo`, as the `repo` filter names a repository. */
+const REPO_PATTERN = /^[^\s/]+\/[^\s/]+$/;
+
+/** Most repos one request's `repo` filter may name; more is a 400. */
+export const MAX_REPO_FILTER = 20;
+
+/**
+ * The repeatable `repo` filter (`?repo=a/x&repo=b/y`). A single occurrence
+ * parses to a string, several to an array; use `repoFilterOf` to normalise.
+ */
+export const RepoFilterQuerySchema = z.object({
+  repo: z
+    .union([
+      z.string().regex(REPO_PATTERN, "Must be org/repo"),
+      z
+        .array(z.string().regex(REPO_PATTERN, "Must be org/repo"))
+        .min(1)
+        .max(MAX_REPO_FILTER),
+    ])
+    .optional()
+    .openapi({
+      description:
+        "Restrict to these repos (org/repo). Repeat to name several (at most 20): ?repo=a/x&repo=b/y. Absent means every repo. The applied filter is echoed in meta.filters.repo.",
+      example: "app-vitals/shipwright",
+    }),
+});
+
+/** The date range plus the repeatable repo filter, for routes whose records carry a repo. */
+export const RepoDateRangeQuerySchema = DateRangeQuerySchema.extend(
+  RepoFilterQuerySchema.shape,
+);
+
+/** The repo filter as a de-duplicated list; undefined when none was given. */
+export function repoFilterOf(
+  repo: string | string[] | undefined,
+): string[] | undefined {
+  if (repo === undefined) return undefined;
+  return [...new Set(Array.isArray(repo) ? repo : [repo])];
+}
+
+/** `meta.filters` for a request that carried a repo filter. */
+export const AppliedFiltersSchema = z
+  .object({
+    repo: z.array(z.string()).optional(),
+    command: z.string().optional(),
+    agent: z.string().optional(),
+  })
+  .optional()
+  .openapi({
+    description:
+      "Filters applied to this response; present only when the request carried a filter.",
+  });
+
+/** `compare=previous`: add the equal-length period immediately before, with the change per figure. */
+export const CompareQuerySchema = z.object({
+  compare: z.enum(["previous"]).optional().openapi({
+    description:
+      "previous: also return the same figures for the equal-length period immediately before the range, and the absolute and relative change per figure (relative is omitted when the earlier figure is zero). meta.compare states both periods. Only routes that return a rate or a count accept it; others answer 400.",
+    example: "previous",
+  }),
+});
+
+/** The date range, repo filter and `compare`, for routes that return a rate or count. */
+export const ComparableQuerySchema = RepoDateRangeQuerySchema.extend(
+  CompareQuerySchema.shape,
+);
+
+/** Perfect-PR: comparable, plus a day or week trend (week is Monday-anchored). */
+export const PerfectPrQuerySchema = ComparableQuerySchema.extend({
+  groupBy: z.enum(["day", "week", "repo", "account"]).optional().openapi({
+    description:
+      "Trend bucket: week (default, Monday-anchored LA week) or day. trend.weeks[].week is the first day of the bucket. repo or account keeps the weekly trend and adds `groups`: one headline and parts per repo or account, computed in the same read.",
+    example: "week",
+  }),
+  includeMissed: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true")
+    .openapi({
+      type: "string",
+      enum: ["true", "false"],
+      description:
+        "true adds `missedPrs` (the period's missed PRs, newest first, up to `limit`) and `missedTotal` (the full count). Current period only.",
+      example: "true",
+    }),
+  limit: z.coerce.number().int().min(1).max(200).optional().openapi({
+    description:
+      "includeMissed only: most missed PRs listed (default 50, max 200). missedTotal is the full count.",
+    example: 50,
+  }),
+});
+
+export const TrendsQuerySchema = RepoDateRangeQuerySchema.extend({
   groupBy: z.enum(["day", "week", "hour"]).optional().openapi({
     description: "Time-series grouping granularity",
     example: "day",
   }),
 });
 
+// ─── Adherence read query schemas ────────────────────────────────────────────
+
+const AdherenceCommandSchema = z.enum(["dev-task", "review", "patch", "merge"]);
+
+/** Filters the adherence reads share: one repo, one command, one agent. */
+const AdherenceFilterQuerySchema = z.object({
+  repo: RepoFilterQuerySchema.shape.repo.openapi({
+    description:
+      "Only runs of this repo (org/repo). The admin read takes one repo, so naming several is a 400. Echoed in meta.filters.repo.",
+    example: "app-vitals/shipwright",
+  }),
+  command: AdherenceCommandSchema.optional().openapi({
+    description:
+      "One command only (dev-task, review, patch or merge). Echoed in meta.filters.command.",
+  }),
+  agent: z.string().min(1).optional().openapi({
+    description: "Only runs of this agent id. Echoed in meta.filters.agent.",
+    example: "agent_123",
+  }),
+});
+
+/** Adherence trend: range, filters and the bucket width. */
+export const AdherenceTrendQuerySchema = DateRangeQuerySchema.extend(
+  AdherenceFilterQuerySchema.shape,
+).extend({
+  groupBy: z.enum(["day", "week"]).optional().openapi({
+    description:
+      "Bucket width by run start: week (default, Monday-anchored UTC) or day.",
+    example: "week",
+  }),
+});
+
+/** Adherence period comparison: range, filters, `compare` and a run floor. */
+export const AdherenceCompareQuerySchema = DateRangeQuerySchema.extend(
+  AdherenceFilterQuerySchema.shape,
+)
+  .extend(CompareQuerySchema.shape)
+  .extend({
+    minRuns: z.coerce.number().int().min(1).optional().openapi({
+      description:
+        "Runs each period needs before steps and splits are returned (admin default 20); below it the response is enoughData: false with counts only.",
+      example: 20,
+    }),
+  });
+
+/** Skipped-step rows: range, filters and paging. */
+export const AdherenceSkippedQuerySchema = DateRangeQuerySchema.extend(
+  AdherenceFilterQuerySchema.shape,
+).extend({
+  limit: z.coerce.number().int().min(1).max(1000).optional().openapi({
+    description: "Page size (default 100, max 1000).",
+    example: 100,
+  }),
+  offset: z.coerce.number().int().min(0).optional().openapi({
+    description: "Rows to skip (default 0).",
+    example: 0,
+  }),
+});
+
+/** Every run on one task or PR. The range is optional here (absent = all time). */
+export const AdherenceRunsQuerySchema = DateRangeQuerySchema.extend({
+  itemId: z.string().min(1).openapi({
+    description: "Task id or PR record id.",
+    example: "T-1.2",
+  }),
+  command: AdherenceCommandSchema.optional().openapi({
+    description: "One command only. Omitted = dev-task, review and patch.",
+  }),
+});
+
 // ─── Response schemas ─────────────────────────────────────────────────────────
 
-export const SummaryResultSchema = z
+/** Change from the previous period to the current one, per figure. */
+export const ChangeSchema = z
   .object({
-    tasksCompleted: z.number().int(),
-    tasksBlocked: z.number().int(),
-    taskBlockedRate: z.number().nullable(),
-    avgCycleTimeHours: z.number().nullable(),
-    avgEstimatedHours: z.number().nullable(),
-    ciGatesTotal: z.number().int(),
-    ciFirstPass: z.number().int(),
-    ciFirstPassRate: z.number().nullable(),
-    avgFixAttempts: z.number().nullable(),
-    simplifyTotal: z.number().int(),
-    simplifyTotalFixes: z.number(),
-    simplifyTotalDry: z.number(),
-    simplifyTotalDeadCode: z.number(),
-    simplifyTotalNaming: z.number(),
-    simplifyTotalComplexity: z.number(),
-    simplifyTotalConsistency: z.number(),
-    cleanFirstReviewTotal: z.number().int(),
-    cleanFirstReviewClean: z.number().int(),
-    cleanFirstReviewRate: z.number().nullable(),
-    shipwrightPrsMerged: z.number().int(),
-    mergedPrsTotal: z.number().int().openapi({
-      description: "All merged PRs in range (the share denominator)",
+    absolute: z.number().nullable().openapi({
+      description: "current - previous; null when either figure is unknown.",
     }),
-    shipwrightShare: z.number().nullable().openapi({
+    relative: z.number().optional().openapi({
       description:
-        "shipwrightPrsMerged / mergedPrsTotal as a percentage; null when no PR merged in range",
-    }),
-    shipwrightPrsMerged7d: z.number().int().openapi({
-      description:
-        "Merged Shipwright PRs in the last 7 days, independent of the selected range",
-    }),
-    cronTasksCreated: z.number().int().nullable().openapi({
-      description:
-        "Tasks created by system crons in range (equals the system-crons table sum); null when unavailable or on the public surface",
-    }),
-    cronTasksShipped: z.number().int().nullable().openapi({
-      description: "Of cronTasksCreated, how many shipped a PR",
-    }),
-    avgMergeToDeployedHours: z.number().nullable().openapi({
-      description:
-        "Mean merge-to-deployed hours over tasks with both timestamps; null when none",
-    }),
-    mergeToDeployedTasks: z.number().int(),
-    waitingOnPersonCount: z.number().int().nullable().openapi({
-      description:
-        "Waiting tasks on the sessions waiting list. Session-scoped: waiting tasks with no session are not visible there. Null on the public surface or when unavailable",
-    }),
-    noCoverageRepos: z.array(z.string()).nullable().openapi({
-      description:
-        "Repos that merged PRs in range and have no coverage snapshot; null when coverage is unavailable",
-    }),
-    complexityDist: z.object({
-      c1: z.number().int(),
-      c2: z.number().int(),
-      c3: z.number().int(),
-      c4: z.number().int(),
-      c5: z.number().int(),
+        "(current - previous) / |previous| as a percent, 2 decimals. Omitted when the previous figure is zero or either is unknown.",
     }),
   })
-  .openapi("SummaryResult");
+  .openapi("Change");
+
+/** `meta.compare`: the two periods a `compare=previous` response covers. */
+const CompareMetaSchema = z
+  .object({
+    mode: z.literal("previous"),
+    current: z.object({ from: z.string(), to: z.string() }),
+    previous: z.object({
+      from: z.string().openapi({ example: "2026-03-25T07:00:00.000Z" }),
+      to: z.string().openapi({ example: "2026-04-01T06:59:59.999Z" }),
+    }),
+  })
+  .optional()
+  .openapi("CompareMeta", {
+    description:
+      "Present only with compare=previous: the current period and the equal-length period immediately before it (inclusive LA days).",
+  });
+
+const SummaryFiguresSchema = z.object({
+  tasksCompleted: z.number().int(),
+  tasksBlocked: z.number().int(),
+  taskBlockedRate: z.number().nullable(),
+  avgCycleTimeHours: z.number().nullable(),
+  avgEstimatedHours: z.number().nullable(),
+  ciGatesTotal: z.number().int(),
+  ciFirstPass: z.number().int(),
+  ciFirstPassRate: z.number().nullable(),
+  avgFixAttempts: z.number().nullable(),
+  simplifyTotal: z.number().int(),
+  simplifyTotalFixes: z.number(),
+  simplifyTotalDry: z.number(),
+  simplifyTotalDeadCode: z.number(),
+  simplifyTotalNaming: z.number(),
+  simplifyTotalComplexity: z.number(),
+  simplifyTotalConsistency: z.number(),
+  cleanFirstReviewTotal: z.number().int(),
+  cleanFirstReviewClean: z.number().int(),
+  cleanFirstReviewRate: z.number().nullable(),
+  shipwrightPrsMerged: z.number().int(),
+  mergedPrsTotal: z.number().int().openapi({
+    description: "All merged PRs in range (the share denominator)",
+  }),
+  shipwrightShare: z.number().nullable().openapi({
+    description:
+      "shipwrightPrsMerged / mergedPrsTotal as a percentage; null when no PR merged in range",
+  }),
+  shipwrightPrsMerged7d: z.number().int().openapi({
+    description:
+      "Merged Shipwright PRs in the last 7 days, independent of the selected range",
+  }),
+  cronTasksCreated: z.number().int().nullable().openapi({
+    description:
+      "Tasks created by system crons in range (equals the system-crons table sum); null when unavailable or on the public surface",
+  }),
+  cronTasksShipped: z.number().int().nullable().openapi({
+    description: "Of cronTasksCreated, how many shipped a PR",
+  }),
+  avgMergeToDeployedHours: z.number().nullable().openapi({
+    description:
+      "Mean merge-to-deployed hours over tasks with both timestamps; null when none",
+  }),
+  mergeToDeployedTasks: z.number().int(),
+  waitingOnPersonCount: z.number().int().nullable().openapi({
+    description:
+      "Waiting tasks on the sessions waiting list. Session-scoped: waiting tasks with no session are not visible there. Null on the public surface or when unavailable",
+  }),
+  noCoverageRepos: z.array(z.string()).nullable().openapi({
+    description:
+      "Repos that merged PRs in range and have no coverage snapshot; null when coverage is unavailable",
+  }),
+  complexityDist: z.object({
+    c1: z.number().int(),
+    c2: z.number().int(),
+    c3: z.number().int(),
+    c4: z.number().int(),
+    c5: z.number().int(),
+  }),
+});
+
+export const SummaryResultSchema = SummaryFiguresSchema.extend({
+  previous: SummaryFiguresSchema.optional().openapi({
+    description:
+      "compare=previous only: the same figures for the equal-length period immediately before the range.",
+  }),
+  change: z.record(z.string(), ChangeSchema).optional().openapi({
+    description:
+      "compare=previous only: absolute and relative change per rate and count (not the complexity distribution, the no-coverage list, the fixed 7-day figure or the live waiting-on-a-person count).",
+  }),
+}).openapi("SummaryResult");
 
 const TrendsPeriodSchema = z.object({
   period: z.string(),
@@ -160,7 +360,7 @@ export const FeaturesResultSchema = z
 
 // ─── Merged-PRs-by-repo schemas (POM-2.1) ────────────────────────────────────
 
-export const MergedPrsQuerySchema = DateRangeQuerySchema.extend({
+export const MergedPrsQuerySchema = ComparableQuerySchema.extend({
   groupBy: z.enum(["day", "week"]).openapi({
     description: "Time bucket granularity — required, no default",
     example: "week",
@@ -215,6 +415,29 @@ export const MergedPrsResultSchema = z
     groupBy: z.enum(["day", "week"]).openapi({ example: "week" }),
     repos: z.array(MergedPrsRepoSchema),
     trend: z.array(MergedPrsTrendPointSchema),
+    previous: z
+      .object({
+        from: z.string(),
+        to: z.string(),
+        repos: z.array(MergedPrsRepoSchema),
+        trend: z.array(MergedPrsTrendPointSchema),
+      })
+      .optional()
+      .openapi({
+        description:
+          "compare=previous only: the same repos and trend for the equal-length period immediately before the range.",
+      }),
+    change: z
+      .object({
+        total: ChangeSchema,
+        byOrigin: z.record(z.string(), ChangeSchema),
+        repos: z.array(z.object({ repo: z.string(), total: ChangeSchema })),
+      })
+      .optional()
+      .openapi({
+        description:
+          "compare=previous only: change in merged PRs overall, per origin and per repo (a repo in either period).",
+      }),
   })
   .openapi("MergedPrsResult");
 
@@ -307,7 +530,12 @@ const ReadinessRepoSchema = z
     scoredAt: z.string().openapi({ example: "2026-06-19T00:00:00.000Z" }),
     stale: z.boolean().openapi({
       description:
-        "True when the latest snapshot is more than 7 days old or was recorded under catalogue version 1.",
+        "True when the latest snapshot is more than 7 days old or was recorded under an older catalogue version.",
+    }),
+    catalogueVersion: z.number().int().nullable().openapi({ example: 3 }),
+    rescorePending: z.boolean().openapi({
+      description:
+        "True when the latest snapshot is from an older catalogue version and awaits a re-score.",
     }),
     cronLevels: z
       .record(z.string(), z.number().int().min(0).max(5))
@@ -336,6 +564,11 @@ const ReadinessTrendPointSchema = z
     weekEnd: z.string().openapi({ example: "2026-06-20T12:00:00.000Z" }),
     percentAtOrAboveFloor: z.number().nullable().openapi({ example: 50 }),
     repoCount: z.number().int().openapi({ example: 2 }),
+    catalogueVersions: z.array(z.number().int()).openapi({ example: [2, 3] }),
+    catalogueChange: z.boolean().openapi({
+      description:
+        "True when the bucket includes a snapshot from an older catalogue version.",
+    }),
   })
   .openapi("ReadinessTrendPoint");
 
@@ -362,6 +595,7 @@ export const ReadinessResultSchema = z
     }),
     repoCount: z.number().int().openapi({ example: 2 }),
     staleCount: z.number().int().openapi({ example: 0 }),
+    rescorePendingCount: z.number().int().openapi({ example: 0 }),
     levelDistribution: z.record(z.string(), z.number().int()),
     repos: z.array(ReadinessRepoSchema),
     trend: z.array(ReadinessTrendPointSchema).openapi({
@@ -453,6 +687,12 @@ const AdherenceStepSchema = z.object({
   proofKind: z.string().openapi({ example: "apiCall" }),
   followed: z.number().int(),
   skipped: z.number().int(),
+  skippedWithReason: z.number().int(),
+  skippedNoReason: z.number().int(),
+  // Optional: an older admin service does not send the no-reason split.
+  skippedNoReasonGiven: z.number().int().optional(),
+  skippedNotRecorded: z.number().int().optional(),
+  skippedWithReasonBySource: z.record(z.string(), z.number().int()),
   unmeasured: z.number().int(),
 });
 
@@ -466,6 +706,7 @@ export const AdherenceResultSchema = z
         command: z.string().openapi({ example: "dev-task" }),
         runs: z.number().int(),
         adherentRuns: z.number().int(),
+        notJudgedRuns: z.number().int().optional(),
         steps: z.array(AdherenceStepSchema),
         truncated: z.literal(true).optional(),
       }),
@@ -473,6 +714,169 @@ export const AdherenceResultSchema = z
     truncated: z.literal(true).optional(),
   })
   .openapi("AdherenceResult");
+
+// ─── Adherence trend / compare / skipped / runs (admin payloads, passed through)
+
+const AdherenceTrendBucketSchema = z.object({
+  bucketStart: z.string().openapi({ example: "2026-01-05" }),
+  runs: z.number().int(),
+  adherentRuns: z.number().int(),
+  notJudgedRuns: z.number().int(),
+  rate: z.number().nullable(),
+  steps: z.array(AdherenceStepSchema),
+});
+
+export const AdherenceTrendResultSchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    bucket: z.enum(["day", "week"]),
+    repo: z.string().nullable(),
+    agent: z.string().nullable(),
+    commands: z.array(
+      z.object({
+        command: z.string().openapi({ example: "dev-task" }),
+        buckets: z.array(AdherenceTrendBucketSchema),
+        truncated: z.literal(true).optional(),
+      }),
+    ),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("AdherenceTrendResult");
+
+const AdherenceComparePeriodSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  runs: z.number().int(),
+  adherentRuns: z.number().int(),
+  notJudgedRuns: z.number().int(),
+  rate: z.number().nullable(),
+});
+
+export const AdherenceCompareResultSchema = z
+  .object({
+    command: z.string().openapi({ example: "dev-task" }),
+    accountId: z.string().nullable(),
+    repo: z.string().nullable(),
+    agent: z.string().nullable(),
+    minRuns: z.number().int(),
+    enoughData: z.boolean(),
+    current: AdherenceComparePeriodSchema,
+    baseline: AdherenceComparePeriodSchema,
+    change: z.object({ rate: z.number().nullable(), runs: z.number() }),
+    steps: z
+      .array(
+        z.object({ stepNumber: z.string(), title: z.string() }).passthrough(),
+      )
+      .optional()
+      .openapi({
+        description:
+          "Per required step, skipped count and share per period, ordered by contribution; absent when enoughData is false.",
+      }),
+    splits: z.record(z.string(), z.array(z.unknown())).optional(),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("AdherenceCompareResult");
+
+export const AdherenceSkippedResultSchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    command: z.string().nullable(),
+    repo: z.string().nullable(),
+    agent: z.string().nullable(),
+    total: z.number().int(),
+    limit: z.number().int(),
+    offset: z.number().int(),
+    nextOffset: z.number().int().nullable(),
+    rows: z.array(
+      z.object({
+        command: z.string(),
+        runId: z.string(),
+        startedAt: z.string().nullable(),
+        repo: z.string().nullable(),
+        prNumber: z.number().int().nullable(),
+        stepNumber: z.string(),
+        title: z.string(),
+        status: z.enum(["skipped", "unmeasured"]),
+        reason: z.string().nullable(),
+        reasonSource: z.string().nullable(),
+      }),
+    ),
+  })
+  .openapi("AdherenceSkippedResult");
+
+export const AdherenceRunsResultSchema = z
+  .object({
+    itemId: z.string(),
+    accountId: z.string().nullable(),
+    command: z.string().nullable(),
+    runs: z.array(
+      z
+        .object({
+          runId: z.string(),
+          command: z.string(),
+          startedAt: z.string().nullable(),
+          pr: z
+            .object({ repo: z.string().nullable(), number: z.number().int() })
+            .nullable(),
+          state: z.enum(["counted", "did nothing", "exempt"]),
+          steps: z.array(
+            z
+              .object({
+                stepNumber: z.string(),
+                title: z.string(),
+                status: z.enum(["ran", "skipped", "unmeasured"]),
+              })
+              .passthrough(),
+          ),
+        })
+        .passthrough(),
+    ),
+  })
+  .openapi("AdherenceRunsResult");
+
+// ─── Run summary schema ──────────────────────────────────────────────────────
+
+const RunsSummaryGroupShape = {
+  runs: z.number().int(),
+  costUsd: z.number(),
+  tokens: z.object({
+    input: z.number().int(),
+    output: z.number().int(),
+    cacheRead: z.number().int(),
+    cacheCreation: z.number().int(),
+    total: z.number().int(),
+  }),
+  durationMs: z.number().int(),
+};
+
+export const RunsSummaryResultSchema = z
+  .object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    accountId: z.string().nullable(),
+    totals: z.object(RunsSummaryGroupShape),
+    byCommand: z.array(
+      z.object({
+        command: z.string().openapi({ example: "shipwright-dev-task" }),
+        ...RunsSummaryGroupShape,
+      }),
+    ),
+    byAgent: z.array(
+      z.object({ agentId: z.string(), ...RunsSummaryGroupShape }),
+    ),
+    byDay: z.array(
+      z.object({
+        day: z.string().openapi({ example: "2026-06-18" }),
+        ...RunsSummaryGroupShape,
+      }),
+    ),
+    truncated: z.literal(true).optional(),
+  })
+  .openapi("RunsSummaryResult");
 
 // ─── PR outcomes schemas (PAU-1.8) ───────────────────────────────────────────
 
@@ -505,6 +909,7 @@ export const PrOutcomesResultSchema = z
         "Each series aggregates every PR in the window between a context fingerprint's first and last seen — a time-window correlation, not per-PR attribution to that fingerprint.",
     }),
     series: z.array(PrOutcomesSeriesSchema),
+    meta: z.object({ filters: AppliedFiltersSchema }).optional(),
   })
   .openapi("PrOutcomesResult");
 
@@ -619,6 +1024,7 @@ export const StageResultSchema = z
     }),
     meta: z.object({
       generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+      filters: AppliedFiltersSchema,
     }),
   })
   .openapi("StageResult");
@@ -640,7 +1046,11 @@ const PartTallySchema = z
 
 const WeekBucketSchema = z
   .object({
-    week: z.string().openapi({ example: "2026-11-09" }),
+    week: z.string().openapi({
+      example: "2026-11-09",
+      description:
+        "First day of the bucket: a Monday for groupBy=week, the day itself for groupBy=day.",
+    }),
     perfect: z.number().int(),
     missed: z.number().int(),
     final: z.number().int().openapi({ description: "perfect + missed" }),
@@ -649,42 +1059,161 @@ const WeekBucketSchema = z
   })
   .openapi("PerfectPrWeek");
 
-export const PerfectPrResultSchema = z
+const PerfectPrFiguresSchema = z.object({
+  from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
+  to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
+  headline: z.object({
+    perfect: z.number().int(),
+    missed: z.number().int(),
+    final: z.number().int(),
+    rate: z.number().nullable().openapi({
+      description:
+        "perfect / (perfect + missed); blank and closed-without-merge are in neither side.",
+    }),
+  }),
+  parts: z.object({
+    commits: PartTallySchema,
+    ci: PartTallySchema,
+    review: PartTallySchema,
+  }),
+  blank: z.number().int(),
+  closedWithoutMerge: z.number().int(),
+  strict: z.object({
+    perfect: z.number().int(),
+    known: z.number().int(),
+    rate: z.number().nullable(),
+  }),
+  trend: z.object({
+    groupBy: z.enum(["day", "week"]),
+    weeks: z.array(WeekBucketSchema),
+    releases: z.array(
+      z.object({ version: z.string(), firstSeenAt: z.string() }),
+    ),
+  }),
+  meta: z.object({
+    generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+    filters: AppliedFiltersSchema,
+    compare: CompareMetaSchema,
+  }),
+});
+
+const PerfectPrGroupSchema = z
+  .object({
+    key: z.string().openapi({
+      description: "The repo (org/name) or the account id.",
+      example: "org/alpha",
+    }),
+    headline: PerfectPrFiguresSchema.shape.headline,
+    parts: PerfectPrFiguresSchema.shape.parts,
+  })
+  .openapi("PerfectPrGroup");
+
+const MissedPrSchema = z
+  .object({
+    repo: z.string(),
+    prNumber: z.number().int(),
+    title: z.string().nullable(),
+    missedParts: z.array(z.string()).openapi({
+      description: "The verdict's missed parts: commits, ci, review.",
+    }),
+    mergedAt: z.string().nullable(),
+  })
+  .openapi("PerfectPrMissed");
+
+export const PerfectPrResultSchema = PerfectPrFiguresSchema.extend({
+  groups: z.array(PerfectPrGroupSchema).optional().openapi({
+    description:
+      "groupBy=repo|account only: one entry per repo or account with a PR placed in the range, sorted by key. Current period only.",
+  }),
+  missedPrs: z.array(MissedPrSchema).optional().openapi({
+    description:
+      "includeMissed only: Shipwright-origin PRs with a missed verdict placed in the range, newest first, up to limit. Current period only.",
+  }),
+  missedTotal: z.number().int().optional().openapi({
+    description: "includeMissed only: the full missed count before limit.",
+  }),
+  previous: PerfectPrFiguresSchema.optional().openapi({
+    description:
+      "compare=previous only: the same figures for the equal-length period immediately before the range.",
+  }),
+  change: z
+    .object({
+      headline: z.record(z.string(), ChangeSchema),
+      blank: ChangeSchema,
+      closedWithoutMerge: ChangeSchema,
+      strict: z.record(z.string(), ChangeSchema),
+    })
+    .optional()
+    .openapi({
+      description:
+        "compare=previous only: change in the headline, blank, closed-without-merge and strict figures.",
+    }),
+}).openapi("PerfectPrResult");
+
+// ─── Sibling usefulness (Quality tab) ─────────────────────────────────────────
+
+const SiblingScanSchema = z
+  .object({
+    statusCounts: z.record(z.string(), z.number().int()).openapi({
+      example: { clean: 8, timeout: 1 },
+      description:
+        "Review passes by private-scan status; a pass with no recorded status is in none.",
+    }),
+    durationMs: z.object({
+      p50: z.number().openapi({
+        example: 1200,
+        description: "Median scan duration; 0 when none was recorded.",
+      }),
+      p95: z.number().openapi({
+        example: 4800,
+        description: "95th-percentile scan duration; 0 when none was recorded.",
+      }),
+    }),
+  })
+  .openapi("SiblingScan");
+
+const SiblingFiguresShape = {
+  reviewsWithSiblingsOffered: z.number().int().openapi({ example: 9 }),
+  reviewsWithSiblingOpened: z.number().int().openapi({ example: 6 }),
+  advisoryFindings: z.number().int().openapi({ example: 4 }),
+  advisoryVerified: z.number().int().openapi({
+    example: 3,
+    description: "Advisory findings the verifier substantiated.",
+  }),
+  verifiedShare: z.number().openapi({
+    example: 0.75,
+    description: "advisoryVerified / advisoryFindings; 0 when there are none.",
+  }),
+  advisoryNotRaisedBySameRepo: z.number().int().openapi({
+    example: 2,
+    description:
+      "Advisory findings raised only by reviewers that opened a sibling; no same-repo reviewer raised them.",
+  }),
+  scan: SiblingScanSchema,
+};
+
+const SiblingUsefulnessRepoSchema = z
+  .object({
+    repo: z.string().openapi({ example: "org/repo" }),
+    ...SiblingFiguresShape,
+  })
+  .openapi("SiblingUsefulnessRepo");
+
+export const SiblingUsefulnessResultSchema = z
   .object({
     from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
     to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
-    headline: z.object({
-      perfect: z.number().int(),
-      missed: z.number().int(),
-      final: z.number().int(),
-      rate: z.number().nullable().openapi({
-        description:
-          "perfect / (perfect + missed); blank and closed-without-merge are in neither side.",
-      }),
+    repos: z.array(SiblingUsefulnessRepoSchema).openapi({
+      description:
+        "One row per repo with review passes or advisory findings in the window, by repo name.",
     }),
-    parts: z.object({
-      commits: PartTallySchema,
-      ci: PartTallySchema,
-      review: PartTallySchema,
-    }),
-    blank: z.number().int(),
-    closedWithoutMerge: z.number().int(),
-    strict: z.object({
-      perfect: z.number().int(),
-      known: z.number().int(),
-      rate: z.number().nullable(),
-    }),
-    trend: z.object({
-      weeks: z.array(WeekBucketSchema),
-      releases: z.array(
-        z.object({ version: z.string(), firstSeenAt: z.string() }),
-      ),
-    }),
+    total: z.object(SiblingFiguresShape).openapi("SiblingUsefulnessTotal"),
     meta: z.object({
       generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+      filters: AppliedFiltersSchema,
     }),
   })
-  .openapi("PerfectPrResult");
+  .openapi("SiblingUsefulnessResult");
 
 // ─── Back to the plan (metrics-quality-tab-5.10) ──────────────────────────────
 
@@ -752,10 +1281,15 @@ export const BackToThePlanResultSchema = z
     from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
     to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
     byComplexity: z.array(OutcomeGroupSchema),
+    byEntryPoint: z.array(OutcomeGroupSchema).openapi({
+      description:
+        "Tasks grouped by starting point, derived on read: prd (plan and spec document), plan-session (plan, no spec), cron, skill, task (made by hand) or unknown (no origin). A task on a pull request takes the starting point of that pull request's first task. Same shape as byComplexity; the key is never null.",
+    }),
     byModel: z.array(OutcomeGroupSchema),
     plans: z.array(PlanRowSchema),
     meta: z.object({
       generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+      filters: AppliedFiltersSchema,
       accountId: z.string().nullable(),
     }),
   })
@@ -771,6 +1305,8 @@ const MetaSchema = z
     }),
     generatedAt: z.string().openapi({ example: "2026-04-03T12:00:00.000Z" }),
     queryTimeMs: z.number().openapi({ example: 42 }),
+    filters: AppliedFiltersSchema,
+    compare: CompareMetaSchema,
     accountId: z.string().nullable().optional().openapi({
       description:
         "Account the request was scoped to; null for the caller's full set. Omitted on public routes.",

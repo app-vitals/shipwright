@@ -12,14 +12,12 @@ import type { CallerScope } from "@app-vitals/agent-admin/auth";
 import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import { Hono } from "hono";
 import { sign } from "hono/jwt";
+import { scopeAccountId } from "./account-scope.ts";
 import {
   type CodingAdminApiDeps,
   createCodingAdminApiApp,
 } from "./agents-api-coding.ts";
-import type {
-  AdherenceCommand,
-  AdherenceReportOptions,
-} from "./dev-task-adherence.ts";
+import type { AdherenceCommand, AdherenceReportOptions } from "./adherence.ts";
 
 const SESSION_SECRET = "test-admin-session-secret-32-bytes!";
 const URL_PATH = "/agents/all/cron-runs/adherence-summary";
@@ -61,7 +59,7 @@ function makeApp(opts: { scopes?: Record<string, CallerScope> } = {}) {
     agentService: { exists: async () => true },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
-    devTaskAdherenceService: {
+    adherenceService: {
       report: async (
         _f?: string,
         _t?: string,
@@ -122,13 +120,42 @@ describe("GET /agents/all/cron-runs/adherence-summary", () => {
         "followed",
         "proofKind",
         "skipped",
+        "skippedNoReason",
+        "skippedNoReasonGiven",
+        "skippedNotRecorded",
+        "skippedWithReason",
+        "skippedWithReasonBySource",
         "stepNumber",
         "title",
         "unmeasured",
       ]);
+      for (const s of c.steps) {
+        expect(s.skippedWithReason + s.skippedNoReason).toBe(s.skipped);
+        expect(s.skippedNoReasonGiven + s.skippedNotRecorded).toBe(
+          s.skippedNoReason,
+        );
+      }
       expect(c.runs_detail).toBeUndefined();
     }
     expect(JSON.stringify(body)).not.toContain("run-secret-1");
+  });
+
+  it("carries the not-judged count per command and leaves those runs out of runs", async () => {
+    const { app } = makeApp();
+    const body = await (
+      await app.request(URL_PATH, { headers: bearer("admin-tok") })
+    ).json();
+    for (const c of body.commands) expect(c.notJudgedRuns).toBe(0);
+  });
+
+  it("returns 200 with the not-judged count when a review has no recorded gate event", async () => {
+    const { app } = makeApp();
+    const res = await app.request(URL_PATH, { headers: bearer("admin-tok") });
+    expect(res.status).toBe(200);
+    const review = (await res.json()).commands.find(
+      (c: { command: string }) => c.command === "review",
+    );
+    expect(typeof review.notJudgedRuns).toBe("number");
   });
 
   it("accepts the metrics service key (platform.read) for any account", async () => {
@@ -137,7 +164,11 @@ describe("GET /agents/all/cron-runs/adherence-summary", () => {
       headers: bearer("metrics-tok"),
     });
     expect(res.status).toBe(200);
-    expect(calls.every((c) => c.options?.accountId === "acct-9")).toBe(true);
+    expect(
+      calls.every(
+        (c) => c.options?.scope && scopeAccountId(c.options.scope) === "acct-9",
+      ),
+    ).toBe(true);
   });
 
   it("lets a platform admin ask for every account by omitting accountId", async () => {
@@ -145,9 +176,7 @@ describe("GET /agents/all/cron-runs/adherence-summary", () => {
     const res = await app.request(URL_PATH, { headers: bearer("admin-tok") });
     expect(res.status).toBe(200);
     expect((await res.json()).accountId).toBeNull();
-    expect(calls.every((c) => c.options && !("accountId" in c.options))).toBe(
-      true,
-    );
+    expect(calls.every((c) => c.options?.scope.kind === "all")).toBe(true);
   });
 
   it("refuses a scoped agent key", async () => {
@@ -227,7 +256,12 @@ describe("adherence-summary account enforcement for a pre-authenticated account 
       calls.length = 0;
       const res = await app.request(`${URL_PATH}${q}`);
       expect(res.status).toBe(200);
-      expect(calls.every((c) => c.options?.accountId === "acct-a")).toBe(true);
+      expect(
+        calls.every(
+          (c) =>
+            c.options?.scope && scopeAccountId(c.options.scope) === "acct-a",
+        ),
+      ).toBe(true);
     }
   });
 

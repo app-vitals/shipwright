@@ -29,7 +29,7 @@ describe("prd.md — framed as an implementation-agnostic interface contract", (
     expect(content.toLowerCase()).toMatch(/any (?:prd-phase )?subagent|custom subagent/);
   });
 
-  it("references prd.md (commands/prd.md) or reference implementation as the reference", () => {
+  it("references prd.md (skills/prd/SKILL.md) or reference implementation as the reference", () => {
     expect(content).toMatch(/commands\/prd\.md|reference implementation/);
   });
 });

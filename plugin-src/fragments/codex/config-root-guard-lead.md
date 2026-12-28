@@ -1,0 +1,1 @@
+The {% product %} sandbox keeps the workspace's `{% include config-root %}/**` read-only in `read-only` and `workspace-write` mode, even inside writable roots (only `danger-full-access` lifts it)

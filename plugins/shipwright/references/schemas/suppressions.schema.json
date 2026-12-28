@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": ".shipwright/suppressions.yml",
+  "type": ["object", "null"],
+  "properties": {
+    "suppressions": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["rule", "match", "status", "reason", "addedBy", "date"],
+        "properties": {
+          "rule": {
+            "enum": [
+              "osv",
+              "grype",
+              "entropy",
+              "posture",
+              "duplication",
+              "contract",
+              "environment"
+            ]
+          },
+          "match": { "type": "object" },
+          "status": { "enum": ["false_positive", "accepted_risk"] },
+          "reason": { "type": "string", "pattern": "\\S" },
+          "addedBy": { "type": "string", "pattern": "\\S" },
+          "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "expires": {
+            "type": ["string", "null"],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": ["rule"],
+              "properties": { "rule": { "enum": ["osv", "grype"] } }
+            },
+            "then": {
+              "properties": {
+                "match": {
+                  "required": ["cve", "package"],
+                  "properties": {
+                    "cve": { "type": "string", "pattern": "\\S" },
+                    "package": { "type": "string", "pattern": "\\S" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["rule"],
+              "properties": { "rule": { "const": "entropy" } }
+            },
+            "then": {
+              "properties": {
+                "match": {
+                  "required": ["file", "symbol"],
+                  "properties": {
+                    "file": { "type": "string", "pattern": "\\S" },
+                    "symbol": { "type": "string", "pattern": "\\S" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["rule"],
+              "properties": { "rule": { "const": "posture" } }
+            },
+            "then": {
+              "properties": {
+                "match": {
+                  "required": ["path"],
+                  "properties": {
+                    "path": { "type": "string", "pattern": "\\S" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["rule"],
+              "properties": { "rule": { "const": "duplication" } }
+            },
+            "then": {
+              "properties": {
+                "match": {
+                  "required": ["pattern"],
+                  "properties": {
+                    "pattern": { "type": "string", "pattern": "\\S" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["rule"],
+              "properties": { "rule": { "const": "contract" } }
+            },
+            "then": {
+              "properties": {
+                "match": {
+                  "required": ["class", "path"],
+                  "properties": {
+                    "class": { "type": "string", "pattern": "\\S" },
+                    "path": { "type": "string", "pattern": "\\S" }
+                  },
+                  "additionalProperties": false
+                },
+                "status": { "const": "accepted_risk" }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["rule"],
+              "properties": { "rule": { "const": "environment" } }
+            },
+            "then": {
+              "properties": {
+                "match": {
+                  "required": ["check"],
+                  "properties": {
+                    "check": { "type": "string", "pattern": "\\S" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["status"],
+              "properties": { "status": { "const": "accepted_risk" } }
+            },
+            "then": {
+              "required": ["expires"],
+              "properties": { "expires": { "type": "string" } }
+            }
+          },
+          {
+            "if": {
+              "required": ["status"],
+              "properties": { "status": { "const": "false_positive" } }
+            },
+            "then": { "properties": { "expires": { "type": "null" } } }
+          }
+        ]
+      }
+    },
+    "patternExemptions": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": [
+          "pattern",
+          "file",
+          "snippet",
+          "status",
+          "reason",
+          "addedBy",
+          "date"
+        ],
+        "properties": {
+          "pattern": { "type": "string", "pattern": "\\S" },
+          "file": { "type": "string", "pattern": "\\S" },
+          "snippet": { "type": "string", "pattern": "\\S" },
+          "status": { "enum": ["false_positive", "accepted_risk"] },
+          "reason": { "type": "string", "pattern": "\\S" },
+          "addedBy": { "type": "string", "pattern": "\\S" },
+          "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "expires": {
+            "type": ["string", "null"],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "required": ["status"],
+              "properties": { "status": { "const": "accepted_risk" } }
+            },
+            "then": {
+              "required": ["expires"],
+              "properties": { "expires": { "type": "string" } }
+            }
+          },
+          {
+            "if": {
+              "required": ["status"],
+              "properties": { "status": { "const": "false_positive" } }
+            },
+            "then": { "properties": { "expires": { "type": "null" } } }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "_comment": "SDR-1: audit of what each site/src/content/docs/*.mdx page is substantively derived from today, by content comparison against docs/*.md, plugins/shipwright/commands/*.md, and plugins/shipwright/skills/*/SKILL.md. Keys are bare .mdx filenames (no directory prefix). Values are repo-root-relative source paths that exist at HEAD; a directory path means the page draws from the whole directory rather than one file. Mappings are many-to-many by design. See '_notes' for pages with no repo-doc source (none currently \u2014 every page on the site today is technical documentation with a traceable docs/ or plugin source).",
+  "_comment": "SDR-1: audit of what each site/src/content/docs/*.mdx page is substantively derived from today, by content comparison against docs/*.md, and plugins/shipwright/skills/*/SKILL.md. Keys are bare .mdx filenames (no directory prefix). Values are repo-root-relative source paths that exist at HEAD; a directory path means the page draws from the whole directory rather than one file. Mappings are many-to-many by design. See '_notes' for pages with no repo-doc source (none currently \u2014 every page on the site today is technical documentation with a traceable docs/ or plugin source).",
   "_notes": {},
   "admin-console-glossary.mdx": [
     "docs/agent-web-ui.md",
@@ -24,17 +24,21 @@
   "admin-console.mdx": [
     "docs/agent-web-ui.md",
     "docs/platform/agent-web-ui.md",
+    "docs/platform/admin-console-glossary.md",
+    "docs/platform/admin-service.md",
+    "docs/platform/self-serve.md",
     "docs/platform/agent-api.md",
     "docs/agent.md",
     "docs/platform/agent.md",
     "docs/agent-key-files.md",
-    "docs/platform/agent-key-files.md"
+    "docs/platform/agent-key-files.md",
+    "admin/src/coding/view-scope.ts"
   ],
   "agent-skills.mdx": [
     "plugins/shipwright/skills"
   ],
   "commands-reference.mdx": [
-    "plugins/shipwright/commands"
+    "plugins/shipwright/skills"
   ],
   "configuring-autonomy.mdx": [
     "docs/agent-ops.md",
@@ -45,27 +49,26 @@
     "docs/agent-ops.md",
     "docs/platform/agent-ops.md",
     "plugins/shipwright/skills/investigate-stuck/SKILL.md",
-    "plugins/shipwright/commands/dev-task.md",
+    "plugins/shipwright/skills/dev-task/SKILL.md",
     "plugins/shipwright/references/dev-task",
     "plugins/shipwright/references/methodology-contracts/dev-task.md",
     "agent/src/coding/loop-orchestrator.ts",
     "docs/extending.md",
-    "plugins/shipwright/commands/review.md",
+    "plugins/shipwright/skills/review/SKILL.md",
     "plugins/shipwright/references/methodology-contracts/review.md",
     "agent/src/coding/check-review.ts",
-    "plugins/shipwright/commands/patch.md",
+    "plugins/shipwright/skills/patch/SKILL.md",
     "plugins/shipwright/references/patch",
     "plugins/shipwright/references/methodology-contracts/patch.md",
-    "plugins/shipwright/commands/merge.md",
+    "plugins/shipwright/skills/merge/SKILL.md",
     "agent/src/coding/check-merge.ts",
-    "plugins/shipwright/commands/plan-session.md",
+    "plugins/shipwright/skills/plan-session/SKILL.md",
     "plugins/shipwright/references/methodology-contracts/plan-session.md",
     "agent/src/coding/check-plan.ts",
-    "plugins/shipwright/commands/learn-dream.md",
+    "plugins/shipwright/skills/learn-dream/SKILL.md",
     "plugins/shipwright/agents/learning-dreamer.md",
     "plugins/shipwright/scripts/check-learn-dream.ts",
     "admin/src/coding/coding-specialty-defaults.ts",
-    "plugins/shipwright/commands/leak-scan.md",
     "plugins/shipwright/skills/leak-scan/SKILL.md",
     "plugins/shipwright/scripts/leak-scan",
     "docs/leak-patrol.md"
@@ -74,14 +77,18 @@
     "docs/agent-web-ui.md",
     "docs/platform/agent-web-ui.md",
     "docs/task-store.md",
-    "plugins/shipwright/commands/hitl.md"
+    "docs/task-store-lifecycle.md",
+    "plugins/shipwright/skills/hitl/SKILL.md"
   ],
   "deploying-to-cloud.mdx": [
     "docs/deploy-kubernetes.md",
     "docs/deploy-kubernetes-networking.md",
     "docs/deploy-kubernetes-providers.md",
     "docs/deploy-kubernetes-provisioning.md",
-    "docs/helm-repo.md"
+    "docs/helm-repo.md",
+    "docs/helm-repo-install.md",
+    "docs/helm-repo-publishing.md",
+    "docs/helm-repo-library-chart.md"
   ],
   "getting-started.mdx": [
     "docs/local-image.md"
@@ -91,7 +98,9 @@
     "docs/README.md"
   ],
   "prs-api.mdx": [
-    "docs/task-store.md"
+    "docs/task-store.md",
+    "docs/task-store-http-service.md",
+    "docs/task-store-lifecycle.md"
   ],
   "reference.mdx": [
     "docs/configuration.md",
@@ -141,34 +150,29 @@
     "admin/src/coding/admin-ui-system-crons.ts",
     "task-store/src/system-cron-service.ts",
     "plugins/shipwright/scripts/cron-run-recorder.ts",
-    "plugins/shipwright/commands/agent-readiness.md",
     "plugins/shipwright/skills/agent-readiness",
     "plugins/shipwright/skills/duplication-scan",
     "plugins/shipwright/skills/duplication-fix",
-    "plugins/shipwright/commands/environments-scan.md",
-    "plugins/shipwright/commands/environments-fix.md",
     "plugins/shipwright/skills/environments-scan",
     "plugins/shipwright/skills/environments-fix",
     "plugins/shipwright/skills/test-readiness",
-    "plugins/shipwright/commands/research-docs.md",
+    "plugins/shipwright/skills/research-docs/SKILL.md",
     "plugins/shipwright/agents/docs-refresher.md",
     "plugins/shipwright/references/doc-refresh-recipe.md",
     "docs/suppressions.md",
     "plugins/shipwright/references/suppressions-schema.md",
-    "plugins/shipwright/commands/entropy-scan.md",
-    "plugins/shipwright/commands/entropy-fix.md",
-    "plugins/shipwright/skills/entropy-scan",
     "plugins/shipwright/skills/entropy-fix/SKILL.md",
-    "plugins/shipwright/references/principles.md",
-    "plugins/shipwright/commands/error-scan.md",
-    "plugins/shipwright/commands/error-fix.md",
-    "plugins/shipwright/commands/error-resolve.md",
+    "plugins/shipwright/skills/entropy-scan",
+    "plugins/shipwright/references/principles.yml",
     "plugins/shipwright/skills/error-fix/SKILL.md",
     "plugins/shipwright/skills/error-resolve/SKILL.md",
     "plugins/shipwright/scripts/error-patrol"
   ],
   "task-store-api.mdx": [
-    "docs/task-store.md"
+    "docs/task-store.md",
+    "docs/task-store-http-service.md",
+    "docs/task-store-lifecycle.md",
+    "docs/task-store-local-setup.md"
   ],
   "the-agent.mdx": [
     "docs/agent.md",
@@ -179,7 +183,6 @@
   ],
   "the-plugin.mdx": [
     "docs/architecture.md",
-    "plugins/shipwright/commands",
     "plugins/shipwright/skills"
   ],
   "the-shipwright-loop.mdx": [

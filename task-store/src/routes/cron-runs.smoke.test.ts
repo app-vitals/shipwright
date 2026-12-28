@@ -18,8 +18,8 @@
 import { describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "../app.ts";
 import type { ScopeResolver } from "../auth.ts";
-import { RepoCronRunService } from "../repo-cron-run-service.ts";
 import type { PrismaClient } from "../index.ts";
+import { RepoCronRunService } from "../repo-cron-run-service.ts";
 import type { SessionServiceLike } from "../session-service.ts";
 import type { TaskServiceLike } from "../task-service.ts";
 import type { TokenServiceLike } from "../token-service.ts";

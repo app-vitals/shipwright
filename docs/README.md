@@ -23,9 +23,11 @@ As you read on, you'll run into two categorically different systems. The **deliv
 - **[Platform manifest](./platform-manifest.md)** — pointer: the platform lives in app-vitals/agent and the copy-paste-readiness gate moved with it; how Shipwright consumes it.
 - **[Local cross-repo development](./local-platform-development.md)** — link a local app-vitals/agent checkout into Shipwright (`bun link`) for `task dev`, hitl and seed-dev-agent
 - **[Release gate runbook](./release-gate.md)** — the cross-repo release chain a RELEASE GATE task waits on, `scripts/check-platform-pin.sh` behavior and stages, watch list and failure playbook.
+- **[Sibling repos rollout](./review-siblings-rollout.md)** — the `SHIPWRIGHT_REVIEW_SIBLINGS` modes, what each records, reading the advisory list and usefulness view, setting the mode per agent, and the promotion and demotion criteria.
 - **[Review risk rating](./review-risk-rating.md)** — how `/shipwright:review` scores a PR Low/Medium/High: factor categories, the points-to-level threshold table, the raise-only subagent merge rule, APPROVE-only posting, and the exclusion of author-based signals.
 - **[Leak patrol](./leak-patrol.md)** — what the per-agent transcript scan detects, the `rotate-leaked-key` flow, MCP/proxy-first guidance for keeping keys away from the agent, and the future auto-rotation seam.
 - **[CI escalations](../plugins/shipwright/references/ci-escalations-schema.md)** — `.shipwright/ci-escalations.json`: repo-declared CI failures patch blocks on for a human instead of dispatching a CI-fix subagent.
+- **[Patterns and patrols](./patterns.md)** — repo rules a script checks: default patterns, shrink-only baselines, the PR gate, `.shipwright/` config and the patrol contract.
 - **[Finding suppressions](./suppressions.md)** — `.shipwright/suppressions.yml`: match keys, `false_positive` vs `accepted_risk` expiry, which scan/fix skills honor it, and the hitl proposal flow.
 - **[PR CVE gate](./pr-cve-gate.md)** — the `cve-gate` CI job: when it runs, what blocks (new fixable High/Critical), what it skips, scanner-error policy, and how to respond.
 - **[Preview environment](./preview-environment.md)** — the automatic stack test and the label-triggered, password-gated public preview: one-time GitHub setup, requesting and ending a preview, how the password is protected, limits and troubleshooting.

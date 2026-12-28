@@ -13,6 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { HttpTaskStoreClient } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   createRecordedPrsFetch,
@@ -42,7 +43,7 @@ function makeProvider(pages: Record<string, RecordedPrsPage>) {
 }
 
 async function cfr(provider: TaskStoreProvider, range: "today" | "7d" | "30d") {
-  const t = await provider.query({ kind: "summary", range });
+  const t = await provider.query({ ...OWN_SCOPE, kind: "summary", range });
   const at = (c: string) => t.results[0][t.columns.indexOf(c)] as number;
   return {
     total: at("clean_first_review_total"),
@@ -85,7 +86,11 @@ describe("TaskStoreProvider.summary() clean first review over paginated /prs", (
 
   test("summary columns no longer carry the SHIP IT review metric", async () => {
     const { provider } = makeProvider({ "": PAGE_1, "cursor-2": PAGE_2 });
-    const t = await provider.query({ kind: "summary", range: "30d" });
+    const t = await provider.query({
+      ...OWN_SCOPE,
+      kind: "summary",
+      range: "30d",
+    });
     for (const c of [
       "reviews_total",
       "reviews_ship_it",
@@ -97,6 +102,7 @@ describe("TaskStoreProvider.summary() clean first review over paginated /prs", (
   test("trends carry the same numerator/denominator per merge day", async () => {
     const { provider } = makeProvider({ "": PAGE_1, "cursor-2": PAGE_2 });
     const t = await provider.query({
+      ...OWN_SCOPE,
       kind: "trends",
       range: "30d",
       groupBy: "day",

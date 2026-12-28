@@ -1,6 +1,6 @@
 ---
 name: entropy-fix
-description: "Read the entropy-scan handoff for one repo and route PR-worthy violations as task-store tasks (auto / review / plan), one task per rule. Requires --repo org/repo and /entropy-scan to have run first."
+description: "Route a repo's PR-worthy entropy violations as task-store tasks (auto / review / plan), one task per golden principle, and record the patrol run. Requires --repo org/repo and /entropy-scan first. Flags: --dry-run (preview without queueing or recording), --rule {id} (queue one specific rule only)."
 argument-hint: "--repo org/repo [--dry-run] [--rule id]"
 ---
 
@@ -20,6 +20,16 @@ chains the two for you).
 > **Task store setup:** This skill pushes findings to the Shipwright task store. If
 > `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
 > `/shipwright:task-store` for setup instructions.
+
+## Patrol contract
+
+- **Goal:** `entropy-patrol`: code follows the repo's principles and patterns.
+- **Scan:** `entropy-scan`. Changes no code.
+- **Fix:** `entropy-fix` queues routed tasks.
+- **Ratchet metric:** `patternBaselineTotal` (may only shrink).
+- **Readiness check:** e.g. `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings`.
+- **Pattern flow:** one task per violated `.shipwright/patterns/` or default pattern, routed by its `route`; acceptance criteria require the baseline to shrink.
+- **Suppressions:** Step 3.5 re-checks `.shipwright/suppressions.yml` before queueing.
 
 ---
 
@@ -69,13 +79,10 @@ handoff's `repo` differs from `--repo`, stop with an error.
 
 Load the same principles file that the scan used, filtered the same way:
 
-1. Check `.claude/shipwright/principles.md` in the repo worktree. If it exists, load it.
-2. Otherwise, load the plugin default: `references/principles.md` (relative to the plugin root).
-3. Filter to only entries containing a `**Detection:**` field — the same entropy-scannable set `/entropy-scan` used.
-4. Build a map of `rule_id → entry` for quick lookup. Retain each entry's `**Severity:**`,
-   `**PR-worthy:**`, and `**HITL:**` fields — the `**HITL:**` value (`always` / `never` /
-   `per-finding`) is the authoritative input to the Step 6.1 routing. Do not
-   hardcode a duplicate classification table here; principles.md is the single source of truth.
+1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `.claude/shipwright/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.yml`. Run the loader from the repo worktree: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --default "${CLAUDE_PLUGIN_ROOT}/references/principles.yml" --legacy-dir ".claude/shipwright" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
+2. Disabled principles are not routed.
+3. Read each entry's `pr_worthy` and `hitl` fields; do not
+   hardcode a duplicate classification table here; principles.yml is the single source of truth.
 
 ---
 
@@ -83,7 +90,7 @@ Load the same principles file that the scan used, filtered the same way:
 
 1. Read the `findings` array of the handoff file (Step 1). Every finding in it is open: the
    scan re-derives the full set each run, so there is no checked-off state.
-2. Filter to only findings whose entry has `**PR-worthy:** true` in the principles file; keep every `tooling_*` baseline finding (all are PR-worthy; see Step 6.1).
+2. Filter to only findings whose entry has `**PR-worthy:** true` in the principles file; keep every `tooling_*` baseline finding (all are PR-worthy; see Step 6.1) and every `pattern:*` finding (all are PR-worthy; see Step 6.1).
 3. If `--rule` flag was passed, further filter to only that rule's findings. If no findings match that rule ID, print: "No unchecked findings for rule `{rule_id}`. Nothing to queue." and stop.
 4. Group findings by `rule_id`. One task will be queued per group.
 5. Sort groups: high-severity rules first, then medium, then low.
@@ -127,7 +134,7 @@ finding against `.shipwright/suppressions.yml` in the **repo being fixed** (sche
    number; matching is exact).
 2. **Filter** with the shared script, from the repo being fixed:
    ```bash
-   bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
    ```
    A missing file is valid (nothing suppressed). A non-zero exit means the file is invalid —
    print the error and treat it as "no suppressions applied"; never abort. `expired` entries do
@@ -137,6 +144,31 @@ finding against `.shipwright/suppressions.yml` in the **repo being fixed** (sche
    This message is distinct from the "task already active" message in 6.2. If a rule group is
    left empty, drop the group; if no groups remain, print the Step 3 "No PR-worthy findings"
    message and stop.
+
+---
+
+## Step 3.6: Published Surface
+
+Removing anything from a published package's surface is a breaking change, so published surface never
+becomes a task. The script decides, never your own judgment, and it is re-run here because the handoff
+may be stale or may have skipped it. Write every surviving `dead_exports` and `unreferenced_files`
+finding to a temp JSON array as `{rule_id, file, symbol, line}` (`symbol` as in Step 3.5) and run from
+the repo being fixed:
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/published-surface.ts" filter . candidates.json
+```
+
+It prints `{kept, publishedSurface, used, warnings}`. Only the findings in `kept` continue. For each
+of the others print `Skipping {rule_id} {file}:{symbol} — published surface` or `— in use`, and print
+each warning. Never queue an entry of the handoff's `publishedSurface` list either.
+
+**If the script fails** (non-zero exit, or output that is not this JSON), drop every `dead_exports`
+and `unreferenced_files` finding, print the error, and queue nothing for those two rules. Other rules
+continue.
+
+Drop a rule group left empty. If no groups remain, print the Step 3 "No PR-worthy findings" message
+and stop.
 
 ---
 
@@ -161,6 +193,9 @@ Would queue {N} tasks:
 No tasks written to task store. No run recorded.
 Re-run without --dry-run to queue tasks.
 ```
+
+For `pattern:*` groups, take each task's id and route from `pattern-tasks.ts` (6.4), run without
+`--active` since a dry run does not query the task store.
 
 Stop after printing.
 
@@ -218,7 +253,7 @@ numeric backstop: no file-count or line-count threshold ever forces a route.
   tasks; the autonomous plan phase skips it because it is `hitl: true`.
 
 **Built-in tooling baseline findings** (`category: "tooling"`, rule ids `tooling_*`, produced
-by `/entropy-scan` Step 3.2) are not in principles.md, so they skip the `**PR-worthy:**` /
+by `/entropy-scan` Step 3.2) are not in principles.yml, so they skip the `**PR-worthy:**` /
 `**HITL:**` lookup and the Step 6.3 cross-check, and use the `route` the scan stamped on each
 finding. They are always one task per rule and never human-gated beyond the review route:
 
@@ -240,6 +275,22 @@ The `tooling_pre_commit` fix task prescribes one pre-commit standard, and stays 
 Dedup (6.2) applies unchanged, so re-running on an unchanged repo queues no duplicates. The
 shared `scripts/entropy-baseline.ts` (`planBaselineTasks`) builds these task objects.
 
+**Pattern findings** (rule ids `pattern:{id}`, produced by `/entropy-scan` Step 2.5 for
+patterns in `.shipwright/patterns/` and the plugin defaults) are not in principles.md either, so
+they skip the `**PR-worthy:**` / `**HITL:**` lookup and the Step 6.3 cross-check, and use the
+`route` the scan stamped on each finding: `auto` → **auto**, `review` (the default) →
+**review** (ask whether to fix the listed violations now), `hitl` → **plan**. One task per
+pattern. In task ids and branches write the rule id as `pattern-{id}` with every `/` in the id
+also replaced by `-` (git branch names cannot contain `:`, and the task store's
+`/tasks/:id/claim` route cannot match an id containing `/`), so `pattern:shipwright/layering`
+becomes `pattern-shipwright-layering`. In the 6.2 dedup set, map each rule group's id the same
+way before comparing it with the ids parsed from active tasks. A stale entry is itself an open
+item (the gate fails on it), so pre-filing verification does not drop it as already fixed.
+
+Pattern task objects are built by `"${CLAUDE_PLUGIN_ROOT}/scripts/pattern-tasks.ts"`, not by hand
+(6.4). It applies the route, the ids and dedup above, and sets `acceptanceCriteria` that require
+removing the fixed entries from the baseline in the same PR: a stale entry fails the gate.
+
 Use judgment for `per-finding` groups (you are the Claude agent running this skill), grounded
 in the principle's prose; no default lean — judge each group on its own facts, at runtime.
 Pre-filing verification Item 3 (a finding that can't be confirmed by a literal check) routes
@@ -254,19 +305,17 @@ also the task JSON's `repo` field in 6.4. `repo-slug` is its last path segment, 
 
 Run (URL-encode the repo, e.g. `app-vitals%2Fshipwright`). `GET /tasks` defaults to
 `limit=50` and truncates silently unless the caller raises it — pass an explicit high
-`limit=1000` on every query. Review tasks are created `blocked`, so query all three active
-statuses (`status=pending`, `status=in_progress` and `status=blocked`):
+`limit=1000`. Review tasks are created `blocked`, so one multi-value `status` list covers all
+three active statuses (`pending`, `in_progress` and `blocked`):
 ```bash
-for status in pending in_progress blocked; do
-  curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-    "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=$status&repo={url-encoded-repo}&limit=1000" | jq .
-done
+curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending,in_progress,blocked&repo={url-encoded-repo}&limit=1000" | jq .
 ```
 
 The `&repo=` filter scopes dedup to tasks for the repo being fixed.
 
 **Pagination guard — do not silently proceed with a partial result set.** `limit=1000`
-covers the common case, but a repo can still have more than 1000 active tasks. After each call, check the response's `nextCursor`: if it is `null`, the page is complete. If it is a string,
+covers the common case, but a repo can still have more than 1000 active tasks. After the call, check the response's `nextCursor`: if it is `null`, the page is complete. If it is a string,
 the first `limit=1000` page did not cover every active task — re-run the same query with
 `&cursor=<nextCursor>` (the opaque string from the previous response; never parse or build one)
 and merge the `.tasks` arrays, repeating until `nextCursor` is `null`. Only treat the dedup
@@ -290,7 +339,7 @@ Keep the `.tasks` arrays in memory — the task-store cross-check in 6.3 reuses 
 Before enqueueing any finding for a **deletion** rule — `dead_exports`, `unreferenced_files`,
 or `commented_out_blocks` — cross-check it against the pending and in-progress tasks already
 fetched in 6.2. This prevents deleting code that another queued task is about to depend on.
-(`commented_out_blocks` is currently `PR-worthy: false` in principles.md, so Step 3 filters
+(`commented_out_blocks` is currently `pr_worthy: false` in principles.yml, so Step 3 filters
 it out before it ever reaches this cross-check — this reference applies if that flag is
 ever flipped to `true`.)
 
@@ -309,6 +358,17 @@ skip the whole group and note it as deferred in the summary. Rules other than th
 deletion rules are not cross-checked — they pass through unchanged.
 
 ### 6.4 Build Task JSON
+
+**Pattern groups:** write the findings of the `pattern:*` groups still queued (after the Step 5
+cap and 6.2) to a temp JSON array, unchanged, plus the active task ids from 6.2, then run (and
+delete both temp files afterwards):
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/pattern-tasks.ts" /tmp/entropy-pattern-findings-{unix-timestamp}.json \
+  --repo {org/repo} --active /tmp/entropy-active-ids-{unix-timestamp}.json
+```
+
+Add the printed tasks to the 6.5 array as they are. Build every other group by hand.
 
 For each remaining rule group, build a task object using the shape for its route. Reuse the
 `repo` and `repo-slug` values from 6.2. Every task — all three routes — carries
@@ -370,6 +430,7 @@ Findings ({count} total):
 {Include ALL findings that survived the 6.3 cross-check. If there are more than 20, include the first 20 and append: "(+N more — re-run /entropy-fix to see all)"}
 
 Fix guidance: {entry's **Detection:** field, or remediation guidance from the principles file}
+{dead_exports / unreferenced_files only: "Never remove anything from a published package's surface (a breaking change)."}
 
 Rule: {rule.id} | Severity: {rule.severity} | Domain: {rule.domain} | Route: {auto|review|plan}
 ```
@@ -451,6 +512,9 @@ result file from the handoff and the routing outcome:
 `outcome` is `ok` when anything was queued or the scan found open items, `no_op` when the scan
 found nothing and nothing was queued, and `failed` when the run errored (include `"error": 1`
 in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per route.
+When the handoff has `patternMetrics`, copy every key into `metrics` unchanged (each
+`patternBaseline.{id}` baseline size and `patternBaselineTotal`, all plain numbers) so readiness
+can trend them. Never nest an object in `metrics`: the run-record API rejects non-numbers.
 Then:
 
 ```bash
@@ -492,7 +556,9 @@ never read, write or delete it directly.
 - **Queue only** — this skill never opens PRs and never edits code. It only writes tasks to the task store; the actual fix lands later via the dev loop or a human plan.
 - **Cross-check before deletion** — never enqueue a `dead_exports` / `unreferenced_files` /
   `commented_out_blocks` finding without running the 6.3 task-store cross-check first.
+- **Published surface never creates a task** — no `dead_exports` / `unreferenced_files` task without
+  Step 3.6's script keeping each finding in it.
 - **No cascade** — only queue what's in the current handoff. Do not re-scan during a run.
-- **No principles.md changes** — the fix skill enforces principles, it does not modify them,
-  and it reads the `**HITL:**` classification from principles.md rather than duplicating it.
+- **No principles.yml changes** — the fix skill enforces principles, it does not modify them,
+  and it reads the `hitl` classification from principles.yml rather than duplicating it.
 - **No local state** — no `state/` file is read or written except the Step 7 one-time import.

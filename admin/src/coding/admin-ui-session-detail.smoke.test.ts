@@ -20,6 +20,7 @@ import {
 } from "./admin-ui-coding.fixtures.ts";
 import type { PrListItem } from "./admin-ui-work-item-pages.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
+import { uiTaskStoreFetchers } from "./task-store-ui-fetchers.ts";
 
 // ─── Session detail page (ASV-1.1) ──────────────────────────────────────────
 
@@ -67,6 +68,7 @@ describe("admin UI — session detail page", () => {
         id: "task-1",
         title: "Build auth module",
         status: "pending",
+        state: "ready" as const,
         session: "session-abc",
         repo: "example-org/example-repo",
         layer: "Backend",
@@ -78,6 +80,7 @@ describe("admin UI — session detail page", () => {
         id: "task-2",
         title: "Ship the feature",
         status: "done",
+        state: "closed" as const,
         session: "session-abc",
         repo: "example-org/example-repo",
         layer: "Frontend",
@@ -243,6 +246,16 @@ describe("admin UI — session detail page", () => {
     ];
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        fetchTaskStoreSession: async () =>
+          ({
+            agentIds: [],
+            repos: [],
+            state: "waiting",
+            waitingSince: "2026-09-01T00:00:00.000Z",
+            waitingTasks: [
+              { id: "task-blocked", kind: "blocked", title: "Stuck task" },
+            ],
+          }) as never,
         fetchTaskStoreTasks: async () => ({
           tasks: mockTasks,
           total: mockTasks.length,
@@ -283,6 +296,16 @@ describe("admin UI — session detail page", () => {
     ];
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        fetchTaskStoreSession: async () =>
+          ({
+            agentIds: [],
+            repos: [],
+            state: "waiting",
+            waitingSince: "2026-09-02T00:00:00.000Z",
+            waitingTasks: [
+              { id: "task-hitl", kind: "hitl", title: "Needs a human" },
+            ],
+          }) as never,
         fetchTaskStoreTasks: async () => ({
           tasks: mockTasks,
           total: mockTasks.length,
@@ -330,6 +353,20 @@ describe("admin UI — session detail page", () => {
     ];
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        fetchTaskStoreSession: async () =>
+          ({
+            agentIds: [],
+            repos: [],
+            state: "waiting",
+            waitingSince: "2026-09-03T00:00:00.000Z",
+            waitingTasks: [
+              {
+                id: "task-pr-blocked",
+                kind: "pr_blocked",
+                title: "PR is blocked",
+              },
+            ],
+          }) as never,
         fetchTaskStoreTasks: async () => ({
           tasks: mockTasks,
           total: mockTasks.length,
@@ -395,6 +432,56 @@ describe("admin UI — session detail page", () => {
     const html = await res.text();
     expect(html).not.toContain("Needs you");
     expect(html).not.toContain("Waiting since");
+  });
+
+  it("renders the task-store's state and rollup as served, deriving nothing locally", async () => {
+    // Deliberately contradicts what the raw fields imply (status "blocked" and
+    // a pending task with no blockers): the page must show what the task-store
+    // said, not recompute it.
+    const mockTasks = [
+      {
+        id: "task-a",
+        title: "Looks blocked",
+        status: "blocked",
+        state: "ready" as const,
+        session: "session-served",
+        updatedAt: "2026-09-01T00:00:00.000Z",
+      },
+      {
+        id: "task-b",
+        title: "Looks ready",
+        status: "pending",
+        state: "blocked" as const,
+        session: "session-served",
+        updatedAt: "2026-09-01T00:00:00.000Z",
+      },
+    ];
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: async () => ({
+          tasks: mockTasks,
+          total: mockTasks.length,
+          limit: 500,
+        }),
+        fetchTaskStoreSession: async () =>
+          ({
+            agentIds: [],
+            repos: [],
+            state: "active",
+            waitingSince: null,
+            waitingTasks: [],
+          }) as never,
+      }),
+    );
+    const res = await app.request("/admin/sessions/session-served", {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Ready (1)");
+    expect(html).toContain("Blocked (1)");
+    expect(html).toContain(">Active<");
+    expect(html).not.toContain("Needs you");
   });
 
   it("GET /admin/sessions/:id unauthenticated redirects to /admin/login", async () => {
@@ -683,7 +770,14 @@ describe("admin UI — session detail page", () => {
           agentService: repoAgentService(),
           fetchTaskStoreTasks: async (params: URLSearchParams) => {
             seen.push(params.get("repos") ?? "");
-            return { tasks: mockTasks, total: mockTasks.length, limit: 500 };
+            // The task store applies the repo scope; the page no longer re-filters.
+            const repos = (params.get("repos") ?? "")
+              .split(",")
+              .filter(Boolean);
+            const scoped = repos.length
+              ? mockTasks.filter((t) => repos.includes(t.repo))
+              : mockTasks;
+            return { tasks: scoped, total: scoped.length, limit: 500 };
           },
         }),
       );
@@ -695,6 +789,199 @@ describe("admin UI — session detail page", () => {
       expect(html).toContain("In scope task");
       expect(html).not.toContain("Secret out of scope task");
       expect(seen[0]).toContain("example-org/example-repo");
+    });
+
+    it("a member never sees the rollup's waiting entries for out-of-scope tasks", async () => {
+      const memberCookie = await makeSessionCookie(
+        SESSION_SECRET,
+        "google-sub-member",
+        MEMBER_EMAIL,
+        false,
+      );
+      const inScope = {
+        id: "task-in",
+        title: "In scope task",
+        status: "pending",
+        state: "ready" as const,
+        session: "session-mixed",
+        repo: "example-org/example-repo",
+        assignee: AGENT_ID,
+        claimedBy: null,
+      };
+      const memberDeps = {
+        agentMemberService: {
+          listByEmail: async (email: string) =>
+            email === MEMBER_EMAIL
+              ? [
+                  agentMemberRow({
+                    id: "m1",
+                    agentId: AGENT_ID,
+                    email: MEMBER_EMAIL,
+                    createdAt: new Date("2024-01-01"),
+                  }),
+                ]
+              : [],
+          exists: async () => false,
+          add: async () =>
+            agentMemberRow({
+              id: "m1",
+              agentId: AGENT_ID,
+              email: MEMBER_EMAIL,
+              createdAt: new Date(),
+            }),
+          remove: async () => {},
+          listByAgentId: async () => [],
+        },
+        agentService: repoAgentService(),
+      };
+
+      // Only the out-of-scope task is waiting: no panel, no Waiting badge.
+      const onlyOut = createCodingTestApp(
+        makeCodingMockDeps({
+          ...memberDeps,
+          fetchTaskStoreSession: async () =>
+            ({
+              agentIds: [],
+              repos: ["example-org/example-repo", "other-org/other-repo"],
+              state: "waiting",
+              waitingSince: "2026-09-01T00:00:00.000Z",
+              waitingTasks: [
+                {
+                  id: "task-out",
+                  kind: "hitl",
+                  title: "Secret out of scope task",
+                },
+              ],
+            }) as never,
+          fetchTaskStoreTasks: async () => ({
+            tasks: [inScope],
+            total: 1,
+            limit: 500,
+          }),
+        }),
+      );
+      const res = await onlyOut.request("/admin/sessions/session-mixed", {
+        headers: { Cookie: `admin_session=${memberCookie}` },
+      });
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain("In scope task");
+      expect(html).not.toContain("Secret out of scope task");
+      expect(html).not.toContain("task-out");
+      expect(html).not.toContain("Needs you");
+      expect(html).not.toContain("Waiting since");
+      expect(html).not.toContain(">Waiting<");
+      expect(html).not.toContain("other-org/other-repo");
+
+      // Mixed: the in-scope waiting entry still renders, the other doesn't.
+      const mixed = createCodingTestApp(
+        makeCodingMockDeps({
+          ...memberDeps,
+          fetchTaskStoreSession: async () =>
+            ({
+              agentIds: [],
+              repos: [],
+              state: "waiting",
+              waitingSince: "2026-09-01T00:00:00.000Z",
+              waitingTasks: [
+                { id: "task-in", kind: "hitl", title: "In scope task" },
+                {
+                  id: "task-out",
+                  kind: "blocked",
+                  title: "Secret out of scope task",
+                },
+              ],
+            }) as never,
+          fetchTaskStoreTasks: async () => ({
+            tasks: [inScope],
+            total: 1,
+            limit: 500,
+          }),
+        }),
+      );
+      const res2 = await mixed.request("/admin/sessions/session-mixed", {
+        headers: { Cookie: `admin_session=${memberCookie}` },
+      });
+      expect(res2.status).toBe(200);
+      const html2 = await res2.text();
+      expect(html2).toContain("Needs you");
+      expect(html2).toContain("/shipwright:hitl");
+      expect(html2).not.toContain("Secret out of scope task");
+      expect(html2).not.toContain("/shipwright:unblock task-out");
+      expect(html2).not.toContain("Waiting since");
+    });
+
+    it("a member sees totals scoped to their visible tasks, not the whole session's", async () => {
+      const memberCookie = await makeSessionCookie(
+        SESSION_SECRET,
+        "google-sub-member",
+        MEMBER_EMAIL,
+        false,
+      );
+      const inScope = {
+        id: "task-in",
+        title: "In scope task",
+        status: "pending",
+        state: "ready" as const,
+        session: "session-mixed",
+        repo: "example-org/example-repo",
+        assignee: AGENT_ID,
+        claimedBy: null,
+        hours: 2,
+        layer: "Backend",
+      };
+      const app = createCodingTestApp(
+        makeCodingMockDeps({
+          agentMemberService: {
+            listByEmail: async (email: string) =>
+              email === MEMBER_EMAIL
+                ? [
+                    agentMemberRow({
+                      id: "m1",
+                      agentId: AGENT_ID,
+                      email: MEMBER_EMAIL,
+                      createdAt: new Date("2024-01-01"),
+                    }),
+                  ]
+                : [],
+            exists: async () => false,
+            add: async () =>
+              agentMemberRow({
+                id: "m1",
+                agentId: AGENT_ID,
+                email: MEMBER_EMAIL,
+                createdAt: new Date(),
+              }),
+            remove: async () => {},
+            listByAgentId: async () => [],
+          },
+          agentService: repoAgentService(),
+          fetchTaskStoreSession: async () =>
+            ({
+              agentIds: [],
+              repos: [],
+              totalHours: 987,
+              distinctLayers: 654,
+              waitingTasks: [],
+            }) as never,
+          fetchTaskStoreTasks: async () => ({
+            tasks: [inScope],
+            total: 1,
+            limit: 500,
+          }),
+        }),
+      );
+      const res = await app.request("/admin/sessions/session-mixed", {
+        headers: { Cookie: `admin_session=${memberCookie}` },
+      });
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      // whole-session rollup numbers must not leak to a member
+      expect(html).not.toContain(">987<");
+      expect(html).not.toContain(">654<");
+      // visible-task totals: 2 hours, 1 layer
+      expect(html).toContain(">2<");
+      expect(html).toContain(">1<");
     });
 
     it("a member gets 404 (not 403) on a session none of whose tasks belong to their agent or repos", async () => {
@@ -1191,7 +1478,8 @@ describe("admin UI — session detail documents block", () => {
           total: 0,
           limit: 500,
         }),
-        fetchTaskStoreSession: fetchers.fetchTaskStoreSession,
+        fetchTaskStoreSession:
+          uiTaskStoreFetchers(fetchers).fetchTaskStoreSession,
       }),
     );
     const res = await app.request("/admin/sessions/s", {

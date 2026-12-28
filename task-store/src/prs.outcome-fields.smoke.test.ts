@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -55,11 +56,11 @@ function makeApp() {
       : {}),
   });
   const prService = {
-    async get(_id: string, opts?: Opts) {
+    async get(_p: Principal, _id: string, opts?: Opts) {
       calls.get.push(opts ?? {});
       return row(opts);
     },
-    async list(filters?: Opts) {
+    async list(_p: Principal, filters?: Opts) {
       calls.list.push(filters ?? {});
       return { prs: [row(filters)], total: 1, limit: 50, nextCursor: null };
     },

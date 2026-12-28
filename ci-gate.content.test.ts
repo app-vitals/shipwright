@@ -139,3 +139,142 @@ describe("ci.yml cve-gate job", () => {
     }
   });
 });
+
+describe("ci.yml secret-scan job", () => {
+  const job = wf.jobs["secret-scan"] as Job & {
+    env: Record<string, unknown>;
+    steps: {
+      name?: string;
+      run?: string;
+      env?: Record<string, unknown>;
+      with?: Record<string, unknown>;
+    }[];
+  };
+  const run = job.steps.map((s) => s.run ?? "").join("\n");
+
+  it("runs ungated on every event (no if, no needs)", () => {
+    expect(job).toBeDefined();
+    expect(job.if).toBeUndefined();
+    expect(job.needs).toBeUndefined();
+  });
+
+  it("checks out full history so commit ranges resolve", () => {
+    const checkout = job.steps.find((s) => s.with && "fetch-depth" in s.with);
+    expect(checkout?.with?.["fetch-depth"]).toBe(0);
+  });
+
+  it("wires the scan step env from the right event payload fields", () => {
+    // The range tests below supply their own env, so a base/head swap here
+    // would still pass them while scanning nothing.
+    const step = job.steps.find((s) => s.name === "Scan commit range");
+    expect(step?.env).toEqual({
+      EVENT_NAME: "${{ github.event_name }}",
+      PR_BASE_SHA: "${{ github.event.pull_request.base.sha }}",
+      PR_HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
+      PUSH_BEFORE_SHA: "${{ github.event.before }}",
+      PUSH_SHA: "${{ github.sha }}",
+    });
+  });
+
+  it("scans the PR range, the first-push commit, and the push range", () => {
+    expect(run).toContain('range="${PR_BASE_SHA}..${PR_HEAD_SHA}"');
+    expect(run).toContain(
+      '"$PUSH_BEFORE_SHA" = "0000000000000000000000000000000000000000"',
+    );
+    expect(run).toContain('range="-1 ${PUSH_SHA}"');
+    expect(run).toContain('range="${PUSH_BEFORE_SHA}..${PUSH_SHA}"');
+  });
+
+  describe("selects the right range per event (runs the step's branch logic)", () => {
+    // Execute only the range-selection slice of the step: from the `if [` that
+    // starts it through the `echo "Scanning range:"` line. The download,
+    // checksum, and gitleaks invocation are cut, so this stays hermetic.
+    const lines = run.split("\n");
+    const start = lines.findIndex((l) => l.trim().startsWith("if ["));
+    const end = lines.findIndex((l) => l.includes('echo "Scanning range:'));
+    const slice = lines.slice(start, end + 1).join("\n");
+
+    const scanRange = (env: Record<string, string>) => {
+      const proc = Bun.spawnSync(["bash", "-c", slice], {
+        env: {
+          PATH: process.env.PATH ?? "",
+          EVENT_NAME: "",
+          PR_BASE_SHA: "",
+          PR_HEAD_SHA: "",
+          PUSH_BEFORE_SHA: "",
+          PUSH_SHA: "",
+          ...env,
+        },
+      });
+      expect(proc.exitCode).toBe(0);
+      return proc.stdout.toString().trim();
+    };
+
+    it("finds the selection slice", () => {
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(end).toBeGreaterThan(start);
+    });
+
+    it("pull_request scans base..head", () => {
+      expect(
+        scanRange({
+          EVENT_NAME: "pull_request",
+          PR_BASE_SHA: "aaa111",
+          PR_HEAD_SHA: "bbb222",
+          PUSH_BEFORE_SHA: "ccc333",
+          PUSH_SHA: "ddd444",
+        }),
+      ).toBe("Scanning range: aaa111..bbb222");
+    });
+
+    it("push scans before..sha, never an empty `..` range", () => {
+      const out = scanRange({
+        EVENT_NAME: "push",
+        PUSH_BEFORE_SHA: "ccc333",
+        PUSH_SHA: "ddd444",
+      });
+      expect(out).toBe("Scanning range: ccc333..ddd444");
+      expect(out).not.toBe("Scanning range: ..");
+    });
+
+    it("push with an all-zero before sha scans only the pushed commit", () => {
+      expect(
+        scanRange({
+          EVENT_NAME: "push",
+          PUSH_BEFORE_SHA: "0000000000000000000000000000000000000000",
+          PUSH_SHA: "ddd444",
+        }),
+      ).toBe("Scanning range: -1 ddd444");
+    });
+
+    it("push with an empty before sha scans only the pushed commit", () => {
+      expect(scanRange({ EVENT_NAME: "push", PUSH_SHA: "ddd444" })).toBe(
+        "Scanning range: -1 ddd444",
+      );
+    });
+  });
+
+  it("passes the range to gitleaks git via --log-opts", () => {
+    expect(run).toContain("./gitleaks git");
+    expect(run).toContain('--log-opts="$range"');
+  });
+
+  it("pins gitleaks 8.30.1 with a sha256 verified before use", () => {
+    expect(String(job.env.GITLEAKS_VERSION)).toBe("8.30.1");
+    expect(String(job.env.GITLEAKS_SHA256)).toMatch(/^[0-9a-f]{64}$/);
+    expect(run).toContain("sha256sum -c");
+    expect(run.indexOf("sha256sum -c")).toBeLessThan(
+      run.indexOf("./gitleaks git"),
+    );
+  });
+
+  it("does not fall back to a HEAD-only scan", () => {
+    expect(run).not.toContain("--no-git");
+  });
+
+  it("is required by the CI gate", () => {
+    expect([wf.jobs[gateId as string].needs ?? []].flat()).toContain(
+      "secret-scan",
+    );
+  });
+});

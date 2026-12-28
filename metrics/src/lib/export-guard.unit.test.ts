@@ -16,7 +16,11 @@ function buildApp(
   app.use("/export", async (c, next) => {
     if (auth !== "none") c.set("caller", { name: "k", scope: "*" });
     if (auth === "session")
-      c.set("sessionUser", { userId: "u", isAdmin: false });
+      c.set("sessionUser", {
+        userId: "u",
+        email: "u@example.com",
+        isAdmin: false,
+      });
     return next();
   });
   app.use("/export", createExportSessionGuard(opts));

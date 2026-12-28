@@ -1,4 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { computeBlockedBy } from "./blocked-by.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -19,6 +20,7 @@ import {
   TaskService,
   WEBHOOK_TX_TIMEOUT_MS,
 } from "./task-service.ts";
+import { TEST_PRINCIPAL, testPrincipal } from "./test-principal.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
 
 // ─── Minimal in-memory stub matching only the logic under test ────────────────
@@ -433,7 +435,7 @@ describe("TaskService.listBlocked() sort (unit)", () => {
     const prisma = makeListBlockedPrismaDouble([]);
     const service = new TaskService(prisma);
 
-    await service.listBlocked(undefined, undefined, "desc");
+    await service.listBlocked(TEST_PRINCIPAL, "desc");
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(prisma._findManyCalls[0].orderBy).toEqual({ createdAt: "desc" });
@@ -443,7 +445,7 @@ describe("TaskService.listBlocked() sort (unit)", () => {
     const prisma = makeListBlockedPrismaDouble([]);
     const service = new TaskService(prisma);
 
-    await service.listBlocked();
+    await service.listBlocked(TEST_PRINCIPAL);
 
     expect(prisma._findManyCalls).toHaveLength(1);
     expect(prisma._findManyCalls[0].orderBy).toEqual({ createdAt: "asc" });
@@ -468,7 +470,7 @@ describe("TaskService.listBlocked() sort (unit)", () => {
     const prisma = makeListBlockedPrismaDouble([newest, middle, oldest]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, "desc");
+    const result = await service.listBlocked(TEST_PRINCIPAL, "desc");
 
     expect(result.map((t) => t.id)).toEqual([
       "t-newest",
@@ -479,6 +481,10 @@ describe("TaskService.listBlocked() sort (unit)", () => {
 });
 
 // ─── TaskService.bulk() ─────────────────────────────────────────────────────
+
+// bulk() resolves the account of unscoped principals (422 without one), so
+// these fixtures — which carry no accountId — run as an account-scoped caller.
+const BULK_PRINCIPAL = { ...TEST_PRINCIPAL, accountId: "acct-unit" };
 
 describe("TaskService.bulk (unit)", () => {
   it("rejects with ConflictError on a P2002 collision and halts the transaction callback at the failing item — nothing after it gets created", async () => {
@@ -515,7 +521,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(fakePrisma);
 
     await expect(
-      service.bulk([
+      service.bulk(BULK_PRINCIPAL, [
         { id: "before-task", title: "Before", status: "pending" } as never,
         { id: "dup-task", title: "Duplicate", status: "pending" } as never,
         { id: "after-task", title: "After", status: "pending" } as never,
@@ -585,6 +591,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
 
     await service.bulk(
+      BULK_PRINCIPAL,
       Array.from({ length: 20 }, (_, i) => ({
         id: `bulk-${i}`,
         title: "t",
@@ -605,6 +612,7 @@ describe("TaskService.bulk (unit)", () => {
 
     await expect(
       service.bulk(
+        BULK_PRINCIPAL,
         Array.from({ length: MAX_BULK_TASKS + 1 }, (_, i) => ({
           id: `over-${i}`,
           title: "t",
@@ -623,6 +631,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
 
     const result = await service.bulk(
+      BULK_PRINCIPAL,
       Array.from({ length: MAX_BULK_TASKS }, (_, i) => ({
         id: `at-cap-${i}`,
         title: "t",
@@ -654,6 +663,7 @@ describe("TaskService.bulk (unit)", () => {
     });
 
     const result = await service.bulk(
+      BULK_PRINCIPAL,
       [
         { id: "tx-1", title: "t", status: "pending" },
         { id: "tx-2", title: "t", status: "pending" },
@@ -682,6 +692,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
     await expect(
       service.bulk(
+        BULK_PRINCIPAL,
         [{ id: "dup", title: "t", status: "pending" }] as never,
         tx as never,
       ),
@@ -693,6 +704,7 @@ describe("TaskService.bulk (unit)", () => {
     const service = new TaskService(prisma, undefined, async () => {});
     await expect(
       service.bulk(
+        BULK_PRINCIPAL,
         Array.from({ length: MAX_BULK_TASKS + 1 }, (_, i) => ({
           id: `over-tx-${i}`,
           title: "t",
@@ -745,7 +757,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const service = new TaskService(prisma);
     const updatedSince = "2026-07-01T00:00:00.000Z";
 
-    await service.list({ updatedSince });
+    await service.list(TEST_PRINCIPAL, { updatedSince });
 
     // First findMany call is the paginated query with the where clause.
     const where = prisma._findManyCalls[0].where as
@@ -758,7 +770,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({});
+    await service.list(TEST_PRINCIPAL, {});
 
     const where = prisma._findManyCalls[0].where as
       | { updatedAt?: unknown }
@@ -771,7 +783,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const service = new TaskService(prisma);
     const updatedSince = "2026-07-01T00:00:00.000Z";
 
-    await service.list({ repo: "org/repo", updatedSince });
+    await service.list(TEST_PRINCIPAL, { repo: "org/repo", updatedSince });
 
     const where = prisma._findManyCalls[0].where as
       | { repo?: string; updatedAt?: { gte: Date } }
@@ -784,7 +796,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({
+    await service.list(TEST_PRINCIPAL, {
       createdFrom: "2026-07-01T00:00:00.000Z",
       createdTo: "2026-07-08T00:00:00.000Z",
     });
@@ -802,8 +814,10 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({ createdFrom: "2026-07-01T00:00:00.000Z" });
-    await service.list({});
+    await service.list(TEST_PRINCIPAL, {
+      createdFrom: "2026-07-01T00:00:00.000Z",
+    });
+    await service.list(TEST_PRINCIPAL, {});
 
     const [first, second] = prisma._findManyCalls.map(
       (c) => c.where as { createdAt?: unknown } | undefined,
@@ -814,30 +828,137 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     expect(second?.createdAt).toBeUndefined();
   });
 
+  it("list({ anchorFrom, anchorTo }) ANDs an inclusive coalesced-anchor OR clause", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+    const from = "2026-07-01T00:00:00.000Z";
+    const to = "2026-07-08T00:00:00.000Z";
+
+    await service.list(TEST_PRINCIPAL, { anchorFrom: from, anchorTo: to });
+
+    const where = prisma._findManyCalls[0].where as {
+      AND?: Array<{ OR?: unknown[] }>;
+      OR?: unknown;
+    };
+    expect(where.OR).toBeUndefined();
+    const date = { gte: new Date(from), lte: new Date(to) };
+    const variants = (field: string) => ({
+      OR: [
+        { [field]: { gte: from, lte: to } },
+        { [field]: { gte: from, equals: "2026-07-08T00:00:00Z" } },
+      ],
+    });
+    expect(where.AND).toEqual([
+      {
+        OR: [
+          variants("completedAt"),
+          { AND: [{ completedAt: null }, variants("mergedAt")] },
+          {
+            AND: [{ completedAt: null, mergedAt: null }, variants("startedAt")],
+          },
+          {
+            completedAt: null,
+            mergedAt: null,
+            startedAt: null,
+            createdAt: date,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("list({ anchorFrom }) alone is lower-bound only; absent leaves where untouched; agentScope OR is preserved", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+    const from = "2026-07-01T00:00:00.000Z";
+
+    await service.list(testPrincipal({ agentId: "a1", repos: ["org/r"] }), {
+      anchorFrom: from,
+    });
+    await service.list(TEST_PRINCIPAL, {});
+
+    const [first, second] = prisma._findManyCalls.map(
+      (c) => c.where as { AND?: unknown; OR?: unknown },
+    );
+    expect(first?.OR).toEqual([
+      { assignee: "a1" },
+      { repo: { in: ["org/r"] } },
+    ]);
+    expect(JSON.stringify(first?.AND)).toContain(
+      JSON.stringify({ completedAt: { gte: from } }),
+    );
+    expect(JSON.stringify(first?.AND)).not.toContain("lte");
+    expect(second?.AND).toBeUndefined();
+  });
+
+  it("list({ agentScope, org, anchorFrom }) keeps the anchor clause alongside the combined OR/org AND", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+
+    await service.list(testPrincipal({ agentId: "a1", repos: ["org/r"] }), {
+      anchorFrom: "2026-07-01T00:00:00.000Z",
+      org: "app-vitals",
+    });
+
+    const where = prisma._findManyCalls[0].where as {
+      AND?: unknown[];
+      OR?: unknown;
+    };
+    expect(where.OR).toBeUndefined();
+    expect(JSON.stringify(where.AND)).toContain("completedAt");
+    expect(JSON.stringify(where.AND)).toContain("app-vitals");
+    expect(JSON.stringify(where.AND)).toContain("org/r");
+  });
+
+  it("list({ repo: [..], org, anchorFrom }) keeps the anchor clause when buildRepoOrgWhere returns AND", async () => {
+    const prisma = makeListPrismaDouble();
+    const service = new TaskService(prisma);
+
+    await service.list(TEST_PRINCIPAL, {
+      anchorFrom: "2026-07-01T00:00:00.000Z",
+      repo: ["app-vitals/a", "app-vitals/b"],
+      org: "app-vitals",
+    });
+
+    const where = prisma._findManyCalls[0].where as { AND?: unknown[] };
+    expect(JSON.stringify(where.AND)).toContain("completedAt");
+    expect(JSON.stringify(where.AND)).toContain("app-vitals/a");
+  });
+
+  it("list({ anchorFrom: 'nope' }) / anchorTo throw BadRequestError", async () => {
+    const service = new TaskService(makeListPrismaDouble());
+    await expect(
+      service.list(TEST_PRINCIPAL, { anchorFrom: "nope" }),
+    ).rejects.toThrow(BadRequestError);
+    await expect(
+      service.list(TEST_PRINCIPAL, { anchorTo: "nope" }),
+    ).rejects.toThrow(BadRequestError);
+  });
+
   it("list({ createdFrom: 'nope' }) / createdTo throw BadRequestError", async () => {
     const service = new TaskService(makeListPrismaDouble());
-    await expect(service.list({ createdFrom: "nope" })).rejects.toThrow(
-      BadRequestError,
-    );
-    await expect(service.list({ createdTo: "nope" })).rejects.toThrow(
-      BadRequestError,
-    );
+    await expect(
+      service.list(TEST_PRINCIPAL, { createdFrom: "nope" }),
+    ).rejects.toThrow(BadRequestError);
+    await expect(
+      service.list(TEST_PRINCIPAL, { createdTo: "nope" }),
+    ).rejects.toThrow(BadRequestError);
   });
 
   it("list({ updatedSince: 'not-a-date' }) throws BadRequestError instead of passing Invalid Date to Prisma", async () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await expect(service.list({ updatedSince: "not-a-date" })).rejects.toThrow(
-      BadRequestError,
-    );
+    await expect(
+      service.list(TEST_PRINCIPAL, { updatedSince: "not-a-date" }),
+    ).rejects.toThrow(BadRequestError);
   });
 
   it("list({ hitl: true }) sets where.hitl = true", async () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({ hitl: true });
+    await service.list(TEST_PRINCIPAL, { hitl: true });
 
     const where = prisma._findManyCalls[0].where as
       | { hitl?: boolean }
@@ -849,7 +970,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({ hitl: false });
+    await service.list(TEST_PRINCIPAL, { hitl: false });
 
     const where = prisma._findManyCalls[0].where as
       | { hitl?: boolean }
@@ -861,7 +982,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({});
+    await service.list(TEST_PRINCIPAL, {});
 
     const where = prisma._findManyCalls[0].where as
       | { hitl?: boolean }
@@ -873,7 +994,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({ kind: "prd" });
+    await service.list(TEST_PRINCIPAL, { kind: "prd" });
 
     const where = prisma._findManyCalls[0].where as
       | { kind?: string }
@@ -885,7 +1006,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({});
+    await service.list(TEST_PRINCIPAL, {});
 
     const where = prisma._findManyCalls[0].where as
       | { kind?: string }
@@ -897,7 +1018,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({ repo: ["org/a", "org/b"] });
+    await service.list(TEST_PRINCIPAL, { repo: ["org/a", "org/b"] });
 
     const where = prisma._findManyCalls[0].where as
       | { repo?: { in: string[] } }
@@ -909,7 +1030,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({ org: "app-vitals" });
+    await service.list(TEST_PRINCIPAL, { org: "app-vitals" });
 
     const where = prisma._findManyCalls[0].where as
       | { OR?: Array<{ repo: { startsWith: string } }> }
@@ -921,7 +1042,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({ org: ["app-vitals", "acme"] });
+    await service.list(TEST_PRINCIPAL, { org: ["app-vitals", "acme"] });
 
     const where = prisma._findManyCalls[0].where as
       | { OR?: Array<{ repo: { startsWith: string } }> }
@@ -936,10 +1057,12 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const prisma = makeListPrismaDouble();
     const service = new TaskService(prisma);
 
-    await service.list({
-      agentScope: { agentId: "agent-1", repos: ["acme/repo"] },
-      org: "app-vitals",
-    });
+    await service.list(
+      testPrincipal({ agentId: "agent-1", repos: ["acme/repo"] }),
+      {
+        org: "app-vitals",
+      },
+    );
 
     const where = prisma._findManyCalls[0].where as
       | {
@@ -959,7 +1082,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
 
   it("list({ scope }) ORs assignee-in-agentIds with repo-in-repos (assignee only, not claimedBy)", async () => {
     const prisma = makeListPrismaDouble();
-    await new TaskService(prisma).list({
+    await new TaskService(prisma).list(TEST_PRINCIPAL, {
       scope: { agentIds: ["a", "b"], repos: ["org/r1"] },
     });
     const where = prisma._findManyCalls[0].where as { AND?: unknown[] };
@@ -971,14 +1094,61 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
 
   it("list({ scope }) with an empty scope yields an empty OR (matches nothing), never everything", async () => {
     const prisma = makeListPrismaDouble();
-    await new TaskService(prisma).list({ scope: { agentIds: [], repos: [] } });
+    await new TaskService(prisma).list(TEST_PRINCIPAL, {
+      scope: { agentIds: [], repos: [] },
+    });
     const where = prisma._findManyCalls[0].where as { AND?: unknown[] };
     expect(where.AND).toEqual([{ OR: [] }]);
   });
 
+  it("list({ agentIds }) ORs assignee-in and claimedBy-in under AND (any-of agent ids)", async () => {
+    const prisma = makeListPrismaDouble();
+    await new TaskService(prisma).list(TEST_PRINCIPAL, {
+      agentIds: ["a", "b"],
+    });
+    const where = prisma._findManyCalls[0].where as { AND?: unknown[] };
+    expect(where.AND).toEqual([
+      {
+        OR: [
+          { assignee: { in: ["a", "b"] } },
+          { claimedBy: { in: ["a", "b"] } },
+        ],
+      },
+    ]);
+  });
+
+  it("list({ agentIds: [] }) matches nothing; undefined adds no clause", async () => {
+    const prisma = makeListPrismaDouble();
+    await new TaskService(prisma).list(TEST_PRINCIPAL, { agentIds: [] });
+    expect((prisma._findManyCalls[0].where as { AND?: unknown[] }).AND).toEqual(
+      [{ OR: [{ assignee: { in: [] } }, { claimedBy: { in: [] } }] }],
+    );
+    const prisma2 = makeListPrismaDouble();
+    await new TaskService(prisma2).list(TEST_PRINCIPAL, {});
+    expect(JSON.stringify(prisma2._findManyCalls[0].where)).not.toContain(
+      "claimedBy",
+    );
+  });
+
+  it("list({ excludeKind }) filters kind not-equal; an explicit kind wins", async () => {
+    const prisma = makeListPrismaDouble();
+    await new TaskService(prisma).list(TEST_PRINCIPAL, { excludeKind: "idea" });
+    expect((prisma._findManyCalls[0].where as { kind?: unknown }).kind).toEqual(
+      { not: "idea" },
+    );
+    const prisma2 = makeListPrismaDouble();
+    await new TaskService(prisma2).list(TEST_PRINCIPAL, {
+      kind: "dev",
+      excludeKind: "idea",
+    });
+    expect((prisma2._findManyCalls[0].where as { kind?: unknown }).kind).toBe(
+      "dev",
+    );
+  });
+
   it("list({ scope, repo }) ANDs the repo filter on top of the scope", async () => {
     const prisma = makeListPrismaDouble();
-    await new TaskService(prisma).list({
+    await new TaskService(prisma).list(TEST_PRINCIPAL, {
       scope: { agentIds: ["a"], repos: [] },
       repo: "org/r1",
     });
@@ -992,7 +1162,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
 
   it("list({ scope, org }) keeps the org OR on where.OR and the scope OR under AND without clobbering", async () => {
     const prisma = makeListPrismaDouble();
-    await new TaskService(prisma).list({
+    await new TaskService(prisma).list(TEST_PRINCIPAL, {
       scope: { agentIds: ["a"], repos: ["org/r1"] },
       org: "org",
     });
@@ -1114,7 +1284,7 @@ describe("TaskService.list() blockedBy dependency lookup scoping", () => {
     const prisma = makePagedPrismaDouble([pageTask], depTask);
     const service = new TaskService(prisma);
 
-    const result = await service.list({});
+    const result = await service.list(TEST_PRINCIPAL, {});
 
     expect(result.tasks).toHaveLength(1);
     // dep-1 is "done" (terminal) so it should be resolved as satisfied —
@@ -1137,7 +1307,7 @@ describe("TaskService.list() blockedBy dependency lookup scoping", () => {
     const prisma = makePagedPrismaDouble([pageTaskA, pageTaskB], depTask);
     const service = new TaskService(prisma);
 
-    await service.list({});
+    await service.list(TEST_PRINCIPAL, {});
 
     // Every findMany call beyond the initial page query must carry a scoped
     // `where: { id: { in: [...] } }` clause — no bare findMany() (which
@@ -1162,7 +1332,7 @@ describe("TaskService.list() blockedBy dependency lookup scoping", () => {
     );
     const service = new TaskService(prisma);
 
-    await service.list({});
+    await service.list(TEST_PRINCIPAL, {});
 
     const depCalls = prisma._findManyCalls.filter((call) => call.where?.id);
     expect(depCalls).toHaveLength(0);
@@ -1194,7 +1364,7 @@ describe("TaskService.distinct() orgs field (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.distinct();
+    const result = await service.distinct(TEST_PRINCIPAL);
 
     expect(result.repos).toEqual([
       "acme-inc/backend-api",
@@ -1208,7 +1378,7 @@ describe("TaskService.distinct() orgs field (unit)", () => {
     const prisma = makeDistinctPrismaDouble([{ session: "s1", repo: null }]);
     const service = new TaskService(prisma);
 
-    const result = await service.distinct();
+    const result = await service.distinct(TEST_PRINCIPAL);
 
     expect(result.repos).toEqual([]);
     expect(result.orgs).toEqual([]);
@@ -1280,6 +1450,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
     ): Promise<number>;
     task: {
       findUnique(args: { where: { id: string } }): Promise<Task | null>;
+      findFirst(args: {
+        where: { id: { equals: string } };
+      }): Promise<Task | null>;
     };
     taskEvent: {
       create(): Promise<void>;
@@ -1335,6 +1508,18 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
           }
           return Promise.resolve(null);
         },
+        // The principal's ownership pre-read (case-insensitive id match).
+        findFirst({
+          where,
+        }: {
+          where: { id: { equals: string } };
+        }): Promise<Task | null> {
+          return Promise.resolve(
+            where.id.equals.toLowerCase() === row.id.toLowerCase()
+              ? { ...row }
+              : null,
+          );
+        },
       },
       taskEvent: {
         create(): Promise<void> {
@@ -1367,7 +1552,7 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
     const clock = FixedClock(new Date("2026-08-10T12:00:00.000Z"));
     const service = new TaskService(prisma, clock);
 
-    const result = await service.claim("task-1", "agent-1");
+    const result = await service.claim(SYSTEM_PRINCIPAL, "task-1", "agent-1");
 
     expect(result.id).toBe("task-1");
     expect(result.status).toBe("in_progress");
@@ -1385,9 +1570,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
     const clock = FixedClock(new Date("2026-08-10T12:00:00.000Z"));
     const service = new TaskService(prisma, clock);
 
-    await expect(service.claim("task-1", "agent-new")).rejects.toThrow(
-      ConflictError,
-    );
+    await expect(
+      service.claim(SYSTEM_PRINCIPAL, "task-1", "agent-new"),
+    ).rejects.toThrow(ConflictError);
   });
 
   it("claim() throws NotFoundError when task does not exist", async () => {
@@ -1401,9 +1586,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
     const clock = FixedClock(new Date("2026-08-10T12:00:00.000Z"));
     const service = new TaskService(prisma, clock);
 
-    await expect(service.claim("task-missing", "agent-1")).rejects.toThrow(
-      NotFoundError,
-    );
+    await expect(
+      service.claim(SYSTEM_PRINCIPAL, "task-missing", "agent-1"),
+    ).rejects.toThrow(NotFoundError);
   });
 
   it("claim() throws ConflictError when task status is not pending", async () => {
@@ -1417,14 +1602,15 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
     const clock = FixedClock(new Date("2026-08-10T12:00:00.000Z"));
     const service = new TaskService(prisma, clock);
 
-    await expect(service.claim("task-1", "agent-1")).rejects.toThrow(
-      ConflictError,
-    );
+    await expect(
+      service.claim(SYSTEM_PRINCIPAL, "task-1", "agent-1"),
+    ).rejects.toThrow(ConflictError);
   });
 
   it("claim() logs task id and claimedBy before rethrowing an unexpected DB error (TCS-5.1)", async () => {
     const dbError = new Error("connection terminated unexpectedly");
     const prisma = {
+      task: { findFirst: async () => ({ id: "task-1" }) },
       $transaction(fn: (tx: unknown) => Promise<unknown>) {
         return fn({
           task: {
@@ -1445,7 +1631,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
       () => {},
     );
     try {
-      await expect(service.claim("task-1", "agent-1")).rejects.toThrow(dbError);
+      await expect(
+        service.claim(SYSTEM_PRINCIPAL, "task-1", "agent-1"),
+      ).rejects.toThrow(dbError);
 
       expect(consoleErrorSpy).toHaveBeenCalled();
       const loggedArgs = consoleErrorSpy.mock.calls.flat().join(" ");
@@ -1471,9 +1659,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
       () => {},
     );
     try {
-      await expect(service.claim("task-1", "agent-new")).rejects.toThrow(
-        ConflictError,
-      );
+      await expect(
+        service.claim(SYSTEM_PRINCIPAL, "task-1", "agent-new"),
+      ).rejects.toThrow(ConflictError);
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     } finally {
       consoleErrorSpy.mockRestore();
@@ -1495,9 +1683,9 @@ describe("TaskService.claim() defense-in-depth claimedBy guard (unit)", () => {
       () => {},
     );
     try {
-      await expect(service.claim("task-missing", "agent-1")).rejects.toThrow(
-        NotFoundError,
-      );
+      await expect(
+        service.claim(SYSTEM_PRINCIPAL, "task-missing", "agent-1"),
+      ).rejects.toThrow(NotFoundError);
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     } finally {
       consoleErrorSpy.mockRestore();
@@ -1568,6 +1756,23 @@ describe("TaskService.listReady() filters (unit)", () => {
     return prisma as unknown as PrismaClient;
   }
 
+  // ─── derived state ────────────────────────────────────────────────────────
+
+  it("listReady() attaches the derived state (ready) to every row", async () => {
+    const prisma = makeReadyPrismaDouble([
+      makeReadyTask({ id: "dep", status: "done" }),
+      makeReadyTask({ id: "t1" }),
+      makeReadyTask({ id: "t2", dependencies: ["dep"] }),
+      makeReadyTask({ id: "t3", dependencies: ["missing-dep"] }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const result = await service.listReady(TEST_PRINCIPAL);
+
+    expect(result.map((t) => t.id)).toEqual(["t1", "t2"]);
+    for (const t of result) expect(t.state).toBe("ready");
+  });
+
   // ─── session ──────────────────────────────────────────────────────────────
 
   it("listReady({ session }) returns only tasks matching the session", async () => {
@@ -1577,7 +1782,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       session: "session-a",
     });
 
@@ -1593,7 +1798,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       source: "entropy-fix",
     });
 
@@ -1611,7 +1816,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       claimedBy: "agent-x",
     });
 
@@ -1627,7 +1832,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, { pr: 42 });
+    const result = await service.listReady(TEST_PRINCIPAL, { pr: 42 });
 
     expect(result.map((t) => t.id)).toEqual(["t1"]);
   });
@@ -1641,7 +1846,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       branch: "feat/a",
     });
 
@@ -1663,7 +1868,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       hitl: true,
     });
 
@@ -1677,7 +1882,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       hitl: false,
     });
 
@@ -1691,7 +1896,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {});
+    const result = await service.listReady(TEST_PRINCIPAL, {});
 
     expect(result.map((t) => t.id).sort()).toEqual(["t1", "t2"]);
   });
@@ -1711,7 +1916,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       kind: "prd",
     });
 
@@ -1726,7 +1931,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       kind: "dev",
     });
 
@@ -1741,9 +1946,50 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {});
+    const result = await service.listReady(TEST_PRINCIPAL, {});
 
     expect(result.map((t) => t.id).sort()).toEqual(["t2", "t3"]);
+  });
+
+  // ─── excludeKind ──────────────────────────────────────────────────────────
+  // Only dev tasks reach the ready set, so excludeKind is exercised with
+  // "dev" here; the idea case is covered on listBlocked below.
+
+  it("listReady({ excludeKind }) drops tasks of that kind; an explicit kind wins", async () => {
+    const prisma = makeReadyPrismaDouble([
+      makeReadyTask({ id: "t1", kind: "dev" }),
+      makeReadyTask({ id: "t2", kind: "dev" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const excluded = await service.listReady(TEST_PRINCIPAL, {
+      excludeKind: "dev",
+    });
+    expect(excluded).toEqual([]);
+
+    const kindWins = await service.listReady(TEST_PRINCIPAL, {
+      kind: "dev",
+      excludeKind: "dev",
+    });
+    expect(kindWins.map((t) => t.id).sort()).toEqual(["t1", "t2"]);
+  });
+
+  // ─── agentIds ─────────────────────────────────────────────────────────────
+
+  it("listReady({ agentIds }) keeps tasks assigned to or claimed by any given agent", async () => {
+    const prisma = makeReadyPrismaDouble([
+      makeReadyTask({ id: "t-assigned", assignee: "agent-a" }),
+      makeReadyTask({ id: "t-claimed", claimedBy: "agent-a" }),
+      makeReadyTask({ id: "t-other", assignee: "agent-b" }),
+      makeReadyTask({ id: "t-none" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const result = await service.listReady(TEST_PRINCIPAL, {
+      agentIds: ["agent-a"],
+    });
+
+    expect(result.map((t) => t.id).sort()).toEqual(["t-assigned", "t-claimed"]);
   });
 
   // ─── assignee ─────────────────────────────────────────────────────────────
@@ -1756,7 +2002,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       assignee: "agent-x",
     });
 
@@ -1778,9 +2024,12 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady("agent-1", undefined, {
-      assignee: "agent-2",
-    });
+    const result = await service.listReady(
+      testPrincipal({ agentId: "agent-1", repos: [] }),
+      {
+        assignee: "agent-2",
+      },
+    );
 
     expect(result.map((t) => t.id)).toEqual(["t1"]);
   });
@@ -1792,9 +2041,12 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady("agent-1", [], {
-      assignee: "agent-2",
-    });
+    const result = await service.listReady(
+      testPrincipal({ agentId: "agent-1", repos: [] }),
+      {
+        assignee: "agent-2",
+      },
+    );
 
     expect(result.map((t) => t.id)).toEqual(["t1"]);
   });
@@ -1806,9 +2058,12 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady("agent-1", undefined, {
-      assignee: "agent-1",
-    });
+    const result = await service.listReady(
+      testPrincipal({ agentId: "agent-1", repos: [] }),
+      {
+        assignee: "agent-1",
+      },
+    );
 
     expect(result.map((t) => t.id)).toEqual(["t1"]);
   });
@@ -1832,9 +2087,12 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady("agent-1", ["acme/backend-api"], {
-      assignee: "agent-2",
-    });
+    const result = await service.listReady(
+      testPrincipal({ agentId: "agent-1", repos: ["acme/backend-api"] }),
+      {
+        assignee: "agent-2",
+      },
+    );
 
     expect(result).toEqual([]);
   });
@@ -1848,7 +2106,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       repo: "acme/foo",
     });
 
@@ -1863,7 +2121,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       repo: ["acme/foo", "acme/bar"],
     });
 
@@ -1879,7 +2137,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       org: "app-vitals",
     });
 
@@ -1894,7 +2152,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       org: ["app-vitals", "acme"],
     });
 
@@ -1912,7 +2170,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       repo: ["app-vitals/shipwright", "acme/backend-api"],
       org: "app-vitals",
     });
@@ -1930,7 +2188,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       session: "session-a",
       source: "entropy-fix",
     });
@@ -1972,9 +2230,12 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady("agent-1", ["acme/backend-api"], {
-      source: "entropy-fix",
-    });
+    const result = await service.listReady(
+      testPrincipal({ agentId: "agent-1", repos: ["acme/backend-api"] }),
+      {
+        source: "entropy-fix",
+      },
+    );
 
     expect(result.map((t) => t.id).sort()).toEqual(["t1", "t3"]);
   });
@@ -1988,7 +2249,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady();
+    const result = await service.listReady(TEST_PRINCIPAL);
 
     expect(result.map((t) => t.id).sort()).toEqual(["t1", "t2"]);
   });
@@ -2000,7 +2261,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {});
+    const result = await service.listReady(TEST_PRINCIPAL, {});
 
     expect(result.map((t) => t.id).sort()).toEqual(["t1", "t2"]);
   });
@@ -2027,7 +2288,7 @@ describe("TaskService.listReady() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listReady(undefined, undefined, {
+    const result = await service.listReady(TEST_PRINCIPAL, {
       session: "session-a",
     });
 
@@ -2114,7 +2375,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       session: "session-a",
     });
 
@@ -2130,7 +2391,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       source: "entropy-fix",
     });
 
@@ -2146,7 +2407,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       claimedBy: "agent-x",
     });
 
@@ -2162,7 +2423,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       pr: 42,
     });
 
@@ -2178,7 +2439,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       branch: "feat/a",
     });
 
@@ -2202,7 +2463,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       hitl: true,
     });
 
@@ -2216,7 +2477,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       hitl: false,
     });
 
@@ -2230,12 +2491,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(
-      undefined,
-      undefined,
-      undefined,
-      {},
-    );
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {});
 
     expect(result.map((t) => t.id).sort()).toEqual(["t1", "t2"]);
   });
@@ -2250,7 +2506,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       assignee: "agent-x",
     });
 
@@ -2270,9 +2526,13 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked("agent-1", undefined, undefined, {
-      assignee: "agent-2",
-    });
+    const result = await service.listBlocked(
+      testPrincipal({ agentId: "agent-1", repos: [] }),
+      undefined,
+      {
+        assignee: "agent-2",
+      },
+    );
 
     expect(result.map((t) => t.id)).toEqual(["t1"]);
   });
@@ -2284,9 +2544,13 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked("agent-1", [], undefined, {
-      assignee: "agent-2",
-    });
+    const result = await service.listBlocked(
+      testPrincipal({ agentId: "agent-1", repos: [] }),
+      undefined,
+      {
+        assignee: "agent-2",
+      },
+    );
 
     expect(result.map((t) => t.id)).toEqual(["t1"]);
   });
@@ -2298,9 +2562,13 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked("agent-1", undefined, undefined, {
-      assignee: "agent-1",
-    });
+    const result = await service.listBlocked(
+      testPrincipal({ agentId: "agent-1", repos: [] }),
+      undefined,
+      {
+        assignee: "agent-1",
+      },
+    );
 
     expect(result.map((t) => t.id)).toEqual(["t1"]);
   });
@@ -2325,8 +2593,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     const service = new TaskService(prisma);
 
     const result = await service.listBlocked(
-      "agent-1",
-      ["acme/backend-api"],
+      testPrincipal({ agentId: "agent-1", repos: ["acme/backend-api"] }),
       undefined,
       { assignee: "agent-2" },
     );
@@ -2343,7 +2610,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       repo: "acme/foo",
     });
 
@@ -2358,7 +2625,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       repo: ["acme/foo", "acme/bar"],
     });
 
@@ -2374,7 +2641,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       org: "app-vitals",
     });
 
@@ -2389,7 +2656,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       org: ["app-vitals", "acme"],
     });
 
@@ -2407,7 +2674,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       repo: ["app-vitals/shipwright", "acme/backend-api"],
       org: "app-vitals",
     });
@@ -2437,7 +2704,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       session: "session-a",
       source: "entropy-fix",
     });
@@ -2489,8 +2756,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     const service = new TaskService(prisma);
 
     const result = await service.listBlocked(
-      "agent-1",
-      ["acme/backend-api"],
+      testPrincipal({ agentId: "agent-1", repos: ["acme/backend-api"] }),
       undefined,
       { source: "entropy-fix" },
     );
@@ -2507,7 +2773,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked();
+    const result = await service.listBlocked(TEST_PRINCIPAL);
 
     expect(result.map((t) => t.id).sort()).toEqual(["t1", "t2"]);
   });
@@ -2519,12 +2785,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(
-      undefined,
-      undefined,
-      undefined,
-      {},
-    );
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {});
 
     expect(result.map((t) => t.id).sort()).toEqual(["t1", "t2"]);
   });
@@ -2552,7 +2813,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
     ]);
     const service = new TaskService(prisma);
 
-    const result = await service.listBlocked(undefined, undefined, undefined, {
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
       session: "session-a",
     });
 
@@ -2562,6 +2823,45 @@ describe("TaskService.listBlocked() filters (unit)", () => {
       id: "dep-task",
       status: "pending",
     });
+  });
+
+  // ─── excludeKind ──────────────────────────────────────────────────────────
+
+  it("listBlocked({ excludeKind: 'idea' }) drops ideas; an explicit kind: 'idea' wins", async () => {
+    const prisma = makeBlockedFilterPrismaDouble([
+      makeBlockedFilterTask({ id: "t-dev", kind: "dev" }),
+      makeBlockedFilterTask({ id: "t-idea", kind: "idea" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const excluded = await service.listBlocked(TEST_PRINCIPAL, undefined, {
+      excludeKind: "idea",
+    });
+    expect(excluded.map((t) => t.id)).toEqual(["t-dev"]);
+
+    const kindWins = await service.listBlocked(TEST_PRINCIPAL, undefined, {
+      kind: "idea",
+      excludeKind: "idea",
+    });
+    expect(kindWins.map((t) => t.id)).toEqual(["t-idea"]);
+  });
+
+  // ─── agentIds ─────────────────────────────────────────────────────────────
+
+  it("listBlocked({ agentIds }) keeps tasks assigned to or claimed by any given agent", async () => {
+    const prisma = makeBlockedFilterPrismaDouble([
+      makeBlockedFilterTask({ id: "t-assigned", assignee: "agent-a" }),
+      makeBlockedFilterTask({ id: "t-claimed", claimedBy: "agent-a" }),
+      makeBlockedFilterTask({ id: "t-other", assignee: "agent-b" }),
+      makeBlockedFilterTask({ id: "t-none" }),
+    ]);
+    const service = new TaskService(prisma);
+
+    const result = await service.listBlocked(TEST_PRINCIPAL, undefined, {
+      agentIds: ["agent-a"],
+    });
+
+    expect(result.map((t) => t.id).sort()).toEqual(["t-assigned", "t-claimed"]);
   });
 });
 
@@ -2648,6 +2948,9 @@ describe("TaskService task.write transaction timeout (TSW-1.2)", () => {
         findUnique(): Promise<Task> {
           return Promise.resolve({ ...row });
         },
+        findFirst(): Promise<Task> {
+          return Promise.resolve({ ...row });
+        },
         update({ data }: { data: Record<string, unknown> }): Promise<Task> {
           applyData(data);
           return Promise.resolve({ ...row });
@@ -2681,51 +2984,54 @@ describe("TaskService task.write transaction timeout (TSW-1.2)", () => {
       name: "create",
       seed: makeTask(),
       run: (s) =>
-        s.create({
-          accountId: DEFAULT_ACCOUNT_ID,
-          title: "t",
-          status: "pending",
-        }),
+        s.create(
+          TEST_PRINCIPAL,
+          {
+            title: "t",
+            status: "pending",
+          },
+          { accountOverride: DEFAULT_ACCOUNT_ID },
+        ),
     },
     {
       name: "update",
       seed: makeTask(),
-      run: (s) => s.update("task-1", { title: "renamed" }),
+      run: (s) => s.update(SYSTEM_PRINCIPAL, "task-1", { title: "renamed" }),
     },
     {
       name: "claim",
       seed: makeTask({ status: "pending", claimedBy: null }),
-      run: (s) => s.claim("task-1", "agent-a"),
+      run: (s) => s.claim(SYSTEM_PRINCIPAL, "task-1", "agent-a"),
     },
     {
       name: "complete",
       seed: makeTask({ status: "in_progress" }),
-      run: (s) => s.complete("task-1"),
+      run: (s) => s.complete(SYSTEM_PRINCIPAL, "task-1"),
     },
     {
       name: "fail",
       seed: makeTask({ status: "in_progress" }),
-      run: (s) => s.fail("task-1", "because"),
+      run: (s) => s.fail(SYSTEM_PRINCIPAL, "task-1", "because"),
     },
     {
       name: "release",
       seed: makeTask({ status: "in_progress", claimedBy: "agent-a" }),
-      run: (s) => s.release("task-1"),
+      run: (s) => s.release(SYSTEM_PRINCIPAL, "task-1"),
     },
     {
       name: "recordSkip",
       seed: makeTask(),
-      run: (s) => s.recordSkip("task-1"),
+      run: (s) => s.recordSkip(SYSTEM_PRINCIPAL, "task-1"),
     },
     {
       name: "resetSkip",
       seed: makeTask({ skipCount: 2 } as Partial<Task>),
-      run: (s) => s.resetSkip("task-1"),
+      run: (s) => s.resetSkip(SYSTEM_PRINCIPAL, "task-1"),
     },
     {
       name: "unblock",
       seed: makeTask({ status: "blocked" } as Partial<Task>),
-      run: (s) => s.unblock("task-1"),
+      run: (s) => s.unblock(SYSTEM_PRINCIPAL, "task-1"),
     },
   ];
 
@@ -2762,6 +3068,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
   interface TaskReleaseDouble {
     task: {
       findUnique: (args: { where: { id: string } }) => Promise<Task | null>;
+      findFirst: (args: unknown) => Promise<Task | null>;
       update: (args: TaskUpdateCall) => Promise<Task>;
     };
     taskEvent: {
@@ -2782,6 +3089,9 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
     const double: TaskReleaseDouble = {
       task: {
         findUnique(_args: unknown): Promise<Task | null> {
+          return Promise.resolve(findUniqueResult as Task | null);
+        },
+        findFirst(_args: unknown): Promise<Task | null> {
           return Promise.resolve(findUniqueResult as Task | null);
         },
         update(args: TaskUpdateCall): Promise<Task> {
@@ -2839,7 +3149,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -2863,7 +3173,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -2887,7 +3197,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -2911,7 +3221,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -2935,7 +3245,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -2959,7 +3269,7 @@ describe("TaskService.release() terminal-state guard (CRT-1.1)", () => {
       noopDispatcher,
     );
 
-    await svc.release("task-1");
+    await svc.release(SYSTEM_PRINCIPAL, "task-1");
 
     expect(double._updateCalls).toHaveLength(1);
     const { data } = double._updateCalls[0];
@@ -3040,6 +3350,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
     ): Promise<number>;
     task: {
       findUnique(args: { where: { id: string } }): Promise<Task | null>;
+      findFirst(args: {
+        where: { id: { equals: string } };
+      }): Promise<Task | null>;
     };
     taskEvent: {
       create(args: { data: Record<string, unknown> }): Promise<void>;
@@ -3109,6 +3422,17 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
           if (row && where.id === row.id) return Promise.resolve({ ...row });
           return Promise.resolve(null);
         },
+        // loadAccessible(principal, id) resolves the task through findFirst.
+        findFirst({
+          where,
+        }: {
+          where: { id: { equals: string } };
+        }): Promise<Task | null> {
+          if (row && where.id.equals === row.id) {
+            return Promise.resolve({ ...row });
+          }
+          return Promise.resolve(null);
+        },
       },
       taskEvent: {
         create(args: { data: Record<string, unknown> }): Promise<void> {
@@ -3156,7 +3480,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       FixedClock(new Date("2026-08-10T12:00:00.000Z")),
     );
 
-    const result = await service.unblock("task-1");
+    const result = await service.unblock(SYSTEM_PRINCIPAL, "task-1");
 
     expect(result.status).toBe("pending");
   });
@@ -3171,7 +3495,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
         FixedClock(new Date("2026-08-10T12:00:00.000Z")),
       );
 
-      await expect(service.unblock("task-1")).rejects.toThrow(ConflictError);
+      await expect(service.unblock(SYSTEM_PRINCIPAL, "task-1")).rejects.toThrow(
+        ConflictError,
+      );
     });
   }
 
@@ -3182,9 +3508,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       FixedClock(new Date("2026-08-10T12:00:00.000Z")),
     );
 
-    await expect(service.unblock("missing-task")).rejects.toThrow(
-      NotFoundError,
-    );
+    await expect(
+      service.unblock(SYSTEM_PRINCIPAL, "missing-task"),
+    ).rejects.toThrow(NotFoundError);
   });
 
   it("unblock() clears blockedReason/blockedAt/claimedBy/claimedAt/heartbeatAt and resets skipCount/lastSkippedAt/lastSkipReason on success", async () => {
@@ -3206,7 +3532,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       FixedClock(new Date("2026-08-10T12:00:00.000Z")),
     );
 
-    const result = await service.unblock("task-1");
+    const result = await service.unblock(SYSTEM_PRINCIPAL, "task-1");
 
     expect(result.status).toBe("pending");
     expect(result.blockedReason).toBeNull();
@@ -3274,11 +3600,13 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       );
       const service = new TaskService(prisma, clock());
       if (row.expected === "409") {
-        await expect(service.unblock("task-1")).rejects.toThrow(ConflictError);
+        await expect(
+          service.unblock(SYSTEM_PRINCIPAL, "task-1"),
+        ).rejects.toThrow(ConflictError);
         expect(prisma.executed).toHaveLength(0);
         return;
       }
-      const result = await service.unblock("task-1");
+      const result = await service.unblock(SYSTEM_PRINCIPAL, "task-1");
       expect(result.status).toBe(row.expected);
       expect(result.claimedBy).toBeNull();
       expect(result.skipCount).toBe(0);
@@ -3293,7 +3621,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       );
       const service = new TaskService(prisma, clock());
       const result = await service
-        .unblock("task-1")
+        .unblock(SYSTEM_PRINCIPAL, "task-1")
         .catch(() => ({ status: "409" }));
       expect(["deployed", "released"]).not.toContain(result.status);
     }
@@ -3305,7 +3633,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       "closed",
     );
     const service = new TaskService(prisma, clock());
-    const result = await service.unblock("task-1", { to: "pr_open" });
+    const result = await service.unblock(SYSTEM_PRINCIPAL, "task-1", {
+      to: "pr_open",
+    });
     expect(result.status).toBe("pr_open");
   });
 
@@ -3315,9 +3645,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
         makeFullTask({ status: "blocked", pr: null }),
       );
       const service = new TaskService(prisma, clock());
-      await expect(service.unblock("task-1", { to })).rejects.toThrow(
-        BadRequestError,
-      );
+      await expect(
+        service.unblock(SYSTEM_PRINCIPAL, "task-1", { to }),
+      ).rejects.toThrow(BadRequestError);
       expect(prisma.executed).toHaveLength(0);
     });
   }
@@ -3328,7 +3658,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       "open",
     );
     const service = new TaskService(prisma, clock());
-    const result = await service.unblock("task-1", { to: "pending" });
+    const result = await service.unblock(SYSTEM_PRINCIPAL, "task-1", {
+      to: "pending",
+    });
     expect(result.status).toBe("pending");
   });
 
@@ -3338,7 +3670,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
     );
     const service = new TaskService(prisma, clock());
     await expect(
-      service.unblock("task-1", { to: "approved" as never }),
+      service.unblock(SYSTEM_PRINCIPAL, "task-1", { to: "approved" as never }),
     ).rejects.toThrow(BadRequestError);
   });
 
@@ -3347,9 +3679,9 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       makeFullTask({ status: "pending", pr: null }),
     );
     const service = new TaskService(prisma, clock());
-    await expect(service.unblock("task-1", { to: "merged" })).rejects.toThrow(
-      ConflictError,
-    );
+    await expect(
+      service.unblock(SYSTEM_PRINCIPAL, "task-1", { to: "merged" }),
+    ).rejects.toThrow(ConflictError);
   });
 
   it("unblock() stamps mergedAt/deployedAt/releasedAt cumulatively for terminal targets, only when empty", async () => {
@@ -3363,9 +3695,13 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       const prisma = makeUnblockPrismaDouble(
         makeFullTask({ status: "blocked", ...withPr }),
       );
-      const result = await new TaskService(prisma, clock()).unblock("task-1", {
-        to: c.to,
-      });
+      const result = await new TaskService(prisma, clock()).unblock(
+        SYSTEM_PRINCIPAL,
+        "task-1",
+        {
+          to: c.to,
+        },
+      );
       expect(result.mergedAt).toBe(c.merged);
       expect(result.deployedAt ?? null).toBe(c.deployed);
       expect(result.releasedAt ?? null).toBe(c.released);
@@ -3377,9 +3713,13 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
         mergedAt: "2026-01-01T00:00:00.000Z",
       }),
     );
-    const kept = await new TaskService(prisma, clock()).unblock("task-1", {
-      to: "merged",
-    });
+    const kept = await new TaskService(prisma, clock()).unblock(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      {
+        to: "merged",
+      },
+    );
     expect(kept.mergedAt).toBe("2026-01-01T00:00:00.000Z");
   });
 
@@ -3388,7 +3728,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       makeFullTask({ status: "blocked", ...withPr }),
       "merged",
     );
-    await new TaskService(prisma, clock()).unblock("task-1");
+    await new TaskService(prisma, clock()).unblock(SYSTEM_PRINCIPAL, "task-1");
     const statusEvent = prisma.events.find((e) => e.field === "status");
     expect(statusEvent?.oldValue).toBe("blocked");
     expect(statusEvent?.newValue).toBe("merged");
@@ -3399,7 +3739,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
     const prisma = makeUnblockPrismaDouble(
       makeFullTask({ status: "blocked", hitl: true }),
     );
-    await new TaskService(prisma, clock()).unblock("task-1");
+    await new TaskService(prisma, clock()).unblock(SYSTEM_PRINCIPAL, "task-1");
     expect(prisma.executed[0]?.strings).not.toMatch(/hitl/i);
   });
   // ─── Symmetric unblock: linked-task resolution and linked-PR clear ──────
@@ -3500,7 +3840,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       prService as never,
     );
 
-    await service.unblock("task-1");
+    await service.unblock(SYSTEM_PRINCIPAL, "task-1");
 
     expect(calls).toEqual([
       [true, { repo: "org/repo", prNumber: 7, accountId: DEFAULT_ACCOUNT_ID }],
@@ -3526,7 +3866,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
       undefined,
       prService as never,
     );
-    await service.unblock("task-1");
+    await service.unblock(SYSTEM_PRINCIPAL, "task-1");
     expect(called).toBe(false);
   });
 });
@@ -3537,6 +3877,9 @@ describe("TaskService.resetSkip() (SRB-1.1)", () => {
   interface ResetSkipPrismaDouble {
     session: { findMany(): Promise<never[]> };
     task: {
+      findFirst(args: {
+        where: { id: { equals: string } };
+      }): Promise<Task | null>;
       findUnique(args: { where: { id: string } }): Promise<Task | null>;
       update(args: {
         where: { id: string };
@@ -3554,6 +3897,11 @@ describe("TaskService.resetSkip() (SRB-1.1)", () => {
       task: {
         findUnique({ where }) {
           return Promise.resolve(where.id === row.id ? { ...row } : null);
+        },
+        findFirst({ where }) {
+          return Promise.resolve(
+            where.id.equals === row.id ? { ...row } : null,
+          );
         },
         update({ where, data }) {
           if (where.id !== row.id) throw new Error("not found");
@@ -3596,7 +3944,7 @@ describe("TaskService.resetSkip() (SRB-1.1)", () => {
       FixedClock(new Date("2026-08-10T12:00:00.000Z")),
     );
 
-    const result = await service.resetSkip("task-1");
+    const result = await service.resetSkip(SYSTEM_PRINCIPAL, "task-1");
 
     expect(result.skipCount).toBe(0);
     expect(result.lastSkippedAt).toBeNull();
@@ -3685,6 +4033,15 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
         findUnique({ where }: { where: { id: string } }): Promise<Task | null> {
           return Promise.resolve(where.id === row.id ? { ...row } : null);
         },
+        findFirst({
+          where,
+        }: {
+          where: { id: { equals: string } };
+        }): Promise<Task | null> {
+          return Promise.resolve(
+            where.id.equals === row.id ? { ...row } : null,
+          );
+        },
         update({ data }: { data: Record<string, unknown> }): Promise<Task> {
           updateData.push(data);
           const next: Record<string, unknown> = { ...row };
@@ -3744,7 +4101,11 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
     );
     const service = new TaskService(prisma, clock);
 
-    const updated = await service.recordSkip("task-1", "reason-a");
+    const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      "reason-a",
+    );
 
     expect(updateData).toHaveLength(1);
     expect(updateData[0]?.skipCount).toEqual({ increment: 1 });
@@ -3763,7 +4124,11 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
     );
     const service = new TaskService(prisma, clock);
 
-    const updated = await service.recordSkip("task-1", "reason-a");
+    const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      "reason-a",
+    );
 
     expect(updateData[0]?.skipCount).toEqual({ increment: 1 });
     expect(updateData[0]?.status).toBe("blocked");
@@ -3781,7 +4146,11 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
     );
     const service = new TaskService(prisma, clock);
 
-    const updated = await service.recordSkip("task-1", "reason-b");
+    const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      "reason-b",
+    );
 
     expect(updateData[0]?.skipCount).toBe(1);
     expect(updateData[0]?.lastSkipReason).toBe("reason-b");
@@ -3795,7 +4164,11 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
     );
     const service = new TaskService(prisma, clock);
 
-    const updated = await service.recordSkip("task-1", "reason-a");
+    const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      "reason-a",
+    );
 
     expect(updateData[0]?.skipCount).toBe(1);
     expect(updated.skipCount).toBe(1);
@@ -3844,6 +4217,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
       session: { findMany: async () => [] },
       task: {
         findUnique: async () => existing,
+        findFirst: async () => existing ?? { id: "t1" },
         update: async ({ data }: { data: Record<string, unknown> }) => {
           updateData.push(data);
           return { id: "t1", ...(existing ?? {}), ...data };
@@ -3866,7 +4240,10 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
     await expect(
-      service.update("t1", { status: "pr_open", pr: null } as never),
+      service.update(SYSTEM_PRINCIPAL, "t1", {
+        status: "pr_open",
+        pr: null,
+      } as never),
     ).rejects.toThrow(BadRequestError);
     expect(calls).toHaveLength(0);
   });
@@ -3885,7 +4262,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
     await expect(
-      service.update("t1", { note: "unrelated" } as never),
+      service.update(SYSTEM_PRINCIPAL, "t1", { note: "unrelated" } as never),
     ).rejects.toThrow(BadRequestError);
     expect(calls).toHaveLength(0);
   });
@@ -3900,7 +4277,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const { stamper, calls } = makeStamperDouble();
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
-    const result = await service.update("t1", {
+    const result = await service.update(SYSTEM_PRINCIPAL, "t1", {
       status: "pr_open",
       pr: 42,
     } as never);
@@ -3911,7 +4288,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     expect(calls[0]).toMatchObject({
       repo: "org/repo",
       prNumber: 42,
-      data: { origin: "shipwright" },
+      data: { origin: "shipwright", taskId: "t1" },
     });
   });
 
@@ -3925,13 +4302,15 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const { stamper, calls } = makeStamperDouble();
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
-    await service.update("t1", { status: "pr_open" } as never);
+    await service.update(SYSTEM_PRINCIPAL, "t1", {
+      status: "pr_open",
+    } as never);
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       repo: "org/repo",
       prNumber: 99,
-      data: { origin: "shipwright" },
+      data: { origin: "shipwright", taskId: "t1" },
     });
   });
 
@@ -3945,7 +4324,9 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const { stamper, calls } = makeStamperDouble();
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
-    await service.update("t1", { note: "just a note" } as never);
+    await service.update(SYSTEM_PRINCIPAL, "t1", {
+      note: "just a note",
+    } as never);
 
     expect(calls).toHaveLength(0);
   });
@@ -3960,7 +4341,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const { stamper, calls } = makeStamperDouble();
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
-    const result = await service.update("t1", {
+    const result = await service.update(SYSTEM_PRINCIPAL, "t1", {
       status: "pr_open",
       pr: 10,
     } as never);
@@ -3979,7 +4360,10 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     const { stamper, calls } = makeStamperDouble();
     const service = new TaskService(prisma, undefined, undefined, stamper);
 
-    await service.update("t1", { status: "pr_open", pr: 1 } as never);
+    await service.update(SYSTEM_PRINCIPAL, "t1", {
+      status: "pr_open",
+      pr: 1,
+    } as never);
 
     // $transaction's callback-form double invokes fn(prisma) — the `tx`
     // handed to stampOrigin is that same object, proving the call happens

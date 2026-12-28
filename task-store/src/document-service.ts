@@ -26,6 +26,9 @@
  * scope behaves as not-found.
  */
 
+import type { Principal } from "./access-policy.ts";
+import type { AccountLookup } from "./account-lookup.ts";
+import { resolveCreateAccount, resolveWriteAccount } from "./account-scope.ts";
 import {
   type PlanDocumentView,
   withDerivedFields,
@@ -48,11 +51,8 @@ import { withSessionPrincipal } from "./session-owner.ts";
 import { isBlankSession } from "./session-service.ts";
 import { closeOutTask } from "./task-close-out.ts";
 
-/** Caller scope. `repos: null` = unrestricted (admin); `accountId: null` = no account restriction. */
-export interface DocumentScope {
-  repos: string[] | null;
-  accountId: string | null;
-}
+/** Caller identity; the service applies its account and repo scope. */
+export type DocumentScope = Principal;
 
 export interface RegisterDocumentInput {
   session: string;
@@ -98,8 +98,26 @@ export type DocumentTxClient = Pick<
   "session" | "planDocument" | "task"
 >;
 
+/** Data a create caller passes for account resolution. */
+export interface DocumentCreateOptions {
+  /** Resolves an admin write's account by repo when it names none. */
+  accountLookup?: AccountLookup;
+}
+
 /** The subset of DocumentService the routes depend on. */
 export interface DocumentServiceLike {
+  /**
+   * register() for a request: resolves the account to write to from the
+   * principal. An agent's own; an admin's `?accountId=` (already folded into
+   * its principal); else, for a document naming a repo, the account lookup by
+   * its home and target repos (422 listing the choices, 503 on a failed
+   * lookup); with no repo or no lookup, a 422 (never the default account).
+   */
+  create(
+    input: RegisterDocumentInput,
+    scope: DocumentScope,
+    options?: DocumentCreateOptions,
+  ): Promise<PlanDocument>;
   register(
     input: RegisterDocumentInput,
     accountId: string,
@@ -145,6 +163,25 @@ export class DocumentService implements DocumentServiceLike {
     return lookupPrincipalSafe(input.owner, this.lookupPrincipal);
   }
 
+  async create(
+    input: RegisterDocumentInput,
+    scope: DocumentScope,
+    options: DocumentCreateOptions = {},
+  ): Promise<PlanDocument> {
+    // multi-account-3.2: an admin document without ?accountId= goes to the
+    // one account its home and target repos resolve to. A missing repo is
+    // left for register's 400 rather than asking for an account.
+    const accountId = input.repo
+      ? await resolveCreateAccount(
+          scope.accountId,
+          undefined,
+          [input.repo, ...(input.repos ?? [])],
+          options.accountLookup,
+        )
+      : resolveWriteAccount(scope);
+    return this.register(input, accountId, scope);
+  }
+
   /**
    * Pass `tx` to run inside a caller-owned transaction (PWE-3.1): no
    * transaction is opened here and a throw rolls back the caller's whole
@@ -153,7 +190,7 @@ export class DocumentService implements DocumentServiceLike {
   async register(
     input: RegisterDocumentInput,
     accountId: string,
-    scope: DocumentScope = { repos: null, accountId: null },
+    scope: DocumentScope,
     tx?: DocumentTxClient,
     sessionPrincipal?: SessionPrincipal | null,
   ): Promise<PlanDocument> {
@@ -308,7 +345,7 @@ export class DocumentService implements DocumentServiceLike {
 
   async list(
     filters: DocumentListFilters = {},
-    scope: DocumentScope = { repos: null, accountId: null },
+    scope: DocumentScope,
   ): Promise<{ documents: PlanDocumentView[]; total: number }> {
     const and: object[] = [];
     if (scope.accountId !== null) and.push({ accountId: scope.accountId });
@@ -348,7 +385,7 @@ export class DocumentService implements DocumentServiceLike {
   async patch(
     id: string,
     patch: PatchDocumentInput,
-    scope: DocumentScope = { repos: null, accountId: null },
+    scope: DocumentScope,
   ): Promise<PlanDocument> {
     const existing = await this.prisma.planDocument.findUnique({
       where: { id },

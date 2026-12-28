@@ -55,16 +55,11 @@ describe("absorbed skills — directories and SKILL.md", () => {
 // ── Commands ──────────────────────────────────────────────────────────────────
 
 describe("absorbed commands", () => {
-  const requiredCommands = [
-    "entropy-fix.md",
-    "entropy-scan.md",
-    "learn-dream.md",
-    "learn.md",
-  ];
+  const requiredCommands = ["learn-dream", "learn"];
 
   for (const cmd of requiredCommands) {
-    it(`commands/${cmd} exists`, () => {
-      expect(existsSync(pluginPath("commands", cmd))).toBe(true);
+    it(`skills/${cmd}/SKILL.md exists`, () => {
+      expect(existsSync(pluginPath("skills", cmd, "SKILL.md"))).toBe(true);
     });
   }
 });
@@ -101,14 +96,14 @@ describe("entropy-scan support files", () => {
     });
   }
 
-  it("references/principles.md exists", () => {
-    expect(existsSync(pluginPath("references", "principles.md"))).toBe(true);
+  it("references/principles.yml exists", () => {
+    expect(existsSync(pluginPath("references", "principles.yml"))).toBe(true);
   });
 });
 
 // ── entropy-scan/entropy-fix repoint to principles.md ────────────────────────
 
-describe("entropy-scan/entropy-fix reference principles.md, not golden-principles.yaml", () => {
+describe("entropy-scan/entropy-fix reference principles.yml, not golden-principles.yaml", () => {
   const skillFiles = [
     pluginPath("skills", "entropy-scan", "SKILL.md"),
     pluginPath("skills", "entropy-fix", "SKILL.md"),
@@ -122,9 +117,9 @@ describe("entropy-scan/entropy-fix reference principles.md, not golden-principle
       expect(content.includes("golden-principles.yaml")).toBe(false);
     });
 
-    it(`${relPath} references principles.md`, () => {
+    it(`${relPath} references principles.yml`, () => {
       const content = readFileSync(file, "utf8");
-      expect(content.includes("principles.md")).toBe(true);
+      expect(content.includes("principles.yml")).toBe(true);
     });
   }
 });
@@ -186,8 +181,8 @@ describe("no old plugin-prefix invocation references", () => {
     "learning-loop:learning-capture",
   ];
 
-  // Scan all .md and .yaml files under skills/, commands/, agents/
-  const dirsToScan = ["skills", "commands", "agents"].map((d) => pluginPath(d));
+  // Scan all .md and .yaml files under skills/, agents/
+  const dirsToScan = ["skills", "agents"].map((d) => pluginPath(d));
 
   let allFiles: string[] = [];
   for (const dir of dirsToScan) {

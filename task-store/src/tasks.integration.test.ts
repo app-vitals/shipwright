@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
+import { TEST_PRINCIPAL, testPrincipal } from "./test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 
@@ -332,9 +333,10 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({
-      agentScope: { agentId: "agent-1", repos: ["acme-inc/backend-api"] },
-    });
+    const result = await taskService.list(
+      testPrincipal({ agentId: "agent-1", repos: ["acme-inc/backend-api"] }),
+      {},
+    );
 
     const titles = result.tasks.map((t) => t.title).sort();
 
@@ -369,7 +371,9 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.listBlocked("agent-1");
+    const result = await taskService.listBlocked(
+      testPrincipal({ agentId: "agent-1", repos: [] }),
+    );
     expect(result.map((t) => t.title)).toEqual(["Own blocked"]);
   });
 
@@ -404,9 +408,9 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.listBlocked("agent-1", [
-      "acme-inc/backend-api",
-    ]);
+    const result = await taskService.listBlocked(
+      testPrincipal({ agentId: "agent-1", repos: ["acme-inc/backend-api"] }),
+    );
     const titles = result.map((t) => t.title).sort();
 
     expect(titles).toContain("Own blocked");
@@ -436,7 +440,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.listBlocked();
+    const result = await taskService.listBlocked(TEST_PRINCIPAL);
     const ids = result.map((t) => t.id);
 
     expect(ids).toContain(hitlGated.id);
@@ -455,7 +459,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.listBlocked();
+    const result = await taskService.listBlocked(TEST_PRINCIPAL);
     const found = result.find((t) => t.id === hitlGated.id);
 
     expect(found).toBeDefined();
@@ -474,7 +478,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.listBlocked();
+    const result = await taskService.listBlocked(TEST_PRINCIPAL);
     expect(result.map((t) => t.id)).not.toContain(notBlocked.id);
   });
 
@@ -490,7 +494,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.listBlocked();
+    const result = await taskService.listBlocked(TEST_PRINCIPAL);
     expect(result.map((t) => t.id)).not.toContain(merged.id);
   });
 
@@ -535,14 +539,9 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.listBlocked(
-      undefined,
-      undefined,
-      undefined,
-      {
-        session: "session-a",
-      },
-    );
+    const result = await taskService.listBlocked(TEST_PRINCIPAL, undefined, {
+      session: "session-a",
+    });
 
     const titles = result.map((t) => t.title);
     expect(titles).toContain("Dependent (in-scope session)");
@@ -615,8 +614,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
 
     const result = await taskService.listBlocked(
-      "agent-1",
-      ["acme-inc/backend-api"],
+      testPrincipal({ agentId: "agent-1", repos: ["acme-inc/backend-api"] }),
       undefined,
       { session: "session-a", source: "entropy-fix" },
     );
@@ -656,7 +654,9 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.distinct("agent-1");
+    const result = await taskService.distinct(
+      testPrincipal({ agentId: "agent-1", repos: [] }),
+    );
     expect(result.sessions).toEqual(["own-session"]);
     expect(result.repos).toEqual(["acme-inc/backend-api"]);
   });
@@ -695,9 +695,9 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.distinct("agent-1", [
-      "acme-inc/backend-api",
-    ]);
+    const result = await taskService.distinct(
+      testPrincipal({ agentId: "agent-1", repos: ["acme-inc/backend-api"] }),
+    );
     expect(result.sessions.sort()).toEqual(["session-a", "session-b"]);
     expect(result.sessions).not.toContain("session-c");
   });
@@ -735,9 +735,9 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.listReady("agent-1", [
-      "acme-inc/backend-api",
-    ]);
+    const result = await taskService.listReady(
+      testPrincipal({ agentId: "agent-1", repos: ["acme-inc/backend-api"] }),
+    );
     const titles = result.map((t) => t.title);
 
     expect(titles).toContain("Own pending");
@@ -782,9 +782,9 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.listReady("agent-1", [
-      "acme-inc/backend-api",
-    ]);
+    const result = await taskService.listReady(
+      testPrincipal({ agentId: "agent-1", repos: ["acme-inc/backend-api"] }),
+    );
 
     // Verify all three tasks are included
     expect(result).toHaveLength(3);
@@ -838,7 +838,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.listReady(undefined, undefined, {
+    const result = await taskService.listReady(TEST_PRINCIPAL, {
       session: "session-a",
     });
 
@@ -892,8 +892,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
 
     const result = await taskService.listReady(
-      "agent-1",
-      ["acme-inc/backend-api"],
+      testPrincipal({ agentId: "agent-1", repos: ["acme-inc/backend-api"] }),
       { session: "session-a", source: "entropy-fix" },
     );
 
@@ -941,10 +940,12 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({
-      agentScope: { agentId: "agent-1", repos: ["acme-inc/backend-api"] },
-      repo: "acme-inc/backend-api",
-    });
+    const result = await taskService.list(
+      testPrincipal({ agentId: "agent-1", repos: ["acme-inc/backend-api"] }),
+      {
+        repo: "acme-inc/backend-api",
+      },
+    );
 
     const titles = result.tasks.map((t) => t.title).sort();
 
@@ -984,7 +985,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({});
+    const result = await taskService.list(TEST_PRINCIPAL, {});
     expect(result.tasks.map((t) => t.id)).toEqual([
       task1.id,
       task3.id,
@@ -1020,7 +1021,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({ sort: "asc" });
+    const result = await taskService.list(TEST_PRINCIPAL, { sort: "asc" });
     expect(result.tasks.map((t) => t.id)).toEqual([
       task1.id,
       task3.id,
@@ -1056,7 +1057,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({ sort: "desc" });
+    const result = await taskService.list(TEST_PRINCIPAL, { sort: "desc" });
     expect(result.tasks.map((t) => t.id)).toEqual([
       task2.id,
       task3.id,
@@ -1098,10 +1099,12 @@ describeOrSkip("Task store schema (integration)", () => {
     // agentScope alone would surface all three (visibility); an explicit
     // assignee filter narrows that visible set down to just agent-1's own
     // tasks — narrowing what's already visible is safe, unlike widening it.
-    const result = await taskService.list({
-      agentScope: { agentId: "agent-1", repos: ["acme-inc/backend-api"] },
-      assignee: "agent-1",
-    });
+    const result = await taskService.list(
+      testPrincipal({ agentId: "agent-1", repos: ["acme-inc/backend-api"] }),
+      {
+        assignee: "agent-1",
+      },
+    );
 
     expect(result.tasks.map((t) => t.title)).toEqual(["Own task"]);
     expect(result.total).toBe(1);
@@ -1129,7 +1132,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({
+    const result = await taskService.list(TEST_PRINCIPAL, {
       updatedSince: "2026-03-01T00:00:00.000Z",
     });
 
@@ -1157,7 +1160,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({});
+    const result = await taskService.list(TEST_PRINCIPAL, {});
 
     expect(result.total).toBe(2);
   });
@@ -1193,7 +1196,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({
+    const result = await taskService.list(TEST_PRINCIPAL, {
       updatedSince: "2026-03-01T00:00:00.000Z",
       repo: "acme-inc/backend-api",
     });
@@ -1214,7 +1217,9 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({ updatedSince: cutoff });
+    const result = await taskService.list(TEST_PRINCIPAL, {
+      updatedSince: cutoff,
+    });
 
     expect(result.tasks.map((t) => t.id)).toContain(boundaryTask.id);
   });
@@ -1223,7 +1228,7 @@ describeOrSkip("Task store schema (integration)", () => {
     const taskService = new TaskService(prisma);
 
     await expect(
-      taskService.list({ updatedSince: "not-a-date" }),
+      taskService.list(TEST_PRINCIPAL, { updatedSince: "not-a-date" }),
     ).rejects.toThrow();
   });
 
@@ -1256,7 +1261,9 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({ source: "entropy-fix" });
+    const result = await taskService.list(TEST_PRINCIPAL, {
+      source: "entropy-fix",
+    });
 
     expect(result.tasks.map((t) => t.id)).toEqual([matchingTask.id]);
   });
@@ -1280,7 +1287,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({});
+    const result = await taskService.list(TEST_PRINCIPAL, {});
 
     expect(result.total).toBe(2);
   });
@@ -1313,8 +1320,11 @@ describeOrSkip("Task store schema (integration)", () => {
 
     // Page 1 is "Dependency task"; resuming from its nextCursor selects only
     // "Dependent task", so the dependency is outside the returned page.
-    const firstPage = await taskService.list({ limit: 1, sort: "asc" });
-    const result = await taskService.list({
+    const firstPage = await taskService.list(TEST_PRINCIPAL, {
+      limit: 1,
+      sort: "asc",
+    });
+    const result = await taskService.list(TEST_PRINCIPAL, {
       limit: 1,
       sort: "asc",
       cursor: firstPage.nextCursor ?? undefined,
@@ -1377,7 +1387,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({
+    const result = await taskService.list(TEST_PRINCIPAL, {
       repo: ["app-vitals/shipwright", "app-vitals/second-repo"],
       org: "app-vitals",
     });
@@ -1408,7 +1418,7 @@ describeOrSkip("Task store schema (integration)", () => {
       },
     });
 
-    const result = await taskService.list({ sort: "asc" });
+    const result = await taskService.list(TEST_PRINCIPAL, { sort: "asc" });
 
     const dependentResult = result.tasks.find((t) => t.id === dependent.id);
     expect(dependentResult).toBeDefined();

@@ -1,0 +1,1 @@
+the {% product %} sandbox keeps read-only

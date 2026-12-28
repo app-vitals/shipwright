@@ -2,7 +2,7 @@
 
 The interface any subagent plugged into the "patch" pipeline phase's classification/fix-strategy
 step must satisfy — whether that's the built-in behavior (Steps 3 through 6 of
-`plugins/shipwright/commands/patch.md`) or a custom, operator-supplied subagent. The
+`plugins/shipwright/skills/patch/SKILL.md`) or a custom, operator-supplied subagent. The
 `/shipwright:patch` command is the caller: it owns resolving the target PR and re-validating it's
 still in scope (Steps 1-2), classifying the PR into Lists A/C/D — unresolved review findings,
 merge conflicts, and failing CI, respectively (Step 3) — worktree setup and toolchain detection
@@ -16,15 +16,15 @@ does no phase-specific adaptation.
 
 > **Subagent selection is wired up (PTM-1.2).** A per-agent, per-phase `AgentPhaseMethodology`
 > record (`{phase, subagentType | null}`, with `patch` as a valid phase key) exists as a Prisma
-> model plus CRUD service in `admin/src/coding/agent-phase-methodology.ts`. `commands/patch.md`'s Step
+> model plus CRUD service in `admin/src/coding/agent-phase-methodology.ts`. `skills/patch/SKILL.md`'s Step
 > 2.2 reads `phaseMethodology.patch` off `GET /agents/{id}/config` once per run and resolves
 > `PATCH_SUBAGENT_TYPE` — falling back to the built-in `general-purpose` when no override is
 > configured, or on any lookup failure (fail-closed, never fail-open). All three of
-> `commands/patch.md`'s dispatch sites (Steps 4b, 5b, and 6c) dispatch `PATCH_SUBAGENT_TYPE`
+> `skills/patch/SKILL.md`'s dispatch sites (Steps 4b, 5b, and 6c) dispatch `PATCH_SUBAGENT_TYPE`
 > instead of a hardcoded literal. This contract specifies the wire shape any subagent plugged in
 > this way — built-in or operator-configured — must satisfy.
 
-`plugins/shipwright/commands/patch.md`'s Steps 3 through 6 are the **reference implementation**
+`plugins/shipwright/skills/patch/SKILL.md`'s Steps 3 through 6 are the **reference implementation**
 this contract was extracted from — classifying a PR into Lists A (unaddressed review findings),
 C (DIRTY/merge-conflicted), and D (failing CI), the mechanical `compute-unaddressed-findings.ts`
 List A gate (ledger, same-head-approval, and author-reply exclusions) that keeps List A from
@@ -118,7 +118,7 @@ This contract covers only the wire shape between the caller and the patch-phase
 classification/fix-strategy subagent — what goes in, what comes back. It says nothing about how
 the subagent internally decides which findings to accept/modify/reject, how it resolves a merge
 conflict, or how it diagnoses a CI failure; those are the concrete implementation's concern (see
-`commands/patch.md` for the reference implementation's classification and fix logic).
+`skills/patch/SKILL.md` for the reference implementation's classification and fix logic).
 
 It also says nothing about what the caller does with the output afterwards, and several
 responsibilities stay entirely with the caller, never delegated to the subagent:

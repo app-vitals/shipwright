@@ -1,0 +1,1 @@
+the harness's own memory system (`~/{% include config-root %}/projects/.../memory/*.md`, type: user) when present, else `workspace/LEARNINGS.md` as fallback

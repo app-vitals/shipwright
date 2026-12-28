@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import {
   PatrolFindingService,
   type UpsertPatrolFindingsInput,
@@ -50,7 +51,7 @@ describeOrSkip("PatrolFindingService (integration)", () => {
   });
 
   it("creates a new finding with count 1 and a single history entry", async () => {
-    const [f] = await service.upsertBatch(input());
+    const [f] = await service.upsertBatch(input(), SYSTEM_PRINCIPAL);
     expect(f?.occurrenceCount).toBe(1);
     expect(f?.firstSeen).toEqual(f?.lastSeen as Date);
     expect(f?.taskId).toBeNull();
@@ -64,7 +65,7 @@ describeOrSkip("PatrolFindingService (integration)", () => {
   });
 
   it("a continued finding bumps count/lastSeen, updates status and appends history", async () => {
-    await service.upsertBatch(input());
+    await service.upsertBatch(input(), SYSTEM_PRINCIPAL);
     const [f] = await service.upsertBatch(
       input({
         observedAt: "2026-11-28T06:00:00.000Z",
@@ -76,6 +77,7 @@ describeOrSkip("PatrolFindingService (integration)", () => {
           },
         ],
       }),
+      SYSTEM_PRINCIPAL,
     );
     expect(f?.occurrenceCount).toBe(2);
     expect(f?.status).toBe("ready_to_propose");
@@ -104,19 +106,19 @@ describeOrSkip("PatrolFindingService (integration)", () => {
       observedAt: "2026-11-28T06:00:00.000Z",
       findings: [{ fingerprint: "fp-1", status: "open" }],
     });
-    await service.upsertBatch(input());
-    const first = await service.upsertBatch(second);
-    const again = await service.upsertBatch(second);
+    await service.upsertBatch(input(), SYSTEM_PRINCIPAL);
+    const first = await service.upsertBatch(second, SYSTEM_PRINCIPAL);
+    const again = await service.upsertBatch(second, SYSTEM_PRINCIPAL);
     expect(again[0]?.occurrenceCount).toBe(2);
     expect(again[0]?.history).toEqual(first[0]?.history);
     // an older observation arriving late is also a no-op
-    const late = await service.upsertBatch(input());
+    const late = await service.upsertBatch(input(), SYSTEM_PRINCIPAL);
     expect(late[0]?.occurrenceCount).toBe(2);
     expect(late[0]?.history).toHaveLength(2);
   });
 
   it("handles a mixed batch of new and continued findings", async () => {
-    await service.upsertBatch(input());
+    await service.upsertBatch(input(), SYSTEM_PRINCIPAL);
     const out = await service.upsertBatch(
       input({
         observedAt: "2026-11-28T06:00:00.000Z",
@@ -125,6 +127,7 @@ describeOrSkip("PatrolFindingService (integration)", () => {
           { fingerprint: "fp-2", status: "tracking" },
         ],
       }),
+      SYSTEM_PRINCIPAL,
     );
     expect(out.map((f) => [f.fingerprint, f.occurrenceCount])).toEqual([
       ["fp-1", 2],
@@ -133,10 +136,16 @@ describeOrSkip("PatrolFindingService (integration)", () => {
   });
 
   it("keys by account, cron and repo", async () => {
-    await service.upsertBatch(input());
-    await service.upsertBatch(input({ accountId: "acct-b" }));
-    await service.upsertBatch(input({ cronId: "other-patrol" }));
-    await service.upsertBatch(input({ repo: "app-vitals/other" }));
+    await service.upsertBatch(input(), SYSTEM_PRINCIPAL);
+    await service.upsertBatch(input({ accountId: "acct-b" }), SYSTEM_PRINCIPAL);
+    await service.upsertBatch(
+      input({ cronId: "other-patrol" }),
+      SYSTEM_PRINCIPAL,
+    );
+    await service.upsertBatch(
+      input({ repo: "app-vitals/other" }),
+      SYSTEM_PRINCIPAL,
+    );
     expect(await prisma.patrolFinding.count()).toBe(4);
   });
 
@@ -151,47 +160,128 @@ describeOrSkip("PatrolFindingService (integration)", () => {
           observedAt: `2026-11-2${i}T00:00:00.000Z`,
           findings: [findings[i] as { fingerprint: string; status: string }],
         }),
+        SYSTEM_PRINCIPAL,
       );
     }
-    await service.upsertBatch(input({ cronId: "other-patrol" }));
+    await service.upsertBatch(
+      input({ cronId: "other-patrol" }),
+      SYSTEM_PRINCIPAL,
+    );
 
-    const filtered = await service.list({
-      cronId: "duplication-patrol",
-      repo: REPO,
-      status: "tracking",
-    });
+    const filtered = await service.list(
+      {
+        cronId: "duplication-patrol",
+        repo: REPO,
+        status: "tracking",
+      },
+      SYSTEM_PRINCIPAL,
+    );
     expect(filtered.total).toBe(3);
 
     const seen: string[] = [];
     let cursor: string | undefined;
     do {
-      const page = await service.list({
-        cronId: "duplication-patrol",
-        limit: 2,
-        cursor,
-      });
+      const page = await service.list(
+        {
+          cronId: "duplication-patrol",
+          limit: 2,
+          cursor,
+        },
+        SYSTEM_PRINCIPAL,
+      );
       seen.push(...page.findings.map((f) => f.fingerprint));
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
     expect(seen).toEqual(["fp-4", "fp-3", "fp-2", "fp-1", "fp-0"]);
   });
 
-  it("scopes reads by account and repo; a different agent in scope reads the rows", async () => {
-    await service.upsertBatch(input(), { repos: [REPO], accountId: "acct-a" });
+  it("list filters by severity and olderThan and composes them", async () => {
+    await service.upsertBatch(
+      input({
+        observedAt: "2026-11-01T00:00:00.000Z",
+        findings: [
+          {
+            fingerprint: "old-high",
+            status: "open",
+            detail: { severity: "high" },
+          },
+          {
+            fingerprint: "old-low",
+            status: "open",
+            detail: { severity: "low" },
+          },
+          { fingerprint: "no-detail", status: "open" },
+        ],
+      }),
+      SYSTEM_PRINCIPAL,
+    );
+    await service.upsertBatch(
+      input({
+        observedAt: "2026-11-20T00:00:00.000Z",
+        findings: [
+          {
+            fingerprint: "new-high",
+            status: "open",
+            detail: { severity: "high" },
+          },
+        ],
+      }),
+      SYSTEM_PRINCIPAL,
+    );
+    const fps = async (o: Parameters<typeof service.list>[0]) =>
+      (await service.list(o, SYSTEM_PRINCIPAL)).findings
+        .map((f) => f.fingerprint)
+        .sort();
+    expect(await fps({ severity: "high" })).toEqual(["new-high", "old-high"]);
+    expect(await fps({ olderThan: "2026-11-10T00:00:00.000Z" })).toEqual([
+      "no-detail",
+      "old-high",
+      "old-low",
+    ]);
     expect(
-      (await service.list({}, { repos: [REPO], accountId: "acct-a" })).total,
+      await fps({
+        severity: "high",
+        status: "open",
+        olderThan: "2026-11-10T00:00:00.000Z",
+      }),
+    ).toEqual(["old-high"]);
+    expect(await fps({})).toHaveLength(4);
+    await expect(
+      service.list({ olderThan: "nope" }, SYSTEM_PRINCIPAL),
+    ).rejects.toThrow("olderThan");
+  });
+
+  it("scopes reads by account and repo; a different agent in scope reads the rows", async () => {
+    await service.upsertBatch(input(), {
+      agentId: "test-agent",
+      repos: [REPO],
+      accountId: "acct-a",
+    });
+    expect(
+      (
+        await service.list(
+          {},
+          { agentId: "test-agent", repos: [REPO], accountId: "acct-a" },
+        )
+      ).total,
     ).toBe(1);
     expect(
-      (await service.list({}, { repos: [REPO], accountId: "acct-b" })).total,
+      (
+        await service.list(
+          {},
+          { agentId: "test-agent", repos: [REPO], accountId: "acct-b" },
+        )
+      ).total,
     ).toBe(0);
     await expect(
       service.list(
         { repo: REPO },
-        { repos: ["other/repo"], accountId: "acct-a" },
+        { agentId: "test-agent", repos: ["other/repo"], accountId: "acct-a" },
       ),
     ).rejects.toThrow();
     await expect(
       service.upsertBatch(input(), {
+        agentId: "test-agent",
         repos: ["other/repo"],
         accountId: "acct-a",
       }),

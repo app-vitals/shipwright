@@ -131,12 +131,19 @@ describe("reviewRetentionDaysRef", () => {
 const PER_PR_NAMES = [
   "PR_REVIEW_7.md",
   "pr_review_7.json",
+  "pr_review_7.disclosure.json",
+  "pr_review_7.disclosure.0123456789abcdef0123456789abcdef01234567.json",
+  "pr_review_7.disclosure.err",
+  "pr_review_7.disclosure.0123456789abcdef0123456789abcdef01234567.err",
   "pr_7_reviewer_code-reviewer.json",
   "pr_7_reviewer_acme_security.reviewer.json",
   "pr_7_verifier.json",
   "pr_7.diff",
   "pr_7_files.txt",
   "pr_7_claude_md.md",
+  "pr_7_siblings.txt",
+  "pr_7_dependencies.txt",
+  "pr_7_dependencies_installed.json",
 ];
 
 describe("reviewFilePrNumber", () => {

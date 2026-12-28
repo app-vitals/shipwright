@@ -188,3 +188,21 @@ describe("error-fix — queued tasks carry priority low", () => {
     expect(skill).toContain('"priority": "low"');
   });
 });
+
+describe("error-fix SKILL.md — provider-neutral (datadog-observability-2.2)", () => {
+  const sentrySection = () =>
+    readSkill().match(/## Sentry provider \(default\)[\s\S]*?\n---/)?.[0] ?? "";
+  const outside = () => readSkill().replace(sentrySection(), "");
+
+  it("keeps sentry.io and Sentry API paths inside the Sentry provider section", () => {
+    expect(sentrySection()).toContain("SENTRY_BASE_URL");
+    expect(outside()).not.toContain("sentry.io");
+    expect(outside()).not.toContain("/api/0/");
+    expect(outside()).not.toContain("curl -sS");
+  });
+
+  it("routes provider calls through the provider interface", () => {
+    expect(readSkill()).toContain("scripts/error-patrol/provider.ts");
+    expect(readSkill()).toContain("getIssueDetail");
+  });
+});

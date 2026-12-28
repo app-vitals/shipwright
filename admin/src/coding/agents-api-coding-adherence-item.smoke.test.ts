@@ -9,13 +9,14 @@
 
 import { describe, expect, it } from "bun:test";
 import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
+import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import { createCodingAdminApiApp } from "./agents-api-coding.ts";
-import type { AdherenceReportOptions } from "./dev-task-adherence.ts";
+import type { AdherenceReportOptions } from "./adherence.ts";
 
 const KEYS = parseAdminApiKeys(
   "root:admin-tok:*,metrics:metrics-tok:platform.read",
 );
-const PATH = "/agents/all/cron-runs/dev-task-adherence";
+const PATH = "/agents/all/cron-runs/adherence";
 
 function makeApp() {
   const calls: (AdherenceReportOptions | undefined)[] = [];
@@ -41,7 +42,7 @@ function makeApp() {
     agentService: { exists: async () => true },
     agentPhaseMethodologyService: {} as never,
     agentWorkQueueService: {} as never,
-    devTaskAdherenceService: {
+    adherenceService: {
       report: async (
         _f?: string,
         _t?: string,
@@ -67,14 +68,14 @@ function makeApp() {
 
 const admin = { Authorization: "Bearer admin-tok" };
 
-describe("GET dev-task-adherence with itemId", () => {
+describe("GET adherence with itemId", () => {
   it("passes itemId and accountId to the service and returns itemRuns", async () => {
     const { app, calls } = makeApp();
     const res = await app.request(`${PATH}?itemId=T-1&accountId=acct-1`, {
       headers: admin,
     });
     expect(res.status).toBe(200);
-    expect(calls[0]).toEqual({ itemId: "T-1", accountId: "acct-1" });
+    expect(calls[0]).toEqual({ itemId: "T-1", scope: accountScope("acct-1") });
     const body = await res.json();
     expect(body.itemRuns[0]).toMatchObject({ runId: "r1", state: "counted" });
     expect(body.itemRuns[0].steps[0]).toMatchObject({
@@ -94,7 +95,7 @@ describe("GET dev-task-adherence with itemId", () => {
     const { app, calls } = makeApp();
     const res = await app.request(PATH, { headers: admin });
     expect(res.status).toBe(200);
-    expect(calls[0]).toEqual({});
+    expect(calls[0]).toEqual({ scope: ALL_ACCOUNTS });
     expect((await res.json()).itemRuns).toBeUndefined();
   });
 
@@ -104,7 +105,10 @@ describe("GET dev-task-adherence with itemId", () => {
       headers: admin,
     });
     expect(res.status).toBe(200);
-    expect(calls[0]).toEqual({ allItemRuns: true, accountId: "acct-1" });
+    expect(calls[0]).toEqual({
+      allItemRuns: true,
+      scope: accountScope("acct-1"),
+    });
     expect((await res.json()).itemRuns[0]).toMatchObject({ runId: "r1" });
   });
 
@@ -115,7 +119,10 @@ describe("GET dev-task-adherence with itemId", () => {
       { headers: { Authorization: "Bearer metrics-tok" } },
     );
     expect(res.status).toBe(200);
-    expect(calls[0]).toEqual({ allItemRuns: true, accountId: "acct-1" });
+    expect(calls[0]).toEqual({
+      allItemRuns: true,
+      scope: accountScope("acct-1"),
+    });
     expect((await res.json()).itemRuns).toHaveLength(1);
   });
 

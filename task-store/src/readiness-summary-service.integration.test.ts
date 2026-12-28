@@ -1,3 +1,4 @@
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 /**
  * task-store/src/readiness-summary-service.integration.test.ts
@@ -12,6 +13,7 @@ import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   READINESS_CATALOGUE,
+  READINESS_CATALOGUE_VERSION,
   READINESS_OWNERS,
 } from "../../plugins/shipwright/scripts/readiness-catalogue.ts";
 import { FixedClock } from "./clock.ts";
@@ -26,7 +28,7 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 const NOW = new Date("2026-11-28T12:00:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
-const ALL = { repos: null, accountId: null };
+const ALL = { agentId: null, repos: null, accountId: null };
 
 describeOrSkip("ReadinessSummaryService (integration)", () => {
   let prisma: PrismaClient;
@@ -38,19 +40,28 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     repo: string,
     level: number,
     ageMs: number,
-    over: { commitSha?: string; checks?: unknown; accountId?: string } = {},
+    over: {
+      commitSha?: string;
+      checks?: unknown;
+      accountId?: string;
+      catalogueVersion?: string;
+    } = {},
   ) =>
-    snapshots.record({
-      accountId: over.accountId ?? "default",
-      repo,
-      commitSha: over.commitSha ?? `${repo}-${ageMs}`,
-      level,
-      passing: 1,
-      failing: 0,
-      checks: over.checks ?? [],
-      catalogueVersion: "2",
-      measuredAt: ago(ageMs),
-    });
+    snapshots.record(
+      {
+        accountId: over.accountId ?? "default",
+        repo,
+        commitSha: over.commitSha ?? `${repo}-${ageMs}`,
+        level,
+        passing: 1,
+        failing: 0,
+        checks: over.checks ?? [],
+        catalogueVersion:
+          over.catalogueVersion ?? String(READINESS_CATALOGUE_VERSION),
+        measuredAt: ago(ageMs),
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
@@ -119,9 +130,15 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     over: { enabled?: boolean; repos?: string[]; accountId?: string } = {},
   ) => {
     const accountId = over.accountId ?? DEFAULT_ACCOUNT_ID;
-    await crons.setEnabled(id, over.enabled ?? true, accountId);
+    await crons.setEnabled(
+      SYSTEM_PRINCIPAL,
+      id,
+      over.enabled ?? true,
+      accountId,
+    );
     if (over.repos)
       await crons.update(
+        SYSTEM_PRINCIPAL,
         id,
         { repoScope: "selected", repos: over.repos },
         accountId,
@@ -164,6 +181,52 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
       percentAtOrAboveFloor: null,
       repoCount: 0,
     });
+  });
+
+  it("keeps older-catalogue snapshots in the trend, flagged with their version", async () => {
+    const older = String(READINESS_CATALOGUE_VERSION - 1);
+    // Two weeks back: a v(N-1) snapshot. This week: re-scored under the current catalogue.
+    await record("org/a", 4, 10 * DAY, { catalogueVersion: older });
+    await record("org/a", 4, 1 * DAY);
+    await record("org/b", 2, 2 * DAY);
+
+    const { trend } = await service.summary(ALL);
+    expect(trend[10]).toMatchObject({
+      percentAtOrAboveFloor: 100,
+      repoCount: 1,
+      catalogueVersions: [READINESS_CATALOGUE_VERSION - 1],
+      catalogueChange: true,
+    });
+    expect(trend[11]).toMatchObject({
+      repoCount: 2,
+      catalogueVersions: [READINESS_CATALOGUE_VERSION],
+      catalogueChange: false,
+    });
+  });
+
+  it("a repo whose latest snapshot is older-catalogue is rescorePending and not counted at a level", async () => {
+    const older = String(READINESS_CATALOGUE_VERSION - 1);
+    await record("org/old", 5, DAY, { catalogueVersion: older });
+    await record("org/new", 3, DAY);
+
+    const s = await service.summary(ALL);
+    const old = s.repos.find((r) => r.repo === "org/old");
+    const fresh = s.repos.find((r) => r.repo === "org/new");
+    expect(old).toMatchObject({
+      stale: true,
+      rescorePending: true,
+      catalogueVersion: READINESS_CATALOGUE_VERSION - 1,
+      cronLevels: null,
+    });
+    expect(fresh).toMatchObject({
+      stale: false,
+      rescorePending: false,
+      catalogueVersion: READINESS_CATALOGUE_VERSION,
+    });
+    expect(s.rescorePendingCount).toBe(1);
+    expect(s.repoCount).toBe(1);
+    expect(s.levelDistribution["5"]).toBe(0);
+    expect(s.percentAtOrAboveFloor).toBe(100);
   });
 
   it("ownerRunning is false for a disabled cron or one not scoped to the repo", async () => {
@@ -231,6 +294,64 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     });
     const { repos } = await service.summary(ALL);
     expect(repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
+  });
+
+  it("ownerRunning is isolated per account in the summary", async () => {
+    await mkCron("entropy-patrol", { accountId: "acct-b" });
+    await mkCron("entropy-patrol", { enabled: false });
+    const checks = [
+      { id: "c1", level: 1, result: "fail", owner: "entropy-patrol" },
+    ];
+    await record("org/a", 0, DAY, { checks });
+    await record("org/a", 0, DAY, { checks, accountId: "acct-b" });
+    const own = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    // acct-b's enabled cron must not leak into the default account's view.
+    expect(own.repos).toHaveLength(1);
+    expect(own.repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
+    expect(own.repos[0]?.anyOwnerRunning).toBe(false);
+    const other = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "acct-b",
+    });
+    expect(other.repos[0]?.failingChecks[0]?.ownerRunning).toBe(true);
+  });
+
+  it("an agent whose repos miss a selected cron's repos sees out_of_scope, not disabled", async () => {
+    await mkCron("environments", { repos: ["org/other"] });
+    await record("org/a", 0, DAY, {
+      checks: [{ id: "c1", level: 1, result: "fail", owner: "environments" }],
+    });
+    const { repos } = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    const env = repos[0]?.crons.find((c) => c.cron === "environments");
+    expect(env?.cronOff).toBe("out_of_scope");
+    expect(repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
+  });
+
+  it("a missing cron definition reads disabled unscoped and out_of_scope repo-scoped", async () => {
+    await record("org/a", 0, DAY, {
+      checks: [{ id: "c1", level: 1, result: "fail", owner: "environments" }],
+    });
+    const pick = (r: Awaited<ReturnType<typeof service.summary>>) =>
+      r.repos[0]?.crons.find((c) => c.cron === "environments")?.cronOff;
+    // No stored row: an unscoped caller has no definition for the cron.
+    expect(pick(await service.summary(ALL))).toBe("disabled");
+    // Selected scope on other repos: narrowed away for a repo-scoped caller.
+    await mkCron("environments", { repos: ["org/other"] });
+    const scoped = await service.summary({
+      agentId: "test-agent",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    expect(pick(scoped)).toBe("out_of_scope");
   });
 
   describe("level change", () => {
@@ -377,6 +498,7 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
       await task("org/b", "entropy-patrol", "pending");
       await task("org/a", "entropy-patrol", "pending", { accountId: "acct-b" });
       const scoped = await service.summary({
+        agentId: "test-agent",
         repos: ["org/a"],
         accountId: "default",
       });

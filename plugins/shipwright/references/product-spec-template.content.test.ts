@@ -47,7 +47,7 @@ describe("committed spec/plan templates contain no email address", () => {
   const files = [
     TEMPLATE_PATH,
     join(import.meta.dir, "planning-doc-template.md"),
-    join(import.meta.dir, "..", "commands", "prd.md"),
+    join(import.meta.dir, "..", "skills", "prd", "SKILL.md"),
     join(import.meta.dir, "methodology-contracts", "prd.md"),
   ];
   for (const f of files) {

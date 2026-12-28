@@ -15,7 +15,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { ForbiddenError } from "./errors.ts";
+import { claimNextPr } from "./pr-claim-test-helpers.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { SessionService } from "./session-service.ts";
@@ -67,8 +70,11 @@ describeOrSkip("PullRequest account scoping (integration)", () => {
     service = new PullRequestService(prisma);
 
     const tokenService = new TaskTokenService(prisma);
-    adminToken = (await tokenService.create("admin")).rawToken;
-    agentToken = (await tokenService.create("agent", "agent-1")).rawToken;
+    adminToken = (await tokenService.create(SYSTEM_PRINCIPAL, "admin"))
+      .rawToken;
+    agentToken = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "agent", "agent-1")
+    ).rawToken;
     app = createTaskStoreApp({
       taskService: new TaskService(prisma),
       tokenService,
@@ -94,10 +100,12 @@ describeOrSkip("PullRequest account scoping (integration)", () => {
 
   it("claimNext() scoped to account A never returns account B's PR for the same repo", async () => {
     await prisma.pullRequest.create({ data: openPr(ACCOUNT_B, 1) });
-    expect(await service.claimNext("agent-a", 5, [REPO], ACCOUNT_A)).toBeNull();
+    expect(
+      await claimNextPr(service, "agent-a", 5, [REPO], ACCOUNT_A),
+    ).toBeNull();
 
     const a = await prisma.pullRequest.create({ data: openPr(ACCOUNT_A, 2) });
-    const result = await service.claimNext("agent-a", 5, [REPO], ACCOUNT_A);
+    const result = await claimNextPr(service, "agent-a", 5, [REPO], ACCOUNT_A);
     expect(result?.pr.id).toBe(a.id);
 
     const b = await prisma.pullRequest.findFirst({
@@ -106,10 +114,12 @@ describeOrSkip("PullRequest account scoping (integration)", () => {
     expect(b?.claimedBy).toBeNull();
   });
 
-  it("claimNext() with the empty no-access scope claims nothing, even with open PRs in other accounts", async () => {
+  it("claimNext() with the empty no-access scope is refused and claims nothing, even with open PRs in other accounts", async () => {
     await prisma.pullRequest.create({ data: openPr(ACCOUNT_A, 1) });
     await prisma.pullRequest.create({ data: openPr(ACCOUNT_B, 2) });
-    expect(await service.claimNext("agent-x", 5, [REPO], "")).toBeNull();
+    await expect(
+      claimNextPr(service, "agent-x", 5, [REPO], ""),
+    ).rejects.toBeInstanceOf(ForbiddenError);
     expect(
       await prisma.pullRequest.count({ where: { claimedBy: { not: null } } }),
     ).toBe(0);
@@ -117,7 +127,7 @@ describeOrSkip("PullRequest account scoping (integration)", () => {
 
   it("claimNext() without an account scope (admin) can claim any account's PR", async () => {
     await prisma.pullRequest.create({ data: openPr(ACCOUNT_B, 1) });
-    const result = await service.claimNext("admin-agent", 5);
+    const result = await claimNextPr(service, "admin-agent", 5);
     expect(result?.pr.accountId).toBe(ACCOUNT_B);
   });
 
@@ -189,7 +199,10 @@ describeOrSkip("PullRequest account scoping (integration)", () => {
       ],
     });
 
-    await new StaleClaimReaper(prisma).reap();
+    await new StaleClaimReaper(
+      new TaskService(prisma),
+      new PullRequestService(prisma),
+    ).reap();
 
     const rows = await prisma.pullRequest.findMany({
       orderBy: { prNumber: "asc" },

@@ -27,6 +27,7 @@ let release: string;
 const git = (cwd: string, ...args: string[]) => {
   const r = Bun.spawnSync(["git", ...args], {
     cwd,
+    env: { ...process.env },
     stdout: "pipe",
     stderr: "pipe",
   });

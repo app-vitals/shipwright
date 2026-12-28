@@ -1,6 +1,6 @@
 # patch: shared lane mechanics
 
-Steps 4 (List C, conflicts), 5 (List A, findings) and 6 (List D, CI) of `commands/patch.md` run
+Steps 4 (List C, conflicts), 5 (List A, findings) and 6 (List D, CI) of `skills/patch/SKILL.md` run
 the same skeleton. Each section below is parameterized by `{lane}`:
 
 | `{lane}` | List | Setup | Toolchain | Claim | Dispatch | Status | Upsert | BLOCKED slug | Lane file |
@@ -18,15 +18,22 @@ before moving on. Pre-dispatch guards sit between Claim and Dispatch: findings r
 
 ```bash
 git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} fetch origin
-git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree add ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} origin/{branch}
+# Back up unpushed commits before `-B` moves an existing local branch
+if git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} show-ref --verify --quiet refs/heads/{branch} &&
+  [ -n "$(git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} log --oneline origin/{branch}..refs/heads/{branch})" ]; then
+  git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} branch -f {branch}-backup-$(git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} rev-parse --short refs/heads/{branch}) {branch}
+fi
+git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree add ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} -B {branch} origin/{branch}
 ```
 
+`-B` creates or resets the local `{branch}` at the remote tip, so the lanes' `git push origin {branch}` pushes this worktree's commits. A leftover local branch from an earlier run never blocks the add. If git reports the branch 'is already used by worktree', remove that worktree first.
+
 Branch slug = branch name with `/` replaced by `-`. If the worktree already exists (prior interrupted
-run):
+run), still run the `fetch` and backup guard above, then these instead of the `add`:
 
 ```bash
 git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree remove ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} --force
-git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree add ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} origin/{branch}
+git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree add ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} -B {branch} origin/{branch}
 ```
 
 All later steps for the PR run from that worktree (`{worktree-path}`).
@@ -213,8 +220,8 @@ inline fixing in place of the dispatch counts as skipping the step — there is 
 
 **BLOCKED escalation.** A generic release with no escalation flag makes the PR immediately re-eligible
 for `check-patch.ts`'s `getPatchCandidates()` next tick (`claimedBy`/`blocked` are the only exclusions).
-Escalate first via [escalation-pattern.md](../../commands/references/escalation-pattern.md)'s shared
-PATCH/comment/release sequence, with the lane's values:
+Escalate first via [escalation-pattern.md](../escalation-pattern.md)'s shared
+PATCH/comment/release sequence (blocks the PR record, never the linked task), with the lane's values:
 
 | `{lane}` | `{blockedReason}` | `{comment_body}` | `{temp_file_slug}` | `PR_TASK_ID` from |
 |---|---|---|---|---|
@@ -229,7 +236,9 @@ pre-dispatch; the two compose without conflict.
 ## 6. Upsert the PR record
 
 The record is already claimed, so this renews the heartbeat and increments `patchCycles` rather than
-re-claiming. Warn and continue on any failure.
+re-claiming. Warn and continue on any failure. The body also carries the run stamp from `scripts/stamp.ts`
+(`pluginVersion`, and the run's model as `stampModel`); the store keeps the first one. If the stamp
+fails, the body goes without it, never failing the upsert.
 
 ```bash
 if [ -n "$PR_RECORD_ID" ]; then
@@ -238,11 +247,13 @@ if [ -n "$PR_RECORD_ID" ]; then
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat" || \
     echo "⚠ heartbeat renewal failed — continuing"
   HEAD_SHA_POST_PATCH=$(git -C ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} rev-parse HEAD)
+  STAMP_JSON=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" 2>/dev/null | jq -c '{pluginVersion, stampModel: .model} | with_entries(select(.value != null))' 2>/dev/null)
+  [ -n "$STAMP_JSON" ] || STAMP_JSON='{}'
   curl -sf -X POST \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/patch" \
-    -d "{\"commitSha\": \"$HEAD_SHA_POST_PATCH\"}" > /dev/null 2>&1 || \
+    -d "$(jq -nc --arg sha "$HEAD_SHA_POST_PATCH" --argjson stamp "$STAMP_JSON" '{commitSha:$sha} + $stamp')" > /dev/null 2>&1 || \
     echo "⚠ POST /prs/$PR_RECORD_ID/patch failed — continuing"
 else
   echo "⚠ no PR_RECORD_ID from pre-work claim — skipping PR record update"

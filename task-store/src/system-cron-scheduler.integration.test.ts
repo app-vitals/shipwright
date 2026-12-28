@@ -24,6 +24,7 @@ import {
   SystemCronScheduler,
   type SystemCronStore,
 } from "@shipwright/admin/coding/system-cron-scheduler";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -82,7 +83,9 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     await prisma.taskToken.deleteMany({ where: { label: "scr-sched-it" } });
 
     const tokenService = new TaskTokenService(prisma);
-    const adminToken = (await tokenService.create("scr-sched-it")).rawToken;
+    const adminToken = (
+      await tokenService.create(SYSTEM_PRINCIPAL, "scr-sched-it")
+    ).rawToken;
     const app = createTaskStoreApp({
       taskService: new TaskService(prisma),
       tokenService,

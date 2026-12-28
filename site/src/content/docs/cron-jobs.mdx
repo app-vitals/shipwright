@@ -188,7 +188,7 @@ Builds the next ready task the loop selects and opens a pull request for it: cod
 | You change | Where | It affects |
 |---|---|---|
 | Repo instructions | `CLAUDE.md` in the target repo | How the implementation subagent writes code; the file is passed to it in the brief. |
-| Cleanup principles | `.claude/shipwright/principles.md` in the target repo | What the simplify pass looks for; replaces the plugin's default principles. |
+| Cleanup principles | `.shipwright/principles.yml` in the target repo | What the simplify pass looks for; merged by `id` over the plugin's default principles. |
 | Model per task | The task's `model` field | Which model builds the task (default `sonnet`). A blocked build is retried one model up: haiku, sonnet, opus. |
 | Phase methodology | The agent's **Phase Methodology** card, phase `dev-task` | Which subagent runs the implementation step. Only that step is swappable; every check after it always runs, and a failed override falls back to the built-in subagent. |
 
@@ -217,7 +217,7 @@ Reviews the open pull request the loop selects: reads the change in context, kee
 | Fewer or stricter findings | `minConfidence` (default 75) and `maxFindings` (default 5) in the agent's policy. |
 | To approve reviews before they are posted | `autoPostReviews` off; reviews are staged and posted with `/shipwright:review-staged`. |
 | To limit whose pull requests are reviewed | The review author allowlist on the agent. |
-| Your own review standards | `CLAUDE.md` in the target repo, which the reviewer never contradicts, and `.claude/shipwright/principles.md` for the test, architecture and security rules. |
+| Your own review standards | `CLAUDE.md` in the target repo, which the reviewer never contradicts, and `.shipwright/principles.yml` for the test, architecture and security rules. |
 | A different reviewer, or several | The agent's **Phase Methodology** card, phase `review`. It accepts up to five subagent types; their findings are merged, then checked by a built-in verifier before the thresholds apply. |
 
 **Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for staged reviews and the policy settings, and the [review methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/review.md) for writing a replacement reviewer.
@@ -319,7 +319,7 @@ Turns the spec task the loop selects into a plan and a queue of tasks with no on
 
 | You want | You change |
 |---|---|
-| Plans that follow your architecture | `.claude/shipwright/principles.md` in the target repo; its architecture, testing and security entries shape task scope and acceptance criteria. |
+| Plans that follow your architecture | `.shipwright/principles.yml` in the target repo; its architecture, testing and security entries shape task scope and acceptance criteria. |
 | Plans that know your conventions | `CLAUDE.md` and the project docs, which the planner reads first. |
 | Fewer defaults and fewer blocked specs | A more complete spec, for example one written with `/shipwright:prd`. |
 | A different planner | The agent's **Phase Methodology** card, phase `plan-session`. It replaces exploration, design and breakdown; finding the spec, checking the result and writing the plan, queue and docs pull request stay with the phase. |
@@ -354,7 +354,7 @@ Once a week, reads the agent's recent session transcripts for patterns that recu
 | Learnings captured as you work | Correct the agent during a session; the interactive `learning-capture` skill needs no recurrence because a person is vouching for it. |
 | The proposals built automatically | Keep `shipwright-loop` and `shipwright-dev-task` enabled; `auto` proposals are ordinary tasks. |
 
-**Learn more:** the [learn-dream command](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/commands/learn-dream.md) and the [generalization gate](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/learning-capture/references/generalization-gate.md) it applies.
+**Learn more:** the [learn-dream command](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/learn-dream/SKILL.md) and the [generalization gate](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/learning-capture/references/generalization-gate.md) it applies.
 <h3 id="leak-patrol">Leak patrol (leak-patrol)</h3>
 
 Each night, scans the agent's own session transcripts for the exact values of its secret environment variables and files one task for a person to rotate each leaked key. Off by default; while it is off, no transcript is checked.
@@ -431,6 +431,10 @@ Use this table when a cron produces no output or shows an unexpected outcome. Ar
 | A cron run shows outcome `skipped` in Cron Logs | Look at the run's outcome in Cron Logs. A `skipped` outcome means the cron's `preCheck` script exited non-zero or produced empty output. The tick was suppressed *before* a Claude turn even started. | This is the expected shape for a cron with no work ready. The `preCheck` script found nothing to act on and correctly short-circuited the expensive Claude run. |
 | A cron never appears in Cron Logs at all (no recent runs, no `silent`, no `skipped`) | Check the enabled/disabled badge on the cron's row in the agent's **Cron Jobs** card in the admin console. | If the badge shows **disabled**, the cron doesn't run at all — `node-cron` never scheduled it in the first place. Re-enable it if you want it to fire. |
 | A pipeline cron (`shipwright-plan`, `shipwright-dev-task`, `shipwright-review`, `shipwright-patch`, or `shipwright-merge`) shows as **enabled** but has no runs in Cron Logs | Check whether `shipwright-loop` itself is enabled in the agent's **Cron Jobs** card (see "Loop-driven vs standalone crons" section above). | A reconciled pipeline cron is a child of `shipwright-loop` and never gets its own independent schedule. Its `enabled` toggle only takes effect once `shipwright-loop` reads it and dispatches that phase directly. If `shipwright-loop` is disabled, the pipeline cron will not fire on its own — there's no standalone tick. Re-enable `shipwright-loop` to restore pipeline dispatch. |
+
+## Codex agents
+
+Cron prompts are stored in the canonical `/shipwright:<name>` form and translated to `$shipwright:<name>` at run time when the agent's `SHIPWRIGHT_AGENT_RUNTIME` is `codex`, so the same cron rows work on either runtime. In the per-phase methodology config, the `subagentType` model may be a tier name (`haiku`, `sonnet`, `opus`) or a Codex slug such as `gpt-5.5` (validated in `admin/src/coding/agent-phase-methodology.ts`); a leading `$` on the type is accepted.
 
 ## Next steps
 

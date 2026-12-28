@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { assertCanUpdateTaskFields, type Principal } from "./access-policy.ts";
 import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type {
@@ -9,6 +11,7 @@ import type {
   TaskServiceLike,
   TaskWithBlockedBy,
 } from "./task-service.ts";
+import { scopeAll, scopeOne } from "./test-principal.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -21,7 +24,7 @@ const AGENT_ID = "agent-1";
 
 function fakeAdminTokenService(): TokenServiceLike {
   return {
-    async create(label?: string, agentId?: string) {
+    async create(_principal: Principal, label?: string, agentId?: string) {
       return {
         token: {
           id: "tok-admin",
@@ -52,7 +55,7 @@ function fakeAdminTokenService(): TokenServiceLike {
 /** Builds an agent token service where the agent is scoped to the given repos. */
 function fakeAgentTokenService(_scopedRepos: string[]): TokenServiceLike {
   return {
-    async create(label?: string, agentId?: string) {
+    async create(_principal: Principal, label?: string, agentId?: string) {
       return {
         token: {
           id: "tok-agent",
@@ -137,7 +140,10 @@ function fakeTaskService(
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(_filters?: TaskListFilters): Promise<TaskListResult> {
+    async list(
+      _principal: Principal,
+      _filters?: TaskListFilters,
+    ): Promise<TaskListResult> {
       return { tasks: [], total: 0, limit: 50 };
     },
     async listReady() {
@@ -146,49 +152,52 @@ function fakeTaskService(
     async listBlocked() {
       return [];
     },
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       if ("getResult" in opts)
         return opts.getResult ? withBlockedBy(opts.getResult) : null;
       return withBlockedBy(makeTask({ id }));
-    },
-    async create(data) {
+    }),
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
-    async update(id, data) {
+    async update(principal: Principal, id, data) {
+      assertCanUpdateTaskFields(principal, data as Record<string, unknown>);
       return makeTask({ ...(data as Partial<Task>), id });
     },
     async remove() {
       return;
     },
-    async claim(id: string, claimedBy: string) {
+    async claim(_principal: Principal, id: string, claimedBy?: string) {
       return makeTask({ id, status: "in_progress", claimedBy });
     },
-    async heartbeat(id: string) {
+    async heartbeat(_principal: Principal, id: string) {
       return makeTask({ id, status: "in_progress" });
     },
-    async complete(id: string) {
+    async complete(_principal: Principal, id: string) {
       return makeTask({ id, status: "done" });
     },
-    async fail(id: string) {
+    async fail(_principal: Principal, id: string) {
       return makeTask({ id, status: "blocked" });
     },
-    async release(id: string) {
+    async release(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async recordSkip(id: string) {
+    async recordSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 1 });
     },
-    async resetSkip(id: string) {
+    async resetSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 0 });
     },
-    async unblock(id: string) {
+    async unblock(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async bulk(_tasks) {
+    async bulk(principal: Principal, _tasks) {
+      _tasks = scopeAll(principal, _tasks);
       return { inserted: 0, updated: 0, skipped: [] };
     },
     async distinct(
-      _agentId?: string,
+      _principal: Principal,
     ): Promise<{ sessions: string[]; repos: string[]; orgs: string[] }> {
       return Promise.resolve({ sessions: [], repos: [], orgs: [] });
     },

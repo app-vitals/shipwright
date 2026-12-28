@@ -559,10 +559,12 @@ task preview:up -- --context <ctx> --chart charts/shipwright [--host <h>] [--htp
 task preview:canary ENV_FILE=<file>   # deployed-target suite in preview/canary/
 ```
 
-[`scripts/preview-env.ts`](../scripts/preview-env.ts) creates the three Secrets
+[`scripts/preview-env.ts`](../scripts/preview-env.ts) creates the Secrets
 the profile references, waits for the ingress controller, runs
 `helm dependency build` and installs onto the existing context (it never
-creates or deletes a cluster). With `--htpasswd-file` the release also carries
+creates or deletes a cluster). It switches MCP chat on in that release
+(`mcpServer.chat.enabled=true`) and installs a second release,
+`shipwright-chatoff`, with only a chat-off mcp-server for the canary. With `--htpasswd-file` the release also carries
 basic-auth annotations (gate helpers in `scripts/preview-gate.ts`);
 `scripts/preview-hold.ts` keeps a public preview alive and decides when it
 ends. The design lives in

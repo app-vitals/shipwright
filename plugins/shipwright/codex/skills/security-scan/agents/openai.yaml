@@ -1,0 +1,6 @@
+interface:
+  display_name: "Security Scan"
+  short_description: "Scan a repo (required --repo) for secrets, dependency CVEs, container CVEs/SBOM, published-image..."
+
+policy:
+  allow_implicit_invocation: false

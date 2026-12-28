@@ -4,6 +4,7 @@ import {
   buildIntegrationEnv,
   buildTestCommand,
   derivedDatabaseName,
+  generateRunId,
   quoteIdent,
   urlForDatabase,
   urlWithParams,
@@ -41,6 +42,15 @@ describe("derivedDatabaseName", () => {
     expect(derivedDatabaseName("", "ts")).toContain("x"));
 });
 
+describe("generateRunId", () => {
+  test("is 8 chars of [a-z0-9]", () => {
+    for (let i = 0; i < 50; i++) expect(generateRunId()).toMatch(/^[a-z0-9]{8}$/);
+  });
+  test("is unique across calls", () => {
+    expect(new Set(Array.from({ length: 200 }, generateRunId)).size).toBe(200);
+  });
+});
+
 describe("url building", () => {
   test("urlForDatabase keeps credentials, host, port and query", () => {
     expect(urlForDatabase(URL_IN, "other")).toBe(
@@ -61,23 +71,39 @@ describe("url building", () => {
 
 describe("buildIntegrationEnv", () => {
   test("sets the variables the integration tests and migrations read", () => {
-    const e = buildIntegrationEnv(URL_IN);
-    expect(e.adminDb).toBe("scratch_1_admin");
-    expect(e.taskStoreDb).toBe("scratch_1_ts");
+    const e = buildIntegrationEnv(URL_IN, "ab12cd34");
+    expect(e.adminDb).toBe("scratch_1_admin_ab12cd34");
+    expect(e.taskStoreDb).toBe("scratch_1_ts_ab12cd34");
     expect(e.testEnv.DATABASE_URL_ADMIN_TEST).toBe(
-      "postgres://u:p%40ss@db.example:5433/scratch_1_admin",
+      "postgres://u:p%40ss@db.example:5433/scratch_1_admin_ab12cd34",
     );
     expect(e.testEnv.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST).toContain(
-      "/scratch_1_ts?connection_limit=5&pool_timeout=20",
+      "/scratch_1_ts_ab12cd34?connection_limit=5&pool_timeout=20",
     );
     expect(e.testEnv.DATABASE_URL_SHIPWRIGHT_ADMIN).toBe(e.migrate.admin);
     expect(e.testEnv.DATABASE_URL_SHIPWRIGHT_TASK_STORE).toBe(
       e.migrate.taskStore,
     );
   });
+  test("default run ids make names differ between runs on the same URL", () => {
+    const a = buildIntegrationEnv(URL_IN);
+    const b = buildIntegrationEnv(URL_IN);
+    expect(a.adminDb).not.toBe(b.adminDb);
+    expect(a.taskStoreDb).not.toBe(b.taskStoreDb);
+    expect(a.adminDb).toMatch(/^scratch_1_admin_[a-z0-9]{8}$/);
+  });
+  test("long bases stay <=63 chars, charset [a-z0-9_], keep the run id", () => {
+    const e = buildIntegrationEnv(`postgres://u:p@h/${"Long-Base".repeat(20)}`, "zz99zz99");
+    for (const n of [e.adminDb, e.taskStoreDb]) {
+      expect(n.length).toBeLessThanOrEqual(63);
+      expect(n).toMatch(/^[a-z0-9_]+$/);
+      expect(n.endsWith("_zz99zz99")).toBe(true);
+    }
+    expect(e.adminDb).not.toBe(e.taskStoreDb);
+  });
   test("different DATABASE_URL names never collide", () => {
-    const a = buildIntegrationEnv("postgres://u:p@h/run_a");
-    const b = buildIntegrationEnv("postgres://u:p@h/run_b");
+    const a = buildIntegrationEnv("postgres://u:p@h/run_a", "aaaaaaaa");
+    const b = buildIntegrationEnv("postgres://u:p@h/run_b", "aaaaaaaa");
     expect(
       new Set([a.adminDb, a.taskStoreDb, b.adminDb, b.taskStoreDb]).size,
     ).toBe(4);

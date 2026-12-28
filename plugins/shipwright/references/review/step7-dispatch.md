@@ -1,6 +1,6 @@
 # review: Step 7 dispatch details
 
-Mechanics for `commands/review.md` Step 7. The spine keeps the dispatch, the full input list, the failure
+Mechanics for `skills/review/SKILL.md` Step 7. The spine keeps the dispatch, the full input list, the failure
 summary and the multi-reviewer trigger; this file holds the output shape and the abort steps. Read it when the
 subagent response is malformed or fails.
 
@@ -14,12 +14,26 @@ subagent response is malformed or fails.
 - **`testReadinessContext`** — contents of `docs/test-readiness/test-system.md` plus the Testing section of the repo's
   CLAUDE.md (gathered in Step 5.7); omit the field entirely when no test-readiness content was gathered. The subagent then
   falls back to the universal baseline in the testing-domain entries of the project's principles source: a project-level
-  override at `.claude/shipwright/principles.md` first, then `references/principles.md` (relative to the plugin root).
+  override at `.shipwright/principles.yml` (merged by id over the default), then the deprecated `.claude/shipwright/principles.md`, then `references/principles.yml` (relative to the plugin root); see `references/principles-pattern.md` "Resolution".
 - **`Prior Findings — Requires Resolution Check`** (PVD-1.2) — only when `priorQualifyingReviews` is non-empty: each prior
   qualifying review's `ref` and full `body`. Instruct the subagent that, for each entry, it must explicitly assess whether
   the issue that review originally described is still present in the current diff, and return one `priorFindingsStatus[]`
   entry per input `ref` (see the Output Format section of `agents/code-reviewer.md`). Omitted, never passed empty — the
   same rule as `acceptanceCriteria` and `testReadinessContext`.
+  When an entry carries `originalText` (its posted text was the privacy-rewritten fixed sentence), pass it as that entry's
+  private original and tell the subagent to judge the original, not the fixed sentence; it must not be quoted in the
+  review (Step 10.4 rewrites any finding that does).
+  When an entry carries `originalUnavailable: true`, tell the subagent its original could not be read: it must not judge it
+  against the diff or match it to any other finding, and returns `resolved: false` with `evidence` starting `Original unavailable`.
+- **`siblingReposPath`** (optional) and **`repoVisibility`** — see [siblings.md](siblings.md). `siblingReposPath` is the
+  absolute path of `pr_{pr}_siblings.txt`, omitted when there are no siblings; `repoVisibility` is always passed. Both go to
+  every reviewer and to the finding verifier.
+- **`dependencySourcesPath`** (optional) — see [dependencies.md](dependencies.md). The absolute path of
+  `pr_{pr}_dependencies.txt`, omitted when the prepare step returned no file. Passed, with that file's reviewer rules, to every
+  reviewer and to the finding verifier.
+- **`patternLens`** (optional) — Step 5.9's lens, with its reviewer rules (self-exemption, pattern-hit severity, second
+  implementation, Security model, silence) in [pattern-lens.md](pattern-lens.md) "Reviewer inputs". Passed to every reviewer when
+  the lens applied or `selfExemption` is non-empty; omitted otherwise.
 
 ## Output shape
 
@@ -34,6 +48,11 @@ Step 9 (Step 9's "Prior Findings Resolution" table is populated from `priorFindi
 `PRIOR_FINDINGS_STATUS_JSON` is that parsed array as compact JSON (`[]` when the field is absent); Step 9.5 passes it to
 `compute-unaddressed-findings.ts` as `priorFindingsStatus`.
 
+**Sibling usage.** A finding may carry an optional `siblingRepos` (`org/repo` strings: the siblings it relied on) and the
+response an optional `siblingsOpened` (the siblings the reviewer opened). Keep them with the parsed response for the merge
+and the Step 11a pass payload. A reviewer that omits them (or returns them malformed) contributes nothing; absence is never
+an error and never triggers a retry.
+
 **`riskAssessment` (RSK-2.1).** Each response may carry an optional top-level `riskAssessment` (`{level, factors[]}`, see
 `agents/code-reviewer.md`). Append every response's `riskAssessment` to `RISK_ASSESSMENTS` (a list). A reviewer that omits
 it (or returns a malformed one) contributes nothing; absence is never an error and never triggers a retry.
@@ -46,13 +65,13 @@ section — it never blocks Steps 8-11.
 Each reviewer's `model` is, in order: the entry's own `model` when it carries one (an entry naming `haiku` explicitly is
 honored); otherwise `TASK_MODEL`, raised to `'sonnet'` when it is `haiku`; otherwise `'sonnet'`. The floor is therefore
 `sonnet` for every reviewer except one whose entry names a model explicitly. This holds for the single-reviewer path and
-for every reviewer in the multi-reviewer fan-out. A retry reuses the same subagent type and model. The finding verifier
+for every reviewer in the multi-reviewer fan-out. An entry model that is not `haiku`, `sonnet` or `opus` (a Codex slug such as `gpt-5.5`, which the API accepts for Codex-runtime agents) is not a Claude model: never pass it to the Agent tool; resolve that reviewer as if its entry had no model. A retry reuses the same subagent type and model. The finding verifier
 keeps its current model rule.
 
 ## Malformed or failed response (RVM-1.2)
 
-If the subagent returns malformed JSON, retry once with a reminder of the schema. Treat an outright failure of the Agent
-tool dispatch itself (it errors, or `REVIEW_SUBAGENT_TYPE` names an invalid/nonexistent `subagent_type` from a
+If the subagent returns malformed JSON, retry once with a reminder of the schema. Treat an outright failure of the Agent tool
+dispatch itself (dispatched with `run_in_background: false`; it errors, or `REVIEW_SUBAGENT_TYPE` names an invalid/nonexistent `subagent_type` from a
 misconfigured override) identically. The retry re-dispatches the exact same `REVIEW_SUBAGENT_TYPE` (same model) that failed.
 
 If the retry still fails, the review fails: any reviewer (configured or built-in) still failing after its one retry

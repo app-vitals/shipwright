@@ -10,24 +10,39 @@
  * Toolchain detection mirrors references/toolchain-patterns.md: package.json,
  * Cargo.toml, go.mod, Maven/Gradle, Python, Ruby, Makefile.
  *
- * Detectors read ONLY through the injected `ReadinessReader`, so they are
- * testable with fixture trees. Deterministic: no clock, no LLM, no real I/O,
- * and results do not depend on the order the reader lists files in.
+ * Detectors read the repo ONLY through the injected `ReadinessReader`, so they
+ * are testable with fixture trees. The one other input is the default pattern
+ * files shipped with this plugin, read by the pattern loader. Deterministic: no
+ * clock, no LLM, and results do not depend on the order the reader lists files
+ * in.
  *
  * Exports:
- *   ReadinessReader, Detector, DETECTORS, runDetectors, detectToolchains
- *   plus one `detect*` function per check.
+ *   ReadinessReader, Detector, DETECTORS, runDetectors, detectToolchains,
+ *   patternAdoption, plus one `detect*` function per check.
  *
  * Not covered (need GitHub API / task store, not a checkout): default-branch-protected,
  * docs-fresh, no-critical-security-findings, no-high-entropy-findings,
- * test-suite-speed-budget, no-stale-duplication-pattern, and every catalogue check
+ * test-suite-speed-budget, no-stale-duplication-pattern,
+ * pattern-baselines-shrinking, patrol-coverage, and every catalogue check
  * whose detector has not shipped yet (the scorer reports those as `n/a`).
  */
+import { ciRunsPatternCheck } from "./pattern-gate-detect.ts";
+import {
+  applicable,
+  DEFAULT_NAMESPACE,
+  loadPatterns,
+  PATTERNS_DIR,
+  PatternError,
+  type PatternSet,
+  PLUGIN_DEFAULTS_DIR,
+} from "./patterns.ts";
 import {
   type CheckResult,
   LARGE_FILE_LINES,
   LARGE_FILE_MAX_PERCENT,
 } from "./readiness-catalogue.ts";
+import { detectSastInCi } from "./sast-detect.ts";
+import { loadSecurityContractWith } from "./security-contract.ts";
 
 /** Read-only view of a repo checkout. Paths are repo-relative, POSIX-style. */
 export interface ReadinessReader {
@@ -432,6 +447,25 @@ export const detectDependencyAutomation: Detector = (r) => {
 /** A CI workflow runs a recognised dependency scanner (allowed-to-fail and non-required steps count). */
 export const detectCveScanCi: Detector = (r) => yn(DEP_SCAN_CI.test(ciText(r)));
 
+/** A valid `.shipwright/security.yml` exists (the patrol's `posture-security-contract-missing` loader; invalid counts as missing). */
+export const detectSecurityContractPresent: Detector = (r) => {
+  const listed = new Set(files(r));
+  const read = (p: string): string | null =>
+    listed.has(p) ? (r.read(p) ?? null) : null;
+  return yn(loadSecurityContractWith(read).status === "valid");
+};
+
+/** One CI workflow file runs a recognised SAST tool and uploads a named SARIF artifact (the patrol's shared predicate). */
+export const detectSastScanCi: Detector = (r) =>
+  yn(
+    detectSastInCi(
+      ciFiles(files(r))
+        .filter((f) => f.startsWith(".github/workflows/"))
+        .sort()
+        .map((f) => r.read(f) ?? ""),
+    ),
+  );
+
 /** Dependency/manifest text across toolchains, for library-presence checks. */
 function manifestText(r: ReadinessReader, fs: string[]): string {
   return text(
@@ -444,24 +478,87 @@ function manifestText(r: ReadinessReader, fs: string[]): string {
   );
 }
 
-function libraryCheck(r: ReadinessReader, re: RegExp, extra?: (fs: string[]) => boolean): CheckResult {
-  const fs = files(r);
-  if (detectToolchains(r).length === 0) return "n/a";
-  return yn(re.test(manifestText(r, fs)) || (extra?.(fs) ?? false));
+// ---------- observability providers ----------
+//
+// Two evidence levels. Single-purpose tools (Sentry, Bugsnag, Rollbar, Loki clients, ...) count
+// from a dependency alone. Multi-purpose vendors (Datadog, PostHog, New Relic, OTel) count only
+// with a usage marker for the category: Datadog tracing/metrics via its APM or DogStatsD client,
+// Datadog logging via DD_LOGS_INJECTION, a logs transport or `logs_enabled` in datadog.yaml,
+// PostHog only for error tracking and only with exception-capture config or calls.
+
+/** Config files that carry usage markers; lockfiles and CI are deliberately not read. */
+const OBS_CONFIG_FILE =
+  /^(datadog\.ya?ml|\.env[\w.-]*|docker-compose[\w.-]*\.ya?ml|compose(\.[\w-]+)?\.ya?ml|Dockerfile[\w.-]*|[\w.-]+\.(alloy|river)|(promtail|loki|tempo|mimir|alloy|pyroscope)[\w.-]*\.(ya?ml|alloy|river)|newrelic\.(ya?ml|js|ini|cfg))$/;
+
+interface ObsContext {
+  fs: string[];
+  /** Dependency manifests (and .env examples). */
+  manifest: string;
+  /** Manifests plus non-test source and observability config files. */
+  usage: string;
 }
 
+function usageText(r: ReadinessReader, fs: string[], manifest: string): string {
+  const usageFiles = fs.filter(
+    (f) => (isSource(f) && !isTestFile(r, f)) || OBS_CONFIG_FILE.test(base(f)),
+  );
+  return `${manifest}\n${text(r, usageFiles)}`;
+}
+
+/** Pass on a dependency match, a file-name match, or a usage-marker predicate (lazily read). */
+function observabilityCheck(
+  r: ReadinessReader,
+  depRe: RegExp,
+  evidence: (c: ObsContext) => boolean,
+  extra?: (fs: string[]) => boolean,
+): CheckResult {
+  const fs = files(r);
+  if (detectToolchains(r).length === 0) return "n/a";
+  const manifest = manifestText(r, fs);
+  if (depRe.test(manifest) || (extra?.(fs) ?? false)) return "pass";
+  return yn(evidence({ fs, manifest, usage: usageText(r, fs, manifest) }));
+}
+
+const readsMatching = (r: ReadinessReader, fs: string[], file: RegExp, content: RegExp): boolean =>
+  fs.some((f) => file.test(base(f)) && content.test(r.read(f) ?? ""));
+
+const DATADOG_ANY = /dd-trace|ddtrace|dd-java-agent|dogstatsd|@datadog\/|datadog/i;
+const DATADOG_LOGS =
+  /\bDD_LOGS_INJECTION\b|\b(datadog-winston|winston-datadog|pino-datadog(-transport)?|datadog-transport|serilog\.sinks\.datadog\w*|datadog-logback|DatadogLogHandler)\b/i;
+const GRAFANA_LOGS =
+  /\b(pino-loki|winston-loki|python-logging-loki|logging-loki|logrus-loki|loki-logback-appender|loki4j|promtail|otlploggrpc|otlploghttp|opentelemetry-appender[\w-]*)\b|grafana\/(loki|promtail|alloy)|@opentelemetry\/(sdk-logs|api-logs|exporter-logs-otlp-[\w-]+)|opentelemetry\.sdk\._logs|go\.opentelemetry\.io\/otel\/(sdk\/)?log\b|OTEL_LOGS_EXPORTER\s*[=:]\s*["']?(?!none\b)\w/i;
+const NEWRELIC_LOGS =
+  /newrelic[\w/-]*enricher|newrelic[-_]logg?ing|NEW_RELIC_APPLICATION_LOGGING_FORWARDING_ENABLED\s*[=:]\s*["']?true/i;
+
 export const detectStructuredLogging: Detector = (r) =>
-  libraryCheck(
+  observabilityCheck(
     r,
     /\b(pino|winston|bunyan|roarr|zap|zerolog|logrus|structlog|loguru|python-json-logger|semantic_logger|lograge|ougai|logstash-logback-encoder|log4j-layout-template-json|tracing-subscriber|slog)\b/i,
+    ({ fs, usage }) =>
+      DATADOG_LOGS.test(usage) ||
+      GRAFANA_LOGS.test(usage) ||
+      NEWRELIC_LOGS.test(usage) ||
+      readsMatching(r, fs, /^datadog\.ya?ml$/, /^\s*logs_enabled:\s*true\b/m) ||
+      readsMatching(r, fs, /\.(alloy|river)$/, /\bloki\.(write|source)/),
     // Go's stdlib slog is imported, not declared in go.mod.
-    (fs) => fs.some((f) => f.endsWith(".go") && /"log\/slog"/.test(r.read(f) ?? "")),
+    (fs) =>
+      fs.some((f) => f.endsWith(".go") && /"log\/slog"/.test(r.read(f) ?? "")) ||
+      hasBase(fs, /^(loki|promtail)[\w.-]*\.ya?ml$/),
   );
 
+const POSTHOG_EXCEPTIONS =
+  /\b(captureException|capture_exception|capture_exceptions|enableExceptionAutocapture|enable_exception_autocapture|exception_autocapture|exceptionAutocapture)\b/;
+const DATADOG_ERRORS = /\bdatadogRum\.addError\b|\bDD_ERROR_TRACKING\w*|\bset_exc_info\b|\bset_traceback\b|setTag\(\s*["']error["']/;
+const NEWRELIC_ERRORS = /\b(noticeError|notice_error|NoticeError)\b/;
+
 export const detectErrorTrackingConfigured: Detector = (r) =>
-  libraryCheck(
+  observabilityCheck(
     r,
     /\b(@sentry\/[\w-]+|sentry[-_]sdk|sentry-go|sentry|sentry-ruby|sentry-rails|io\.sentry|bugsnag|rollbar|honeybadger|airbrake|raygun)\b/i,
+    ({ manifest, usage }) =>
+      (DATADOG_ANY.test(manifest) && DATADOG_ERRORS.test(usage)) ||
+      (/posthog/i.test(manifest) && POSTHOG_EXCEPTIONS.test(usage)) ||
+      (/\bnewrelic\b|new_relic|@newrelic\//i.test(manifest) && NEWRELIC_ERRORS.test(usage)),
     (fs) => hasBase(fs, /^(sentry\.properties|sentry\.[\w.]*config\.[cm]?[jt]s|\.sentryclirc)$/),
   );
 
@@ -489,6 +586,79 @@ export const detectPreviewEnvironment: Detector = (r) => {
 
 // ---------- Level 4 ----------
 
+/** The repo's merged pattern set, or undefined when its files do not load. */
+function loadRepoPatterns(r: ReadinessReader): PatternSet | undefined {
+  const fs = files(r);
+  try {
+    return loadPatterns({
+      repoRoot: "",
+      defaultsDir: PLUGIN_DEFAULTS_DIR,
+      source: {
+        list: (dir) =>
+          fs.filter((f) => f === `${dir}/${base(f)}`).map((f) => base(f)),
+        read: (p) => {
+          const content = r.read(p);
+          if (content === undefined) throw new Error("unreadable");
+          return content;
+        },
+      },
+    });
+  } catch (e) {
+    if (e instanceof PatternError) return undefined;
+    throw e;
+  }
+}
+
+const isDefaultPattern = (id: string): boolean =>
+  id.startsWith(`${DEFAULT_NAMESPACE}/`);
+
+/**
+ * An `enforce` pattern declared in the repo's own `.shipwright/patterns/` (a new
+ * one or an `extends` of a default). Shipped defaults apply to every repo
+ * without being declared, so they do not count; exemplars enforce nothing.
+ */
+export const detectPatternsDeclared: Detector = (r) =>
+  yn(
+    loadRepoPatterns(r)?.patterns.some(
+      (p) => p.kind === "enforce" && !isDefaultPattern(p.id),
+    ) ?? false,
+  );
+
+function patternsFailReason(r: ReadinessReader): string {
+  return loadRepoPatterns(r)
+    ? `no enforce pattern declared in ${PATTERNS_DIR} (shipped defaults alone do not count)`
+    : `pattern files in ${PATTERNS_DIR} do not load; run pattern-check for the errors`;
+}
+
+export interface PatternAdoption {
+  /** Defaults that run unchanged: not extended or disabled, and applicable. */
+  on: number;
+  /** Defaults a repo pattern `extends`. */
+  extended: number;
+  /** Defaults disabled with a reason (and not extended). */
+  disabled: number;
+}
+
+/** How the repo uses the shipped defaults; undefined when patterns do not load. */
+export function patternAdoption(
+  r: ReadinessReader,
+): PatternAdoption | undefined {
+  const set = loadRepoPatterns(r);
+  if (!set) return undefined;
+  const fs = files(r);
+  return {
+    on: set.patterns.filter((p) => isDefaultPattern(p.id) && applicable(fs, p))
+      .length,
+    extended: set.extended.length,
+    disabled: set.disabled.filter((d) => !set.extended.includes(d.id)).length,
+  };
+}
+
+export const detectPatternGateInCi: Detector = (r) => {
+  const fs = files(r);
+  return yn(ciRunsPatternCheck(fs, ciFiles(fs), (p) => r.read(p)));
+};
+
 const MAX_LINES = LARGE_FILE_LINES;
 const MAX_RATIO = LARGE_FILE_MAX_PERCENT / 100;
 
@@ -511,11 +681,52 @@ export const detectLargeFilesWithinLimit: Detector = (r) => {
   return yn(large / total <= MAX_RATIO);
 };
 
+const GRAFANA_TRACING_METRICS =
+  /pyroscope|grafana-agent|grafana\/(tempo|mimir|alloy)|(tempo|mimir)-distributed|\bgrafana-(tempo|mimir)\b/i;
+
+// Sentry server SDKs only, matched per manifest so each name is exact: browser and mobile
+// packages (@sentry/browser, @sentry/react, @sentry/react-native, sentry-android, ...) are absent.
+const SENTRY_SERVER_SDKS: readonly (readonly [manifest: RegExp, dependency: RegExp])[] = [
+  [
+    /^package\.json$/,
+    /"@sentry\/(node|node-core|bun|deno|nestjs|nextjs|serverless|aws-serverless|google-cloud-serverless|cloudflare|vercel-edge|remix|sveltekit|nuxt|astro|solidstart|react-router|tanstackstart-react|hono|elysia)"\s*:/,
+  ],
+  [/^(requirements[\w.-]*\.txt|pyproject\.toml|Pipfile)$/, /(^|["'])sentry[-_]sdk(?![\w-])/im],
+  [/^go\.mod$/, /github\.com\/getsentry\/sentry-go(?![\w-])/],
+  [/^Gemfile$/, /\bgem\s+['"]sentry-(ruby|rails)['"]/],
+  [
+    /^(pom\.xml|build\.gradle(\.kts)?)$/,
+    /io\.sentry(:|\s*<\/groupId>\s*<artifactId>\s*)sentry(?!-android|-compose)|io\.sentry\.jvm\.gradle/,
+  ],
+  [/^Cargo\.toml$/, /^\s*sentry\s*(\.\w+\s*)?=|^\[[^\]\n]*dependencies\.sentry\]/m],
+];
+
+// A count, gauge or distribution sent through a Sentry SDK: `metrics.<kind>(` with an argument
+// (JS, Python, Ruby; Java's `metrics().<kind>(`), Rust's `metrics::<kind>(` and Go's meter methods.
+const SENTRY_METRIC_CALL =
+  /\bmetrics(\(\))?\s*\??\.\s*(count|gauge|distribution)\s*(\?\.)?\(\s*[^\s)]|\bmetrics::(counter|gauge|distribution)\(|[Mm]eter(\([^()\n]*\))?\.(Count|Gauge|Distribution)\(/;
+
+/** A Sentry server SDK is declared and non-test source sends a metric; the SDK alone sends none. */
+const sendsSentryMetrics = (r: ReadinessReader, fs: string[]): boolean =>
+  SENTRY_SERVER_SDKS.some(([manifest, dependency]) => readsMatching(r, fs, manifest, dependency)) &&
+  fs.some((f) => isSource(f) && !isTestFile(r, f) && SENTRY_METRIC_CALL.test(r.read(f) ?? ""));
+
 export const detectTracingMetricsInstrumented: Detector = (r) =>
-  libraryCheck(
+  observabilityCheck(
     r,
-    /\b(opentelemetry[\w./@-]*|@opentelemetry\/[\w-]+|otel|prom-client|prometheus[\w_-]*|client_golang|dd-trace|ddtrace|datadog|micrometer[\w-]*|statsd|newrelic|new_relic|honeycomb|elastic-apm)\b/i,
-    (fs) => hasBase(fs, /^(otel[\w-]*collector[\w-]*|otel-config|prometheus)\.ya?ml$/),
+    // dd-trace/ddtrace and DogStatsD only: @datadog/browser-* (RUM, browser logs) is not tracing,
+    // and New Relic's logging enrichers are logging-only. The Python `datadog` package (DogStatsD)
+    // counts only as a line-anchored requirement (`datadog==x`, `datadog = "x"`), a Ruby gem
+    // (`gem 'datadog'`) or a quoted PEP 621 entry (`"datadog>=0.49"`), so npm's
+    // `"@datadog/browser-rum"` and `datadog-api-client` do not match.
+    /\b(opentelemetry[\w./@-]*|@opentelemetry\/[\w-]+|otel|prom-client|prometheus[\w_-]*|client_golang|dd-trace|ddtrace|dd-java-agent|dogstatsd|datadog-go|datadog-metrics|datadog-lambda|micrometer[\w-]*|statsd|newrelic(?![\w/-]*enricher|[-_]logg)|new_relic|honeycomb|elastic-apm)\b|^datadog\s*([=<>~!]|$)|\bgem\s+['"]datadog['"]|["']datadog\s*[=<>~!\[;"']/im,
+    ({ fs, usage }) =>
+      GRAFANA_TRACING_METRICS.test(usage) ||
+      readsMatching(r, fs, /\.(alloy|river)$/, /\b(prometheus\.remote_write|otelcol\.exporter|pyroscope\.write)/) ||
+      sendsSentryMetrics(r, fs),
+    (fs) =>
+      hasBase(fs, /^(otel[\w-]*collector[\w-]*|otel-config|prometheus)\.ya?ml$/) ||
+      hasBase(fs, /^(tempo|mimir|pyroscope)[\w.-]*\.ya?ml$/),
   );
 
 // A deploy definition: a rollout resource or a progressive-delivery tool. The bare word
@@ -574,6 +785,8 @@ export const DETECTORS: Readonly<Record<string, Detector>> = {
   "secret-scanning-ci": detectSecretScanningCi,
   "dependency-automation": detectDependencyAutomation,
   "cve-scan-ci": detectCveScanCi,
+  "security-contract-present": detectSecurityContractPresent,
+  "sast-scan-ci": detectSastScanCi,
   "structured-logging": detectStructuredLogging,
   "error-tracking-configured": detectErrorTrackingConfigured,
   "preview-environment": detectPreviewEnvironment,
@@ -581,6 +794,8 @@ export const DETECTORS: Readonly<Record<string, Detector>> = {
   "tracing-metrics-instrumented": detectTracingMetricsInstrumented,
   "staged-canary-deploy": detectStagedCanaryDeploy,
   "docs-links-commands-ci": detectDocsLinksCommandsCi,
+  "patterns-declared": detectPatternsDeclared,
+  "pattern-gate-in-ci": detectPatternGateInCi,
 };
 
 type Verdict = "pass" | "fail" | "n/a";
@@ -672,13 +887,23 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     fail: "no dependency vulnerability scanner found in any CI workflow",
     "n/a": "CVE scan check does not apply",
   },
+  "security-contract-present": {
+    pass: "a valid .shipwright/security.yml security contract found",
+    fail: "no valid .shipwright/security.yml security contract (missing or invalid)",
+    "n/a": "security-contract check does not apply",
+  },
+  "sast-scan-ci": {
+    pass: "a CI workflow runs a recognised SAST tool and uploads a named SARIF artifact",
+    fail: "no single CI workflow both runs a recognised SAST tool and uploads a named SARIF artifact",
+    "n/a": "SAST scan check does not apply",
+  },
   "structured-logging": {
-    pass: "structured logging library found",
-    fail: "no structured logging library found in dependency manifests",
+    pass: "structured logging library or provider logs configuration found",
+    fail: "no structured logging library or provider logs configuration found",
     "n/a": "no recognised toolchain, so the logging check does not apply",
   },
   "error-tracking-configured": {
-    pass: "error tracking SDK or config found",
+    pass: "error tracking SDK, config or provider usage found",
     fail: "no error tracking SDK or config found",
     "n/a": "no recognised toolchain, so the error-tracking check does not apply",
   },
@@ -693,8 +918,8 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     "n/a": "no source files to measure",
   },
   "tracing-metrics-instrumented": {
-    pass: "tracing or metrics library found",
-    fail: "no tracing or metrics library found",
+    pass: "tracing or metrics library, provider configuration or Sentry metrics found",
+    fail: "no tracing or metrics library found, and no Sentry server SDK with a metric call",
     "n/a": "no recognised toolchain, so the tracing/metrics check does not apply",
   },
   "staged-canary-deploy": {
@@ -707,12 +932,30 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     fail: "no link checker or docs command check step found in any CI workflow",
     "n/a": "docs links and commands check does not apply",
   },
+  "patterns-declared": {
+    pass: "the repo declares at least one enforce pattern",
+    fail: "no enforce pattern declared by the repo",
+    "n/a": "pattern declaration check does not apply",
+  },
+  "pattern-gate-in-ci": {
+    pass: "CI runs pattern-check",
+    fail: "no CI step runs pattern-check",
+    "n/a": "pattern gate check does not apply",
+  },
 };
 
 export interface DetectorOutcome {
   result: CheckResult;
   reason: string;
 }
+
+/** Checks whose fail reason says what is missing. */
+const FAIL_REASONS: Readonly<
+  Record<string, (r: ReadinessReader) => string>
+> = {
+  "pre-commit-configured": preCommitFailReason,
+  "patterns-declared": patternsFailReason,
+};
 
 /** Same detectors as `runDetectors`, each with a short reason. Never `unknown`. */
 export function runDetectorsWithReasons(
@@ -722,10 +965,9 @@ export function runDetectorsWithReasons(
     Object.entries(runDetectors(reader)).map(([id, result]) => {
       const verdict: Verdict =
         result === "pass" || result === "n/a" ? result : "fail";
+      const detailed = verdict === "fail" ? FAIL_REASONS[id] : undefined;
       const reason =
-        id === "pre-commit-configured" && verdict === "fail"
-          ? preCommitFailReason(reader)
-          : (REASONS[id]?.[verdict] ?? `${id}: ${result}`);
+        detailed?.(reader) ?? REASONS[id]?.[verdict] ?? `${id}: ${result}`;
       return [id, { result, reason }];
     }),
   );

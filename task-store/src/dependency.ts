@@ -49,8 +49,8 @@ export interface EdgeGateTask {
 /**
  * True when a flagged edge is satisfied. `@released` is gated on `releasedAt`
  * and `@deployed` on `deployedAt`; the status only has to be closed
- * (released, deployed, done or merged). A `deployed` task therefore keeps
- * satisfying `@released` (it carries its releasedAt). Back-compat: a task
+ * (released, deployed, done or merged). A `deployed` task has shipped, so it
+ * satisfies `@released` whether or not releasedAt is set. Back-compat: a task
  * whose status is exactly the gate satisfies it even if its timestamp was
  * never stamped (rows predating the rule), and `done` / `cancelled` still
  * satisfy every flagged edge.
@@ -61,6 +61,8 @@ export function isFlaggedEdgeSatisfied(
 ): boolean {
   if (dep.status === "cancelled" || dep.status === "done") return true;
   if (dep.status === gate) return true;
+  // A deployed task has shipped, so it satisfies @released even unstamped.
+  if (dep.status === "deployed") return true;
   if (!GATE_CLOSED_STATUSES.includes(dep.status)) return false;
   const stamp = gate === "released" ? dep.releasedAt : dep.deployedAt;
   return Boolean(stamp);

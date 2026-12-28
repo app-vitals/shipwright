@@ -87,7 +87,7 @@ import {
   renderSessionDetailPage,
   renderTaskDetailPage,
   renderTasksPage,
-  resolveAgentNameFilterAndPaginate,
+  type SessionRollupView,
   TASK_ACTION_MESSAGES,
   TASK_BOARD_COLUMNS,
   TASK_KIND_FILTERS,
@@ -113,9 +113,7 @@ import {
 } from "./session-documents.ts";
 import {
   deriveSessionVisibilityFromTasks,
-  isPrVisible,
   isSessionVisible,
-  isTaskVisible,
   type SessionForVisibility,
 } from "./session-scope.ts";
 import type { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
@@ -123,7 +121,7 @@ import {
   AccountChoiceRequiredError,
   withTaskScope,
 } from "./task-store-fetchers.ts";
-import { fetchRecentVerificationChecks } from "./verification-checks.ts";
+import { fetchLatestVerificationChecks } from "./verification-checks.ts";
 import {
   type RoleViewScope,
   resolveRoleViewScope,
@@ -158,6 +156,7 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
   fetchTaskStoreTask?: (
     id: string,
     accountId?: string,
+    readScope?: { agentIds: string[]; repos: string[] },
   ) => Promise<TaskItem | null>;
   /**
    * Release a task (unclaim → pending) via the task-store service.
@@ -210,6 +209,7 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
   fetchTaskStorePrById?: (
     id: string,
     accountId?: string,
+    repos?: string[],
   ) => Promise<PrListItem | null>;
   /**
    * Fetch recorded verification-check outcomes (LVB-5.1) for a task or PR
@@ -251,7 +251,10 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
     slug: string,
     accountId?: string,
   ) => Promise<
-    (SessionForVisibility & SessionOwnership & { repos: string[] }) | null
+    | (SessionForVisibility &
+        SessionOwnership &
+        SessionRollupView & { repos: string[] })
+    | null
   >;
   /**
    * Apply an owner patch to a session via the task-store's
@@ -394,6 +397,40 @@ function resolveSessionDetailBackHref(fromParam: string | undefined): string {
 }
 
 /**
+ * ACM-7.8: narrows a session read to a member's scope. The task-store
+ * rollup (state, waitingSince, waitingTasks) covers the whole session, so
+ * waiting entries whose task the member could not fetch are dropped. When
+ * that empties a "waiting" rollup the state is omitted (the in-scope state
+ * can't be recomputed from the rollup), and waitingSince is omitted whenever
+ * an entry was dropped since it may date an out-of-scope task.
+ */
+function scopeSessionInfoToMember<
+  T extends SessionRollupView & { repos?: string[] },
+>(sessionInfo: T, memberRepos: string[], visibleTasks: TaskItem[]): T {
+  const visibleIds = new Set(visibleTasks.map((t) => t.id));
+  const allWaiting = sessionInfo.waitingTasks ?? [];
+  const waitingTasks = allWaiting.filter((w) => visibleIds.has(w.id));
+  const dropped = waitingTasks.length !== allWaiting.length;
+  const emptiedWaiting =
+    sessionInfo.state === "waiting" && waitingTasks.length === 0;
+  return {
+    ...sessionInfo,
+    ...(sessionInfo.repos
+      ? { repos: sessionInfo.repos.filter((r) => memberRepos.includes(r)) }
+      : {}),
+    waitingTasks,
+    // The server's totals cover the whole session; a member sees only their
+    // visible tasks, so these two are scoped to match.
+    totalHours: visibleTasks.reduce((sum, t) => sum + (t.hours ?? 0), 0),
+    distinctLayers: new Set(
+      visibleTasks.map((t) => t.layer).filter((l): l is string => !!l),
+    ).size,
+    state: emptiedWaiting ? undefined : sessionInfo.state,
+    waitingSince: dropped || emptiedWaiting ? null : sessionInfo.waitingSince,
+  };
+}
+
+/**
  * Resolves each task's linked PR via a live GET /prs?repo=&prNumber= lookup,
  * one request per distinct (repo, pr) pair among the given tasks, run in
  * parallel to avoid an N+1 sequential-await chain. Shared by GET /admin/tasks
@@ -517,9 +554,8 @@ export function createCodingAdminUIApp(
     userEmail: string,
     isAdmin: boolean,
   ): Promise<boolean> {
-    if (isAdmin) return true;
     const [scope, agent] = await Promise.all([
-      callerScopeResolver(userEmail, false),
+      callerScopeResolver(userEmail, isAdmin),
       agentService.getDetail(agentId),
     ]);
     return scopeCanConfigureAgent(scope, agentId, agent?.accountId);
@@ -700,7 +736,10 @@ export function createCodingAdminUIApp(
         return new Response("Forbidden", { status: 403 });
       }
       if (!(AGENT_PHASES as readonly string[]).includes(phase)) {
-        return c.redirect(`/admin/agents/${agentId}?error=invalid_phase`, 302);
+        return c.redirect(
+          `/admin/agents/${agentId}/policy?error=invalid_phase`,
+          302,
+        );
       }
       let subagentType: string | null = null;
       try {
@@ -713,13 +752,13 @@ export function createCodingAdminUIApp(
       try {
         await agentPhaseMethodologyService.upsert(agentId, phase, subagentType);
       } catch (err) {
-        // The Configuration section (home of the card) shows an unrecognised ?error= value verbatim, so a
+        // The Policy section (home of the card) shows an unrecognised ?error= value verbatim, so a
         // validation rejection's message reaches the user; the stored value
         // is untouched because upsert threw before writing.
         const error =
           err instanceof BadRequestError ? err.message : "phase_save_failed";
         return c.redirect(
-          `/admin/agents/${agentId}/configuration?error=${encodeURIComponent(error)}`,
+          `/admin/agents/${agentId}/policy?error=${encodeURIComponent(error)}`,
           302,
         );
       }
@@ -794,7 +833,12 @@ export function createCodingAdminUIApp(
           )),
       fetchTask:
         fetchTaskStoreTask &&
-        ((id: string) => fetchTaskStoreTask(id, accountId)),
+        ((id: string) =>
+          fetchTaskStoreTask(
+            id,
+            accountId,
+            repos && agentIds ? { agentIds, repos } : undefined,
+          )),
       release: releaseTask && ((id: string) => releaseTask(id, accountId)),
       createTask:
         createTask &&
@@ -814,7 +858,7 @@ export function createCodingAdminUIApp(
           )),
       fetchPrById:
         fetchTaskStorePrById &&
-        ((id: string) => fetchTaskStorePrById(id, accountId)),
+        ((id: string) => fetchTaskStorePrById(id, accountId, repos)),
       fetchChecks:
         fetchVerificationChecks &&
         ((params: URLSearchParams) =>
@@ -969,7 +1013,6 @@ export function createCodingAdminUIApp(
     let total = 0;
     let nextCursor: string | null = null;
     let degraded = false;
-    let agentFilterActive = false;
     let distinctValues: {
       sessions: string[];
       repos: string[];
@@ -1001,8 +1044,16 @@ export function createCodingAdminUIApp(
         // `column` set → one board column's `?column=` query (TPG-2.1).
         const pageFetcher =
           (column?: string) =>
-          async (fetchLimit: number, fetchCursor?: string) => {
+          async (
+            fetchLimit: number,
+            fetchCursor?: string,
+            agentIds?: string[],
+          ) => {
             const params = new URLSearchParams();
+            for (const id of agentIds ?? []) params.append("agentId", id);
+            // Ideas are hidden server-side unless ?ideas=1 (an explicit
+            // ?kind= wins). Board columns already bucket ideas separately.
+            if (!ideas && !kind && !column) params.set("excludeKind", "idea");
             if (status) {
               params.set("status", status);
             } else if (state) {
@@ -1027,20 +1078,26 @@ export function createCodingAdminUIApp(
               nextCursor: fetched.nextCursor,
             };
           };
-        const paginate = (
+        // The task-store filters assignee/claimedBy by agent id (also for
+        // ?state=ready|blocked) and pages the filtered set itself. The
+        // `agent` param is a display name, so resolve it to ids first; a name
+        // that matches no agent is an empty page.
+        const matchedAgentIds = agent
+          ? (await agentService.searchByName(agent)).map((a) => a.id)
+          : undefined;
+        const paginate = async (
           fetchPage: ReturnType<typeof pageFetcher>,
           cursor: string | undefined,
-        ) =>
-          resolveAgentNameFilterAndPaginate<TaskItem>({
-            agentName: agent,
-            searchByName: (name) => agentService.searchByName(name),
-            limit,
-            cursor,
-            matches: (t, ids) =>
-              (!!t.assignee && ids.has(t.assignee)) ||
-              (!!t.claimedBy && ids.has(t.claimedBy)),
-            fetchPage,
-          });
+        ) => {
+          if (matchedAgentIds && matchedAgentIds.length === 0) {
+            return {
+              items: [] as TaskItem[],
+              total: 0,
+              nextCursor: null as string | null,
+            };
+          }
+          return fetchPage(limit, cursor, matchedAgentIds);
+        };
         const distinctPromise = fetchDistinct
           ? fetchDistinct().catch(() => null)
           : Promise.resolve(null);
@@ -1060,7 +1117,6 @@ export function createCodingAdminUIApp(
                 ),
               );
               const last = pages[pages.length - 1];
-              agentFilterActive ||= last.filterActive;
               let loadMoreHref: string | null = null;
               if (last.nextCursor && pages.length < BOARD_MAX_LOADED_PAGES) {
                 const u = new URL(c.req.url);
@@ -1085,8 +1141,7 @@ export function createCodingAdminUIApp(
           const result = await paginate(pageFetcher(), cursorState.cursor);
           tasks = result.items;
           total = result.total;
-          nextCursor = result.nextCursor;
-          agentFilterActive = result.filterActive;
+          nextCursor = result.nextCursor ?? null;
           distinctValues = await distinctPromise;
         }
       } catch {
@@ -1171,7 +1226,6 @@ export function createCodingAdminUIApp(
         {
           ...(error ? { error } : {}),
           ...(success ? { success } : {}),
-          agentFilterActive,
           userId,
           ownerEmails,
           selectedAccountId,
@@ -1205,14 +1259,9 @@ export function createCodingAdminUIApp(
     // SSP-6.8: for an account user a missing task and another account's task
     // are the same 404, so ids from other accounts can't be probed.
     if (!task && view.kind === "account") return NOT_FOUND();
-    // MPV-1.2: a member gets the same 404 for a missing task and one outside
-    // their scope, so existence isn't leaked.
-    if (
-      view.kind === "member" &&
-      (!task ||
-        !isTaskVisible(task, { agentIds: view.agentIds, repos: view.repos }))
-    )
-      return NOT_FOUND();
+    // MPV-1.2: the task-store applies the member scope to the read, so an
+    // out-of-scope task is the same null (404) as a missing one.
+    if (!task && view.kind === "member") return NOT_FOUND();
     if (!task) return c.redirect("/admin/tasks?error=task_not_found", 302);
 
     // Resolve agent IDs → names from the local admin DB
@@ -1246,7 +1295,7 @@ export function createCodingAdminUIApp(
     let verificationChecks: VerificationCheckItem[] = [];
     if (ts.fetchChecks) {
       try {
-        verificationChecks = await fetchRecentVerificationChecks(
+        verificationChecks = await fetchLatestVerificationChecks(
           ts.fetchChecks,
           { taskId },
         );
@@ -1527,12 +1576,9 @@ export function createCodingAdminUIApp(
         const result = await fetchTasks(
           view.kind === "member" ? withRepos(params, view.repos) : params,
         );
+        // ACM-7.8: a member only ever sees tasks in their agents' repos —
+        // enforced by the task store via the `repo` filter above.
         tasks = result.tasks;
-        // ACM-7.8: a member only ever sees tasks in their agents' repos — also
-        // enforced here so a store that ignores `repos=` can't leak the rest.
-        if (view.kind === "member") {
-          tasks = tasks.filter((t) => t.repo && view.repos.includes(t.repo));
-        }
       } catch {
         degraded = true;
       }
@@ -1617,16 +1663,19 @@ export function createCodingAdminUIApp(
 
     // PLU-5.1: owner, repos and documents come from the session record in the
     // task store (never GitHub). Best-effort — a failure just omits them.
-    let sessionInfo: (SessionOwnership & { repos?: string[] }) | undefined;
+    let sessionInfo:
+      | (SessionOwnership & SessionRollupView & { repos?: string[] })
+      | undefined;
     if (!degraded && fetchTaskStoreSession) {
       try {
         sessionInfo =
           (await fetchTaskStoreSession(sessionId, accountId)) ?? undefined;
-        if (sessionInfo?.repos && view.kind === "member") {
-          sessionInfo = {
-            ...sessionInfo,
-            repos: sessionInfo.repos.filter((r) => view.repos.includes(r)),
-          };
+        if (sessionInfo && view.kind === "member") {
+          sessionInfo = scopeSessionInfoToMember(
+            sessionInfo,
+            view.repos,
+            tasks,
+          );
         }
       } catch {
         sessionInfo = undefined;
@@ -1951,13 +2000,9 @@ export function createCodingAdminUIApp(
     }
     // SSP-6.8: another account's PR id is indistinguishable from a missing one.
     if (!pr && view.kind === "account") return NOT_FOUND();
-    // MPV-1.3: a member gets the same 404 for a missing PR and one outside
-    // their agents' repos, so existence isn't leaked.
-    if (
-      view.kind === "member" &&
-      (!pr || !isPrVisible(pr, { agentIds: [], repos: view.repos }))
-    )
-      return NOT_FOUND();
+    // MPV-1.3: the task-store applies the member's repo scope to the read, so
+    // an out-of-scope PR is the same null (404) as a missing one.
+    if (!pr && view.kind === "member") return NOT_FOUND();
     if (!pr) return c.redirect("/admin/prs", 302);
 
     const agentIds = [pr.agentId, pr.claimedBy].filter(
@@ -1990,7 +2035,7 @@ export function createCodingAdminUIApp(
     let verificationChecks: VerificationCheckItem[] = [];
     if (ts.fetchChecks) {
       try {
-        verificationChecks = await fetchRecentVerificationChecks(
+        verificationChecks = await fetchLatestVerificationChecks(
           ts.fetchChecks,
           { prId },
         );
@@ -2035,6 +2080,7 @@ export function createCodingAdminUIApp(
       const params = new URLSearchParams();
       params.set("repo", publicRepo);
       if (source) params.set("source", source);
+      params.set("excludeKind", "idea");
       params.set("limit", "50");
       params.set("sort", "desc");
       try {

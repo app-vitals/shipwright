@@ -3,10 +3,11 @@
  * Postgres server in $DATABASE_URL (an empty scratch database on a server
  * where databases can be created).
  *
- * Creates `<name>_admin` and `<name>_ts`, runs the Prisma migrations, sets the
+ * Creates `<name>_admin_<id>` and `<name>_ts_<id>` (random per-run id, so
+ * concurrent runs can share one server), runs the Prisma migrations, sets the
  * variables the integration tests read (see .github/workflows/ci.yml), runs
  * `bun test` over the *.integration.test.ts files (extra CLI arguments, such
- * as coverage flags or more test paths, are passed through to `bun test`), then drops what it created
+ * as coverage flags or more test paths, are passed through to `bun test`), then drops only what it created
  * on success, failure and SIGTERM/SIGINT. Uses Bun SQL, not psql. Never prints
  * a connection string: driver and child output is not forwarded verbatim for
  * the database steps.

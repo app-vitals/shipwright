@@ -1,0 +1,6 @@
+interface:
+  display_name: "Researcher"
+  short_description: "Isolated research sub-agent. Scans a project's docs/ directory, selects task-relevant documentati..."
+
+policy:
+  allow_implicit_invocation: false

@@ -8,6 +8,7 @@
  * evaluated), is counted in the task total and in no rate.
  */
 
+import { deriveEntryPoint, type EntryPoint } from "../lib/entry-point.ts";
 import type {
   PlanDocumentRecord,
   PlanTaskRecord,
@@ -126,9 +127,44 @@ function verdictFor(
     : undefined;
 }
 
+/** Display order of the starting points in the by-starting-point group. */
+const ENTRY_POINT_ORDER: readonly string[] = [
+  "prd",
+  "plan-session",
+  "cron",
+  "skill",
+  "task",
+  "unknown",
+];
+
+/**
+ * Starting point of each task: that of the first task (read order) on its
+ * pull request, or its own when it has no PR.
+ */
+export function taskEntryPoints(
+  tasks: readonly PlanTaskRecord[],
+): Map<PlanTaskRecord, EntryPoint> {
+  const byPr = new Map<string, EntryPoint>();
+  const out = new Map<PlanTaskRecord, EntryPoint>();
+  for (const t of tasks) {
+    const own = deriveEntryPoint(t);
+    if (t.repo == null || t.pr == null) {
+      out.set(t, own);
+      continue;
+    }
+    const key = prVerdictKey(t.repo, t.pr);
+    if (!byPr.has(key)) byPr.set(key, own);
+    out.set(t, byPr.get(key) as EntryPoint);
+  }
+  return out;
+}
+
 /** Orders keys numerically when both are numbers, else as text; null last. */
 function compareKeys(a: string | null, b: string | null): number {
   if (a === b) return 0;
+  const ia = ENTRY_POINT_ORDER.indexOf(a ?? "");
+  const ib = ENTRY_POINT_ORDER.indexOf(b ?? "");
+  if (ia >= 0 && ib >= 0) return ia - ib;
   if (a === null) return 1;
   if (b === null) return -1;
   const na = Number(a);

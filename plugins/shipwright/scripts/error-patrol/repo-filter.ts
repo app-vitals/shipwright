@@ -1,7 +1,7 @@
 /**
  * plugins/shipwright/scripts/error-patrol/repo-filter.ts
  *
- * Testable core of the per-repo error-scan (PCR-3.4): fetch unresolved Sentry
+ * Testable core of the per-repo error-scan (PCR-3.4): fetch unresolved provider (Sentry by default)
  * issues, keep only those whose Sentry project maps to the named repo, diff
  * them against the repo's prior PatrolFindings, and return the result file the
  * cron-run-recorder posts (outcome, metrics, machineState, findings).
@@ -13,27 +13,7 @@
  * - Never logs or returns the auth token.
  */
 
-export interface SentryDeps {
-  fetchFn: typeof fetch;
-  org: string;
-  token: string;
-  /** Defaults to https://sentry.io */
-  baseUrl?: string;
-}
-
-export interface SentryIssue {
-  id: string;
-  shortId: string;
-  title: string;
-  culprit: string;
-  permalink: string;
-  count: number;
-  userCount: number;
-  firstSeen: string;
-  lastSeen: string;
-  /** Sentry project slug. */
-  project: string;
-}
+import type { ErrorIssue, ErrorProvider } from "./provider.ts";
 
 /** Sentry project slug -> `org/repo`, or null when the project is unmapped. */
 export type ProjectRepoMap = Record<string, string | null>;
@@ -64,56 +44,18 @@ export interface ScanResult {
   findings: FindingRecord[];
 }
 
-const NEXT_RE = /<[^>]*>;\s*rel="next";\s*results="true";\s*cursor="([^"]+)"/;
-
-export async function fetchUnresolvedIssues(
-  deps: SentryDeps,
-): Promise<SentryIssue[]> {
-  const base = deps.baseUrl ?? "https://sentry.io";
-  const issues: SentryIssue[] = [];
-  let cursor: string | null = null;
-  do {
-    const url: string =
-      `${base}/api/0/organizations/${encodeURIComponent(deps.org)}/issues/?query=${encodeURIComponent("is:unresolved")}` +
-      (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
-    const res: Response = await deps.fetchFn(url, {
-      headers: { Authorization: `Bearer ${deps.token}` },
-    });
-    if (!res.ok)
-      throw new Error(`Sentry issues fetch failed: HTTP ${res.status}`);
-    const page = (await res.json()) as Array<Record<string, unknown>>;
-    for (const raw of page) {
-      const project = raw.project as { slug?: string } | undefined;
-      issues.push({
-        id: String(raw.id),
-        shortId: String(raw.shortId ?? ""),
-        title: String(raw.title ?? ""),
-        culprit: String(raw.culprit ?? ""),
-        permalink: String(raw.permalink ?? ""),
-        count: Number(raw.count ?? 0),
-        userCount: Number(raw.userCount ?? 0),
-        firstSeen: String(raw.firstSeen ?? ""),
-        lastSeen: String(raw.lastSeen ?? ""),
-        project: project?.slug ?? "",
-      });
-    }
-    cursor = NEXT_RE.exec(res.headers.get("Link") ?? "")?.[1] ?? null;
-  } while (cursor);
-  return issues;
-}
-
 export interface FilterResult {
-  kept: SentryIssue[];
+  kept: ErrorIssue[];
   unmapped: number;
   otherRepo: number;
 }
 
 export function filterIssuesForRepo(
-  issues: SentryIssue[],
+  issues: ErrorIssue[],
   map: ProjectRepoMap,
   repo: string,
 ): FilterResult {
-  const kept: SentryIssue[] = [];
+  const kept: ErrorIssue[] = [];
   let unmapped = 0;
   let otherRepo = 0;
   for (const issue of issues) {
@@ -125,7 +67,7 @@ export function filterIssuesForRepo(
   return { kept, unmapped, otherRepo };
 }
 
-const toDetail = (i: SentryIssue, repo: string): Record<string, unknown> => ({
+const toDetail = (i: ErrorIssue, repo: string): Record<string, unknown> => ({
   shortId: i.shortId,
   title: i.title,
   culprit: i.culprit,
@@ -139,10 +81,10 @@ const toDetail = (i: SentryIssue, repo: string): Record<string, unknown> => ({
 });
 
 export async function scanRepo(
-  deps: SentryDeps,
+  provider: ErrorProvider,
   opts: { repo: string; projectRepoMap: ProjectRepoMap; prior: PriorFinding[] },
 ): Promise<ScanResult> {
-  const issues = await fetchUnresolvedIssues(deps);
+  const issues = await provider.listUnresolvedIssues();
   const { kept, unmapped, otherRepo } = filterIssuesForRepo(
     issues,
     opts.projectRepoMap,

@@ -4,7 +4,7 @@
  * Candidate provider for the merge phase (MPD-1.3): collects the FULL SET of
  * open PRs that are approved (natively, or via a self-review APPROVE
  * comment), authored by the current user, CI-green, not DIRTY, whose linked
- * task is not blocked/hitl (fail closed on lookup failure), whose bundle is
+ * task is not blocked (fail closed on lookup failure), whose bundle is
  * complete, and that carry no claimedBy / PR-record blocked gate — tagged
  * phase: "merge".
  */
@@ -197,7 +197,7 @@ export async function getMergeCandidates(
 
       if (pr.mergeStateStatus === "DIRTY") continue;
 
-      // Linked task blocked / hitl — a lookup FAILURE fails CLOSED.
+      // Linked task blocked — a lookup FAILURE fails CLOSED.
       let linkedTask: LinkedTaskInfo | null = null;
       if (deps.queryTaskStatus) {
         try {
@@ -210,7 +210,7 @@ export async function getMergeCandidates(
         }
         if (isTaskBlockedForDispatch(linkedTask)) {
           console.log(
-            `[check-merge] ${JSON.stringify({ repo, pr: pr.number, check: "task-blocked", hitl: linkedTask?.hitl, taskStatus: linkedTask?.status, taskIds: (linkedTask?.blockingTasks ?? []).map((t) => t.id), skipReason: formatTaskBlockedReason(linkedTask) })}`,
+            `[check-merge] ${JSON.stringify({ repo, pr: pr.number, check: "task-blocked", taskStatus: linkedTask?.status, taskIds: (linkedTask?.blockingTasks ?? []).map((t) => t.id), skipReason: formatTaskBlockedReason(linkedTask) })}`,
           );
           continue;
         }

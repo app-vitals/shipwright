@@ -13,6 +13,7 @@ import {
   PAGE_LIMIT,
   PR_RECORD_FIELDS,
   type PrRecord,
+  QUALITY_PR_FIELDS,
   TASK_RECORD_FIELDS,
   type TaskRecord,
 } from "./task-store-client.ts";
@@ -88,6 +89,26 @@ describe("window reads request projected 1000-row pages", () => {
     );
     expect(urls[0].searchParams.get("fields")).toBe(csv(PR_RECORD_FIELDS));
     expect(urls[0].searchParams.get("limit")).toBe("1000");
+  });
+
+  test("listQualityPrs: quality fields, plus extraFields when given", async () => {
+    const { fetch, urls } = capture();
+    const client = new HttpTaskStoreClient("http://s", "t", fetch);
+    const win = {
+      from: "2026-01-01T00:00:00.000Z",
+      to: "2026-02-01T00:00:00.000Z",
+    };
+    await client.listQualityPrs(win);
+    await client.listQualityPrs({
+      ...win,
+      extraFields: ["accountId", "title", "verdictMissedParts"],
+    });
+    expect(urls[0].pathname).toBe("/prs");
+    expect(urls[0].searchParams.get("fields")).toBe(csv(QUALITY_PR_FIELDS));
+    expect(urls[1].searchParams.get("fields")).toBe(
+      csv([...QUALITY_PR_FIELDS, "accountId", "title", "verdictMissedParts"]),
+    );
+    for (const u of urls) expect(u.searchParams.get("limit")).toBe("1000");
   });
 
   test("coverage reads are not projected", async () => {

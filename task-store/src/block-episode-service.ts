@@ -10,6 +10,7 @@
  * stored; use `episodeDurationMs` on read.
  */
 
+import type { Principal } from "./access-policy.ts";
 import type { BlockEndedBy } from "./block-episode.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
@@ -82,14 +83,13 @@ export function episodeDurationMs(e: {
 
 // ─── Reads (pipeline-friction 3.1) ───────────────────────────────────────────
 
-/** Caller scope: `accountId: null` = unrestricted (admin); `repos: null` = every repo. */
-export interface BlockEpisodeScope {
-  accountId: string | null;
-  repos: string[] | null;
-}
+/** Caller identity; the service applies its account and repo scope. */
+export type BlockEpisodeScope = Principal;
 
 export interface BlockEpisodeFilter {
   repo?: string;
+  /** Additional repos (repeatable `repo` on the summary); merged with `repo`. */
+  repos?: string[];
   /** Start-time window, inclusive on both ends. */
   from?: Date;
   to?: Date;
@@ -98,6 +98,10 @@ export interface BlockEpisodeFilter {
 export interface ListEpisodesQuery extends BlockEpisodeFilter {
   reasonCode?: string;
   resolver?: string;
+  /** Narrow to one subject: `task` or `pull_request`. */
+  subjectKind?: "task" | "pull_request";
+  /** Narrow to one subject id (a task id, or a PR record id). */
+  subjectId?: string;
   state?: "open" | "closed";
   limit?: number;
   /** Opaque keyset cursor on (startTime, id), newest first. */
@@ -197,17 +201,25 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
     q: BlockEpisodeFilter,
     scope: BlockEpisodeScope,
   ): Record<string, unknown> | null {
+    const requested = [
+      ...new Set([...(q.repo ? [q.repo] : []), ...(q.repos ?? [])]),
+    ];
+    let repoFilter: Record<string, unknown> = {};
     if (scope.repos !== null) {
-      if (scope.repos.length === 0) return null;
-      if (q.repo && !scope.repos.includes(q.repo)) return null;
+      const allowed =
+        requested.length > 0
+          ? requested.filter((r) => scope.repos?.includes(r))
+          : scope.repos;
+      if (allowed.length === 0) return null;
+      repoFilter = { repo: { in: allowed } };
+    } else if (requested.length === 1) {
+      repoFilter = { repo: requested[0] };
+    } else if (requested.length > 1) {
+      repoFilter = { repo: { in: requested } };
     }
     return {
       ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
-      ...(q.repo
-        ? { repo: q.repo }
-        : scope.repos !== null
-          ? { repo: { in: scope.repos } }
-          : {}),
+      ...repoFilter,
       ...(q.from || q.to
         ? {
             startTime: {
@@ -239,6 +251,8 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
       ...base,
       ...(query.reasonCode ? { reasonCode: query.reasonCode } : {}),
       ...(query.resolver ? { resolver: query.resolver } : {}),
+      ...(query.subjectKind ? { subjectKind: query.subjectKind } : {}),
+      ...(query.subjectId ? { subjectId: query.subjectId } : {}),
       ...(query.state === "open" ? { endTime: null } : {}),
       ...(query.state === "closed" ? { endTime: { not: null } } : {}),
     };

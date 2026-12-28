@@ -16,7 +16,6 @@
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { generatedTools } from "./mcp-server/src/generated-tools.ts";
 import { allowedQueryParams } from "./task-store/src/lib/reject-unknown-query.ts";
 import {
   SessionListQuerySchema,
@@ -34,7 +33,7 @@ const SCAN_DIRS = [
 ];
 const EXTS = [".ts", ".md", ".sh", ".template", ".yml", ".json"];
 const SKIP_DIR = new Set(["node_modules", ".git", "dist"]);
-const SKIP_FILE = /\.(test|spec)\.ts$|openapi\.json$|generated-tools\.ts$/;
+const SKIP_FILE = /\.(test|spec)\.ts$|openapi\.json$/;
 
 const ENDPOINTS = {
   tasks: new Set(allowedQueryParams(TaskListQuerySchema)),
@@ -206,23 +205,5 @@ describe("repo-wide GET /tasks and GET /sessions caller audit (PLU-1.1)", () => 
     }
     expect(scanned).toBeGreaterThan(100);
     expect(strays).toEqual([]);
-  });
-});
-
-describe("generated MCP tools (PLU-1.1)", () => {
-  it("only send query parameters the list endpoints accept", () => {
-    for (const [path, endpoint] of [
-      ["/tasks", "tasks"],
-      ["/sessions", "sessions"],
-    ] as const) {
-      const tool = generatedTools.find(
-        (t) => t.method === "GET" && t.pathTemplate === path,
-      );
-      expect(tool).toBeDefined();
-      const stray = (tool?.queryParams ?? []).filter(
-        (p) => !ENDPOINTS[endpoint].has(p),
-      );
-      expect(stray).toEqual([]);
-    }
   });
 });

@@ -1,6 +1,7 @@
 ---
 name: test-fix
-description: Read docs/test-readiness/test-readiness-plan.md and queue its flat T-NNN task list as task-store tasks, one task per row, with dependency edges (predecessor/fan-out), routing each row auto / review / plan. Records every run through the shared cron-run recorder's metrics. Requires test-roadmap to have run first. Replaces the former GitHub-issue publish skill's dashboard with a task-store queue.
+description: "Phase 5 — read docs/test-readiness/test-readiness-plan.md and queue its flat T-NNN task list as task-store tasks (dependency edges included), one per row. Requires /test-roadmap to have been run first. Flags: --dry-run (preview without querying/writing)."
+argument-hint: "[--dry-run]"
 ---
 
 # Test Fix
@@ -22,6 +23,14 @@ This is the **Phase 5** replacement for the former GitHub-issue publish skill.
 > **Task store setup:** This skill pushes tasks to the Shipwright task store. If
 > `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke
 > `/shipwright:task-store` for setup instructions.
+
+## Patrol contract
+
+- **Goal:** `test-readiness`: code is tested at the right layer.
+- **Scan:** `test-readiness` phases 1 to 4. Changes no code.
+- **Fix:** Phase 5 (`test-fix`) queues routed tasks.
+- **Ratchet metric:** None.
+- **Readiness check:** e.g. `coverage-at-gate-target`, `test-suite-speed-budget`.
 
 ---
 
@@ -119,6 +128,14 @@ Before starting, check for flags:
    a genuine uncovered error path (e.g. "closes the untested retry-exhaustion catch block in
    `paymentsGatewayClient.ts`") is not gaming and files normally — this check targets
    citation-less filler, not every line-coverage-bucket row.
+7. **Recorded-fixture drift check is opt-in.** A row (for example from an older plan) that
+   automates fixture refresh, re-recording or drift checking against a live service is filed
+   only if the target repo's root `CLAUDE.md` has a `## Recorded-fixture drift check`
+   section with the value `enabled`. Otherwise do not file it, and print:
+   ``Skipping {T-NNN} — recorded-fixture drift check not enabled (`## Recorded-fixture drift check` in CLAUDE.md)``.
+   This drops the row from both the `--dry-run` preview and real queueing. Rows that write or
+   fix fixtures by hand are unaffected. See
+   `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md`.
 
 ---
 
@@ -144,12 +161,10 @@ instead — no dedup query is made).
 
 Run (URL-encode the detected repo, e.g. `app-vitals%2Fshipwright`). `GET /tasks` defaults to
 `limit=50` and truncates silently unless the caller raises it — pass an explicit high
-`limit=1000` on both queries:
+`limit=1000`, and list both active statuses in one multi-value `status`:
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending&repo={url-encoded-repo}&limit=1000" | jq .
-curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=in_progress&repo={url-encoded-repo}&limit=1000" | jq .
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending,in_progress&repo={url-encoded-repo}&limit=1000" | jq .
 ```
 
 The `&repo=` filter scopes dedup to tasks for the repo currently being scanned — without it,
@@ -157,14 +172,14 @@ a T-NNN active for one repo would incorrectly block or interfere with dedup for 
 repo.
 
 **Pagination guard — do not silently proceed with a partial result set.** `limit=1000`
-covers the common case, but a repo can still have more than 1000 active tasks. After each call, check the response's `nextCursor`: if it is `null`, the page is complete. If it is a string,
+covers the common case, but a repo can still have more than 1000 active tasks. After the call, check the response's `nextCursor`: if it is `null`, the page is complete. If it is a string,
 the first `limit=1000` page did not cover every active task — re-run the same query with
 `&cursor=<nextCursor>` (the opaque string from the previous response; never parse or build one)
 and merge the `.tasks` arrays, repeating until `nextCursor` is `null`. Only treat the dedup
 query as complete once every page has been fetched this way; never build the "already active"
 set (below) from a page that fails this check.
 
-Parse both `.tasks` arrays. From the combined results, collect tasks where:
+Parse the `.tasks` array. From the combined results, collect tasks where:
 - `source == "test-fix"`, AND
 - `title` starts with `"Test readiness:"`
 
@@ -186,8 +201,8 @@ what let one duplicate issue slip past dedup once the original had no task-store
 matching the narrow `source`/prefix filter.
 
 To close it, run a second, wider comparison — no new API calls, no `--repo=`-scope change:
-reuse the **same combined `.tasks` array** already fetched above (the `status=pending` and
-`status=in_progress` results, both `&repo=`-scoped), but this time **do not** filter by
+reuse the **same combined `.tasks` array** already fetched above (the `status=pending,in_progress`
+results, `&repo=`-scoped), but this time **do not** filter by
 `source == "test-fix"` or by the `"Test readiness:"` title prefix. Consider literally every
 active (pending + in_progress) task title for the repo, regardless of source or naming
 convention.
@@ -254,7 +269,7 @@ Even though a matching decision may already have shaped an earlier `test-invento
 classification, the registry can change between when `test-readiness-plan.md` was generated
 and when this skill runs — a human may have reviewed a prior ambiguous item and added a new
 decision entry since. Never trust the plan's row as still current on this point; re-check live.
-This mirrors `duplication-fix/SKILL.md`'s Step 3 ("Cross-Check duplication-decisions.md
+This mirrors `duplication-fix/SKILL.md`'s Step 3 ("Cross-Check Suppressions
 (Once More Before Queueing)") exactly, applied to this skill's registry instead. See
 `references/decisions-registry.md` for the shared decisions-registry pattern this mirrors.
 
@@ -263,13 +278,16 @@ review routing in Step 5.2. A registry decision can resolve a row that would
 otherwise be filed as a perfectly ordinary autonomous task just as easily as it can resolve an
 ambiguous one; the check is unconditional, upstream of the routing in Step 5.2.
 
-1. Check for `.claude/shipwright/test-readiness-decisions.md` in the project root.
+1. Resolve the decisions file in the project root exactly as `test-inventory/SKILL.md` Step 0 does: `.shipwright/test-readiness-decisions.yml` first, else the deprecated `.claude/shipwright/test-readiness-decisions.md` (print its deprecation notice).
 2. **If it does not exist**, treat this as "no decisions configured" — the same graceful no-op
-   `duplication-fix`'s Step 3 uses for a missing `duplication-decisions.md`. Print: "No
+   `duplication-fix`'s Step 3 uses for a missing `.shipwright/suppressions.yml`. Print: "No
    test-readiness-decisions.md found — no decisions configured." and continue to Step 5 with
    every surviving row unaffected. This is expected and not an error.
-3. **If it exists**, load and parse it the same generic, defensive way described in
-   `test-inventory/SKILL.md`'s Step 0: read each `###` entry for its **Item**, **Decision**,
+3. **If it exists**, load it with `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --decisions --legacy-dir ".claude/shipwright" <repo-root>`
+   exactly as `test-inventory/SKILL.md`'s Step 0 does: for `.shipwright/test-readiness-decisions.yml`
+   the entries are the `decisions:` list (`name`, `item`, `decision`, `rationale`, `revisit`), and an
+   entry it cannot interpret is listed in `skipped`, never fatal. For the legacy markdown, fall back
+   to parsing it the same generic, defensive way described in `test-inventory/SKILL.md`'s Step 0: read each `###` entry for its **Item**, **Decision**,
    **Rationale**, and **Revisit** fields where present, without hardcoding assumptions about the
    registry's exact heading/field layout beyond those four fields — skip any entry you can't
    confidently interpret rather than failing the whole load.

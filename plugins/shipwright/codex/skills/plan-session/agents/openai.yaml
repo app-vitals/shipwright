@@ -1,0 +1,6 @@
+interface:
+  display_name: "Plan Session"
+  short_description: "Engineer planning pass"
+
+policy:
+  allow_implicit_invocation: false

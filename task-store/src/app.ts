@@ -45,15 +45,20 @@ import {
   type ErrorCapturingClient,
 } from "@app-vitals/agent-lib/sentry";
 import { sentry } from "@sentry/hono/bun";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { matchedRoutes } from "hono/route";
+import { assertAdminForbidden } from "./access-policy.ts";
 import type { AccountLookup } from "./account-lookup.ts";
+import type { AdherenceFactReadServiceLike } from "./adherence-fact-read-service.ts";
+import type { AdvisorySiblingFindingReadServiceLike } from "./advisory-sibling-finding-read-service.ts";
 import {
   createBearerAuthMiddleware,
   type ScopeResolver,
   type TaskStoreAuthEnv,
 } from "./auth.ts";
 import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
+import type { BlockedSummaryServiceLike } from "./blocked-summary-service.ts";
 import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -63,25 +68,34 @@ import {
   ApiError,
   ConflictError,
 } from "./errors.ts";
+import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
+import type { PoolMetrics } from "./pool-metrics.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
+import type { ReviewFindingSummaryServiceLike } from "./review-finding-summary-service.ts";
 import type { ReviewPassServiceLike } from "./review-pass-service.ts";
+import type { ReviewPassSiblingUsageReadServiceLike } from "./review-pass-sibling-usage-read-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
+import { createAdherenceFactsRoutes } from "./routes/adherence-facts.ts";
+import { createAdvisorySiblingFindingsRoutes } from "./routes/advisory-sibling-findings.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
+import { createBlockedSummaryRoutes } from "./routes/blocked-summary.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
+import { createGateEventsRoutes } from "./routes/gate-events.ts";
 import { createPatrolFindingsRoutes } from "./routes/patrol-findings.ts";
 import { createPrsRoutes } from "./routes/prs.ts";
 import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
 import { createReviewFindingsRoutes } from "./routes/review-findings.ts";
+import { createReviewPassSiblingUsageRoutes } from "./routes/review-pass-sibling-usage.ts";
 import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
 import { createSystemCronsRoutes } from "./routes/system-crons.ts";
@@ -107,37 +121,37 @@ const noopPrService: PullRequestServiceLike = {
   async listCiResults() {
     return [];
   },
-  async update(_id, _data) {
+  async update() {
     return {} as never;
   },
-  async claim(_repo, _prNumber, _commitSha, _claimedBy) {
+  async claim() {
     return { status: 201 as const, record: {} as never };
   },
-  async heartbeat(_id) {
+  async heartbeat() {
     return {} as never;
   },
-  async complete(_id) {
+  async complete() {
     return {} as never;
   },
-  async patch(_id) {
+  async patch() {
     return {} as never;
   },
-  async release(_id) {
+  async release() {
     return {} as never;
   },
-  async recordSkip(_id) {
+  async recordSkip() {
     return {} as never;
   },
-  async resetSkip(_id) {
+  async resetSkip() {
     return {} as never;
   },
-  async unblock(_id) {
+  async unblock() {
     return {} as never;
   },
-  async claimNext(_agentId, _maxConcurrent, _repos?) {
+  async claimNext() {
     return null;
   },
-  async appendFinding(_prId, _data) {
+  async appendFinding() {
     return {} as never;
   },
   async recordGate() {
@@ -146,7 +160,7 @@ const noopPrService: PullRequestServiceLike = {
   async recordClosingMessage() {
     return {} as never;
   },
-  async getEvents(_prId, _opts?) {
+  async getEvents() {
     return { events: [], total: 0 };
   },
   async lookupBlockedPrNumbers(_pairs) {
@@ -155,10 +169,10 @@ const noopPrService: PullRequestServiceLike = {
   async stampOrigin(_repo, _prNumber, _data, _client?, _accountId?) {
     return {} as never;
   },
-  async census(_entries) {
+  async census() {
     return [];
   },
-  async getCensusCursor(_repo) {
+  async getCensusCursor() {
     return null;
   },
 };
@@ -180,6 +194,9 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
   async listSince(_since, _opts?) {
     return { checks: [], total: 0 };
   },
+  async listByQuery() {
+    return { checks: [], total: 0 };
+  },
   async summary() {
     return { checks: [] };
   },
@@ -187,6 +204,9 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
 
 /** Disabled DocumentService used when the feature is not wired up in a test context. */
 const unwiredDocumentService: DocumentServiceLike = {
+  async create() {
+    throw new Error("documentService not wired");
+  },
   async register() {
     throw new Error("documents are not configured");
   },
@@ -238,6 +258,63 @@ const noopBlockEpisodeService: BlockEpisodeReadServiceLike = {
 const noopReviewFindingReadService: ReviewFindingReadServiceLike = {
   async list() {
     return { findings: [], total: 0, nextCursor: null };
+  },
+};
+
+/** Empty ReviewFindingSummaryService used when the feature is not wired up in a test context. */
+const noopReviewFindingSummaryService: ReviewFindingSummaryServiceLike = {
+  async summary(_scope, filter) {
+    return {
+      groupBy: filter.groupBy,
+      bucket: filter.bucket ?? null,
+      groups: [],
+      total: 0,
+    };
+  },
+};
+
+/** Empty AdvisorySiblingFindingReadService used when the feature is not wired up in a test context. */
+const noopAdvisorySiblingFindingReadService: AdvisorySiblingFindingReadServiceLike =
+  {
+    async list() {
+      return { findings: [], total: 0, nextCursor: null };
+    },
+  };
+
+/** Empty ReviewPassSiblingUsageReadService used when the feature is not wired up in a test context. */
+const noopReviewPassSiblingUsageReadService: ReviewPassSiblingUsageReadServiceLike =
+  {
+    async list() {
+      return { rows: [], nextCursor: null };
+    },
+  };
+
+/** Empty GateEventReadService used when the feature is not wired up in a test context. */
+const noopGateEventReadService: GateEventReadServiceLike = {
+  async list() {
+    return { events: [], nextCursor: null };
+  },
+};
+
+/** Empty AdherenceFactReadService used when the feature is not wired up in a test context. */
+const noopAdherenceFactReadService: AdherenceFactReadServiceLike = {
+  async list() {
+    return { phase: "tasks", tasks: [], prs: [], nextCursor: null };
+  },
+};
+
+/** Empty BlockedSummaryService used when the feature is not wired up in a test context. */
+const noopBlockedSummaryService: BlockedSummaryServiceLike = {
+  async summary() {
+    return {
+      totals: { tasks: 0, prs: 0 },
+      byReasonCode: [],
+      bySession: [],
+      byRepo: [],
+      items: [],
+      limit: 100,
+      nextCursor: null,
+    };
   },
 };
 
@@ -307,6 +384,7 @@ const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
       percentAtOrAboveFloor: null,
       repoCount: 0,
       staleCount: 0,
+      rescorePendingCount: 0,
       levelDistribution,
       repos: [],
       trend: [],
@@ -316,22 +394,30 @@ const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
 
 /** Disabled SystemCronService used when the feature is not wired up in a test context. */
 const unwiredSystemCronService: SystemCronServiceLike = {
+  assertCanWrite(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
+  },
   async list() {
     return [];
   },
-  async create() {
+  async create(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
     throw new Error("system crons are not configured");
   },
-  async update() {
+  async update(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
     throw new Error("system crons are not configured");
   },
-  async setEnabled() {
+  async setEnabled(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
     throw new Error("system crons are not configured");
   },
-  async delete() {
+  async delete(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
     throw new Error("system crons are not configured");
   },
-  async fire() {
+  async fire(principal) {
+    assertAdminForbidden(principal, "system-cron routes are admin-only");
     throw new Error("system crons are not configured");
   },
   async lastTrigger() {
@@ -366,6 +452,14 @@ export interface TaskStoreDeps {
   ciResultReadService?: CiResultReadServiceLike;
   /** metrics-quality-tab-6.3: GET /review-findings. */
   reviewFindingReadService?: ReviewFindingReadServiceLike;
+  reviewFindingSummaryService?: ReviewFindingSummaryServiceLike;
+  advisorySiblingFindingReadService?: AdvisorySiblingFindingReadServiceLike;
+  reviewPassSiblingUsageReadService?: ReviewPassSiblingUsageReadServiceLike;
+  gateEventReadService?: GateEventReadServiceLike;
+  /** service-layer-consolidation-15.1: GET /adherence-facts. */
+  adherenceFactReadService?: AdherenceFactReadServiceLike;
+  /** service-layer-consolidation-19.5: GET /blocked-summary. */
+  blockedSummaryService?: BlockedSummaryServiceLike;
   repoCronRunService?: RepoCronRunServiceLike;
   patrolFindingService?: PatrolFindingServiceLike;
   systemCronService?: SystemCronServiceLike;
@@ -391,7 +485,7 @@ export interface TaskStoreDeps {
    * capture call. Production wiring in main.ts passes the real `Sentry` from
    * `@sentry/bun` only when SENTRY_DSN is set.
    */
-  sentryClient?: ErrorCapturingClient;
+  sentryClient?: SentryClientWithMetrics;
   /**
    * Optional DB-aware readiness check backing GET /health/ready. Production
    * wiring in main.ts passes a closure over the real `prisma` instance
@@ -405,6 +499,45 @@ export interface TaskStoreDeps {
    * carry pool stats (`pg_pool` context) plus `route` / `server_name` tags.
    */
   pool?: PoolLike;
+  /** Optional pool metrics; adds last acquire latency / remove count to `pg_pool`. */
+  poolMetrics?: Pick<PoolMetrics, "stats">;
+}
+
+/**
+ * ErrorCapturingClient plus the optional `metrics.count` the real Sentry SDK
+ * exposes. Optional so fakes without it (and Sentry-less runs) stay valid.
+ */
+type SentryClientWithMetrics = ErrorCapturingClient & {
+  metrics?: {
+    count: (
+      name: string,
+      value: number,
+      options?: { attributes?: Record<string, string | number> },
+    ) => void;
+    distribution?: (
+      name: string,
+      value: number,
+      options?: {
+        unit?: string;
+        attributes?: Record<string, string | number>;
+      },
+    ) => void;
+  };
+};
+
+/**
+ * Counts an expected 4xx ApiError so it stays visible without being an error
+ * event. No-op when Sentry is not initialized.
+ */
+function countClientError(deps: TaskStoreDeps, err: ApiError): void {
+  const route = currentRouteContext();
+  deps.sentryClient?.metrics?.count("api_client_error", 1, {
+    attributes: {
+      route: route ? `${route.method} ${route.route}` : "unknown",
+      status: err.statusCode,
+      error_class: err.constructor.name,
+    },
+  });
 }
 
 /**
@@ -423,7 +556,11 @@ function captureUnhandled(deps: TaskStoreDeps, err: unknown): void {
   // The callback runs synchronously up to its first await, so the capture
   // happens before onError returns.
   void client.withScope(async (scope) => {
-    scope.setContext?.("pg_pool", poolErrorContext(pool));
+    const { lastAcquireMs, removeCount } = deps.poolMetrics?.stats() ?? {};
+    scope.setContext?.("pg_pool", {
+      ...poolErrorContext(pool),
+      ...(deps.poolMetrics ? { lastAcquireMs, removeCount } : {}),
+    });
     if (route) scope.setTag("route", `${route.method} ${route.route}`);
     scope.setTag("server_name", hostname());
     client.captureException(err);
@@ -449,11 +586,45 @@ export function createTaskStoreApp(
 
   // Records method + matched route per request (AsyncLocalStorage) so pool
   // holds and pool-timeout errors can be attributed to a route.
-  app.use("*", routeContextMiddleware());
+  app.use(
+    "*",
+    routeContextMiddleware((c) => matchedRoutes(c as unknown as Context)),
+  );
+
+  // Per-route request duration, so a stall can be attributed to a route.
+  // Unmatched paths use a fixed placeholder to keep attribute cardinality low.
+  app.use("*", async (c, next) => {
+    const distribution = deps.sentryClient?.metrics?.distribution;
+    if (!distribution) return next();
+    const startedAt = performance.now();
+    try {
+      await next();
+    } finally {
+      const ms = performance.now() - startedAt;
+      const matched = matchedRoutes(c as unknown as Context).filter(
+        (r) => r.path !== "/*" && r.path !== "*",
+      );
+      const route = matched.at(-1)?.path ?? "unmatched";
+      const statusClass = `${Math.floor(c.res.status / 100)}xx`;
+      try {
+        deps.sentryClient?.metrics?.distribution?.("http_request_ms", ms, {
+          unit: "millisecond",
+          attributes: {
+            route,
+            method: c.req.method,
+            status_class: statusClass,
+          },
+        });
+      } catch {
+        // metrics must never affect the response
+      }
+    }
+  });
 
   // Map typed errors to responses; everything else is a 500.
   app.onError((err, c) => {
     if (err instanceof ApiError) {
+      if (err.statusCode < 500) countClientError(deps, err);
       const details =
         err instanceof ConflictError ||
         err instanceof AccountChoiceRequiredError
@@ -576,12 +747,45 @@ export function createTaskStoreApp(
     "/review-findings",
     createReviewFindingsRoutes(
       deps.reviewFindingReadService ?? noopReviewFindingReadService,
+      deps.reviewFindingSummaryService ?? noopReviewFindingSummaryService,
+    ),
+  );
+  app.route(
+    "/review-findings/advisory-siblings",
+    createAdvisorySiblingFindingsRoutes(
+      deps.advisorySiblingFindingReadService ??
+        noopAdvisorySiblingFindingReadService,
+    ),
+  );
+  app.route(
+    "/gate-events",
+    createGateEventsRoutes(
+      deps.gateEventReadService ?? noopGateEventReadService,
+    ),
+  );
+  app.route(
+    "/blocked-summary",
+    createBlockedSummaryRoutes(
+      deps.blockedSummaryService ?? noopBlockedSummaryService,
+    ),
+  );
+  app.route(
+    "/adherence-facts",
+    createAdherenceFactsRoutes(
+      deps.adherenceFactReadService ?? noopAdherenceFactReadService,
     ),
   );
   app.route(
     "/review-passes",
     createReviewPassSummaryRoutes(
       deps.reviewPassSummaryService ?? noopReviewPassSummaryService,
+    ),
+  );
+  app.route(
+    "/review-passes/sibling-usage",
+    createReviewPassSiblingUsageRoutes(
+      deps.reviewPassSiblingUsageReadService ??
+        noopReviewPassSiblingUsageReadService,
     ),
   );
   app.route(

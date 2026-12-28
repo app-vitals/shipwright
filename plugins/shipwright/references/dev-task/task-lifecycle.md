@@ -1,6 +1,6 @@
 # Task lifecycle mechanics (Steps 1–2)
 
-Mechanics for `commands/dev-task.md`. Auth header on all calls: `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN`.
+Mechanics for `skills/dev-task/SKILL.md`. Auth header on all calls: `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN`.
 
 ## Fetch
 `curl -sf -H "$AUTH" "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}"`. Task ids are global, not per-repo.
@@ -23,7 +23,7 @@ PATCH `{"status":"blocked","blockedReason":"missing_branch"}` and print the PATC
 `GET /tasks?branch={branch}&status=in_progress&repo={repo}` (the `repo` filter is required: agent-scoped
 tokens span several repos and an unscoped query can match a same-named branch elsewhere). Exclude own id.
 A sibling is fresh if `heartbeatAt` (or, when null, `claimedAt`) is within 65 minutes (`DEFAULT_CLAIM_TTL_MS`
-in `agent/src/coding/claim-ttl.ts`). Any fresh sibling → `POST /tasks/{id}/release`, print the deferral, emit
+in `task-store/src/claim-ttl.ts`). Any fresh sibling → `POST /tasks/{id}/release`, print the deferral, emit
 `[skip-reason:dev-task:deferred:same-branch-sibling-busy:{branch}]` then `[silent]`. Stale siblings are
 ignored; the Reality Check handles their abandoned branch.
 
@@ -43,3 +43,13 @@ Always send the `claimedBy` body: an agent token pins `claimedBy` server-side an
 non-agent token (e.g. from `scripts/local-store.sh`, `SHIPWRIGHT_AGENT_ID` unset) gets `400 claimedBy is
 required` without it. Heartbeat/release/complete take no `claimedBy` — the server matches by task id.
 Claim sets `claimedAt`/`heartbeatAt`/`startedAt` atomically.
+
+## Already-satisfied check
+After the task is claimed and before any worktree or build, `git fetch origin` and read the files the task
+touches on `origin/main` (`git show origin/main:{path}`, `git grep` on `origin/main`). Judge each acceptance
+criterion against that state only, never against a branch or PR.
+- **Every criterion already met:** `POST /tasks/{id}/complete`, then `PATCH /tasks/{id}` with a `note`
+  naming the evidence (file and what satisfies each criterion). Print the note, emit
+  `[skip-reason:dev-task:already-satisfied]` (the dispatch gate treats a tagged exit as exempt), open no PR,
+  create no worktree, and stop.
+- **Any criterion unmet, partial or unclear:** continue with the normal flow. When in doubt, build.

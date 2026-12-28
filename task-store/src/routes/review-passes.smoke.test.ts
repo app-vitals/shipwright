@@ -18,11 +18,20 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import {
+  assertCanAccessPullRequest,
+  type Principal,
+} from "../access-policy.ts";
 import { createTaskStoreApp } from "../app.ts";
 import { NotFoundError } from "../errors.ts";
 import type { PullRequest } from "../index.ts";
 import type { PullRequestServiceLike } from "../pull-request-service.ts";
-import { type ReviewPassInput, reviewPassKey } from "../review-pass.ts";
+import {
+  MAX_ORIGINAL_TEXT_LENGTH,
+  type ReviewFindingInput,
+  type ReviewPassInput,
+  reviewPassKey,
+} from "../review-pass.ts";
 import type {
   ListReviewPassesFilter,
   ReviewPass,
@@ -92,11 +101,22 @@ const PASS: ReviewPassInput = {
   ],
 };
 
+const NO_SIBLING_USAGE = {
+  siblingMode: null,
+  siblingsOffered: [],
+  privateScanStatus: null,
+  privateScanReason: null,
+  privateScanMs: null,
+  pluginVersion: null,
+  stampModel: null,
+};
+
 function makeApp() {
   const prs = [makePr(), makePr({ id: "pr-b", accountId: ACCOUNT_B })];
   const recordCalls: Array<{ id: string; input: ReviewPassInput }> = [];
   const listCalls: Array<{ id: string; filter?: ListReviewPassesFilter }> = [];
   const stored = new Set<string>();
+  let storedPasses: ReviewPass[] = [];
   const ids = new Map<string, string>();
   const setCalls: Array<{
     id: string;
@@ -105,7 +125,7 @@ function makeApp() {
   }> = [];
 
   const reviewPassService: ReviewPassServiceLike = {
-    async record(id, input) {
+    async record(_principal, id, input) {
       recordCalls.push({ id, input });
       const passKey = reviewPassKey(input) as string;
       const created = !stored.has(`${id}|${passKey}`);
@@ -118,17 +138,18 @@ function makeApp() {
         verdict: input.verdict,
         totalFindings: input.totalFindings,
         githubReviewId: null,
+        ...NO_SIBLING_USAGE,
         createdAt: new Date("2026-12-12T12:00:00.000Z"),
         outcomes: [],
         findings: [],
       };
       return { pass, created };
     },
-    async list(id, filter) {
+    async list(_principal, id, filter) {
       listCalls.push({ id, filter });
-      return [];
+      return storedPasses.filter((p) => p.prRecordId === id);
     },
-    async setGithubReviewId(id, passKey, githubReviewId) {
+    async setGithubReviewId(_principal, id, passKey, githubReviewId) {
       setCalls.push({ id, passKey, githubReviewId });
       if (!stored.has(`${id}|${passKey}`)) {
         throw new NotFoundError("review pass not found");
@@ -143,6 +164,7 @@ function makeApp() {
         verdict: "COMMENT",
         totalFindings: 1,
         githubReviewId: ids.get(`${id}|${passKey}`) as string,
+        ...NO_SIBLING_USAGE,
         createdAt: new Date("2026-12-12T12:00:00.000Z"),
         outcomes: [],
         findings: [],
@@ -161,14 +183,24 @@ function makeApp() {
     }),
     sessionService: notImplemented<SessionServiceLike>({}),
     pullRequestService: notImplemented<PullRequestServiceLike>({
-      async get(id: string) {
-        return prs.find((p) => p.id === id) ?? null;
+      async get(principal: Principal, id: string) {
+        const row = prs.find((p) => p.id === id) ?? null;
+        if (row) assertCanAccessPullRequest(principal, row);
+        return row;
       },
     }),
     reviewPassService,
     scopeResolver: async () => ({ repos: [REPO], accountId: ACCOUNT_A }),
   });
-  return { app, recordCalls, listCalls, setCalls };
+  return {
+    app,
+    recordCalls,
+    listCalls,
+    setCalls,
+    setStored: (passes: ReviewPass[]) => {
+      storedPasses = passes;
+    },
+  };
 }
 
 type App = ReturnType<typeof makeApp>["app"];
@@ -205,6 +237,27 @@ describe("POST /prs/:id/review-passes", () => {
     expect(recordCalls).toHaveLength(2);
     expect(recordCalls[0]?.id).toBe("pr-a");
     expect(recordCalls[0]?.input).toEqual(PASS);
+  });
+
+  it("passes a finding's originalText to the service and rejects an oversized one", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    const ok = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [{ ...f, originalText: "let x = secret;" }],
+    });
+    expect(ok.status).toBe(201);
+    expect(recordCalls[0]?.input.findings[0]?.originalText).toBe(
+      "let x = secret;",
+    );
+    const tooBig = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [
+        { ...f, originalText: "x".repeat(MAX_ORIGINAL_TEXT_LENGTH + 1) },
+      ],
+    });
+    expect(tooBig.status).toBe(400);
+    expect(recordCalls).toHaveLength(1);
   });
 
   it("accepts a cycle-keyed clean pass and defaults findings to []", async () => {
@@ -282,7 +335,205 @@ describe("POST /prs/:id/review-passes", () => {
   });
 });
 
+describe("sibling usage fields (review-siblings-safe-rollout-1.2)", () => {
+  const USAGE = {
+    siblingMode: "available",
+    siblingsOffered: ["org/sibling"],
+    privateScanStatus: "clean",
+    privateScanReason: "no private names found",
+    privateScanDurationMs: 1200,
+  };
+
+  it("POST passes the fields to the service", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    const o = PASS.outcomes[0] as ReviewPassInput["outcomes"][number];
+    const res = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      ...USAGE,
+      outcomes: [{ ...o, siblingsOpened: ["org/sibling"] }],
+      findings: [{ ...f, advisory: true, siblingsRelied: ["org/sibling"] }],
+    });
+    expect(res.status).toBe(201);
+    const input = recordCalls[0]?.input;
+    expect(input).toMatchObject(USAGE);
+    expect(input?.outcomes[0]?.siblingsOpened).toEqual(["org/sibling"]);
+    expect(input?.findings[0]?.advisory).toBe(true);
+    expect(input?.findings[0]?.siblingsRelied).toEqual(["org/sibling"]);
+  });
+
+  it("POST passes severity, category and confidence to the service", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    const res = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [
+        {
+          ...f,
+          severity: "critical",
+          category: "anything-goes",
+          confidence: 88,
+        },
+      ],
+    });
+    expect(res.status).toBe(201);
+    expect(recordCalls[0]?.input.findings[0]).toMatchObject({
+      severity: "critical",
+      category: "anything-goes",
+      confidence: 88,
+    });
+  });
+
+  it("POST passes threadId to the service and 400s on an empty one", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    const ok = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [{ ...f, threadId: "PRRT_kwDOabc123" }],
+    });
+    expect(ok.status).toBe(201);
+    expect(recordCalls[0]?.input.findings[0]?.threadId).toBe("PRRT_kwDOabc123");
+    const bad = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [{ ...f, threadId: "" }],
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it("POST passes criteriaCoverage to the service and 400s on an unknown value", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    const ok = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [{ ...f, criteriaCoverage: "no_task" }],
+    });
+    expect(ok.status).toBe(201);
+    expect(recordCalls[0]?.input.findings[0]?.criteriaCoverage).toBe("no_task");
+    const bad = await post(app, "/prs/pr-a/review-passes", {
+      ...PASS,
+      findings: [{ ...f, criteriaCoverage: "maybe" }],
+    });
+    expect(bad.status).toBe(400);
+    expect(recordCalls).toHaveLength(1);
+  });
+
+  it("POST 400 on a bad severity, category or confidence", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    for (const bad of [
+      { severity: "blocker" },
+      { category: "" },
+      { category: "x".repeat(101) },
+      { confidence: 101 },
+      { confidence: -1 },
+      { confidence: 1.5 },
+    ]) {
+      const res = await post(app, "/prs/pr-a/review-passes", {
+        ...PASS,
+        findings: [{ ...f, ...bad }],
+      });
+      expect(res.status).toBe(400);
+    }
+    expect(recordCalls).toEqual([]);
+  });
+
+  it("POST 400 on an out-of-bounds value; service not called", async () => {
+    const { app, recordCalls } = makeApp();
+    const f = PASS.findings[0] as ReviewFindingInput;
+    for (const bad of [
+      { ...PASS, privateScanDurationMs: -5 },
+      { ...PASS, siblingMode: "" },
+      { ...PASS, siblingsOffered: [""] },
+      { ...PASS, findings: [{ ...f, advisory: "yes" }] },
+    ]) {
+      expect((await post(app, "/prs/pr-a/review-passes", bad)).status).toBe(
+        400,
+      );
+    }
+    expect(recordCalls).toEqual([]);
+  });
+
+  it("GET returns the pass fields, and null or empty when absent", async () => {
+    const { app, setStored } = makeApp();
+    const base = {
+      pluginVersion: null,
+      stampModel: null,
+      prRecordId: "pr-a",
+      commitSha: "sha-1",
+      reviewCycle: null,
+      verdict: "COMMENT",
+      totalFindings: 0,
+      githubReviewId: null,
+      createdAt: new Date("2026-12-12T12:00:00.000Z"),
+      outcomes: [],
+      findings: [],
+    };
+    setStored([
+      {
+        ...base,
+        passKey: "commit:sha-1",
+        siblingMode: "available",
+        siblingsOffered: ["org/sibling"],
+        privateScanStatus: "clean",
+        privateScanReason: "no private names found",
+        privateScanMs: 1200,
+      },
+      { ...base, passKey: "commit:sha-0", ...NO_SIBLING_USAGE },
+    ]);
+    const res = await get(app, "/prs/pr-a/review-passes");
+    expect(res.status).toBe(200);
+    const { passes } = (await res.json()) as {
+      passes: Array<Record<string, unknown>>;
+    };
+    expect(passes[0]).toMatchObject({
+      siblingMode: "available",
+      siblingsOffered: ["org/sibling"],
+      privateScanStatus: "clean",
+      privateScanReason: "no private names found",
+      privateScanMs: 1200,
+    });
+    expect(passes[1]).toMatchObject({
+      siblingMode: null,
+      siblingsOffered: [],
+      privateScanStatus: null,
+      privateScanReason: null,
+      privateScanMs: null,
+    });
+  });
+});
+
 describe("GET /prs/:id/review-passes", () => {
+  it("returns originalText (or null) on each finding", async () => {
+    const { app, setStored } = makeApp();
+    setStored([
+      {
+        prRecordId: "pr-a",
+        passKey: "commit:sha-1",
+        commitSha: "sha-1",
+        reviewCycle: null,
+        verdict: "COMMENT",
+        totalFindings: 2,
+        githubReviewId: null,
+        ...NO_SIBLING_USAGE,
+        createdAt: new Date("2026-12-12T12:00:00.000Z"),
+        outcomes: [],
+        findings: [
+          { position: 0, title: "a", originalText: "private code" },
+          { position: 1, title: "b", originalText: null },
+        ] as unknown as ReviewPass["findings"],
+      },
+    ]);
+    const res = await get(app, "/prs/pr-a/review-passes");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      passes: Array<{ findings: Array<{ originalText: string | null }> }>;
+    };
+    expect(body.passes[0]?.findings.map((f) => f.originalText)).toEqual([
+      "private code",
+      null,
+    ]);
+  });
+
   it("returns { passes } and passes the filters through", async () => {
     const { app, listCalls } = makeApp();
     const res = await get(

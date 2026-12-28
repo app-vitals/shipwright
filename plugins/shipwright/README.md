@@ -41,8 +41,8 @@ Every feature moves through the same stages. One `planning/{folder}/` directory 
 
 | Command | Description |
 |---------|-------------|
-| `/prd {folder}` | Interactive PRD session — qualifying questions, codebase research, and PRODUCT-SPEC.md output ready for /plan-session |
-| `/plan-session {repo} {session}` (alias: `/plan-sesh`) | Structured planning — reads input docs, analyzes codebase, produces a stateful task breakdown. Accepts 1 arg (session) with auto-detected repo as a fallback. |
+| `/prd {folder}` | Interactive PRD session — qualifying questions, codebase research, and PRODUCT-SPEC.md output ready for /plan-session, or a high-level ROADMAP.md when you choose roadmap first |
+| `/plan-session {repo} {session}` (alias: `/plan-sesh`) | Structured planning — reads input docs, analyzes codebase, produces a stateful task breakdown. With a ROADMAP.md, plans one phase per run. Accepts 1 arg (session) with auto-detected repo as a fallback. |
 | `/dev-task {task-id}` | Single task execution — branch, implement, test, simplify, review, PR |
 | `/dev-task {task-id} --merge` | Same as above, but auto-merges after review (used by dev-loop) |
 | `/dev-loop {folder?}` | Autonomous continuous dev — picks next task, runs dev-task --merge in a loop |
@@ -291,22 +291,9 @@ shipwright/
 │   ├── researcher.md            # Research sub-agent (sonnet)
 │   ├── code-reviewer.md         # Multi-angle code review sub-agent
 │   └── docs-refresher.md        # Targeted docs refresh sub-agent (used by /dev-task Step 8.5)
-├── commands/
-│   ├── prd.md                   # Interactive PRD session → PRODUCT-SPEC.md
-│   ├── plan-session.md          # Planning session workflow
-│   ├── dev-task.md              # Single task execution
-│   ├── dev-loop.md              # Autonomous continuous loop
-│   ├── refresh-plan.md          # Planning doc refresh
-│   ├── research.md              # Load project docs and web research
-│   ├── research-docs.md         # Generate/update project documentation
-│   ├── review.md                # Multi-agent code review
 ├── skills/
-│   ├── pull-requests/
-│   │   └── SKILL.md             # Query PR records — filter by repo, state, reviewState, staged
-│   ├── review-staged/
-│   │   └── SKILL.md             # Conversational walkthrough of staged reviews
-│   └── task-store/
-│       └── SKILL.md             # Query and update the task store — lifecycle invocations, env var config
+│   └── <name>/
+│       └── SKILL.md             # Every invocable unit: prd, plan-session, dev-task, review, task-store, ...
 ├── references/
 │   ├── doc-refresh-recipe.md    # Shared staleness + section-rewrite recipe (research-docs + docs-refresher)
 │   ├── planning-doc-template.md # Task breakdown document template

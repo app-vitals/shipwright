@@ -237,7 +237,6 @@ export type ReviewCandidacyTrace =
     }
   | {
       check: "task-blocked";
-      hitl?: boolean;
       taskStatus?: string;
       taskIds: string[];
       skipReason: string;
@@ -318,11 +317,17 @@ export function traceReviewCandidacyDecision(args: {
   // never genuine new information (the PR #89/#107 race, documented in
   // review.md). Only source: "patch" (PFL-2.2's rejected-finding writes from
   // a later patch/rebuttal cycle) represents information genuinely new since
-  // the last review.
+  // the last review. A patch "resolved" entry (fixed-thread evidence carrying
+  // the fixing commit sha) is excluded: the fix commit itself moves the head
+  // and drives the re-review, so counting the evidence write would only
+  // trigger a duplicate review at an already-reviewed head.
   const reviewedAtMs = new Date(record?.reviewedAt ?? 0).getTime();
   const hasFreshLedgerFinding =
     record?.findings?.some(
-      (f) => f.source === "patch" && new Date(f.at).getTime() > reviewedAtMs,
+      (f) =>
+        f.source === "patch" &&
+        f.disposition === "rejected" &&
+        new Date(f.at).getTime() > reviewedAtMs,
     ) ?? false;
 
   // Live-GitHub review dedup (RVD-1.1, widened by RVD-2.1) —
@@ -352,11 +357,10 @@ export function traceReviewCandidacyDecision(args: {
     }
   }
 
-  // hitl/blocked linked task (CBD-2.2, PRB-2.3).
+  // blocked linked task (CBD-2.2, PRB-2.3).
   if (isTaskBlockedForDispatch(linkedTask)) {
     return {
       check: "task-blocked",
-      hitl: linkedTask?.hitl,
       taskStatus: linkedTask?.status,
       taskIds: (linkedTask?.blockingTasks ?? []).map((t) => t.id),
       skipReason: formatTaskBlockedReason(linkedTask),
@@ -563,7 +567,7 @@ export async function getReviewCandidates(
     // the team), not an oversight — the same write access already required
     // to open a PR is sufficient to request the agent as a reviewer on it.
     // All other exclusions (draft, automated label above; live-review dedup,
-    // task-store dedup, hitl/blocked, bundle-incomplete below) still apply
+    // task-store dedup, blocked, bundle-incomplete below) still apply
     // unconditionally regardless of requested-reviewer status or the flag. Bot-authored
     // PRs (Dependabot, Renovate) are no longer unconditionally excluded here
     // either — DBR-3.3 removed that pre-filter, so they now fall through to
@@ -704,7 +708,7 @@ export async function getReviewCandidates(
     }
 
     // Task-store task lookup, used to source the age field from the linked
-    // task's createdAt (LPF-3.2) and to gate on hitl (CBD-2.2). A thrown error
+    // task's createdAt (LPF-3.2) and to gate on blocked status (CBD-2.2). A thrown error
     // is treated as "no linked task" so a lookup failure never disqualifies
     // an otherwise-eligible PR from review candidacy.
     let linkedTask: LinkedTaskInfo | null = null;

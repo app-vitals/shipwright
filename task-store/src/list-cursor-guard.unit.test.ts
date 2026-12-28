@@ -63,6 +63,11 @@ describe("list routes taking ?limit also support cursor/nextCursor", () => {
       "GET /cron-runs",
       "GET /patrol-findings",
       "GET /review-findings",
+      "GET /review-findings/advisory-siblings",
+      "GET /review-passes/sibling-usage",
+      "GET /gate-events",
+      "GET /adherence-facts",
+      "GET /blocked-summary",
       "GET /system-crons/{id}/triggers",
     ]) {
       expect(keys).toContain(expected);

@@ -1,3 +1,4 @@
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 /**
  * task-store/src/duplication-patrol-rename-migration.integration.test.ts
  *
@@ -162,7 +163,7 @@ describeOrSkip("retire consolidation patrol migration (integration)", () => {
     });
 
     const resolved = (
-      await new SystemCronService(prisma).list({
+      await new SystemCronService(prisma).list(SYSTEM_PRINCIPAL, {
         accountId: DEFAULT_ACCOUNT_ID,
       })
     ).find((d) => d.id === NEW_ID);

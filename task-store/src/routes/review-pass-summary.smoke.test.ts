@@ -7,10 +7,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "../access-policy.ts";
 import { createTaskStoreApp } from "../app.ts";
 import type {
   ReviewPassSummaryFilter,
-  ReviewPassSummaryScope,
   ReviewPassSummaryServiceLike,
 } from "../review-pass-summary-service.ts";
 import type { SessionServiceLike } from "../session-service.ts";
@@ -33,7 +33,7 @@ function notImplemented<T extends object>(overrides: Partial<T>): T {
 
 function makeApp() {
   const calls: Array<{
-    scope: ReviewPassSummaryScope;
+    scope: Principal;
     filter: ReviewPassSummaryFilter;
   }> = [];
   const service: ReviewPassSummaryServiceLike = {
@@ -91,7 +91,7 @@ describe("GET /review-passes/summary", () => {
       caughtAlone: 2,
       alsoRaised: 1,
     });
-    expect(calls[0]?.scope).toEqual({
+    expect(calls[0]?.scope).toMatchObject({
       accountId: "acct-a",
       repos: ["org/repo"],
     });

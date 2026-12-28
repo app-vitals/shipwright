@@ -17,6 +17,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
+import { resolveClaimTtlMs } from "./claim-state.ts";
 import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -47,7 +49,7 @@ describeOrSkip("task-store API (integration)", () => {
     const taskService = new TaskService(prisma);
     const tokenService = new TaskTokenService(prisma);
     const sessionService = new SessionService(prisma);
-    const created = await tokenService.create("integration");
+    const created = await tokenService.create(SYSTEM_PRINCIPAL, "integration");
     rawToken = created.rawToken;
 
     app = createTaskStoreApp({
@@ -99,8 +101,11 @@ describeOrSkip("task-store API (integration)", () => {
 
   it("rejects requests with a revoked token (401)", async () => {
     const tokenService = new TaskTokenService(prisma);
-    const { token, rawToken: revokedRaw } = await tokenService.create("temp");
-    await tokenService.revoke(token.id);
+    const { token, rawToken: revokedRaw } = await tokenService.create(
+      SYSTEM_PRINCIPAL,
+      "temp",
+    );
+    await tokenService.revoke(SYSTEM_PRINCIPAL, token.id);
     const res = await app.request("/tasks", {
       headers: { Authorization: `Bearer ${revokedRaw}` },
     });
@@ -198,6 +203,39 @@ describeOrSkip("task-store API (integration)", () => {
     expect(released.claimedBy).toBeNull();
     expect(released.claimedAt).toBeNull();
     expect(released.heartbeatAt).toBeNull();
+  });
+
+  // ─── claimState / claimExpiresAt on reads (SLC-26.1) ───────────────────────
+
+  it("GET /tasks and /tasks/:id carry claimState and claimExpiresAt", async () => {
+    const idle = await createPendingTask();
+    const claimedId = await createPendingTask();
+    await app.request(`/tasks/${claimedId}/claim`, {
+      method: "POST",
+      headers: auth(),
+      body: JSON.stringify({ claimedBy: "agent-a" }),
+    });
+
+    const one = await app.request(`/tasks/${claimedId}`, { headers: auth() });
+    const got = (await one.json()) as {
+      claimState: string;
+      claimExpiresAt: string | null;
+      heartbeatAt: string;
+    };
+    expect(got.claimState).toBe("fresh");
+    expect(got.claimExpiresAt).toBe(
+      new Date(
+        new Date(got.heartbeatAt).getTime() + resolveClaimTtlMs(),
+      ).toISOString(),
+    );
+
+    const list = await app.request("/tasks", { headers: auth() });
+    const body = (await list.json()) as {
+      tasks: Array<{ id: string; claimState: string }>;
+    };
+    const byId = Object.fromEntries(body.tasks.map((t) => [t.id, t]));
+    expect(byId[claimedId]?.claimState).toBe("fresh");
+    expect(byId[idle]?.claimState).toBe("none");
   });
 
   // ─── Concurrent claim ──────────────────────────────────────────────────────

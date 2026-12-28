@@ -7,9 +7,11 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import type { Principal } from "../access-policy.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { ApiError, BadRequestError } from "../errors.ts";
 import type { TaskServiceLike } from "../task-service.ts";
+import { scopeAll } from "../test-principal.ts";
 import { createTasksRoutes, validateBulkTasks } from "./tasks.ts";
 
 const stored = { id: "t-1", status: "pending", repo: null, dependencies: [] };
@@ -24,7 +26,8 @@ const service = {
   async update(id: string, data: Record<string, unknown>) {
     return { ...stored, ...data, id };
   },
-  async bulk(data: unknown[]) {
+  async bulk(principal: Principal, data: unknown[]) {
+    data = scopeAll(principal, data);
     return { inserted: data.length, updated: 0, skipped: [] };
   },
 } as unknown as TaskServiceLike;
@@ -130,19 +133,19 @@ describe("validateBulkTasks (session plan POST path)", () => {
   for (const deps of ACCEPT) {
     it(`accepts ${JSON.stringify(deps)}`, () => {
       expect(() =>
-        validateBulkTasks([mk({ dependencies: deps })], null),
+        validateBulkTasks([mk({ dependencies: deps })]),
       ).not.toThrow();
     });
   }
   for (const deps of REJECT) {
     it(`rejects ${JSON.stringify(deps)}`, () => {
-      expect(() =>
-        validateBulkTasks([mk({ dependencies: deps })], null),
-      ).toThrow(BadRequestError);
+      expect(() => validateBulkTasks([mk({ dependencies: deps })])).toThrow(
+        BadRequestError,
+      );
     });
   }
   it("rejects an id containing @", () => {
-    expect(() => validateBulkTasks([mk({ id: "a@b" })], null)).toThrow(
+    expect(() => validateBulkTasks([mk({ id: "a@b" })])).toThrow(
       BadRequestError,
     );
   });

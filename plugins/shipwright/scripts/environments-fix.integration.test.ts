@@ -15,6 +15,7 @@ import {
   type PrismaClient,
 } from "../../../task-store/src/prisma-client.ts";
 import { TaskService } from "../../../task-store/src/task-service.ts";
+import { TEST_PRINCIPAL } from "../../../task-store/src/test-principal.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -52,9 +53,9 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
   });
 
   async function queue() {
-    const active = (await service.list({ repo: REPO, limit: 1000 })).tasks.map(
-      (t) => ({ id: t.id, status: t.status }),
-    );
+    const active = (
+      await service.list(TEST_PRINCIPAL, { repo: REPO, limit: 1000 })
+    ).tasks.map((t) => ({ id: t.id, status: t.status }));
     const { findings } = runEnvironmentsScan({
       repo: REPO,
       io: dirIO(root),
@@ -64,21 +65,26 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
     });
     const planned = planTasks(findings, REPO, active, { now: () => NOW });
     if (planned.length) {
-      await service.bulk(planned.map((t) => ({ ...t, accountId: ACCOUNT_ID })));
+      await service.bulk(TEST_PRINCIPAL, planned, undefined, {
+        accountOverride: ACCOUNT_ID,
+      });
     }
     return planned;
   }
 
   it("routes plan / review / auto and does not duplicate on re-run", async () => {
     const first = await queue();
-    const stored = (await service.list({ repo: REPO, limit: 1000 })).tasks;
+    const stored = (
+      await service.list(TEST_PRINCIPAL, { repo: REPO, limit: 1000 })
+    ).tasks;
     const get = (check: string) =>
       stored.find((t) => t.id.startsWith(`environments-${check}-widgets-`));
 
     const preview = get("preview-environment");
     expect(preview?.kind).toBe("prd");
     expect(preview?.hitl).toBe(true);
-    expect(preview?.description).toContain("docs/preview-environment.md");
+    expect(preview?.description).toContain("**To pass:**");
+    expect(preview?.description).not.toContain("docs/preview-environment.md");
 
     const errors = get("error-tracking");
     expect(errors?.status).toBe("blocked");
@@ -90,8 +96,9 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
 
     expect(stored.length).toBe(first.length);
     expect(await queue()).toEqual([]);
-    expect((await service.list({ repo: REPO, limit: 1000 })).tasks.length).toBe(
-      first.length,
-    );
+    expect(
+      (await service.list(TEST_PRINCIPAL, { repo: REPO, limit: 1000 })).tasks
+        .length,
+    ).toBe(first.length);
   });
 });

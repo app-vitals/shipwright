@@ -18,8 +18,8 @@ import {
 import { ACCOUNT_PARAM, withAccountParam } from "./account-selector.ts";
 import { agentLink, taskLink } from "./admin-ui-work-item-pages.ts";
 import {
-  annotateEligibility,
   buildEligibilityIndex,
+  lookupEligibleAgents,
   mergeWorkQueueSnapshots,
 } from "./agent-work-queue-merge.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
@@ -223,6 +223,8 @@ export interface WorkQueueItem {
   title?: string;
   phase: "dev-task" | "plan" | "command" | "review" | "patch" | "merge";
   age: string;
+  /** `org/repo`; reported by the agent for task items (PR ids encode it). */
+  repo?: string;
 }
 
 export interface WorkQueueSnapshotItem {
@@ -788,14 +790,15 @@ export interface MergedWorkQueueRow extends WorkQueueItem {
  * carry today — see agent-work-queue-merge.ts's own doc comment, which
  * deliberately leaves this bridge to callers).
  *
- * PR items encode their repo directly in the id (`"org/repo#123"`, the same
- * convention workItemLink() parses). Task items carry no repo field
- * anywhere in the RankedWorkItem shape, so "" is returned — this never
- * matches any agent's repos[] (buildEligibilityIndex only ever indexes
- * non-empty repo strings), so a task row correctly renders zero eligible
- * agents rather than a guessed answer.
+ * A reported `repo` (agents send it for task items) wins. Otherwise PR items
+ * encode their repo directly in the id (`"org/repo#123"`, the same convention
+ * workItemLink() parses). A task from a snapshot that reported no repo
+ * (older agents) yields "" — this never matches any agent's repos[]
+ * (buildEligibilityIndex only ever indexes non-empty repo strings), so such a
+ * row correctly renders zero eligible agents rather than a guessed answer.
  */
 function deriveWorkItemRepo(item: WorkQueueItem): string {
+  if (item.repo) return item.repo;
   if (item.type !== "pr") return "";
   const match = item.id.match(/^(.+)#(\d+)$/);
   return match ? match[1] : "";
@@ -806,7 +809,7 @@ function deriveWorkItemRepo(item: WorkQueueItem): string {
  * every accessible agent's latest work-queue snapshot by (type, id) via
  * mergeWorkQueueSnapshots(), then annotates each surviving row with the
  * agents eligible to work it (via buildEligibilityIndex()/
- * annotateEligibility(), keyed on each agent's repos[] and gated on
+ * lookupEligibleAgents(), keyed on each agent's repos[] and gated on
  * loopEnabled). Result is sorted
  * oldest-first by age, mirroring rankWorkItems()'s ordering convention
  * (agent/src/coding/work-selector.ts) so the merged Upcoming table reads the same
@@ -818,14 +821,13 @@ export function buildMergedWorkQueueRows(
 ): MergedWorkQueueRow[] {
   const merged = mergeWorkQueueSnapshots(snapshots);
   const index = buildEligibilityIndex(agents);
-  const withRepo = merged.map((item) => ({
-    ...item,
-    repo: deriveWorkItemRepo(item),
-  }));
-  const annotated = annotateEligibility(withRepo, index);
-
-  return annotated
-    .map(({ repo: _repo, ...rest }) => rest)
+  // Eligibility is looked up on the derived repo, but the row only carries a
+  // `repo` field when the snapshot reported one (additive; older rows unchanged).
+  return merged
+    .map((item) => ({
+      ...item,
+      eligibleAgentIds: lookupEligibleAgents(index, deriveWorkItemRepo(item)),
+    }))
     .sort((a, b) => (a.age < b.age ? -1 : a.age > b.age ? 1 : 0));
 }
 

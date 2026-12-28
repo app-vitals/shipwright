@@ -2172,3 +2172,86 @@ describe("PHS-1.2 patch-source rejected ledger entries", () => {
     expect(isRejectedByPatchLedger(null, [entry(ref)])).toBe(false);
   });
 });
+
+describe("patch-source resolved ledger entries (fixed-thread evidence) are inert", () => {
+  const thread = (id: string, count: number): ReviewThread => ({
+    id,
+    isResolved: false,
+    comments: {
+      totalCount: count,
+      nodes: [{ author: { login: "reviewer1" }, body: "x" }],
+    },
+  });
+  const resolvedEntry = (ref: string): PrFinding => ({
+    id: "f",
+    prRecordId: "p",
+    ref,
+    disposition: "resolved",
+    source: "patch",
+    evidence: "abc1234",
+    at: "2026-05-27T00:00:00Z",
+    createdAt: "2026-05-27T00:00:00Z",
+  });
+  const review = (): ReviewNode => ({
+    author: { login: "reviewer1" },
+    state: "COMMENTED",
+    submittedAt: "2026-05-26T10:00:00Z",
+    commit: { oid: "current-head-sha" },
+    body: "",
+  });
+
+  test("a patch resolved entry at the thread ref does not settle an unresolved thread", () => {
+    const t = thread("T1", 1);
+    const base = {
+      reviews: { nodes: [review()] },
+      reviewThreads: { nodes: [t] },
+    };
+    const without = hasUnaddressedFindings(makeData(base), "the-agent");
+    const withEntry = hasUnaddressedFindings(
+      makeData({ ...base, findings: [resolvedEntry(threadRef(t) as string)] }),
+      "the-agent",
+    );
+    expect(without).toBe(true);
+    expect(withEntry).toBe(without);
+  });
+
+  test("a patch resolved entry at a review-body ref does not settle the review", () => {
+    const r: ReviewNode = { ...review(), body: "No feedback to provide." };
+    const base = { reviews: { nodes: [r] } };
+    const without = hasUnaddressedFindings(makeData(base), "the-agent");
+    const withEntry = hasUnaddressedFindings(
+      makeData({ ...base, findings: [resolvedEntry(reviewRef(r))] }),
+      "the-agent",
+    );
+    expect(without).toBe(true);
+    expect(withEntry).toBe(without);
+  });
+
+  test("adding a patch resolved entry never flips the result of an already-settled thread", () => {
+    const t = thread("T1", 1);
+    const rejected: PrFinding = {
+      ...resolvedEntry(threadRef(t) as string),
+      disposition: "rejected",
+    };
+    const base = {
+      reviews: { nodes: [review()] },
+      reviewThreads: { nodes: [t] },
+      findings: [rejected],
+    };
+    const before = hasUnaddressedFindings(makeData(base), "the-agent");
+    const after = hasUnaddressedFindings(
+      makeData({
+        ...base,
+        findings: [...base.findings, resolvedEntry(threadRef(t) as string)],
+      }),
+      "the-agent",
+    );
+    expect(before).toBe(false);
+    expect(after).toBe(before);
+  });
+
+  test("the predicates ignore patch resolved entries explicitly", () => {
+    expect(isResolvedByLedger("r", [resolvedEntry("r")])).toBe(false);
+    expect(isRejectedByPatchLedger("r", [resolvedEntry("r")])).toBe(false);
+  });
+});

@@ -11,6 +11,10 @@
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import {
+  assertAdminForbidden,
+  type Principal,
+} from "../../../task-store/src/access-policy.ts";
 import { createTaskStoreApp } from "../../../task-store/src/app.ts";
 
 const PLUGIN_DIR = join(import.meta.dir, "..");
@@ -40,6 +44,20 @@ export async function discoverAdminRoutes(): Promise<AdminRoute[]> {
         return raw === AGENT_TOKEN
           ? { id: "tok-agent", agentId: "agent-1" }
           : null;
+      },
+      // Token management enforces admin in the service, so the double must too.
+      async list(p: Principal) {
+        assertAdminForbidden(p, "token management requires an admin token");
+        return [];
+      },
+      async create(p: Principal) {
+        assertAdminForbidden(p, "token management requires an admin token");
+      },
+      async update(p: Principal) {
+        assertAdminForbidden(p, "token management requires an admin token");
+      },
+      async revoke(p: Principal) {
+        assertAdminForbidden(p, "token management requires an admin token");
       },
     } as never,
     sessionService: {} as never,

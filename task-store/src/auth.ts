@@ -48,6 +48,7 @@
 
 import type { Caller } from "@app-vitals/agent-lib/request-context";
 import type { MiddlewareHandler } from "hono";
+import { type Principal, principalFromAuth } from "./access-policy.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 /** What a scope resolver returns for an agent. */
@@ -101,6 +102,8 @@ export type TaskStoreAuthEnv = {
     readOnly: boolean;
     /** Shared caller identity, derived from agentId — see @app-vitals/agent-lib/request-context. */
     caller: Caller;
+    /** Access-policy identity (see access-policy.ts), built from agentId/repos/accountId. */
+    principal: Principal;
   };
 };
 
@@ -194,6 +197,15 @@ export function createBearerAuthMiddleware(deps: {
       // No resolver: the standalone account when configured, else no access.
       c.set("accountId", standaloneAccountId || NO_ACCESS_ACCOUNT_ID);
     }
+
+    c.set(
+      "principal",
+      principalFromAuth({
+        agentId: result.agentId,
+        repos: c.get("repos"),
+        accountId: c.get("accountId"),
+      }),
+    );
 
     return next();
   };

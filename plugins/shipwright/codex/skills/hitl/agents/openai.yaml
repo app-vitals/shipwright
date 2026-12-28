@@ -1,0 +1,6 @@
+interface:
+  display_name: "HITL"
+  short_description: "Execute a human-in-the-loop task"
+
+policy:
+  allow_implicit_invocation: false

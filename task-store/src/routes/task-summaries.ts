@@ -1,8 +1,7 @@
 /**
  * task-store/src/routes/task-summaries.ts
  * Task summaries (metrics-quality-tab 4.1). Read-only; scoped to the caller's
- * account (and repos for agent tokens). Kept off the MCP surface
- * (mcp-server/src/tool-allowlist.ts). A separate prefix, so nothing collides
+ * account (and repos for agent tokens). Kept off the MCP surface. A separate prefix, so nothing collides
  * with GET /tasks/:id.
  *
  * Routes (mounted at /task-summaries):
@@ -10,7 +9,7 @@
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { resolveAccountScope } from "../account-scope.ts";
+import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type { EditedAfterPlanningServiceLike } from "../edited-after-planning-service.ts";
 import { BadRequestError } from "../errors.ts";
@@ -65,7 +64,7 @@ export function createTaskSummariesRoutes(
         from: parseDate("from", q.from),
         to: parseDate("to", q.to),
       },
-      { accountId: resolveAccountScope(c), repos: c.get("repos") },
+      principalFromContext(c),
     );
     return c.json(summary, 200);
   });

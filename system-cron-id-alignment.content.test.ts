@@ -53,14 +53,10 @@ export function findUnregistered(
 
 function docFiles(): string[] {
   const skillsDir = join(ROOT, "plugins/shipwright/skills");
-  const cmdDir = join(ROOT, "plugins/shipwright/commands");
   const files: string[] = [];
   for (const d of readdirSync(skillsDir, { withFileTypes: true })) {
     const p = join(skillsDir, d.name, "SKILL.md");
     if (d.isDirectory() && existsSync(p)) files.push(p);
-  }
-  for (const f of readdirSync(cmdDir)) {
-    if (f.endsWith(".md")) files.push(join(cmdDir, f));
   }
   return files;
 }

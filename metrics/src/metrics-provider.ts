@@ -8,9 +8,22 @@
  * No HogQL string ever crosses the handler↔provider boundary.
  */
 
-import type { AdherenceSummary } from "./lib/admin-metrics-client.ts";
+import type {
+  AdherenceCompare,
+  AdherenceItemRuns,
+  AdherenceReadFilters,
+  AdherenceSkipped,
+  AdherenceSummary,
+  AdherenceTrend,
+  RunsSummary,
+} from "./lib/admin-metrics-client.ts";
 import type { CsvCell } from "./lib/csv.ts";
-import type { PerfectPrResult } from "./lib/perfect-pr.ts";
+import type {
+  MissedPr,
+  PerfectPrGroup,
+  PerfectPrResult,
+} from "./lib/perfect-pr.ts";
+import type { SiblingUsefulnessResult } from "./lib/sibling-usefulness.ts";
 import type { StageNumbers } from "./lib/stage-metrics.ts";
 import type {
   ReadinessCatalogueRecord,
@@ -37,10 +50,36 @@ export interface StageMetrics {
   meta: { generatedAt: string };
 }
 
+/** The sibling usefulness figures per repo over a resolved range (Quality tab). */
+export interface SiblingUsefulnessMetrics extends SiblingUsefulnessResult {
+  from: string;
+  to: string;
+  meta: { generatedAt: string };
+}
+
+/**
+ * Perfect-PR `groupBy`: `day`/`week` pick the trend bucket; `repo`/`account`
+ * keep the weekly trend and add per-group figures.
+ */
+export type PerfectPrGroupBy = "day" | "week" | "repo" | "account";
+
+/** Perfect-PR extras: the missed-PR list is opt-in. */
+export interface PerfectPrOptions {
+  includeMissed?: boolean;
+  /** Most missed PRs listed (default 50); `missedTotal` is the full count. */
+  limit?: number;
+}
+
 /** The perfect-PR figures over a resolved range (Quality tab). */
 export interface PerfectPrMetrics extends PerfectPrResult {
   from: string;
   to: string;
+  /** groupBy=repo|account only: one figure set per repo or account. */
+  groups?: PerfectPrGroup[];
+  /** includeMissed only: the period's missed PRs, newest first, up to `limit`. */
+  missedPrs?: MissedPr[];
+  /** includeMissed only: the full missed count before `limit`. */
+  missedTotal?: number;
   meta: { generatedAt: string };
 }
 
@@ -51,14 +90,7 @@ export const DASHBOARD_TZ = "America/Los_Angeles";
 export type MetricTable = HogQLResult;
 
 /** The typed read queries the dashboard issues. */
-export type MetricQuery = MetricQueryKind & {
-  /**
-   * Account the read is scoped to: an id for one account (sent to the task
-   * store and platform as `accountId`), null for all accounts (nothing sent),
-   * omitted to keep the provider's own scope (public surface).
-   */
-  account?: string | null;
-};
+export type MetricQuery = MetricQueryKind & Scope;
 
 type MetricQueryKind =
   | { kind: "summary"; range: QueryDateRange }
@@ -131,6 +163,11 @@ export interface BackToThePlan {
   to: string;
   /** Tasks and verdict rates per planned complexity (key null = none set). */
   byComplexity: OutcomeGroup[];
+  /**
+   * Tasks and verdict rates per starting point (prd, plan-session, cron,
+   * skill, task, unknown), derived on read; same shape as byComplexity.
+   */
+  byEntryPoint: OutcomeGroup[];
   /** Tasks and verdict rates per planned model (key null = none set). */
   byModel: OutcomeGroup[];
   /** Plans with ten or more tasks in range, worst share perfect first. */
@@ -224,6 +261,8 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "outcome",
     "parts_missed",
     "tasks",
+    "entry_point",
+    "plugin_version",
   ],
   "quality/reviewers": [
     "repo",
@@ -235,6 +274,13 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "file",
     "line",
     "title",
+    "severity",
+    "category",
+    "confidence",
+    "criteria_coverage",
+    "plugin_version",
+    "thread_id",
+    "outcome",
   ],
   "quality/plan": [
     "id",
@@ -246,6 +292,7 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "planned_complexity",
     "pr_number",
     "outcome",
+    "entry_point",
   ],
   "quality/adherence": [
     "command",
@@ -253,7 +300,12 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "proof_kind",
     "followed",
     "skipped",
+    "skipped_with_reason",
+    "skipped_no_reason",
     "unmeasured",
+    "plugin_version",
+    "skipped_no_reason_given",
+    "skipped_not_recorded",
   ],
   "quality/adherence-skipped": [
     "command",
@@ -264,12 +316,55 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "step",
     "step_title",
     "reason",
+    "reason_source",
   ],
 };
 
 export const QUALITY_EXPORT_GROUPS = Object.keys(
   QUALITY_EXPORT_COLUMNS,
 ) as QualityExportGroup[];
+
+/**
+ * What a read is scoped to. Every MetricsProvider method takes one as its
+ * first argument (on `query` it is the `account` and `repos` of the query), so
+ * a method added without a scope does not compile and nothing injects scope by
+ * rebinding methods.
+ *
+ * Both fields are required but may be `undefined`, which means "keep the
+ * provider's own scope":
+ * - `account`: an id for one account (sent to the task store and platform as
+ *   `accountId`), `null` for all accounts (nothing sent), `undefined` to keep
+ *   the provider's own account (public surface, no account middleware).
+ * - `repos`: the repeatable `repo` filter. `undefined` means every repo the
+ *   provider serves; on a repo-scoped provider a list can only narrow that
+ *   scope.
+ */
+export interface Scope {
+  readonly account: string | null | undefined;
+  readonly repos: readonly string[] | undefined;
+}
+
+/** The provider's own account and repos: the public surface, and internal view hops. */
+export const OWN_SCOPE: Scope = { account: undefined, repos: undefined };
+
+/**
+ * An account and deliberately no repo filter. Used by the reads that are not
+ * repo-scoped: system crons, adherence, runs summary and the readiness
+ * catalogue and summary (cron runs and the fleet roll-up carry no repo, and
+ * system-cron reads use the service's own account-wide token). Providers
+ * ignore `repos` on those methods.
+ */
+export function accountOnly(account: string | null | undefined): Scope {
+  return { account, repos: undefined };
+}
+
+/** An account and a repo filter. */
+export function scopeOf(
+  account: string | null | undefined,
+  repos: readonly string[] | undefined,
+): Scope {
+  return { account, repos };
+}
 
 /**
  * Read seam: every backend serves every query kind.
@@ -287,36 +382,29 @@ export interface MetricsProvider {
    * provider implements it; the /metrics/system-crons route answers 501
    * otherwise.
    */
-  systemCrons?(
-    range: QueryDateRange,
-    account?: string | null,
-  ): Promise<SystemCronMetrics>;
+  systemCrons?(scope: Scope, range: QueryDateRange): Promise<SystemCronMetrics>;
   /**
    * Perfect-PR figures (Quality tab): headline, three parts, blank and
    * closed-without-merge counts, the strict figure and the weekly trend.
    * Optional: the /metrics/quality/perfect-pr route answers 501 otherwise.
    */
   perfectPr?(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
+    groupBy?: PerfectPrGroupBy,
+    opts?: PerfectPrOptions,
   ): Promise<PerfectPrMetrics>;
   /**
    * Stage-by-stage numbers (Quality tab) from the existing task-store lists.
    * Optional: the /metrics/quality/stages route answers 501 when a provider
    * lacks it.
    */
-  stages?(
-    range: QueryDateRange,
-    account?: string | null,
-  ): Promise<StageMetrics>;
+  stages?(scope: Scope, range: QueryDateRange): Promise<StageMetrics>;
   /**
    * Back-to-the-plan figures over `range` (metrics-quality-tab-5.10).
    * Optional: the /metrics/quality/plan route answers 501 otherwise.
    */
-  backToThePlan?(
-    range: QueryDateRange,
-    account?: string | null,
-  ): Promise<BackToThePlan>;
+  backToThePlan?(scope: Scope, range: QueryDateRange): Promise<BackToThePlan>;
   /**
    * Rows behind one export group over `range`, read fresh (never from the read
    * cache) and yielded as they are read. Cells follow EXPORT_COLUMNS[group].
@@ -324,9 +412,9 @@ export interface MetricsProvider {
    * scope. Optional: the export routes answer 501 when a provider lacks it.
    */
   exportRows?(
+    scope: Scope,
     group: ExportGroup | QualityExportGroup,
     range: QueryDateRange,
-    account?: string | null,
   ): AsyncIterable<CsvCell[]>;
   /**
    * Fleet agent-readiness roll-up (RDY-5.1), the task store's
@@ -334,7 +422,7 @@ export interface MetricsProvider {
    * /metrics/readiness route answers 501 when a provider lacks it.
    */
   readiness?(
-    account?: string | null,
+    scope: Scope,
     changeWindowDays?: number,
   ): Promise<ReadinessSummaryRecord>;
   /**
@@ -342,7 +430,7 @@ export interface MetricsProvider {
    * GET /readiness/catalogue passed through. Optional: the
    * /metrics/readiness/catalogue route answers 501 when a provider lacks it.
    */
-  readinessCatalogue?(): Promise<ReadinessCatalogueRecord>;
+  readinessCatalogue?(scope: Scope): Promise<ReadinessCatalogueRecord>;
   /**
    * Review-pass summary by reviewer type (metrics-quality-tab 5.6), the task
    * store's GET /review-passes/summary passed through over `range`
@@ -350,9 +438,20 @@ export interface MetricsProvider {
    * /metrics/quality/reviewers route answers 501 when a provider lacks it.
    */
   reviewPassSummary?(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
   ): Promise<ReviewPassSummaryRecord>;
+  /**
+   * Sibling usefulness per repo over `range`: reviews with siblings offered or
+   * opened, advisory findings and their verified share, advisory findings no
+   * same-repo reviewer raised, and private-scan status counts and duration.
+   * Optional: the /metrics/quality/sibling-usefulness route answers 501 when a
+   * provider lacks it.
+   */
+  siblingUsefulness?(
+    scope: Scope,
+    range: QueryDateRange,
+  ): Promise<SiblingUsefulnessMetrics>;
   /**
    * Adherence summary (metrics-quality-tab 5.8), the admin service's
    * GET /agents/all/cron-runs/adherence-summary passed through over `range`
@@ -361,7 +460,51 @@ export interface MetricsProvider {
    * when a provider lacks it.
    */
   adherenceSummary?(
+    scope: Scope,
     range: QueryDateRange,
-    account?: string | null,
   ): Promise<AdherenceSummary>;
+  /**
+   * Adherence per day or week bucket, the admin service's
+   * GET /agents/all/cron-runs/adherence-trend over `range` for the account in
+   * scope. Throws AdminMetricsClientError when the admin call fails. Optional:
+   * the /metrics/quality/adherence/trend route answers 501 when absent.
+   */
+  adherenceTrend?(
+    scope: Scope,
+    range: QueryDateRange,
+    opts: AdherenceReadFilters & { bucket?: "day" | "week" },
+  ): Promise<AdherenceTrend>;
+  /**
+   * One command over `range` and a baseline (default: the equal-length period
+   * before), the admin service's GET /agents/all/cron-runs/adherence-compare.
+   */
+  adherenceCompare?(
+    scope: Scope,
+    range: QueryDateRange,
+    opts: AdherenceReadFilters & {
+      baseline?: QueryDateRange;
+      minRuns?: number;
+    },
+  ): Promise<AdherenceCompare>;
+  /** Skipped-step rows (the skipped-steps CSV's), paged, from the admin service. */
+  adherenceSkipped?(
+    scope: Scope,
+    range: QueryDateRange,
+    opts: AdherenceReadFilters & { limit?: number; offset?: number },
+  ): Promise<AdherenceSkipped>;
+  /** Every run on one task or PR with its steps; `range` absent = all time. */
+  adherenceItemRuns?(
+    scope: Scope,
+    range: QueryDateRange | undefined,
+    opts: { itemId: string; command?: string },
+  ): Promise<AdherenceItemRuns>;
+  /**
+   * Runs, cost, tokens and duration by command, agent and day, the admin
+   * service's GET /agents/all/cron-runs/summary passed through over `range`
+   * for the account in scope. Cron runs carry no repo, so there is no repo
+   * argument. Throws AdminMetricsClientError when the admin call fails.
+   * Optional: the /metrics/runs/summary route answers 501 when a provider
+   * lacks it.
+   */
+  runsSummary?(scope: Scope, range: QueryDateRange): Promise<RunsSummary>;
 }

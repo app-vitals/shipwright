@@ -31,6 +31,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -63,7 +64,7 @@ const ADMIN_TOKEN = "admin-token";
 
 function fakeAdminTokenService(): TokenServiceLike {
   return {
-    async create(label?: string, agentId?: string) {
+    async create(_principal: Principal, label?: string, agentId?: string) {
       return {
         token: {
           id: "tok-admin",
@@ -268,6 +269,7 @@ describe("PATCH /tasks/:id — pr_open origin stamp (POM-1.1)", () => {
     const pr = pullRequests.get("default|org/repo#42");
     expect(pr).toBeDefined();
     expect(pr?.origin).toBe("shipwright");
+    expect(pr?.taskId).toBeDefined();
   });
 
   it("stamps the PullRequest row with the task's own accountId (SSP-6.3)", async () => {

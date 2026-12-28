@@ -1,0 +1,34 @@
+id: shipwright/default-deny-routes
+kind: enforce
+description: >-
+  Routes are denied by default: every route carries an auth guard (an argument,
+  a createRoute middleware, or an earlier use() in the same file) or is declared
+  public. Configure the allowlists in a repo override with
+  `extends: shipwright/default-deny-routes`: `detector.public` lists
+  "METHOD /path" or "/path" entries (a trailing /* covers a subtree) and
+  `detector.mounted_behind_auth` lists files whose routers a parent app mounts
+  behind auth. A list replaces the default, so repeat the entries you keep.
+  `detector.guard` is the regex naming auth middleware.
+canonical_home: middleware/
+detector:
+  type: route-auth
+  public:
+    - "GET /health"
+    - "GET /health/ready"
+    - "GET /healthz"
+    - "GET /livez"
+    - "GET /readyz"
+  mounted_behind_auth: []
+  exclude:
+    - "**/*.{test,spec}.*"
+    - "**/*.fixtures.*"
+    - "**/{test,tests,__tests__,test-helpers,e2e,fixtures}/**"
+    - "**/dist/**"
+paths: ["**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"]
+applies_when:
+  - "**/{routes,handlers,middleware}/**/*.{ts,js,mjs}"
+  - "**/*auth*.{ts,js,mjs}"
+  - "**/*auth*/**/*.{ts,js,mjs}"
+severity: high
+route: review
+principle: authn_authz_boundary

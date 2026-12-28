@@ -331,6 +331,8 @@ function listRoute(
     "updatedSince",
     "createdFrom",
     "createdTo",
+    "anchorFrom",
+    "anchorTo",
     "fields",
     "limit",
     "cursor",
@@ -372,8 +374,16 @@ function listRoute(
   const updatedSince = q.get("updatedSince");
   const createdFrom = q.get("createdFrom");
   const createdTo = q.get("createdTo");
+  const anchorFrom = q.get("anchorFrom");
+  const anchorTo = q.get("anchorTo");
+  const repos = q.getAll("repo");
   const matches = rows.filter((r) => {
     for (const f of FILTERS[kind]) {
+      // `repo` is repeatable: a row matches any of the listed repos.
+      if (f === "repo") {
+        if (repos.length > 0 && !repos.includes(r.repo as string)) return false;
+        continue;
+      }
       const v = q.get(f);
       // A data set without account ownership is unrestricted: `?accountId=`
       // only narrows rows the stand-in dealt across accounts.
@@ -381,6 +391,17 @@ function listRoute(
       if (v && r[f] !== v) return false;
     }
     if (updatedSince && r.updatedAt < updatedSince) return false;
+    if (anchorFrom || anchorTo) {
+      const anchor = (
+        kind === "tasks"
+          ? (r.completedAt ?? r.mergedAt ?? r.startedAt ?? r.createdAt)
+          : (r.mergedAt ?? r.createdAt)
+      ) as string | null | undefined;
+      const t = anchor ? Date.parse(anchor) : Number.NaN;
+      if (Number.isNaN(t)) return false;
+      if (anchorFrom && t < Date.parse(anchorFrom)) return false;
+      if (anchorTo && t > Date.parse(anchorTo)) return false;
+    }
     if (createdFrom && r.createdAt < createdFrom) return false;
     if (createdTo && r.createdAt > createdTo) return false;
     if (cursor) {

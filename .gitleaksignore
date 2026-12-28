@@ -18,3 +18,15 @@ d36760ea08f97070d42d1c071c4a33f6064e4fb1:docs/test-readiness/test-system.md:gene
 2e0c9eb31d29a29d0a5759f6008594103f56cffc:admin/src/admin-local-agent.smoke.test.ts:private-key:1161
 # Suppressed via HITL task security-gitleaks-secret-shipwright-2026-W40 on 2026-09-28 — confirmed false positive (secret names only, no live value; historical commit predates the wording fix already on main)
 287f0c8fbbd668b42f75d4a1760a0e006edcf64d:docs/test-readiness/test-system.md:generic-api-key:391
+# Suppressed via HITL task security-gitleaks-secret-shipwright-2026-W49 on 2026-12-23 — confirmed false positive
+6933e1d23e86b4afd1b34a312b087db52dd0b1a9:mcp-server/src/oauth/oauth.unit.test.ts:generic-api-key:17
+# Suppressed via HITL task security-gitleaks-secret-shipwright-2026-W49 on 2026-12-23 — confirmed false positive
+8a2d284f84a12cb54575ba7392ff2b1bd8ee2102:plugins/shipwright/commands/prd-docs-pr.integration.test.ts:aws-access-token:165
+# Suppressed via HITL task security-gitleaks-secret-shipwright-2026-W49 on 2026-12-23 — confirmed false positive
+dfa3d346f8ed72257c845e123bf2db38904da0fe:admin/src/fixtures/composed-surface.baseline.json:generic-api-key:105
+# Suppressed via HITL task security-gitleaks-secret-shipwright-2026-W49 on 2026-12-23 — confirmed false positive
+eed5bba214483ed2c554776e99f874b162110f5e:admin/src/platform-migrations.unit.test.ts:generic-api-key:31
+# Suppressed via HITL task security-gitleaks-secret-shipwright-2026-W49 on 2026-12-23 — confirmed false positive
+03f2c70e3546c2e48c478a222502054d72d222a6:site/tests/indexnow.spec.ts:generic-api-key:47
+# Suppressed via HITL task security-gitleaks-secret-shipwright-2026-W49 on 2026-12-23 — confirmed false positive
+03f2c70e3546c2e48c478a222502054d72d222a6:site/scripts/indexnow.mjs:generic-api-key:17

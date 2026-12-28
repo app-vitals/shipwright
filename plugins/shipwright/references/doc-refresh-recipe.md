@@ -2,7 +2,7 @@
 
 Shared reference for keeping a single `docs/*.md` file in sync with the current codebase. Consumed by:
 
-- `commands/research-docs.md` — full repo audit (Steps 2 and 6)
+- `skills/research-docs/SKILL.md` — full repo audit (Steps 2 and 6)
 - `agents/docs-refresher.md` — targeted refresh of docs affected by a branch diff (called from `dev-task` Step 8.5)
 
 Both paths use the same staleness rules and the same section-rewrite procedure so the manual and auto flows can't drift apart.
@@ -56,6 +56,19 @@ In addition to the rules above, mark `docs/testing.md` stale if **both** are tru
 
 The digest is out of sync with its authoritative source — re-digest it.
 
+Also, only when `docs/testing.md` already exists, mark it stale when a `test*` script in `package.json` or a top-level `test*` task in `Taskfile.yml` is not mentioned in the doc. Record each one as `undocumented script: <name>`. This is the same condition `docs/testing.content.test.ts` enforces, so a newly added script or task never ends the run with `no_stale_refs`.
+
+### Path hints: `docs/testing.md`
+
+Only when `docs/testing.md` already exists (it is in the docs-refresher Step 2.1 candidate list), changes to any of these paths make it an **affected** doc even when it never names the changed file. Repos without the doc skip this hint; never create or queue a doc that does not exist.
+
+- `scripts/test-integration-env*`
+- `Taskfile.yml`
+- `.github/workflows/ci.yml`
+- the `test*` scripts in `package.json`
+
+`docs/testing.content.test.ts` fails when a `test*` script or Taskfile task is not mentioned in the doc.
+
 ### Output
 
 For the doc under review, return either:
@@ -104,8 +117,12 @@ If the only staleness signal was the test-system.md mtime check, treat this as a
 
 1. Read `docs/test-readiness/test-system.md` in full
 2. Read `docs/test-readiness/test-readiness-plan.md` if present
-3. Regenerate `docs/testing.md` via the Path A flow in `commands/research-docs.md` Step 5 (digest, ~150 lines)
+3. Regenerate `docs/testing.md` via the Path A flow in `skills/research-docs/SKILL.md` Step 5 (digest, ~150 lines)
 4. Keep the existing `## References` block
+
+### Special case: `docs/testing.md` undocumented scripts
+
+For each `undocumented script: <name>` from Part 1, add an entry for that script or task to the section that lists the other run commands (same format as its neighbours, e.g. a table row or a bash-fence line). Describe what it runs from its definition in `package.json` or `Taskfile.yml`. Do not remove or rewrite existing entries.
 
 ### After editing
 
@@ -163,7 +180,7 @@ This avoids re-auditing the whole `docs/` tree on every dev-task — most docs a
 
 ## What this recipe does NOT cover
 
-- **Generating brand-new docs** — see `commands/research-docs.md` Steps 4–5 (Style Detection, Generate Missing Docs). The recipe is for keeping existing docs current.
+- **Generating brand-new docs** — see `skills/research-docs/SKILL.md` Steps 4–5 (Style Detection, Generate Missing Docs). The recipe is for keeping existing docs current.
 - **The full audit summary UI** — the `DOCS AUDIT` block with user confirmation is research-docs-specific (manual flow only).
 - **Updating CLAUDE.md references** — research-docs Step 7 owns that; the auto-refresher does not touch CLAUDE.md.
 - **`docs/test-readiness/` files** — read-only; never edited by either caller.

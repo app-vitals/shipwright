@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type {
   PullRequestListFilters,
@@ -50,7 +51,7 @@ const ROW = {
 function makeApp(captured: PullRequestListFilters[] = []) {
   const prService = new Proxy(
     {
-      async list(filters?: PullRequestListFilters) {
+      async list(_p: Principal, filters?: PullRequestListFilters) {
         captured.push({ ...filters });
         return {
           prs: [{ ...ROW }],

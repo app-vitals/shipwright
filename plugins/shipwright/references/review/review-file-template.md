@@ -1,6 +1,6 @@
 # review: classification categories and the review file
 
-Mechanics for `commands/review.md` Step 6 (classification) and Step 9 (`$WORKSPACE_ROOT/state/reviews/PR_REVIEW_{pr}.md`,
+Mechanics for `skills/review/SKILL.md` Step 6 (classification) and Step 9 (`$WORKSPACE_ROOT/state/reviews/PR_REVIEW_{pr}.md`,
 consumed by `/shipwright:review-staged`).
 
 ## Step 6 categories
@@ -13,8 +13,7 @@ Before reading individual files, build a structural picture from the PR body, co
 - **API changes**: New, removed, or modified endpoints; changed request/response shapes; auth changes; new event streams (SSE, WebSocket)
 - **Database changes**: New tables or columns, dropped columns, index changes, migrations, schema-affecting model changes
 - **Architecture changes**: New services or packages, new ways of exposing functionality, changes to service boundaries
-- **Breaking changes**: Anything that breaks backwards compatibility — removed endpoints, changed shapes, renamed fields,
-  dropped columns, changed auth semantics, changed event contracts. Assume rolling deployments.
+- **Breaking changes**: Anything [breaking-changes.md](../breaking-changes.md) defines as breaking, or "none".
 - **Testing changes**: "test-touching" (modifies or adds test files) or "untested logic" (production code with no
   corresponding test additions), identified by the project's language and toolchain conventions rather than fixed
   filename patterns; note which test files were added, modified, or removed, or "none".
@@ -125,6 +124,7 @@ the signal that *this* agent has a prior review.
 |---------|--------|----------|
 | {ref} | Addressed | {evidence, e.g. Fixed in `file.ts:45`} |
 | {ref} | Not addressed | {evidence, e.g. Still missing validation} |
+| {ref} | Original unavailable | {why the original could not be read; carried forward as unknown} |
 
 ### Reviewers
 
@@ -142,5 +142,5 @@ Each issue carries `- **Reported by**: {types}` the same way (multi-reviewer rev
 ```
 
 Populate the Prior Findings Resolution table from the subagent's `priorFindingsStatus[]` (one row per entry,
-`resolved: true` → `Addressed`, `resolved: false` → `Not addressed`, `evidence` verbatim). Omit that subsection when the
+`resolved: true` → `Addressed`, `resolved: false` → `Not addressed`, `evidence` verbatim; an entry whose evidence starts `Original unavailable` → `Original unavailable`). Omit that subsection when the
 `Prior Findings — Requires Resolution Check` input was not passed.

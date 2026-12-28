@@ -17,9 +17,9 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { type MetricsDeps, createMetricsApp } from "./api.ts";
-import { makeAccountsClientMock } from "./lib/test-helpers.ts";
+import { createMetricsApp, type MetricsDeps } from "./api.ts";
 import { createFixtureTaskStoreProvider } from "./fixtures/task-store-fixtures.ts";
+import { makeAccountsClientMock } from "./lib/test-helpers.ts";
 
 const noopAccountsClient = makeAccountsClientMock(async () => []);
 

@@ -62,6 +62,21 @@ describe("scorePostedComment from review-pass records", () => {
     });
   });
 
+  it("a staged pass (findings recorded posted: false) is not flagged for comment ids", () => {
+    const s = scorePostedComment({
+      reviewerTypes: [CR],
+      usage: [agent(CR)],
+      pass: pass({
+        findings: [
+          { reviewers: [CR], posted: false, commentId: null },
+          { reviewers: [CR], posted: false, commentId: null },
+        ],
+      }),
+    });
+    expect(flagChecks(s)).not.toContain("commentId");
+    expect(s).toMatchObject({ adherent: true, findingCount: 0 });
+  });
+
   it("no recorded pass is unmeasured", () => {
     const s = scorePostedComment({
       reviewerTypes: [CR],

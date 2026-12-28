@@ -14,23 +14,30 @@ import type { Clock } from "@app-vitals/agent-runtime/clock";
 import { SystemClock } from "@app-vitals/agent-runtime/clock";
 import { resolveWorkspacePath } from "./check-helpers.ts";
 import { reviewRetentionDaysRef } from "./review-retention-days-ref.ts";
+import { resolveTaskStoreConfig } from "./task-store-client.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_LIMIT = 1000;
 /**
  * Every per-PR artifact under state/reviews/. One anchored alternative per
  * name (no wildcard); exactly one capture group matches, holding the PR number.
- * `{type}` in reviewer files is limited to `A-Za-z0-9._-` by the review skill.
+ * The `_reviewer_{type}` and `_verifier` names are legacy: the current review
+ * skill no longer writes them, but files from earlier plugin versions still need
+ * sweeping. Those versions limited `{type}` to `A-Za-z0-9._-`.
  */
 export const REVIEW_FILE_RE = new RegExp(
   `^(?:${[
     "PR_REVIEW_(\\d+)\\.md",
     "pr_review_(\\d+)\\.json",
+    "pr_review_(\\d+)\\.disclosure(?:\\.[0-9a-f]{7,64})?\\.(?:json|err)",
     "pr_(\\d+)_reviewer_[A-Za-z0-9._-]+\\.json",
     "pr_(\\d+)_verifier\\.json",
     "pr_(\\d+)\\.diff",
     "pr_(\\d+)_files\\.txt",
     "pr_(\\d+)_claude_md\\.md",
+    "pr_(\\d+)_siblings\\.txt",
+    "pr_(\\d+)_dependencies\\.txt",
+    "pr_(\\d+)_dependencies_installed\\.json",
   ].join("|")})$`,
 );
 
@@ -120,12 +127,7 @@ export function buildReviewFileRetentionDeps(
     "state",
     "reviews",
   );
-  const baseUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "")
-    .trim()
-    .replace(/\/$/, "");
-  const headers = {
-    Authorization: `Bearer ${(process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim()}`,
-  };
+  const { baseUrl, authHeaders: headers } = resolveTaskStoreConfig();
   const doFetch = opts.fetchFn ?? fetch;
 
   return {

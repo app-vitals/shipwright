@@ -5,16 +5,16 @@
   "type": "module",
   "description": "Shipwright metrics dashboard — stateless Hono service with task-store-backed endpoints",
   "scripts": {
-    "test": "NODE_ENV=test bun test",
+    "test": "NODE_ENV=test GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 bun test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@app-vitals/agent-lib": "5.21.1",
+    "@app-vitals/agent-lib": "15.14.2",
     "@hono/zod-openapi": "^1.0.0",
-    "@sentry/bun": "^10.63.0",
-    "@sentry/hono": "^10.63.0",
+    "@sentry/bun": "^11.18.0",
+    "@sentry/hono": "^11.18.0",
     "chart.js": "4.6.3",
-    "hono": "^4.13.23",
+    "hono": "^5.0.0",
     "openapi-fetch": "^0.17.0",
     "zod": "^4.6.7"
   },

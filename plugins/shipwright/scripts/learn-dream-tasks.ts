@@ -284,21 +284,19 @@ export async function fetchCoveredRepos(
   return new Set(Array.isArray(body.covered) ? (body.covered as string[]) : []);
 }
 
-const ACTIVE_STATUSES = ["pending", "in_progress", "blocked"] as const;
+const ACTIVE_STATUSES = "pending,in_progress,blocked";
 
-/** GET /tasks?status=...&limit=1000 for each active status, following nextCursor. */
+/** GET /tasks?status=pending,in_progress,blocked&limit=1000, following nextCursor. */
 export async function fetchActiveTasks(o: StoreOpts): Promise<ActiveTask[]> {
   const all: ActiveTask[] = [];
-  for (const status of ACTIVE_STATUSES) {
-    let cursor: string | null = null;
-    do {
-      const qs: string = `status=${status}&limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-      const body = await getJson(`/tasks?${qs}`, o);
-      for (const t of (body.tasks as ActiveTask[] | undefined) ?? [])
-        all.push({ id: t.id, repo: t.repo ?? null, branch: t.branch ?? null });
-      cursor = typeof body.nextCursor === "string" ? body.nextCursor : null;
-    } while (cursor);
-  }
+  let cursor: string | null = null;
+  do {
+    const qs: string = `status=${ACTIVE_STATUSES}&limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const body = await getJson(`/tasks?${qs}`, o);
+    for (const t of (body.tasks as ActiveTask[] | undefined) ?? [])
+      all.push({ id: t.id, repo: t.repo ?? null, branch: t.branch ?? null });
+    cursor = typeof body.nextCursor === "string" ? body.nextCursor : null;
+  } while (cursor);
   return all;
 }
 

@@ -23,15 +23,8 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import {
-  resolveAccountScope,
-  resolveWriteAccountId,
-} from "../account-scope.ts";
+import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
-import type {
-  ReadinessSnapshotScope,
-  ReadinessSnapshotServiceLike,
-} from "../readiness-snapshot-service.ts";
 import { BadRequestError } from "../errors.ts";
 import {
   ACCOUNT_REQUIRED_RESPONSE,
@@ -43,6 +36,10 @@ import {
   ReadinessSnapshotListResponseSchema,
   ReadinessSnapshotSchema,
 } from "../openapi-schemas.ts";
+import type {
+  ReadinessSnapshotScope,
+  ReadinessSnapshotServiceLike,
+} from "../readiness-snapshot-service.ts";
 
 // ─── Route definitions ────────────────────────────────────────────────────────
 
@@ -129,11 +126,6 @@ const latestRoute = createRoute({
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
-/** Caller scope: repos null = admin; accountId null = admin without ?accountId=. */
-function callerScope(c: Context<TaskStoreAuthEnv>): ReadinessSnapshotScope {
-  return { repos: c.get("repos"), accountId: resolveAccountScope(c) };
-}
-
 function parseIntParam(raw: string | undefined): number | undefined {
   return raw !== undefined ? Number.parseInt(raw, 10) || undefined : undefined;
 }
@@ -151,13 +143,13 @@ export function createReadinessSnapshotsRoutes(
     // Numbers and checks are passed through untouched (even if mistyped) so the
     // service's validation, not a silent coercion, rejects them with a 400.
 
-    // Agent tokens are pinned to their account; admins pick one (body, then
-    // ?accountId=) — none is a 422, never the default account.
-    const accountId = resolveWriteAccountId(c, body.accountId);
+    // The service resolves the write account from the principal; the body's
+    // accountId is only an admin override.
+    const accountOverride = str(body.accountId) || undefined;
 
     const { snapshot, created } = await service.record(
       {
-        accountId,
+        accountId: accountOverride,
         repo: str(body.repo),
         commitSha: str(body.commitSha),
         level: body.level as number,
@@ -167,7 +159,7 @@ export function createReadinessSnapshotsRoutes(
         catalogueVersion: str(body.catalogueVersion),
         measuredAt: str(body.measuredAt) || undefined,
       },
-      callerScope(c),
+      principalFromContext(c),
     );
 
     return c.json(snapshot, created ? 201 : 200);
@@ -190,7 +182,7 @@ export function createReadinessSnapshotsRoutes(
         limit,
         cursor,
       },
-      callerScope(c),
+      principalFromContext(c),
     );
 
     return c.json(
@@ -208,7 +200,7 @@ export function createReadinessSnapshotsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(latestRoute, async (c): Promise<any> => {
     const snapshots = await service.latest(
-      callerScope(c),
+      principalFromContext(c),
       c.req.query("repo") || undefined,
     );
     return c.json({ snapshots }, 200);

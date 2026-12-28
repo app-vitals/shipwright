@@ -13,8 +13,13 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import {
+  type Principal,
+  principalFromAuth,
+  SYSTEM_PRINCIPAL,
+} from "../access-policy.ts";
 import { createStandaloneAccountLookup } from "../account-lookup.ts";
-import type { TaskStoreAuthEnv } from "../auth.ts";
+import { NO_ACCESS_ACCOUNT_ID, type TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import { DocumentService } from "../document-service.ts";
@@ -66,6 +71,8 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
   type Overrides = {
     documentService?: DocumentService;
     taskService?: TaskService;
+    /** The caller's account; defaults to "default" for agents, null for admin. */
+    accountId?: string | null;
   };
 
   function appFor(
@@ -83,7 +90,14 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     parent.use("*", async (c, next) => {
       c.set("agentId", agentId);
       c.set("repos", repos);
-      c.set("accountId", agentId === null ? null : "default");
+      c.set(
+        "accountId",
+        overrides.accountId !== undefined
+          ? overrides.accountId
+          : agentId === null
+            ? null
+            : "default",
+      );
       c.set("scopeDegraded", false);
       await next();
     });
@@ -401,6 +415,29 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     expect(await prisma.planDocument.count()).toBe(0);
   });
 
+  // Every repo is in scope, so only the no-access refusal can stop this. With
+  // no tasks, TaskService.bulk (which also refuses) is never reached, so
+  // assertCanCreate in SessionPlanService is the sole guard.
+  it.each([
+    ["with tasks", [task("S-1.1"), task("S-1.2", "org/b")]],
+    ["with no tasks", []],
+  ])(
+    "403 when the agent has no account (no-access sentinel), %s, and writes nothing",
+    async (_label, tasks) => {
+      const res = await post(
+        agent(["org/home", "org/a", "org/b"], {
+          accountId: NO_ACCESS_ACCOUNT_ID,
+        }),
+        "fresh",
+        planBody({ specs: [], tasks }),
+      );
+      expect(res.status).toBe(403);
+      expect(await prisma.session.count({ where: { slug: "fresh" } })).toBe(0);
+      expect(await prisma.planDocument.count()).toBe(0);
+      expect(await prisma.task.count()).toBe(0);
+    },
+  );
+
   // ─── Planning lock ──────────────────────────────────────────────────────
 
   async function lockSession(holder: string, expiresAt: Date) {
@@ -558,10 +595,54 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       tasks: [],
       specs: [],
     };
-    await expect(planner.plan(input, { repos: ["org/a"] })).rejects.toThrow(
-      "outside this token's scope",
-    );
+    await expect(
+      planner.plan(
+        input,
+        principalFromAuth({
+          agentId: "agent-1",
+          repos: ["org/a"],
+          accountId: "default",
+        }),
+      ),
+    ).rejects.toThrow("outside this token's scope");
     await expectNothingWritten("fresh", []);
+  });
+
+  it("the service hands the caller's principal (not SYSTEM_PRINCIPAL) to TaskService.bulk", async () => {
+    const real = new TaskService(prisma, clock);
+    const bulkPrincipals: Principal[] = [];
+    const recording: Pick<TaskService, "bulk"> = {
+      bulk: (principal, tasks, tx) => {
+        bulkPrincipals.push(principal);
+        return real.bulk(principal, tasks, tx);
+      },
+    };
+    const planner = new SessionPlanService(
+      prisma,
+      recording,
+      new DocumentService(prisma),
+      clock,
+    );
+    const caller = principalFromAuth({
+      agentId: "agent-1",
+      repos: ["org/a"],
+      accountId: "default",
+    });
+    const input: SessionPlanInput = {
+      session: "fresh",
+      accountId: "default",
+      holder: "agent-1",
+      plan: { repo: "org/a", path: "p" },
+      tasks: [
+        { ...task("S-1.1", "org/a"), accountId: "default" },
+      ] as SessionPlanInput["tasks"],
+      specs: [],
+    };
+    await planner.plan(input, caller);
+    expect(bulkPrincipals).toHaveLength(1);
+    expect(bulkPrincipals[0]).toBe(caller);
+    expect(bulkPrincipals[0]).not.toBe(SYSTEM_PRINCIPAL);
+    expect(await prisma.task.count({ where: { id: "S-1.1" } })).toBe(1);
   });
 
   // ─── Slug rules and case-insensitive lookup (STI-1.2) ────────────────────
@@ -702,13 +783,16 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
         },
       });
       await seedSpec("filtered", 1);
-      const tasks = await new TaskService(prisma, clock).list({
-        session: "FILTERED",
-      });
+      const tasks = await new TaskService(prisma, clock).list(
+        SYSTEM_PRINCIPAL,
+        {
+          session: "FILTERED",
+        },
+      );
       expect(tasks.tasks.map((t) => t.id)).toEqual(["F-1.1"]);
       const docs = await new DocumentService(prisma).list(
         { session: "Filtered" },
-        { repos: null, accountId: null },
+        { agentId: null, repos: null, accountId: null },
       );
       expect(docs.documents).toHaveLength(1);
     });
@@ -932,7 +1016,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
           originTaskId: "INI-1",
         },
         "default",
-        { repos: null, accountId: null },
+        { agentId: null, repos: null, accountId: null },
       );
       const afterSpec = await prisma.task.findUnique({
         where: { id: "INI-1" },

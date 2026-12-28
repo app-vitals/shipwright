@@ -15,7 +15,12 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import {
+  assertCanAccessPullRequest,
+  type Principal,
+} from "../access-policy.ts";
 import { createTaskStoreApp } from "../app.ts";
+import { NotFoundError } from "../errors.ts";
 import type { PullRequest } from "../index.ts";
 import type {
   PullRequestServiceLike,
@@ -64,10 +69,12 @@ function makeApp() {
     }),
     sessionService: notImplemented<SessionServiceLike>({}),
     pullRequestService: notImplemented<PullRequestServiceLike>({
-      async get(id: string) {
-        return [pr, other].find((p) => p.id === id) ?? null;
+      async get(principal: Principal, id: string) {
+        const row = [pr, other].find((p) => p.id === id) ?? null;
+        if (row) assertCanAccessPullRequest(principal, row);
+        return row;
       },
-      async update(_id: string, data: PullRequestUpdate) {
+      async update(_p: Principal, _id: string, data: PullRequestUpdate) {
         updates.push(data);
         return {
           ...pr,
@@ -75,7 +82,10 @@ function makeApp() {
           ciBaseRed: false,
         };
       },
-      async listCiResults() {
+      async listCiResults(principal: Principal, id: string) {
+        const row = [pr, other].find((p) => p.id === id);
+        if (!row) throw new NotFoundError("pr not found");
+        assertCanAccessPullRequest(principal, row);
         return [
           {
             id: "r1",
@@ -96,7 +106,7 @@ function makeApp() {
           },
         ];
       },
-      async list(filters?: { ciChecked?: boolean }) {
+      async list(_p: Principal, filters?: { ciChecked?: boolean }) {
         listFilters.push({ ciChecked: filters?.ciChecked });
         return { prs: [], total: 0, limit: 50 };
       },

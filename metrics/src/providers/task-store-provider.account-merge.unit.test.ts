@@ -11,6 +11,7 @@ import type {
   ReadinessSummaryRecord,
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
+import { accountOnly, OWN_SCOPE } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   RecordedAdminMetricsClient,
@@ -63,6 +64,7 @@ describe("coverage", () => {
 
   test("all accounts: a repo in two accounts is one row, the newest", async () => {
     const t = await provider(snaps).query({
+      ...OWN_SCOPE,
       kind: "coverage",
       range: "7d",
       account: null,
@@ -77,7 +79,7 @@ describe("coverage", () => {
       snap("acc-a", "org/shared", "2026-06-09T00:00:00.000Z", 70),
       snap("acc-b", "org/shared", "2026-06-08T00:00:00.000Z", 20),
       snap("acc-b", "org/shared", "2026-06-10T00:00:00.000Z", 25),
-    ]).query({ kind: "coverage", range: "7d", account: null });
+    ]).query({ ...OWN_SCOPE, kind: "coverage", range: "7d", account: null });
     const rows = repoRows(t);
     expect(rows[0][4]).toBe(25);
     // vs acc-b's own previous (20), not acc-a's newer 70.
@@ -86,6 +88,7 @@ describe("coverage", () => {
 
   test("one account: only that account's snapshots", async () => {
     const t = await provider(snaps).query({
+      ...OWN_SCOPE,
       kind: "coverage",
       range: "7d",
       account: "acc-a",
@@ -104,12 +107,15 @@ describe("readiness", () => {
     level: number,
     scoredAt: string,
     stale = false,
+    rescorePending = false,
   ) => ({
     repo: name,
     level,
     failingChecks: [],
     scoredAt,
     stale,
+    catalogueVersion: rescorePending ? 2 : 3,
+    rescorePending,
     cronLevels: null,
     levelChange: 1,
     anyOwnerRunning: true,
@@ -133,6 +139,7 @@ describe("readiness", () => {
     percentAtOrAboveFloor: 50,
     repoCount: repos.length,
     staleCount: 0,
+    rescorePendingCount: 0,
     levelDistribution: { "1": 1, "3": 1 },
     repos,
     trend: [],
@@ -146,7 +153,7 @@ describe("readiness", () => {
         repo("org/a", 4, "2026-06-09T00:00:00.000Z"),
         repo("org/b", 2, "2026-06-09T00:00:00.000Z"),
       ]),
-    ).readiness(null);
+    ).readiness(accountOnly(null));
     expect(merged.repos.map((r) => [r.repo, r.level])).toEqual([
       ["org/a", 4],
       ["org/b", 2],
@@ -165,9 +172,21 @@ describe("readiness", () => {
     });
   });
 
+  test("all accounts: rescorePendingCount is recounted from the merged rows", async () => {
+    const s = summary([
+      repo("org/a", 1, "2026-06-08T00:00:00.000Z", true, true),
+      repo("org/a", 2, "2026-06-09T00:00:00.000Z", true, true),
+      repo("org/b", 2, "2026-06-09T00:00:00.000Z", true, false),
+    ]);
+    s.rescorePendingCount = 2;
+    const merged = await provider([], s).readiness(accountOnly(null));
+    expect(merged.repos).toHaveLength(2);
+    expect(merged.rescorePendingCount).toBe(1);
+  });
+
   test("a summary with no duplicate repo is returned as is", async () => {
     const s = summary([repo("org/a", 1, "2026-06-08T00:00:00.000Z")]);
-    expect(await provider([], s).readiness(null)).toEqual(s);
+    expect(await provider([], s).readiness(accountOnly(null))).toEqual(s);
   });
 
   test("one account: never merged", async () => {
@@ -175,6 +194,6 @@ describe("readiness", () => {
       repo("org/a", 1, "2026-06-08T00:00:00.000Z"),
       repo("org/a", 4, "2026-06-09T00:00:00.000Z"),
     ]);
-    expect(await provider([], s).readiness("acc-a")).toEqual(s);
+    expect(await provider([], s).readiness(accountOnly("acc-a"))).toEqual(s);
   });
 });

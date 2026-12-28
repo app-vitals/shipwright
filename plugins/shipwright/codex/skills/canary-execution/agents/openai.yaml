@@ -1,0 +1,3 @@
+interface:
+  display_name: "Canary Execution"
+  short_description: "Cross-cutting contract for the test-readiness pipeline. Defines how canary-eligible test code run..."

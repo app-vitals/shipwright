@@ -4,12 +4,11 @@ import { join } from "node:path";
 
 const read = (rel: string) => readFileSync(join(import.meta.dir, rel), "utf-8");
 const skill = read("SKILL.md");
-const command = read("../../commands/agent-readiness.md");
 
 describe("agent-readiness SKILL.md", () => {
   it("has frontmatter naming the skill", () => {
     expect(skill).toContain("name: agent-readiness");
-    expect(command).toContain("name: agent-readiness");
+    expect(skill).toContain("argument-hint: \"--repo org/repo\"");
   });
 
   it("requires --repo and prints a usage error before any work", () => {
@@ -17,7 +16,7 @@ describe("agent-readiness SKILL.md", () => {
       "Usage: /shipwright:agent-readiness --repo org/repo",
     );
     expect(skill.indexOf("Usage:")).toBeLessThan(skill.indexOf("## Step 1"));
-    expect(command).toContain("--repo");
+    expect(skill).toContain("--repo");
   });
 
   it("runs the deterministic scorer with no model judgment", () => {

@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import {
@@ -23,7 +24,11 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 const REPO_A = "app-vitals/shipwright";
 const REPO_B = "other-org/other-repo";
 
-const scopeA: VerificationCheckScope = { repos: [REPO_A], accountId: "acct-a" };
+const scopeA: VerificationCheckScope = {
+  agentId: "test-agent",
+  repos: [REPO_A],
+  accountId: "acct-a",
+};
 
 describeOrSkip("VerificationCheckService scoping (integration)", () => {
   let prisma: PrismaClient;
@@ -86,6 +91,8 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
     await prisma.verificationCheck.deleteMany();
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
+    await prisma.pullRequestEvent.deleteMany();
+    await prisma.prFinding.deleteMany();
     await prisma.pullRequest.deleteMany();
     await prisma.$disconnect();
   });
@@ -124,18 +131,32 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
       service.listForTask(taskOtherAccount, {}, scopeA),
     ).rejects.toBeInstanceOf(NotFoundError);
     await expect(
-      service.listForPr(prA, {}, { repos: [], accountId: "acct-a" }),
+      service.listForPr(
+        prA,
+        {},
+        { agentId: "test-agent", repos: [], accountId: "acct-a" },
+      ),
     ).rejects.toBeInstanceOf(NotFoundError);
     await expect(
-      service.listForPr(prA, {}, { repos: [REPO_A], accountId: "acct-b" }),
+      service.listForPr(
+        prA,
+        {},
+        { agentId: "test-agent", repos: [REPO_A], accountId: "acct-b" },
+      ),
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("listByRepoAndCheck() only returns the caller's account and in-scope repos", async () => {
     // Unscoped (admin) writes land in each parent's own account.
-    await service.record({ ...base, taskId: taskA });
-    await service.record({ ...base, taskId: taskOtherAccount });
-    await service.record({ ...base, repo: REPO_B, taskId: taskOtherRepo });
+    await service.record({ ...base, taskId: taskA }, SYSTEM_PRINCIPAL);
+    await service.record(
+      { ...base, taskId: taskOtherAccount },
+      SYSTEM_PRINCIPAL,
+    );
+    await service.record(
+      { ...base, repo: REPO_B, taskId: taskOtherRepo },
+      SYSTEM_PRINCIPAL,
+    );
 
     const mine = await service.listByRepoAndCheck(REPO_A, "unit", {}, scopeA);
     expect(mine.total).toBe(1);
@@ -150,29 +171,46 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
     expect(outOfScopeRepo).toEqual({ checks: [], total: 0 });
 
     // Admin: unrestricted, optionally narrowed by account.
-    const all = await service.listByRepoAndCheck(REPO_A, "unit");
+    const all = await service.listByRepoAndCheck(
+      REPO_A,
+      "unit",
+      undefined,
+      SYSTEM_PRINCIPAL,
+    );
     expect(all.total).toBe(2);
     const narrowed = await service.listByRepoAndCheck(
       REPO_A,
       "unit",
       {},
-      { repos: null, accountId: "acct-b" },
+      { agentId: null, repos: null, accountId: "acct-b" },
     );
     expect(narrowed.checks.map((c) => c.taskId)).toEqual([taskOtherAccount]);
   });
 
   it("listSince() returns every in-scope parent's checks at or after since, oldest first", async () => {
     const at = (d: string) => `2026-09-0${d}T00:00:00.000Z`;
-    await service.record({ ...base, taskId: taskA, at: at("1") });
-    await service.record({ ...base, taskId: taskA, at: at("5") });
-    await service.record({ ...base, prId: prA, at: at("3") });
-    await service.record({ ...base, taskId: taskOtherAccount, at: at("6") });
-    await service.record({
-      ...base,
-      repo: REPO_B,
-      taskId: taskOtherRepo,
-      at: at("4"),
-    });
+    await service.record(
+      { ...base, taskId: taskA, at: at("1") },
+      SYSTEM_PRINCIPAL,
+    );
+    await service.record(
+      { ...base, taskId: taskA, at: at("5") },
+      SYSTEM_PRINCIPAL,
+    );
+    await service.record({ ...base, prId: prA, at: at("3") }, SYSTEM_PRINCIPAL);
+    await service.record(
+      { ...base, taskId: taskOtherAccount, at: at("6") },
+      SYSTEM_PRINCIPAL,
+    );
+    await service.record(
+      {
+        ...base,
+        repo: REPO_B,
+        taskId: taskOtherRepo,
+        at: at("4"),
+      },
+      SYSTEM_PRINCIPAL,
+    );
 
     const since = "2026-09-02T00:00:00Z";
     const mine = await service.listSince(since, {}, scopeA);
@@ -180,7 +218,7 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
     expect(mine.total).toBe(2);
 
     // Admin: every account and repo, optionally narrowed by account.
-    const all = await service.listSince(since);
+    const all = await service.listSince(since, undefined, SYSTEM_PRINCIPAL);
     expect(all.checks.map((c) => c.at)).toEqual([
       at("3"),
       at("4"),
@@ -190,23 +228,35 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
     const narrowed = await service.listSince(
       since,
       {},
-      { repos: null, accountId: "acct-b" },
+      { agentId: null, repos: null, accountId: "acct-b" },
     );
     expect(narrowed.checks.map((c) => c.taskId)).toEqual([taskOtherAccount]);
 
     // Pages follow nextCursor without repeats.
-    const first = await service.listSince(since, { limit: 3 });
-    const second = await service.listSince(since, {
-      limit: 3,
-      cursor: first.nextCursor ?? undefined,
-    });
+    const first = await service.listSince(
+      since,
+      { limit: 3 },
+      SYSTEM_PRINCIPAL,
+    );
+    const second = await service.listSince(
+      since,
+      {
+        limit: 3,
+        cursor: first.nextCursor ?? undefined,
+      },
+      SYSTEM_PRINCIPAL,
+    );
     expect([...first.checks, ...second.checks].map((c) => c.at)).toEqual(
       all.checks.map((c) => c.at),
     );
     expect(second.nextCursor ?? null).toBeNull();
 
     expect(
-      await service.listSince(since, {}, { repos: [], accountId: "acct-a" }),
+      await service.listSince(
+        since,
+        {},
+        { agentId: "test-agent", repos: [], accountId: "acct-a" },
+      ),
     ).toEqual({ checks: [], total: 0 });
   });
 
@@ -252,7 +302,7 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
 
       const b = await service.summary(
         { from: FROM, to: TO },
-        { repos: [REPO_A], accountId: "acct-b" },
+        { agentId: "test-agent", repos: [REPO_A], accountId: "acct-b" },
       );
       expect(b.checks).toEqual([
         { checkName: "unit", status: "ran_passed", count: 1 },
@@ -261,7 +311,7 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
       // Admin without ?accountId= sees every account and repo.
       const all = await service.summary(
         { from: FROM, to: TO },
-        { repos: null, accountId: null },
+        { agentId: null, repos: null, accountId: null },
       );
       expect(
         all.checks.find(
@@ -272,7 +322,7 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
       // Empty repo scope = zero access.
       const none = await service.summary(
         { from: FROM, to: TO },
-        { repos: [], accountId: "acct-a" },
+        { agentId: "test-agent", repos: [], accountId: "acct-a" },
       );
       expect(none.checks).toEqual([]);
     });
@@ -285,5 +335,113 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
         service.summary({ from: TO, to: FROM }, scopeA),
       ).rejects.toThrow(BadRequestError);
     });
+  });
+});
+
+describeOrSkip("VerificationCheckService latest=true (integration)", () => {
+  let prisma: PrismaClient;
+  let service: VerificationCheckService;
+  let taskA: string;
+  let taskB: string;
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    service = new VerificationCheckService(prisma);
+    await prisma.verificationCheck.deleteMany();
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    taskA = (
+      await prisma.task.create({
+        data: {
+          title: "a",
+          status: "pending",
+          repo: REPO_A,
+          accountId: "acct-a",
+        },
+      })
+    ).id;
+    taskB = (
+      await prisma.task.create({
+        data: {
+          title: "b",
+          status: "pending",
+          repo: REPO_A,
+          accountId: "acct-a",
+        },
+      })
+    ).id;
+  });
+
+  afterEach(async () => {
+    await prisma.verificationCheck.deleteMany();
+    await prisma.task.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  const rec = (
+    taskId: string,
+    checkName: string,
+    day: string,
+    status: "ran_passed" | "ran_failed" = "ran_passed",
+  ) =>
+    service.record(
+      {
+        taskId,
+        repo: REPO_A,
+        checkName,
+        status,
+        at: `2026-09-0${day}T00:00:00.000Z`,
+      },
+      SYSTEM_PRINCIPAL,
+    );
+
+  it("listForTask({ latest }) returns one row per checkName, the most recent, sorted by name", async () => {
+    await rec(taskA, "unit", "1", "ran_failed");
+    await rec(taskA, "lint", "2");
+    const newest = await rec(taskA, "unit", "3");
+    await rec(taskB, "unit", "5");
+
+    const all = await service.listForTask(taskA, {}, scopeA);
+    expect(all.checks).toHaveLength(3);
+
+    const latest = await service.listForTask(taskA, { latest: true }, scopeA);
+    expect(latest.checks.map((c) => c.checkName)).toEqual(["lint", "unit"]);
+    expect(latest.checks[1]?.id).toBe(newest.id);
+    expect(latest.total).toBe(2);
+    expect(latest.nextCursor ?? null).toBeNull();
+  });
+
+  it("latest ignores limit so every name is returned", async () => {
+    for (const n of ["a", "b", "c"]) await rec(taskA, n, "1");
+    const r = await service.listForTask(
+      taskA,
+      { latest: true, limit: 1 },
+      scopeA,
+    );
+    expect(r.checks.map((c) => c.checkName)).toEqual(["a", "b", "c"]);
+  });
+
+  it("listByRepoAndCheck({ latest }) returns the single newest row", async () => {
+    await rec(taskA, "unit", "1");
+    const newest = await rec(taskB, "unit", "4");
+    const r = await service.listByRepoAndCheck(
+      REPO_A,
+      "unit",
+      { latest: true },
+      scopeA,
+    );
+    expect(r.checks.map((c) => c.id)).toEqual([newest.id]);
+  });
+
+  it("listSince({ latest }) reduces the window across tasks", async () => {
+    await rec(taskA, "unit", "1");
+    const a = await rec(taskA, "lint", "4");
+    const b = await rec(taskB, "unit", "5");
+    const r = await service.listSince(
+      "2026-09-02T00:00:00Z",
+      { latest: true },
+      scopeA,
+    );
+    expect(r.checks.map((c) => c.id)).toEqual([a.id, b.id]);
   });
 });

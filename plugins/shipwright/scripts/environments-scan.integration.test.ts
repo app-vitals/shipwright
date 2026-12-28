@@ -72,7 +72,7 @@ describe("environments-scan on fixture repos", () => {
           "@sentry/node": "1",
           "@opentelemetry/api": "1",
         },
-        scripts: { "preview:up": "docker compose up" },
+        scripts: { up: "docker compose up" },
       }),
     );
     put("bun.lock", "");
@@ -80,7 +80,7 @@ describe("environments-scan on fixture repos", () => {
     put("compose.yaml", "services: {}");
     put(
       ".github/workflows/ci.yml",
-      "jobs:\n  e2e:\n    steps:\n      - run: docker compose up -d\n      - run: bun run e2e\n  deploy:\n    steps:\n      - run: echo canary rollout\n",
+      "jobs:\n  e2e:\n    steps:\n      - run: docker compose up -d\n      - run: bun run e2e\n  staging:\n    environment: staging\n    steps:\n      - run: deploy staging\n  prod:\n    environment: production\n    steps:\n      - run: deploy production\n",
     );
     const r = run(renderEnvironmentsDoc([]));
     expect(r.findings).toEqual([]);
@@ -107,61 +107,107 @@ describe("environments-scan on fixture repos", () => {
 });
 
 describe("environments-fix routing (planned tasks)", () => {
-  it("queues the preview plan task as prd + hitl citing the preview pattern", () => {
+  it("queues the preview plan task as prd + hitl with guidance and no repo-specific reference", () => {
     bareRepo();
     const t = run(null).tasks.find((x) =>
       x.id.startsWith("environments-preview-environment-"),
     );
     expect(t?.kind).toBe("prd");
     expect(t?.hitl).toBe(true);
-    for (const ref of [
+    expect(t?.description).toContain("**To pass:**");
+    expect(t?.description).toContain("compose");
+    for (const gone of [
       "docs/preview-environment.md",
       "scripts/preview-env.ts",
-      ".github/actions/preview-env",
-      "preview/canary/",
+      "app-vitals/shipwright",
       "throwaway cluster",
     ])
-      expect(t?.description).toContain(ref);
-  });
-
-  it("does not add the preview pattern to other plan tasks", () => {
-    bareRepo();
-    const t = run(null).tasks.find((x) =>
-      x.id.startsWith("environments-tracing-metrics-"),
-    );
-    expect(t?.kind).toBe("prd");
-    expect(t?.description).not.toContain("preview-env");
+      expect(t?.description).not.toContain(gone);
   });
 });
 
 describe("environments waivers", () => {
-  const waive = (checks: string[]) =>
+  const FILE = ".shipwright/suppressions.yml";
+  const REASON = "markdown-only repo";
+  const permanent = ["status: false_positive"];
+  const deferred = (expires: string) => [
+    "status: accepted_risk",
+    `expires: ${expires}`,
+  ];
+  const waive = (checks: string[], status: string[] = permanent) =>
     put(
-      "docs/patrols/environments-waivers.json",
-      JSON.stringify({
-        waivers: checks.map((check) => ({ check, reason: "markdown-only repo" })),
-      }),
+      FILE,
+      `suppressions:\n${checks
+        .map((check) =>
+          [
+            "  - rule: environment",
+            `    match: { check: ${check} }`,
+            ...status.map((l) => `    ${l}`),
+            `    reason: ${REASON}`,
+            "    addedBy: someone",
+            "    date: 2026-01-01",
+            "",
+          ].join("\n"),
+        )
+        .join("")}`,
     );
+  const has = (r: ReturnType<typeof run>, check: string) => ({
+    finding: r.findings.some((f) => f.id === check),
+    task: r.tasks.some((t) => t.id.startsWith(`environments-${check}-`)),
+  });
+  const gone = { finding: false, task: false };
+  const present = { finding: true, task: true };
 
   it("does not create a waived finding, and creates it again once the waiver is removed", () => {
     bareRepo();
     waive(["preview-environment", "error-tracking"]);
     const waived = run(null);
-    const ids = waived.tasks.map((t) => t.id);
-    expect(ids.some((i) => i.startsWith("environments-preview-environment-"))).toBe(false);
-    expect(ids.some((i) => i.startsWith("environments-error-tracking-"))).toBe(false);
-    expect(ids.some((i) => i.startsWith("environments-lockfile-"))).toBe(true);
-    expect(waived.findings.some((f) => f.id === "error-tracking")).toBe(false);
+    expect(has(waived, "preview-environment")).toEqual(gone);
+    expect(has(waived, "error-tracking")).toEqual(gone);
+    expect(has(waived, "lockfile")).toEqual(present);
     expect(waived.doc).toContain("## Waived checks");
-    expect(waived.doc).toContain("markdown-only repo");
+    expect(waived.doc).toContain(`- **error-tracking** — ${REASON}`);
+    expect(waived.violations).toEqual([]);
 
-    rmSync(join(root, "docs/patrols/environments-waivers.json"));
+    rmSync(join(root, FILE));
     const after = run(waived.doc);
     expect(after.materiallyChanged).toBe(true);
-    expect(
-      after.tasks.some((t) => t.id.startsWith("environments-error-tracking-")),
-    ).toBe(true);
+    expect(has(after, "error-tracking")).toEqual(present);
     expect(after.findings.length).toBe(waived.findings.length + 2);
+  });
+
+  it("keeps a false_positive waiver for good", () => {
+    bareRepo();
+    waive(["error-tracking"]);
+    const r = runEnvironmentsScan({
+      repo: "acme/widgets",
+      io: dirIO(root),
+      clock: { now: () => new Date("2040-01-01T00:00:00Z") },
+      currentDoc: null,
+      activeTasks: [],
+    });
+    expect(has(r, "error-tracking")).toEqual(gone);
+    expect(r.doc).toContain(`- **error-tracking** — ${REASON}`);
+  });
+
+  it("waives an accepted_risk check while it has not expired", () => {
+    bareRepo();
+    waive(["error-tracking"], deferred("2026-11-28"));
+    const r = run(null);
+    expect(has(r, "error-tracking")).toEqual(gone);
+    expect(r.waivers).toEqual([{ check: "error-tracking", reason: REASON }]);
+  });
+
+  it("shows the check again once an accepted_risk waiver has expired", () => {
+    bareRepo();
+    waive(["error-tracking"], deferred("2026-11-28"));
+    const waived = run(null);
+    waive(["error-tracking"], deferred("2026-11-27"));
+    const r = run(waived.doc);
+    expect(has(r, "error-tracking")).toEqual(present);
+    expect(r.waivers).toEqual([]);
+    expect(r.doc).not.toContain("## Waived checks");
+    expect(r.materiallyChanged).toBe(true);
   });
 
   it("changing only the waiver list is a material change", () => {
@@ -172,9 +218,17 @@ describe("environments waivers", () => {
     expect(run(first.doc).materiallyChanged).toBe(true);
   });
 
-  it("fails the scan on an invalid waiver file", () => {
+  it("fails the scan on an invalid suppressions file", () => {
     bareRepo();
-    put("docs/patrols/environments-waivers.json", "{bad");
-    expect(() => run(null)).toThrow(/environments-waivers\.json/);
+    put(FILE, "suppressions: [");
+    expect(() => run(null)).toThrow(/\.shipwright\/suppressions\.yml/);
+  });
+
+  it("fails the scan on an unknown check id", () => {
+    bareRepo();
+    waive(["no-such-check"]);
+    expect(() => run(null)).toThrow(
+      /\.shipwright\/suppressions\.yml: suppressions\[0\]: unknown environment check "no-such-check"/,
+    );
   });
 });

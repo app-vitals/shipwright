@@ -21,9 +21,18 @@ import {
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
+import { REVIEW_FINDING_OUTCOMES } from "./review-finding-outcome.ts";
 import {
+  MAX_FINDING_CATEGORY_LENGTH,
+  MAX_ORIGINAL_TEXT_LENGTH,
   MAX_REVIEW_PASS_FINDINGS,
   MAX_REVIEW_PASS_OUTCOMES,
+  MAX_SCAN_DURATION_MS,
+  MAX_SIBLING_REPO_LENGTH,
+  MAX_SIBLING_REPOS,
+  MAX_SIBLING_TEXT_LENGTH,
+  REVIEW_FINDING_CRITERIA_COVERAGES,
+  REVIEW_FINDING_SEVERITIES,
   REVIEW_FINDING_VERIFICATIONS,
   REVIEW_VERDICTS,
 } from "./review-pass.ts";
@@ -63,6 +72,12 @@ const nextCursorField = z.string().nullable().openapi({
   description:
     "Opaque cursor for the next page (pass as `?cursor=`); null on the last page.",
 });
+/** `ownerLookup` on GET /sessions, GET /tasks and GET /blocked-summary; present only with an `owner` filter. */
+const ownerLookupField = z.enum(["ok", "unavailable"]).optional().openapi({
+  example: "ok",
+  description:
+    "Present only when the `owner` (email) filter was sent. `ok` when the email resolved to a principal (or an explicit `ownerId` was also sent); `unavailable` when it could not be resolved (no matching principal, lookup outage or timeout, or no lookup configured) and the result is therefore empty.",
+});
 const ORIGIN_KIND_DESCRIPTION = `Typed origin of the task: one of ${ORIGIN_KINDS.join(", ")}. Writes and the \`?originKind=\` filter share this one list; any other value is 400.`;
 const DEPENDENCIES_DESCRIPTION =
   "Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied when the dependency has the matching releasedAt / deployedAt timestamp at a closed status, or is done/cancelled). Any other `@` suffix (e.g. `ID@merged`, `ID@`) is rejected with 400 on create, PATCH, bulk and session plan POST, and task ids may not contain `@`.";
@@ -84,6 +99,23 @@ export const OkSchema = z
   .openapi("Ok");
 
 // ─── Task ─────────────────────────────────────────────────────────────────────
+
+/**
+ * Server-computed claim freshness shared by the Task and PullRequest read
+ * shapes (claim-state.ts). Derived on read, never stored or writable.
+ */
+const claimStateFields = {
+  claimState: z.enum(["fresh", "aging", "stale", "none"]).optional().openapi({
+    example: "fresh",
+    description:
+      "Derived on read, not stored: freshness of the claim from `heartbeatAt ?? claimedAt` against the store's claim TTL (`SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`, default 65 minutes). `fresh` below half the TTL, `aging` from half the TTL up to the TTL, `stale` at or beyond the TTL (age equal to the TTL is stale), `none` when there is no claim timestamp. Returned by GET list and GET by id; under `?fields=` only when named.",
+  }),
+  claimExpiresAt: z.string().nullable().optional().openapi({
+    example: "2026-01-06T13:05:00.000Z",
+    description:
+      "Derived on read, not stored: ISO 8601 time the claim goes stale, `(heartbeatAt ?? claimedAt) + the claim TTL`. Null when `claimState` is `none`.",
+  }),
+};
 
 export const TaskSchema = z
   .object({
@@ -203,6 +235,14 @@ export const TaskSchema = z
     model: z.string().nullable().optional().openapi({ example: "sonnet" }),
     complexity: z.number().int().nullable().optional().openapi({ example: 7 }),
     hitl: z.boolean().nullable().optional().openapi({ example: true }),
+    state: z
+      .enum(["ready", "in_progress", "blocked", "closed"])
+      .optional()
+      .openapi({
+        example: "blocked",
+        description:
+          "Derived, read-only; the single source for a task's state tab. closed = terminal status; blocked = status `blocked` or any `blockedBy` entry (unmet dependency or hitl wait); in_progress = in_progress/pr_open/approved with no blockers; ready = otherwise. Present on task reads; ignored on writes.",
+      }),
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
       description:
@@ -253,6 +293,16 @@ export const TaskSchema = z
         description:
           "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.",
       }),
+    pluginVersion: z.string().nullable().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins.",
+    }),
+    stampModel: z.string().nullable().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for.",
+    }),
     ciGateResult: z.string().nullable().optional().openapi({
       example: "passed",
       description:
@@ -306,6 +356,7 @@ export const TaskSchema = z
       .nullable()
       .optional()
       .openapi({ example: "2026-01-06T12:00:00.000Z" }),
+    ...claimStateFields,
     simplifyTotal: z
       .number()
       .int()
@@ -389,6 +440,35 @@ export const TaskSchema = z
   .openapi("Task");
 
 export type Task = z.infer<typeof TaskSchema>;
+
+/** PATCH /tasks/:id response: the task, plus any reporting fields that were ignored. */
+export const UpdatedTaskSchema = TaskSchema.extend({
+  ignoredFields: z
+    .array(
+      z.object({
+        field: z.enum([
+          "specComplianceResult",
+          "ciGateResult",
+          "docsSkipReason",
+          "pluginVersion",
+          "stampModel",
+        ]),
+        reason: z.string(),
+      }),
+    )
+    .optional()
+    .openapi({
+      description:
+        "Present only when a reporting field (`specComplianceResult`, `ciGateResult`, `docsSkipReason`, `pluginVersion`, `stampModel`) in the PATCH was malformed. Each named field was ignored and keeps its stored value; the rest of the PATCH was applied.",
+      example: [
+        {
+          field: "specComplianceResult",
+          reason:
+            "specComplianceResult must be an array of { criterion: string, result: 'met' | 'partial' | 'not_met' }",
+        },
+      ],
+    }),
+}).openapi("UpdatedTask");
 
 // ─── PR Finding ───────────────────────────────────────────────────────────────
 // Defined ahead of PullRequestSchema so PullRequestSchema's `findings` field
@@ -523,6 +603,7 @@ export const PullRequestSchema = z
       .nullable()
       .optional()
       .openapi({ example: "2026-01-06T12:00:00.000Z" }),
+    ...claimStateFields,
     phase: z
       .enum(["review", "patch", "merge"])
       .nullable()
@@ -543,6 +624,16 @@ export const PullRequestSchema = z
       .nullable()
       .optional()
       .openapi({ example: null }),
+    patchPluginVersion: z.string().nullable().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that ran the PR's first stamped patch cycle (`POST /prs/:id/patch`). First stamp wins across cycles. Null when no patch sent one.",
+    }),
+    patchStampModel: z.string().nullable().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model of that patch run (see `patchPluginVersion` for the first-write-wins rule).",
+    }),
     blocked: z.boolean().default(false).openapi({ example: false }),
     blockedReason: z
       .string()
@@ -557,6 +648,11 @@ export const PullRequestSchema = z
       example: "shipwright",
       description:
         "Where this PR record first learned about the PR — first-write-wins (see PullRequestService.stampOrigin()). Null means the row has never been stamped (POM-1.1's accepted gap: a PR that never passes through the pr_open transition, POST /prs/claim, or the census sweep has no origin at all).",
+    }),
+    taskId: z.string().nullable().optional().openapi({
+      example: "one-shot-evidence-3.1",
+      description:
+        "Id of the task that opened this PR, written once when the task moves to pr_open (first write wins). Null for PRs not opened through a task; readers fall back to repo + PR number.",
     }),
     authorLogin: z
       .string()
@@ -947,6 +1043,16 @@ export const SessionSchema = z
         closed: z.number().int(),
       })
       .openapi({ example: { total: 3, open: 2, closed: 1 } }),
+    totalHours: z.number().openapi({
+      example: 3.5,
+      description:
+        "Sum of the session's tasks' `hours` (null counts as 0), across every task regardless of status. Matches the admin session page's Est. Hours.",
+    }),
+    distinctLayers: z.number().int().openapi({
+      example: 2,
+      description:
+        "Count of distinct non-empty task `layer` values in the session. Matches the admin session page's Layers.",
+    }),
     agentIds: z.array(z.string()).openapi({ example: ["agent-1"] }),
     repos: z.array(z.string()).openapi({
       example: ["org/repo"],
@@ -964,6 +1070,42 @@ export const SessionSchema = z
         example: [{ id: "task-1", kind: "hitl", title: "Rotate the API key" }],
       }),
     archived: z.boolean().openapi({ example: false }),
+    taskCounts: z
+      .record(z.string(), z.number().int())
+      .optional()
+      .openapi({
+        example: { pending: 2, done: 1 },
+        description:
+          "Task count per status (only statuses with at least one task appear), across every task of the session. Returned by GET /sessions/{slug} only; absent from list items. `counts` keeps its open/closed split.",
+      }),
+    prs: z
+      .array(
+        z.object({
+          repo: z.string().openapi({ example: "org/repo" }),
+          prNumber: z.number().int().openapi({ example: 42 }),
+          state: z.string().openapi({ example: "merged" }),
+          perfectPr: z.string().nullable().openapi({
+            example: "perfect",
+            description:
+              "The Perfect PR verdict outcome (`verdictOutcome`). Null unless `state` is `merged`, and null for a merged PR never evaluated.",
+          }),
+          strictPerfect: z.boolean().nullable().openapi({
+            example: true,
+            description:
+              "Derived strict-perfect flag (verdict perfect, main green, held, no friction). Null unless `state` is `merged`, or when not yet known.",
+          }),
+          missedParts: z.array(z.string()).openapi({
+            example: [],
+            description:
+              "Parts that missed (commits, ci, review). Empty unless `state` is `merged` and the verdict is `missed`.",
+          }),
+        }),
+      )
+      .optional()
+      .openapi({
+        description:
+          "PRs linked to the session's tasks (by task id or repo + PR number) with the merged-only Perfect PR verdict. Returned by GET /sessions/{slug} only; absent from list items.",
+      }),
   })
   .openapi("Session");
 
@@ -1080,10 +1222,14 @@ export const SessionListQuerySchema = z
         description:
           "'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. 'createdAt': all sessions by createdAt desc (newest first). Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last.",
       }),
-    agentId: z.string().optional().openapi({
-      example: "agent-id-123",
-      description: "Only sessions whose rollup.agentIds includes this agent.",
-    }),
+    agentId: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "agent-id-123",
+        description:
+          "Only sessions whose rollup.agentIds includes this agent. Repeatable and comma-separated (`?agentId=a&agentId=b` or `?agentId=a,b`): any-of, so a session matches when it has at least one of the given agents. Applied before `total` and paging, so both reflect the filtered set. A single value behaves as before.",
+      }),
     repo: z
       .union([z.string(), z.array(z.string())])
       .optional()
@@ -1136,6 +1282,7 @@ export const SessionListResponseSchema = z
     total: z.number().int().openapi({ example: 10 }),
     limit: z.number().int().openapi({ example: 50 }),
     nextCursor: nextCursorField,
+    ownerLookup: ownerLookupField,
   })
   .openapi("SessionListResponse");
 
@@ -1262,9 +1409,37 @@ export const TaskIdParamSchema = z.object({
   id: z.string().openapi({ example: "clx1234567890" }),
 });
 
+/** Query params for GET /tasks/:id */
+export const TaskGetQuerySchema = z.object({
+  scopeAgentIds: z.string().optional().openapi({
+    example: "agent-a,agent-b",
+    description:
+      "Admin tokens only: comma-separated agent ids. With `scopeRepos`, the task is returned only when its `assignee` is in these ids OR its `repo` is in `scopeRepos` (same rule as the list; assignee only, not claimedBy); otherwise the same `404` as a missing task. The scope is active when either param is present; an empty scope matches nothing. Agent tokens get a 400.",
+  }),
+  scopeRepos: z.string().optional().openapi({
+    example: "org/a,org/b",
+    description:
+      "Admin tokens only: comma-separated repos (`org/repo`). See `scopeAgentIds`.",
+  }),
+});
+
 /** Query params for GET /tasks */
 export const TaskListQuerySchema = z.object({
-  status: z.string().optional().openapi({ example: "pending" }),
+  status: z.string().optional().openapi({
+    example: "pending,blocked",
+    description:
+      "Filter by status. Comma-separated for any-of (e.g. `?status=pending,blocked`); items are trimmed and an unknown or empty value is a 400 `invalid status`. Takes precedence over `state`. Ignored by `?ready=true` / `?state=ready|blocked`.",
+  }),
+  idPrefix: z.string().optional().openapi({
+    example: "ABC-1.",
+    description:
+      "Only tasks whose id starts with this prefix (case-sensitive). Composes with every other filter, including `?ready=true` / `?state=ready|blocked`.",
+  }),
+  q: z.string().optional().openapi({
+    example: "login",
+    description:
+      "Case-insensitive substring match on the task title. Composes with every other filter, including `?ready=true` / `?state=ready|blocked`.",
+  }),
   state: z
     .enum(["open", "closed", "in_progress", "ready", "blocked"])
     .optional()
@@ -1307,23 +1482,40 @@ export const TaskListQuerySchema = z.object({
     description:
       "Only tasks with this origin ref (exact match). For cron tasks this is the SystemCronDefinition id.",
   }),
+  blockedReasonCode: z.string().optional().openapi({
+    example: "main_red",
+    description:
+      "Only tasks whose `blockedReasonCode` equals this value (exact match, open string). Works on the paginated list, on `?state=blocked` and on `?state=ready`, and composes with their other filters, including `repos`. The admin-only `scopeAgentIds`/`scopeRepos` apply to the paginated list only, not to `?state=ready|blocked`.",
+  }),
   claimedBy: z.string().optional().openapi({ example: "agent-id-123" }),
+  agentId: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .openapi({
+      example: "agent-id-123",
+      description:
+        "Filter to tasks whose `assignee` OR `claimedBy` is any of the given agent ids. Repeatable (`?agentId=a&agentId=b`) and comma-separated values are accepted; blank values are ignored, so an absent or blank param is no filter. Narrows only (ANDs with every other filter, including `limit`/`cursor` paging, and `total` counts the filtered set). Also narrows `?state=ready|blocked`.",
+    }),
   branch: z.string().optional().openapi({ example: "feat/feature-x" }),
   pr: z.string().optional().openapi({ example: "42" }),
-  limit: z.string().optional().openapi({ example: "50" }),
+  limit: z.string().optional().openapi({
+    example: "50",
+    description:
+      "Page size. `?state=ready` and `?state=blocked` are unpaged unless this (or `cursor`) is sent; when sent they are paged by (createdAt, id) — ascending, or `sort=desc` for blocked — and `total` stays the full match count.",
+  }),
   column: z.enum(TASK_COLUMNS).optional().openapi({
     example: "blocked",
     description:
-      "Only tasks the admin board places in this column (planning, ideas, queued, in_progress, blocked) — identical to bucketTaskColumn, including dependency-blocked, hitl and PR-blocked tasks. Composes with limit/cursor; `total` is the exact column size. Paginated list only; an unknown value is a 400.",
+      "Only tasks the board places in this column (planning, ideas, queued, in_progress, blocked) — identical to bucketTaskColumn, including dependency-blocked, hitl and PR-blocked tasks. Composes with limit/cursor; `total` is the exact column size. Paginated list only; an unknown value is a 400.",
   }),
   cursor: z.string().optional().openapi({
     description:
-      "Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Paginated list only.",
+      "Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Also honored by `?state=ready|blocked`, which stay unpaged unless `limit` or `cursor` is sent.",
   }),
   fields: z.string().optional().openapi({
     example: "status,repo",
     description:
-      "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `owner`, `ownerId`, `ownerType`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
+      "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
   }),
   ready: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
   accountId: z.string().optional().openapi({
@@ -1332,6 +1524,11 @@ export const TaskListQuerySchema = z.object({
       "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account.",
   }),
   hitl: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
+  hasPr: z.enum(["true", "false"]).optional().openapi({
+    example: "true",
+    description:
+      "`true` returns only tasks with a `pr` set; `false` only tasks without one. Combines with every other filter as an AND; omitted, responses are unchanged.",
+  }),
   kind: z
     .enum(["dev", "prd", "initiative", "idea", "command"])
     .optional()
@@ -1339,6 +1536,14 @@ export const TaskListQuerySchema = z.object({
       example: "prd",
       description:
         "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea|command>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
+    }),
+  excludeKind: z
+    .enum(["dev", "prd", "initiative", "idea", "command"])
+    .optional()
+    .openapi({
+      example: "idea",
+      description:
+        "Exclude tasks of this TaskKind (e.g. `idea` to hide ideas). Narrows only: ANDs with every other filter, including `limit`/`cursor` paging, and `total` counts the filtered set. Ignored when `kind` is also given. Also narrows `?state=ready|blocked`.",
     }),
   scopeAgentIds: z.string().optional().openapi({
     example: "agent-a,agent-b",
@@ -1371,6 +1576,16 @@ export const TaskListQuerySchema = z.object({
     description:
       "Only return tasks with createdAt <= this ISO timestamp (inclusive). Applies to the paginated list only, not `?state=ready|blocked`.",
   }),
+  anchorFrom: z.string().optional().openapi({
+    example: "2026-11-01T00:00:00.000Z",
+    description:
+      "Only return tasks whose window anchor (`completedAt ?? mergedAt ?? startedAt ?? createdAt`) is >= this ISO timestamp (inclusive). An unparseable value is a 400. Applies to the paginated list only, not `?state=ready|blocked`.",
+  }),
+  anchorTo: z.string().optional().openapi({
+    example: "2026-11-08T00:00:00.000Z",
+    description:
+      "Only return tasks whose window anchor (`completedAt ?? mergedAt ?? startedAt ?? createdAt`) is <= this ISO timestamp (inclusive). An unparseable value is a 400. Applies to the paginated list only, not `?state=ready|blocked`.",
+  }),
 });
 
 /** Response for GET /tasks */
@@ -1388,6 +1603,7 @@ export const TaskListResponseSchema = z
       description:
         "True only when the agent token's repo-scope resolver call itself failed upstream (network error, timeout, non-2xx, malformed JSON) — distinct from a legitimate empty repo scope. Always false for admin tokens.",
     }),
+    ownerLookup: ownerLookupField,
   })
   .openapi("TaskListResponse");
 
@@ -1477,6 +1693,16 @@ export const CreateTaskBodySchema = z
         description:
           "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.",
       }),
+    pluginVersion: z.string().nullable().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that ran the dev-task hand-off. Optional; first write wins (once set, later writes are ignored). Null for tasks handed off by older plugins.",
+    }),
+    stampModel: z.string().nullable().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model that ran the dev-task hand-off (see `pluginVersion` for the first-write-wins rule). Distinct from `model`, the tier the task was planned for.",
+    }),
     ciGateResult: z.string().nullable().optional().openapi({
       example: "passed",
       description:
@@ -1511,29 +1737,33 @@ export const UpdateTaskBodySchema = z
       example: "high",
       description: "`low | medium | high`; other values are rejected with 400.",
     }),
-    docsSkipReason: z.string().nullable().optional().openapi({
+    docsSkipReason: z.unknown().optional().openapi({
       example: "no docs affected",
       description:
-        "Why the dev-task docs-refresher was skipped, set at hand-off. Optional; null/omitted when it ran or was not recorded.",
+        "Why the dev-task docs-refresher was skipped, set at hand-off. Optional string (or null); null/omitted when it ran or was not recorded. On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400.",
     }),
     specComplianceResult: z
-      .array(
-        z.object({
-          criterion: z.string(),
-          result: z.enum(["met", "partial", "not_met"]),
-        }),
-      )
-      .nullable()
+      .unknown()
       .optional()
       .openapi({
         example: [{ criterion: "accepts the fields", result: "met" }],
         description:
-          "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional; a malformed value is a 400.",
+          "Per-criterion spec-compliance outcome from dev-task, as `{criterion, result: met|partial|not_met}[]`. Optional array (or null). On PATCH a malformed value (not an array, or an entry without a string `criterion` and a `result` of met/partial/not_met in any case, e.g. `MET`, `NOT MET`) is ignored, not a 400: the stored value is kept and the field is named in `ignoredFields` on the response. Accepted spellings are stored as `met`, `partial`, `not_met`.",
       }),
-    ciGateResult: z.string().nullable().optional().openapi({
+    pluginVersion: z.unknown().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that ran the hand-off. Optional string (or null); first write wins. On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400.",
+    }),
+    stampModel: z.unknown().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model that ran the hand-off (see `pluginVersion`). Optional string (or null); first write wins; a non-string value is ignored like `pluginVersion`.",
+    }),
+    ciGateResult: z.unknown().optional().openapi({
       example: "passed",
       description:
-        "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string.",
+        "CI gate outcome recorded at hand-off (e.g. `passed`, `failed`, `none`). Optional free string (string or null). On PATCH a non-string value is ignored and named in `ignoredFields`, not a 400.",
     }),
     causedByPr: z.string().nullable().optional().openapi({
       example: "org/repo#12",
@@ -1781,6 +2011,48 @@ export const UnblockBodySchema = z
   })
   .openapi("UnblockBody");
 
+/** Optional self-reported reasons, shared by the gate and closing-message bodies. */
+export const StatedReasonsSchema = z
+  .array(
+    z.object({
+      step: z.string().min(1).max(STATED_REASON_STEP_MAX_LENGTH).openapi({
+        example: "shipwright:code-reviewer",
+        description: "Id of the required step the reason is about.",
+      }),
+      reason: z.string().min(1).max(STATED_REASON_MAX_LENGTH).openapi({
+        description:
+          "Short self-reported reason, already scrubbed of secret patterns by the caller.",
+      }),
+    }),
+  )
+  .max(STATED_REASONS_MAX_ENTRIES)
+  .optional()
+  .openapi({
+    description:
+      "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch and merge, which have no gate record) and never changes a gate outcome. GET /adherence-facts returns the closing-message ones parsed, without the message text.",
+  });
+
+/** Optional self-reported steps done, shared by the gate and closing-message bodies. */
+export const StepsRanSchema = z
+  .array(
+    z.object({
+      step: z.string().min(1).max(STATED_REASON_STEP_MAX_LENGTH).openapi({
+        example: "9.5",
+        description: "Id of the step the run says it did.",
+      }),
+      result: z.string().min(1).max(STATED_REASON_MAX_LENGTH).openapi({
+        description:
+          "Short self-reported result, already scrubbed of secret patterns by the caller.",
+      }),
+    }),
+  )
+  .max(STATED_REASONS_MAX_ENTRIES)
+  .optional()
+  .openapi({
+    description:
+      "Optional self-reported steps the run says it did (`[step-ran:<id>] <result>` lines). Stored in the event's JSON value only and never changes a gate outcome.",
+  });
+
 /**
  * Request body for POST /prs/:id/gate and POST /tasks/:id/gate
  * (review-dispatch-gate-3.3): one required-dispatch gate outcome. The
@@ -1821,25 +2093,8 @@ export const GateBodySchema = z
       description:
         "Optional id of the run the outcome belongs to. Stored in the gate event's JSON value only; omit it and older records stay valid.",
     }),
-    statedReasons: z
-      .array(
-        z.object({
-          step: z.string().min(1).max(STATED_REASON_STEP_MAX_LENGTH).openapi({
-            example: "shipwright:code-reviewer",
-            description: "Id of the required step the reason is about.",
-          }),
-          reason: z.string().min(1).max(STATED_REASON_MAX_LENGTH).openapi({
-            description:
-              "Short self-reported reason, already scrubbed of secret patterns by the caller.",
-          }),
-        }),
-      )
-      .max(STATED_REASONS_MAX_ENTRIES)
-      .optional()
-      .openapi({
-        description:
-          "Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the gate event's JSON value only and never changes the gate outcome.",
-      }),
+    statedReasons: StatedReasonsSchema,
+    stepsRan: StepsRanSchema,
   })
   .openapi("GateBody");
 
@@ -1861,6 +2116,8 @@ export const ClosingMessageBodySchema = z
       description:
         "The run's final message, already scrubbed of secret patterns and capped by the caller.",
     }),
+    statedReasons: StatedReasonsSchema,
+    stepsRan: StepsRanSchema,
   })
   .openapi("ClosingMessageBody");
 
@@ -1874,6 +2131,11 @@ export const PrIdParamSchema = z
 
 export const PrListQuerySchema = z
   .object({
+    accountId: z.string().optional().openapi({
+      example: "acme-a",
+      description:
+        "Admin tokens only: narrow the list (and its total) to one account's PRs. Ignored for agent tokens, which are pinned to their own account.",
+    }),
     repo: z
       .union([z.string(), z.array(z.string())])
       .optional()
@@ -1928,7 +2190,17 @@ export const PrListQuerySchema = z
     blocked: z.enum(["true", "false"]).optional().openapi({
       example: "true",
       description:
-        "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open).",
+        "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). When false, return exactly the complement (PRs that are not blocked by that predicate). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open).",
+    }),
+    verdict: z.enum(["perfect", "missed"]).optional().openapi({
+      example: "missed",
+      description:
+        "Only PRs whose quality verdict outcome (`verdictOutcome`) is this. `total` counts the filtered set. Any other value is a 400.",
+    }),
+    session: z.string().optional().openapi({
+      example: "my-session",
+      description:
+        "Only PRs whose linked task belongs to this session: the PR's stored `taskId` is a task of the session, or a task of the session points at the PR by repo and PR number. `total` counts the filtered set.",
     }),
     fields: z.string().optional().openapi({
       example: "state,reviewState",
@@ -1944,6 +2216,31 @@ export const PrListQuerySchema = z
       example: "2026-01-01T00:00:00.000Z",
       description:
         "Only return PRs with updatedAt >= this ISO timestamp. A conservative pre-filter, not a precise sync anchor.",
+    }),
+    updatedBefore: z.string().optional().openapi({
+      example: "2026-02-01T00:00:00.000Z",
+      description:
+        "Only return PRs with updatedAt < this ISO timestamp (exclusive). Pairs with `updatedSince` (inclusive) as a half-open window. An unparseable value is a 400.",
+    }),
+    anchorFrom: z.string().optional().openapi({
+      example: "2026-11-01T00:00:00.000Z",
+      description:
+        "Only return PRs whose window anchor (`mergedAt ?? createdAt`) is >= this ISO timestamp (inclusive). An unparseable value is a 400.",
+    }),
+    anchorTo: z.string().optional().openapi({
+      example: "2026-11-08T00:00:00.000Z",
+      description:
+        "Only return PRs whose window anchor (`mergedAt ?? createdAt`) is <= this ISO timestamp (inclusive). An unparseable value is a 400.",
+    }),
+    verdictFrom: z.string().optional().openapi({
+      example: "2026-11-01T00:00:00.000Z",
+      description:
+        "Only return PRs whose quality anchor is >= this ISO timestamp (inclusive). The quality anchor is `verdictEvaluatedAt` for a PR closed without merge and `mergedAt` for any other verdict; PRs with no verdict (or no usable anchor time) are excluded. An unparseable value is a 400.",
+    }),
+    verdictTo: z.string().optional().openapi({
+      example: "2026-11-08T00:00:00.000Z",
+      description:
+        "Only return PRs whose quality anchor (see `verdictFrom`) is <= this ISO timestamp (inclusive). An unparseable value is a 400.",
     }),
     origin: z.string().optional().openapi({
       example: "shipwright,ci",
@@ -2220,6 +2517,16 @@ export const PatchPrBodySchema = z
       description:
         "Current head commit SHA. When provided and it differs from the record's stored commitSha, reviewState resets to pending and commitSha is updated. When it matches, reviewState is left untouched (no-op patch cycle). When omitted, reviewState unconditionally resets to pending (legacy behavior).",
     }),
+    pluginVersion: z.unknown().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin running the patch (from `scripts/stamp.ts`). Optional; stored as `patchPluginVersion`. First stamp wins across patch cycles: once the PR holds one, later values are ignored. A non-string value is ignored and never fails the patch.",
+    }),
+    stampModel: z.unknown().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model running the patch (see `pluginVersion`); stored as `patchStampModel`.",
+    }),
     ciFailureSignature: z.string().optional().openapi({
       example: "npm-test-failed-foo.unit.test.ts",
       description:
@@ -2245,7 +2552,7 @@ export const CreateFindingBodySchema = z
     disposition: z.enum(["resolved", "superseded", "rejected"]).openapi({
       example: "resolved",
       description:
-        "Triage outcome. source:'patch' may only submit 'rejected' — server-enforced (400 otherwise); source:'review' may submit any value.",
+        "Triage outcome. source:'patch' may only submit 'rejected' or 'resolved' (fixed-thread evidence; never settles a finding) — server-enforced (400 on 'superseded'); source:'review' may submit any value.",
     }),
     source: z.enum(["review", "patch"]).openapi({
       example: "review",
@@ -2274,6 +2581,13 @@ export const CreateFindingBodySchema = z
 const countField = (description: string) =>
   z.number().int().min(0).openapi({ example: 0, description });
 
+const siblingRepoListInput = (description: string) =>
+  z
+    .array(z.string().min(1).max(MAX_SIBLING_REPO_LENGTH))
+    .max(MAX_SIBLING_REPOS)
+    .optional()
+    .openapi({ example: ["org/sibling"], description });
+
 const ReviewerOutcomeInputSchema = z
   .object({
     reviewerType: z.string().min(1).max(200).openapi({
@@ -2289,6 +2603,9 @@ const ReviewerOutcomeInputSchema = z
     survivedCount: countField("Of those, findings that survived verification."),
     postedCount: countField(
       "Of those, findings posted after the confidence floor and cap.",
+    ),
+    siblingsOpened: siblingRepoListInput(
+      `Sibling repos this reviewer opened (at most ${MAX_SIBLING_REPOS}); omit when none.`,
     ),
   })
   .openapi("ReviewerOutcomeInput");
@@ -2331,6 +2648,57 @@ const ReviewFindingInputSchema = z
       example: "2400012345",
       description: "GitHub id of the posted review comment, when posted.",
     }),
+    originalText: z
+      .string()
+      .min(1)
+      .max(MAX_ORIGINAL_TEXT_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "if (token == input) {",
+        description: `The finding's text before it was rewritten for privacy; omit or null when it was not rewritten. At most ${MAX_ORIGINAL_TEXT_LENGTH} characters. May hold private code: returned only by \`GET /prs/:id/review-passes\`, never by \`GET /review-findings\` or \`GET /review-passes/summary\`, and never logged.`,
+      }),
+    advisory: z.boolean().optional().openapi({
+      example: false,
+      description: "True when the finding is advisory. Defaults to false.",
+    }),
+    siblingsRelied: siblingRepoListInput(
+      `Sibling repos the finding relied on (at most ${MAX_SIBLING_REPOS}); omit when none.`,
+    ),
+    threadId: z.string().min(1).max(200).nullable().optional().openapi({
+      example: "PRRT_kwDOAbc123",
+      description:
+        "GraphQL node id of the GitHub review thread holding the posted inline comment; omit or null for a body finding or when it could not be read.",
+    }),
+    severity: z.enum(REVIEW_FINDING_SEVERITIES).nullable().optional().openapi({
+      example: "important",
+      description:
+        "Severity after the duplicate merge (the highest in the group); omit or null when not recorded.",
+    }),
+    category: z
+      .string()
+      .min(1)
+      .max(MAX_FINDING_CATEGORY_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "security",
+        description: `Short category of the finding whose severity was kept, at most ${MAX_FINDING_CATEGORY_LENGTH} characters. Unknown values are stored as given; omit or null when not recorded.`,
+      }),
+    confidence: z.number().int().min(0).max(100).nullable().optional().openapi({
+      example: 85,
+      description:
+        "Confidence 0-100 (the highest in the merged group); omit or null when not recorded.",
+    }),
+    criteriaCoverage: z
+      .enum(REVIEW_FINDING_CRITERIA_COVERAGES)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "named",
+        description:
+          "The verifier's judgment of whether the linked task's criteria named the finding (`no_task` when the PR has no linked task); omit or null when the verifier did not run.",
+      }),
   })
   .openapi("ReviewFindingInput");
 
@@ -2354,6 +2722,63 @@ export const RecordReviewPassBodySchema = z
     totalFindings: countField(
       "Findings in the pass after merge and verification.",
     ),
+    siblingMode: z
+      .string()
+      .min(1)
+      .max(MAX_SIBLING_TEXT_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "available",
+        description:
+          "How sibling repos were offered to the reviewers; stored on every outcome row of the pass. Omit or null when not recorded.",
+      }),
+    siblingsOffered: siblingRepoListInput(
+      `Sibling repos offered to the reviewers (at most ${MAX_SIBLING_REPOS}); omit when none.`,
+    ),
+    privateScanStatus: z
+      .string()
+      .min(1)
+      .max(MAX_SIBLING_TEXT_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "clean",
+        description:
+          "Status of the private-detail scan; omit or null when it did not run.",
+      }),
+    privateScanReason: z
+      .string()
+      .min(1)
+      .max(MAX_SIBLING_TEXT_LENGTH)
+      .nullable()
+      .optional()
+      .openapi({
+        example: "no private names found",
+        description:
+          "Why the scan ended with that status; omit or null when not given.",
+      }),
+    privateScanDurationMs: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_SCAN_DURATION_MS)
+      .nullable()
+      .optional()
+      .openapi({
+        example: 1200,
+        description: "How long the private-detail scan took, in milliseconds.",
+      }),
+    pluginVersion: z.string().min(1).max(200).nullable().optional().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin running the review (from `scripts/stamp.ts`). Optional; stored on every outcome row. First stamp wins: re-sending the pass never changes a stamp already stored. Omit or null when unknown.",
+    }),
+    stampModel: z.string().min(1).max(200).nullable().optional().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model running the review (see `pluginVersion` for the first-write-wins rule); not the per-reviewer `model` on each outcome. Omit or null when unknown.",
+    }),
     outcomes: z
       .array(ReviewerOutcomeInputSchema)
       .min(1)
@@ -2389,6 +2814,22 @@ export const ReviewerOutcomeSchema = z
     verdict: z.string().openapi({ example: "COMMENT" }),
     totalFindings: z.number().int().openapi({ example: 3 }),
     githubReviewId: z.string().nullable().openapi({ example: "2500012345" }),
+    siblingMode: z.string().nullable().openapi({ example: "available" }),
+    siblingsOffered: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+    privateScanStatus: z.string().nullable().openapi({ example: "clean" }),
+    privateScanReason: z.string().nullable().openapi({ example: null }),
+    privateScanMs: z.number().int().nullable().openapi({ example: 1200 }),
+    siblingsOpened: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+    pluginVersion: z.string().nullable().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none.",
+    }),
+    stampModel: z.string().nullable().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome.",
+    }),
     createdAt: z
       .string()
       .datetime()
@@ -2417,12 +2858,52 @@ export const ReviewFindingSchema = z
     line: z.number().int().nullable().openapi({ example: 12 }),
     title: z.string().openapi({ example: "Token compared with ==" }),
     commentId: z.string().nullable().openapi({ example: "2400012345" }),
+    advisory: z.boolean().openapi({ example: false }),
+    siblingsRelied: z.array(z.string()).openapi({ example: [] }),
+    threadId: z.string().nullable().openapi({
+      example: "PRRT_kwDOAbc123",
+      description:
+        "GitHub review thread node id of the posted inline comment; null when not recorded.",
+    }),
+    severity: z.string().nullable().openapi({
+      example: "important",
+      description:
+        "`critical`, `important` or `suggestion`; null when not recorded.",
+    }),
+    category: z.string().nullable().openapi({ example: "security" }),
+    confidence: z.number().int().nullable().openapi({
+      example: 85,
+      description: "0-100; null when not recorded.",
+    }),
+    criteriaCoverage: z.string().nullable().openapi({
+      example: "named",
+      description:
+        "`named`, `not_named` or `no_task` (a judgment); null when not recorded.",
+    }),
     createdAt: z
       .string()
       .datetime()
       .openapi({ example: "2026-12-12T12:00:00.000Z" }),
   })
   .openapi("ReviewFinding");
+
+/** A finding as `GET /review-findings` returns it: the export shape plus the derived `outcome`. */
+export const ReviewFindingListItemSchema = ReviewFindingSchema.extend({
+  outcome: z.enum(REVIEW_FINDING_OUTCOMES).openapi({
+    example: "fixed",
+    description:
+      "Derived on read, never stored. `not posted` when the finding was not posted; `unknown` with no thread id, or when the PR is not merged and the patch ledger has no entry; otherwise the latest patch ledger entry for the thread (`resolved` reads `fixed`, `rejected` reads `rejected`); `open at merge` when the PR merged with no entry.",
+  }),
+}).openapi("ReviewFindingListItem");
+
+/** A finding as `GET /prs/:id/review-passes` returns it: the export shape plus `originalText`. */
+export const ReviewPassFindingSchema = ReviewFindingSchema.extend({
+  originalText: z.string().nullable().openapi({
+    example: null,
+    description:
+      "The finding's text before it was rewritten for privacy; null when not recorded. May hold private code, so only this route returns it.",
+  }),
+}).openapi("ReviewPassFinding");
 
 export const ReviewPassSchema = z
   .object({
@@ -2440,12 +2921,30 @@ export const ReviewPassSchema = z
       description:
         "GitHub id of the posted review; null until set by `PUT /prs/:id/review-passes/:passKey/github-review-id`.",
     }),
+    siblingMode: z.string().nullable().openapi({ example: "available" }),
+    siblingsOffered: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+    privateScanStatus: z.string().nullable().openapi({ example: "clean" }),
+    privateScanReason: z.string().nullable().openapi({ example: null }),
+    privateScanMs: z.number().int().nullable().openapi({
+      example: 1200,
+      description: "Private-detail scan duration in milliseconds.",
+    }),
+    pluginVersion: z.string().nullable().openapi({
+      example: "1.42.0",
+      description:
+        "Version of the Shipwright plugin that wrote the review pass (pass level, repeated on each row). First stamp wins: a re-sent pass keeps the stamp its first copy held. Null when the plugin sent none.",
+    }),
+    stampModel: z.string().nullable().openapi({
+      example: "claude-opus-5-5",
+      description:
+        "Model of the run that wrote the review pass (see `pluginVersion` for the first-write-wins rule). Distinct from the per-reviewer `model` on each outcome.",
+    }),
     createdAt: z
       .string()
       .datetime()
       .openapi({ example: "2026-12-12T12:00:00.000Z" }),
     outcomes: z.array(ReviewerOutcomeSchema),
-    findings: z.array(ReviewFindingSchema),
+    findings: z.array(ReviewPassFindingSchema),
   })
   .openapi("ReviewPass");
 
@@ -2554,6 +3053,66 @@ export const CiCheckResultListResponseSchema = z
     }),
   })
   .openapi("CiCheckResultListResponse");
+
+/** Query params for GET /prs/:id */
+export const PrGetQuerySchema = z
+  .object({
+    scopeRepos: z.string().optional().openapi({
+      example: "org/a,org/b",
+      description:
+        "Admin tokens only: comma-separated repos. The PR is returned only when its repo is in this set; otherwise the same `404` as a missing PR. An empty value matches nothing. Agent tokens get a 400 — they cannot widen their own visibility. Absent is unrestricted.",
+    }),
+    expand: z.string().optional().openapi({
+      example: "task,ci,passes,events",
+      description:
+        "Comma-separated joins to return beside the PR under `expanded`: `task` (the linked task, or null), `ci` (the CI results), `passes` (the review passes, each finding carrying its derived `outcome`) and `events` (the event trail, oldest first, at most 100 rows; `expanded.eventsTruncated` is true when more exist). Any other value is a 400. Omitted or empty: the response has no `expanded` key and is unchanged.",
+    }),
+  })
+  .openapi("PrGetQuery");
+
+export const ExpandedReviewPassFindingSchema = ReviewPassFindingSchema.extend({
+  outcome: z
+    .enum(["fixed", "rejected", "open at merge", "not posted", "unknown"])
+    .openapi({
+      example: "fixed",
+      description:
+        "Derived on read from the posted flag, thread id, PR state and patch ledger entries; the same value `GET /review-findings` returns.",
+    }),
+}).openapi("ExpandedReviewPassFinding");
+
+export const ExpandedReviewPassSchema = ReviewPassSchema.extend({
+  findings: z.array(ExpandedReviewPassFindingSchema),
+}).openapi("ExpandedReviewPass");
+
+/** The `expanded` object on GET /prs/:id; only the requested keys are present. */
+export const PrExpandedSchema = z
+  .object({
+    task: TaskSchema.nullable().optional().openapi({
+      description:
+        "`expand=task`: the task that opened the PR (by its task id, else by repo and PR number within the PR's account); null when none.",
+    }),
+    ci: z.array(CiCheckResultSchema).optional().openapi({
+      description: "`expand=ci`: the PR's CI results, by commit then workflow.",
+    }),
+    passes: z.array(ExpandedReviewPassSchema).optional().openapi({
+      description:
+        "`expand=passes`: the review passes, oldest first, each finding with its `outcome`.",
+    }),
+    events: z.array(PullRequestEventSchema).optional().openapi({
+      description:
+        "`expand=events`: the PR's events, oldest first, at most 100.",
+    }),
+    eventsTruncated: z.boolean().optional().openapi({
+      description:
+        "With `expand=events`: true when the trail holds more than the 100 events returned.",
+    }),
+  })
+  .openapi("PrExpanded");
+
+/** Response for GET /prs/:id: the PR, plus `expanded` when `?expand=` is given. */
+export const PullRequestDetailSchema = PullRequestSchema.extend({
+  expanded: PrExpandedSchema.optional(),
+}).openapi("PullRequestDetail");
 
 // ─── CI result reads (pipeline-friction 3.2) ───────────────────────────────────
 
@@ -2836,6 +3395,11 @@ export const VerificationCheckListQuerySchema = z
       description:
         "Selects window mode: every check whose `at` is at or after this ISO timestamp, across all tasks and PRs in scope, ordered by `at` ascending (oldest first). Exclusive with the other modes; malformed is 400.",
     }),
+    latest: z.enum(["true", "false"]).optional().openapi({
+      example: "true",
+      description:
+        "`true` keeps only the most recent check per `checkName` within the selected mode (max `at`, sorted by `checkName`). All names return in one response: `limit`/`cursor` are ignored and `nextCursor` is null. Omitted or `false` leaves the list unchanged.",
+    }),
     limit: z
       .string()
       .optional()
@@ -3018,6 +3582,14 @@ export const CoverageSnapshotListQuerySchema = z
 /** Query params for GET /coverage-snapshots/latest */
 export const CoverageSnapshotLatestQuerySchema = z
   .object({
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only these repos. Repeat the param for several. Repos outside the caller's scope are ignored. Omitted = every visible repo.",
+      }),
     accountId: z.string().optional().openapi({
       example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
@@ -3268,7 +3840,7 @@ export const ReadinessSummaryCronSchema = z
     }),
     cronOff: z.enum(["disabled", "out_of_scope"]).nullable().openapi({
       description:
-        "`disabled` when the cron is disabled or missing; `out_of_scope` when it is enabled but does not cover this repo; null when it runs for the repo.",
+        "`disabled` when the cron is disabled, or missing for an unscoped caller; `out_of_scope` when it is enabled but does not cover this repo, or is hidden from a repo-scoped caller; null when it runs for the repo.",
     }),
     failingAtNextLevel: z.boolean().openapi({
       description:
@@ -3301,7 +3873,16 @@ export const ReadinessSummaryRepoSchema = z
       .openapi({ example: "2026-11-28T06:00:00.000Z" }),
     stale: z.boolean().openapi({
       description:
-        "True when the latest snapshot is more than 7 days old or was recorded under catalogue version 1; stale repos are excluded from the percentage, `repoCount`, `levelDistribution` and the trend.",
+        "True when the latest snapshot is more than 7 days old or was recorded under an older catalogue version; stale repos are excluded from the percentage, `repoCount` and `levelDistribution`.",
+    }),
+    catalogueVersion: z.number().int().nullable().openapi({
+      example: 3,
+      description:
+        "Catalogue version the latest snapshot was scored under; null when unrecorded.",
+    }),
+    rescorePending: z.boolean().openapi({
+      description:
+        "True when the latest snapshot is from an older catalogue version and the repo awaits a re-score; it is not counted at any level.",
     }),
     cronLevels: z
       .record(z.string(), z.number().int().min(0).max(5))
@@ -3343,6 +3924,15 @@ export const ReadinessSummaryTrendPointSchema = z
         "Share of repos at Level 3+ using each repo's latest snapshot in the week; null when no repo was scored that week.",
     }),
     repoCount: z.number().int().openapi({ example: 3 }),
+    catalogueVersions: z.array(z.number().int()).openapi({
+      example: [2, 3],
+      description:
+        "Distinct catalogue versions among the snapshots in the bucket, ascending.",
+    }),
+    catalogueChange: z.boolean().openapi({
+      description:
+        "True when the bucket includes a snapshot from an older catalogue version; its level is not comparable with the current catalogue.",
+    }),
   })
   .openapi("ReadinessSummaryTrendPoint");
 
@@ -3362,6 +3952,11 @@ export const ReadinessSummaryResponseSchema = z
       description: "Non-stale repos counted in the percentage.",
     }),
     staleCount: z.number().int().openapi({ example: 0 }),
+    rescorePendingCount: z.number().int().openapi({
+      example: 0,
+      description:
+        "Repos whose latest snapshot is from an older catalogue version (a subset of `staleCount`).",
+    }),
     levelDistribution: z.record(z.string(), z.number().int()).openapi({
       example: { "0": 0, "1": 1, "2": 0, "3": 2, "4": 1, "5": 0 },
       description:
@@ -3696,6 +4291,15 @@ export const PatrolFindingListQuerySchema = z
     cronId: z.string().optional().openapi({ example: "duplication-patrol" }),
     repo: z.string().optional().openapi({ example: "org/repo" }),
     status: z.string().optional().openapi({ example: "tracking" }),
+    severity: z.string().optional().openapi({
+      example: "high",
+      description: "Exact match on `detail.severity`.",
+    }),
+    olderThan: z.string().optional().openapi({
+      example: "2026-11-27T00:00:00.000Z",
+      description:
+        "ISO timestamp; only findings first seen before it. A non-ISO value is a 400.",
+    }),
     limit: z
       .string()
       .optional()
@@ -4135,6 +4739,14 @@ export const BlockEpisodeListQuerySchema = z
       example: "human",
       description: "human | automation | either | unknown",
     }),
+    subjectKind: z.string().optional().openapi({
+      example: "task",
+      description: "`task` or `pull_request`; only that subject kind.",
+    }),
+    subjectId: z.string().optional().openapi({
+      example: "my-task-1.1",
+      description: "Only episodes for this subject id.",
+    }),
     state: z
       .string()
       .optional()
@@ -4149,7 +4761,17 @@ export const BlockEpisodeListQuerySchema = z
 
 /** Query params for GET /block-episodes/summary */
 export const BlockEpisodeSummaryQuerySchema = z
-  .object(blockEpisodeWindowQuery)
+  .object({
+    ...blockEpisodeWindowQuery,
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only episodes for these repos. Repeat the param for several; groups are merged across them. Repos outside the caller's scope are ignored.",
+      }),
+  })
   .openapi("BlockEpisodeSummaryQuery");
 
 export const BlockEpisodeSchema = z
@@ -4231,6 +4853,26 @@ export const ReviewFindingListQuerySchema = z
       example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
+    severity: z.string().optional().openapi({
+      example: "important",
+      description:
+        "Only findings with this severity; `not recorded` matches a null one.",
+    }),
+    category: z.string().optional().openapi({
+      example: "security",
+      description:
+        "Only findings with this category; `not recorded` matches a null one.",
+    }),
+    reviewer: z.string().optional().openapi({
+      example: "code",
+      description:
+        "Only findings that name this reviewer; `not recorded` matches an empty reviewer list.",
+    }),
+    verification: z.string().optional().openapi({
+      example: "posted",
+      description:
+        "Only findings in this verification group: `posted`, `dropped`, `verified, not posted` or `unverified`.",
+    }),
     limit: z.string().optional().openapi({
       example: "100",
       description: "Max findings per page (default 100, at most 500).",
@@ -4241,7 +4883,7 @@ export const ReviewFindingListQuerySchema = z
 
 export const ReviewFindingListResponseSchema = z
   .object({
-    findings: z.array(ReviewFindingSchema).openapi({
+    findings: z.array(ReviewFindingListItemSchema).openapi({
       description: "Oldest first by `createdAt`, then `id`.",
     }),
     total: z.number().int().openapi({
@@ -4252,6 +4894,477 @@ export const ReviewFindingListResponseSchema = z
     nextCursor: nextCursorField,
   })
   .openapi("ReviewFindingListResponse");
+
+// ─── Review findings summary (grouped counts) ──────────────────────────────────
+
+/** Query params for GET /review-findings/summary */
+export const ReviewFindingSummaryQuerySchema = z
+  .object({
+    groupBy: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "severity,category",
+        description:
+          "Dimensions to group by, comma-separated or repeated: `severity`, `category`, `reviewer`, `verification`, `repo`. Unknown names are a 400. At least one of `groupBy` and `bucket` is required.",
+      }),
+    bucket: z.enum(["day", "week"]).optional().openapi({
+      example: "week",
+      description:
+        "Also group by the `createdAt` day or week (UTC). A week is an ISO week and is reported as its Monday, `YYYY-MM-DD`.",
+    }),
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only findings for this repo.",
+    }),
+    from: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only findings created at or after it.",
+    }),
+    to: z.string().optional().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description: "ISO timestamp; only findings created before it.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+  })
+  .openapi("ReviewFindingSummaryQuery");
+
+export const ReviewFindingSummaryGroupSchema = z
+  .object({
+    key: z.record(z.string(), z.string()).openapi({
+      example: { severity: "important", category: "not recorded" },
+      description:
+        "One entry per `groupBy` dimension. A null `severity`/`category` (or an empty reviewer list) is `not recorded`.",
+    }),
+    bucket: z.string().optional().openapi({
+      example: "2026-12-07",
+      description: "Start date of the day or ISO week; present with `bucket`.",
+    }),
+    count: z.number().int().openapi({ example: 3 }),
+  })
+  .openapi("ReviewFindingSummaryGroup");
+
+export const ReviewFindingSummaryResponseSchema = z
+  .object({
+    groupBy: z.array(z.string()),
+    bucket: z.enum(["day", "week"]).nullable(),
+    groups: z.array(ReviewFindingSummaryGroupSchema).openapi({
+      description:
+        "Ordered by bucket, then by the `groupBy` values. A finding naming several reviewers counts once under each when grouping by `reviewer`.",
+    }),
+    total: z.number().int().openapi({
+      example: 10,
+      description:
+        "Distinct findings matching the filters; with `reviewer` in `groupBy` the group counts can sum to more.",
+    }),
+  })
+  .openapi("ReviewFindingSummaryResponse");
+
+// ─── Advisory sibling findings list ───────────────────────────────────────────
+
+/** Query params for GET /review-findings/advisory-siblings */
+export const AdvisorySiblingFindingListQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only findings for this repo.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only findings created at or after it.",
+    }),
+    until: z.string().optional().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description:
+        "ISO timestamp; only findings created before it (exclusive). Pairs with `since` (inclusive) as a half-open window.",
+    }),
+    siblingRepo: z.string().optional().openapi({
+      example: "org/sibling",
+      description: "Only findings whose `siblingsRelied` contains this repo.",
+    }),
+    verification: z.string().optional().openapi({
+      example: "verified",
+      description:
+        "Only findings with this verification result: `verified`, `dropped` or `unverified`.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "100",
+      description: "Max findings per page (default 100, at most 500).",
+    }),
+    cursor: cursorQueryParam("advisory sibling findings"),
+  })
+  .openapi("AdvisorySiblingFindingListQuery");
+
+/** An advisory finding without `originalText`, plus its pass's sibling usage. */
+export const AdvisorySiblingFindingSchema = ReviewFindingSchema.extend({
+  siblingMode: z.string().nullable().openapi({
+    example: "available",
+    description: "How siblings were offered in the finding's pass.",
+  }),
+  siblingsOffered: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+  privateScanStatus: z.string().nullable().openapi({ example: "clean" }),
+  privateScanReason: z.string().nullable().openapi({ example: null }),
+  privateScanMs: z.number().int().nullable().openapi({
+    example: 1200,
+    description: "Private-detail scan duration in milliseconds.",
+  }),
+}).openapi("AdvisorySiblingFinding");
+
+export const AdvisorySiblingFindingListResponseSchema = z
+  .object({
+    findings: z.array(AdvisorySiblingFindingSchema).openapi({
+      description: "Oldest first by `createdAt`, then `id`.",
+    }),
+    total: z.number().int().openapi({
+      example: 1,
+      description: "Matching findings across all pages.",
+    }),
+    limit: z.number().int().openapi({ example: 100 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("AdvisorySiblingFindingListResponse");
+
+// ─── Review-pass sibling usage list ───────────────────────────────────────────
+
+/** Query params for GET /review-passes/sibling-usage */
+export const SiblingUsageListQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only passes for this repo.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only rows first stored at or after it.",
+    }),
+    until: z.string().optional().openapi({
+      example: "2026-12-10T00:00:00.000Z",
+      description: "ISO timestamp; only rows first stored before it.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "500",
+      description: "Max rows per page (default 500, at most 1000).",
+    }),
+    cursor: cursorQueryParam("sibling usage rows"),
+  })
+  .openapi("SiblingUsageListQuery");
+
+/** One reviewer's row of a pass: the pass's sibling usage and what it opened. */
+export const SiblingUsageRowSchema = z
+  .object({
+    id: z.string().openapi({ example: "clxoutcome1234567" }),
+    prRecordId: z.string().openapi({ example: "clx0987654321" }),
+    passKey: z.string().openapi({ example: "commit:abc123" }),
+    repo: z.string().openapi({ example: "org/repo" }),
+    reviewerType: z.string().openapi({ example: "shipwright:code-reviewer" }),
+    siblingMode: z.string().nullable().openapi({ example: "available" }),
+    siblingsOffered: z.array(z.string()).openapi({ example: ["org/sibling"] }),
+    siblingsOpened: z.array(z.string()).openapi({
+      example: ["org/sibling"],
+      description: "Sibling repos this reviewer opened.",
+    }),
+    privateScanStatus: z.string().nullable().openapi({ example: "clean" }),
+    privateScanReason: z.string().nullable().openapi({ example: null }),
+    privateScanMs: z.number().int().nullable().openapi({
+      example: 1200,
+      description: "Private-detail scan duration in milliseconds.",
+    }),
+    createdAt: z.string().openapi({ example: "2026-12-01T00:00:00.000Z" }),
+  })
+  .openapi("SiblingUsageRow");
+
+export const SiblingUsageListResponseSchema = z
+  .object({
+    rows: z.array(SiblingUsageRowSchema).openapi({
+      description: "Oldest first by `createdAt`, then `id`.",
+    }),
+    limit: z.number().int().openapi({ example: 500 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("SiblingUsageListResponse");
+
+// ─── Gate events list (adherence-reasons 3.5) ────────────────────────────────
+
+/** Query params for GET /gate-events */
+export const GateEventListQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only events of PRs in this repo.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only events recorded at or after it.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "100",
+      description: "Max events per page (default 100, at most 1000).",
+    }),
+    cursor: cursorQueryParam("gate events"),
+  })
+  .openapi("GateEventListQuery");
+
+export const GateEventSchema = z
+  .object({
+    id: z.string(),
+    prId: z.string().openapi({ description: "The PR record id." }),
+    repo: z.string(),
+    prNumber: z.number().int(),
+    field: z.string().openapi({ example: "gate" }),
+    method: z.string().openapi({ example: "recordGate" }),
+    newValue: z.string().nullable().openapi({
+      description:
+        "Gate payload as JSON: outcome, missing reviewer types and run id.",
+    }),
+    at: z.string(),
+    createdAt: z.string(),
+  })
+  .openapi("GateEvent");
+
+export const GateEventListResponseSchema = z
+  .object({
+    events: z.array(GateEventSchema).openapi({
+      description: "Oldest first by `createdAt`, then `id`.",
+    }),
+    limit: z.number().int().openapi({ example: 100 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("GateEventListResponse");
+
+// ─── Adherence facts (service-layer-consolidation 15.1) ──────────────────────
+
+/** Query params for GET /adherence-facts */
+export const AdherenceFactsQuerySchema = z
+  .object({
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description:
+        "ISO timestamp; only tasks and PR records updated at or after it.",
+    }),
+    taskIds: z.string().optional().openapi({
+      example: "task-1,task-2",
+      description:
+        "Comma-separated task ids (at most 500). Limits the tasks to these and adds the PR records they point at.",
+    }),
+    prRefs: z.string().optional().openapi({
+      example: "org/repo#12,org/repo#13",
+      description:
+        "Comma-separated `org/repo#N` PR references (at most 500). Adds those PR records, for review and patch runs that have no task.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "200",
+      description: "Max rows per page (default 200, at most 1000).",
+    }),
+    cursor: cursorQueryParam("adherence facts"),
+  })
+  .openapi("AdherenceFactsQuery");
+
+export const AdherenceFactCheckSchema = z
+  .object({
+    status: z.string().openapi({ example: "ran_passed" }),
+    checkName: z.string().openapi({ example: "lint" }),
+    at: z.string(),
+  })
+  .openapi("AdherenceFactCheck");
+
+export const AdherenceFactGateEventSchema = z
+  .object({
+    id: z.string(),
+    field: z.string().openapi({ example: "gate" }),
+    method: z.string().openapi({ example: "recordGate" }),
+    newValue: z.string().nullable().openapi({
+      description:
+        "Gate payload as JSON: outcome, missing reviewer types and run id.",
+    }),
+    at: z.string(),
+  })
+  .openapi("AdherenceFactGateEvent");
+
+export const AdherenceFactClosingEventSchema = z
+  .object({
+    runId: z.string(),
+    statedReasons: z
+      .array(z.object({ step: z.string(), reason: z.string() }))
+      .openapi({
+        description:
+          "Self-reported reasons stored on the event; empty when it stored none.",
+      }),
+    stepsRan: z
+      .array(z.object({ step: z.string(), result: z.string() }))
+      .openapi({
+        description:
+          "Self-reported steps done stored on the event; empty when it stored none.",
+      }),
+  })
+  .openapi("AdherenceFactClosingEvent");
+
+const adherenceFactClosingEvents = z
+  .array(AdherenceFactClosingEventSchema)
+  .openapi({
+    description:
+      "One entry per recorded closing message, oldest first, including those with no stated line. The message text is not returned.",
+  });
+
+export const AdherenceFactTaskSchema = z
+  .object({
+    id: z.string(),
+    repo: z.string().nullable(),
+    startedAt: z.string().nullable(),
+    pr: z.number().int().nullable(),
+    prCreatedAt: z.string().nullable(),
+    mergedAt: z.string().nullable(),
+    deployedAt: z.string().nullable(),
+    ciFixAttempts: z.number().int().nullable(),
+    simplifyTotal: z.number().int().nullable(),
+    docsSkipReason: z.string().nullable(),
+    blockedReason: z.string().nullable(),
+    blockedReasonCode: z.string().nullable(),
+    specComplianceResult: z.unknown().nullable().openapi({
+      description: "Per-criterion JSON array, as stored on the task.",
+    }),
+    ciGateResult: z.string().nullable(),
+    checks: z.array(AdherenceFactCheckSchema).openapi({
+      description: "The task's verification checks, oldest first.",
+    }),
+    gateEvents: z.array(AdherenceFactGateEventSchema).openapi({
+      description: "The task's gate events, oldest first.",
+    }),
+    closingEvents: adherenceFactClosingEvents,
+  })
+  .openapi("AdherenceFactTask");
+
+export const AdherenceFactPrSchema = z
+  .object({
+    id: z.string(),
+    repo: z.string(),
+    prNumber: z.number().int(),
+    accountId: z.string(),
+    state: z.string(),
+    mergedAt: z.string().nullable(),
+    prCreatedAt: z.string().nullable(),
+    commitCount: z.number().int().nullable(),
+    commitsCiFix: z.number().int().nullable(),
+    patchCycles: z.number().int(),
+    reviewCycles: z.number().int(),
+    commitSha: z.string().nullable(),
+    consecutiveCiFailureCount: z.number().int(),
+    reviewState: z.string(),
+    reviewedCommitSha: z.string().nullable(),
+    agentId: z.string().nullable(),
+    gateEvents: z.array(AdherenceFactGateEventSchema).openapi({
+      description: "The PR's gate events, oldest first.",
+    }),
+    closingEvents: adherenceFactClosingEvents,
+  })
+  .openapi("AdherenceFactPr");
+
+export const AdherenceFactsResponseSchema = z
+  .object({
+    phase: z.enum(["tasks", "prs"]).openapi({
+      description:
+        "Which collection this page carries: the other one is empty. Walks go tasks first, then prs.",
+    }),
+    tasks: z.array(AdherenceFactTaskSchema),
+    prs: z.array(AdherenceFactPrSchema),
+    limit: z.number().int().openapi({ example: 200 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("AdherenceFactsResponse");
+
+// ─── Blocked summary (service-layer-consolidation 19.5) ──────────────────────
+
+/** Query params for GET /blocked-summary */
+export const BlockedSummaryQuerySchema = z
+  .object({
+    repo: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .openapi({
+        example: "org/repo",
+        description:
+          "Only blocked tasks and PRs of this repo. Repeatable (`?repo=a/b&repo=c/d`): any of the repos, merged and sorted.",
+      }),
+    owner: z.string().optional().openapi({
+      example: "dev@example.com",
+      description:
+        "Only blocked work whose session is owned by this principal (email). A PR matches by its linked task's session; a PR with no linked task never matches. No such principal: nothing.",
+    }),
+    session: z.string().optional().openapi({
+      example: "my-session",
+      description: "Only blocked tasks of this session, and PRs of its tasks.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "100",
+      description: "Max items per page (default 100, at most 1000).",
+    }),
+    cursor: cursorQueryParam("blocked items"),
+  })
+  .openapi("BlockedSummaryQuery");
+
+export const BlockedSummaryGroupSchema = z
+  .object({
+    key: z.string(),
+    count: z.number().int(),
+    tasks: z.number().int(),
+    prs: z.number().int(),
+    oldestBlockedAt: z.string().nullable(),
+  })
+  .openapi("BlockedSummaryGroup");
+
+export const BlockedSummaryItemSchema = z
+  .object({
+    kind: z.enum(["task", "pr"]),
+    id: z.string(),
+    repo: z.string().nullable(),
+    session: z.string(),
+    taskId: z.string().nullable(),
+    prNumber: z.number().int().nullable(),
+    title: z.string().nullable(),
+    blockedReason: z.string().nullable(),
+    blockedReasonCode: z.string().nullable(),
+    blockedAt: z.string().nullable(),
+    blockedVia: z.enum(["pr", "task"]).nullable().openapi({
+      description: "PRs only: blocked on its own, or through a linked task.",
+    }),
+    hitl: z.boolean().nullable(),
+  })
+  .openapi("BlockedSummaryItem");
+
+export const BlockedSummaryResponseSchema = z
+  .object({
+    totals: z.object({ tasks: z.number().int(), prs: z.number().int() }),
+    byReasonCode: z.array(BlockedSummaryGroupSchema),
+    bySession: z.array(BlockedSummaryGroupSchema),
+    byRepo: z.array(BlockedSummaryGroupSchema),
+    items: z.array(BlockedSummaryItemSchema),
+    limit: z.number().int().openapi({ example: 100 }),
+    nextCursor: nextCursorField,
+    ownerLookup: ownerLookupField,
+  })
+  .openapi("BlockedSummaryResponse");
 
 // ─── Task summaries (metrics-quality-tab 4.1) ────────────────────────────────
 

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Test Readiness"
+  short_description: "Orchestrates the full test-readiness pipeline (phases 1–5) for one repo, in its own worktree + br..."
+
+policy:
+  allow_implicit_invocation: false

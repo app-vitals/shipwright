@@ -15,8 +15,11 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { assertCanAccessPullRequest, type Principal } from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { ClosingMessageInput } from "./closing-message.ts";
+import { NotFoundError } from "./errors.ts";
+import { ownedGet } from "./fake-owned-get.ts";
 import type { PullRequest, Task } from "./index.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -86,30 +89,42 @@ function makeApp() {
   const taskCalls: Call[] = [];
 
   const pullRequestService = notImplemented<PullRequestServiceLike>({
-    async get(id: string) {
-      return prs.find((p) => p.id === id) ?? null;
+    async get(principal: Principal, id: string) {
+      const row = prs.find((p) => p.id === id) ?? null;
+      if (row) assertCanAccessPullRequest(principal, row);
+      return row;
     },
     async recordClosingMessage(
+      principal: Principal,
+
       id: string,
       input: ClosingMessageInput,
       actor: string,
     ) {
+      const row = prs.find((p) => p.id === id);
+      if (!row) throw new NotFoundError("pr not found");
+      assertCanAccessPullRequest(principal, row);
       prCalls.push({ id, input, actor });
       return prs.find((p) => p.id === id) as PullRequest;
     },
   });
+  const taskGet = ownedGet(async (id: string, principal) => {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return null;
+    if (principal.accountId !== null && task.accountId !== principal.accountId)
+      return null;
+    return { ...task, blockedBy: [] };
+  });
   const taskService = notImplemented<TaskServiceLike>({
-    async get(id: string, accountId?: string | null) {
-      const task = tasks.find((t) => t.id === id);
-      if (!task) return null;
-      if (accountId != null && task.accountId !== accountId) return null;
-      return { ...task, blockedBy: [] };
-    },
+    get: taskGet,
     async recordClosingMessage(
+      principal: Principal,
       id: string,
       input: ClosingMessageInput,
       actor: string,
     ) {
+      // The real service resolves the task through loadAccessible (404/403).
+      await taskGet(principal, id);
       taskCalls.push({ id, input, actor });
       return tasks.find((t) => t.id === id) as Task;
     },
@@ -185,6 +200,46 @@ for (const target of TARGETS) {
         { runId: "r", message: "x".repeat(6001) },
       ]) {
         const res = await post(app, url(target.ownId), bad);
+        expect(res.status).toBe(400);
+      }
+      expect(prCalls).toHaveLength(0);
+      expect(taskCalls).toHaveLength(0);
+    });
+
+    it("passes optional statedReasons through to the service", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      const statedReasons = [{ step: "6.5", reason: "nothing to verify" }];
+      const res = await post(app, url(target.ownId), {
+        ...BODY,
+        statedReasons,
+      });
+      expect(res.status).toBe(200);
+      const calls = target.name === "PR" ? prCalls : taskCalls;
+      expect(calls[0]?.input).toEqual({ ...BODY, statedReasons });
+    });
+
+    it("passes optional stepsRan through to the service", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      const stepsRan = [{ step: "4c.5", result: "pushed" }];
+      const res = await post(app, url(target.ownId), { ...BODY, stepsRan });
+      expect(res.status).toBe(200);
+      const calls = target.name === "PR" ? prCalls : taskCalls;
+      expect(calls[0]?.input).toEqual({ ...BODY, stepsRan });
+    });
+
+    it("400 on malformed or oversized statedReasons", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
+      for (const statedReasons of [
+        [{ step: "", reason: "r" }],
+        [{ step: "s", reason: "" }],
+        [{ step: "s".repeat(101), reason: "r" }],
+        [{ step: "s", reason: "r".repeat(301) }],
+        Array.from({ length: 21 }, (_, i) => ({ step: `s${i}`, reason: "r" })),
+      ]) {
+        const res = await post(app, url(target.ownId), {
+          ...BODY,
+          statedReasons,
+        });
         expect(res.status).toBe(400);
       }
       expect(prCalls).toHaveLength(0);

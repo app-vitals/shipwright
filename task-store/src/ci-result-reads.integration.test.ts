@@ -17,8 +17,8 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 
 const ACCT = "acct-reads-a";
 const OTHER = "acct-reads-b";
-const ALL = { accountId: null, repos: null } as const;
-const OF_A = { accountId: ACCT, repos: null } as const;
+const ALL = { agentId: null, accountId: null, repos: null } as const;
+const OF_A = { agentId: "agent-test", accountId: ACCT, repos: null } as const;
 
 type Verdict = "flake" | "real" | "unknown" | null;
 
@@ -74,20 +74,31 @@ describeOrSkip("CI result reads (integration)", () => {
       expect(mine.results[0]?.accountId).toBe(ACCT);
       expect(mine.total).toBe(1);
       expect((await service.list(ALL, {})).results).toHaveLength(2);
-      const none = await service.list({ accountId: "", repos: null }, {});
+      const none = await service.list(
+        { agentId: "agent-test", accountId: "", repos: null },
+        {},
+      );
       expect(none.results).toHaveLength(0);
     });
 
     it("limits an agent to its repos", async () => {
       await seed({ repo: "org/one" });
       await seed({ repo: "org/two" });
-      const r = await service.list({ accountId: ACCT, repos: ["org/two"] }, {});
+      const r = await service.list(
+        { agentId: "agent-test", accountId: ACCT, repos: ["org/two"] },
+        {},
+      );
       expect(r.results.map((x) => x.repo)).toEqual(["org/two"]);
       expect(
-        (await service.list({ accountId: ACCT, repos: [] }, {})).results,
+        (
+          await service.list(
+            { agentId: "agent-test", accountId: ACCT, repos: [] },
+            {},
+          )
+        ).results,
       ).toHaveLength(0);
       const outside = await service.list(
-        { accountId: ACCT, repos: ["org/two"] },
+        { agentId: "agent-test", accountId: ACCT, repos: ["org/two"] },
         { repo: "org/one" },
       );
       expect(outside.results).toHaveLength(0);
@@ -238,7 +249,10 @@ describeOrSkip("CI result reads (integration)", () => {
       });
       expect(win.groups.map((g) => g.workflowName)).not.toContain("Lint");
 
-      const empty = await service.summary({ accountId: ACCT, repos: [] }, {});
+      const empty = await service.summary(
+        { agentId: "agent-test", accountId: ACCT, repos: [] },
+        {},
+      );
       expect(empty.groups).toEqual([]);
     });
   });

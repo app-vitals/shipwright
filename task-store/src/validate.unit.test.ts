@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { causedByPrError, normalizePr } from "./validate.ts";
+import {
+  causedByPrError,
+  normalizeHandoffFields,
+  normalizePr,
+} from "./validate.ts";
 
 describe("normalizePr", () => {
   it("passes undefined and null through", () => {
@@ -55,5 +59,68 @@ describe("causedByPrError", () => {
     ]) {
       expect(causedByPrError(bad)).toContain("org/repo#number");
     }
+  });
+});
+
+describe("normalizeHandoffFields", () => {
+  it("accepts the reviewer's spellings of result and stores the canonical form", () => {
+    const body: Record<string, unknown> = {
+      specComplianceResult: [
+        { criterion: "a", result: "MET" },
+        { criterion: "b", result: "Partial" },
+        { criterion: "c", result: "NOT MET" },
+        { criterion: "d", result: "not-met" },
+        { criterion: "e", result: "not_met" },
+      ],
+    };
+    expect(normalizeHandoffFields(body)).toEqual([]);
+    expect(
+      (body.specComplianceResult as { result: string }[]).map((e) => e.result),
+    ).toEqual(["met", "partial", "not_met", "not_met", "not_met"]);
+  });
+
+  it("drops a malformed field and names it with a reason", () => {
+    const body: Record<string, unknown> = {
+      status: "pr_open",
+      specComplianceResult: "MET",
+      ciGateResult: 5,
+      docsSkipReason: { a: 1 },
+    };
+    const ignored = normalizeHandoffFields(body);
+    expect(ignored.map((i) => i.field).sort()).toEqual([
+      "ciGateResult",
+      "docsSkipReason",
+      "specComplianceResult",
+    ]);
+    for (const i of ignored) expect(i.reason.length).toBeGreaterThan(0);
+    expect(body).toEqual({ status: "pr_open" });
+  });
+
+  it("ignores an array with an unknown result or bad entry as a whole", () => {
+    for (const bad of [
+      [
+        { criterion: "a", result: "met" },
+        { criterion: "b", result: "maybe" },
+      ],
+      [{ result: "met" }],
+      [null],
+      { criterion: "a", result: "met" },
+    ]) {
+      const body: Record<string, unknown> = { specComplianceResult: bad };
+      expect(normalizeHandoffFields(body)).toHaveLength(1);
+      expect("specComplianceResult" in body).toBe(false);
+    }
+  });
+
+  it("leaves valid values, null and absent fields alone", () => {
+    const body: Record<string, unknown> = {
+      specComplianceResult: null,
+      ciGateResult: "passed",
+    };
+    expect(normalizeHandoffFields(body)).toEqual([]);
+    expect(body).toEqual({
+      specComplianceResult: null,
+      ciGateResult: "passed",
+    });
   });
 });

@@ -1,7 +1,7 @@
 ---
 name: test-migration
-description: >
-  Phase 3 of the test-readiness pipeline. Reconciles existing tests against the Phase 1 inventory and Phase 2 blueprint, bucketing each existing test and each inventory item into reuse / promote / rebuild / trim (redundant assertions) / net-new. Same bucketing applies to test infrastructure. Enforces the canonical-layer rule — a test whose assertions are already owned by a lower-layer test gets redundant assertions trimmed, not the test deleted. Writes `docs/test-readiness/test-migration.md`. Invoke when the `/test-migration` command runs.
+description: Phase 3 — reconcile existing tests against the Phase 1 inventory and Phase 2 blueprint, bucketing each into reuse / promote / rebuild / net-new.
+argument-hint: "[path]"
 ---
 
 # test-migration skill
@@ -48,7 +48,7 @@ Wrong fundamentals:
 
 A test contains assertions that re-assert functionality already covered at a lower (canonical) layer. Layer hierarchy: **unit > integration > smoke > E2E**. Higher-layer tests are kept — they prove wiring and user-visible outcomes that lower layers cannot — but redundant *assertions* inside them are trimmed.
 
-The no-duplicate-coverage principle (`t5_no_duplicate_coverage` in `references/principles.md`) is the authoritative source for this rule: each layer tests only what that layer can verify; don't re-assert business rules already covered by lower-layer unit tests. Treat `references/principles.md` as canonical.
+The no-duplicate-coverage principle (`t5_no_duplicate_coverage` in `references/principles.yml`) is the authoritative source for this rule: each layer tests only what that layer can verify; don't re-assert business rules already covered by lower-layer unit tests. Treat `references/principles.yml` as canonical.
 
 **Do not delete E2E tests.** E2E tests prove what unit and integration tests cannot: that pieces connect, that state persists correctly across requests, that the system delivers the user-visible outcome end-to-end. A unit test for a business rule does not make the E2E redundant — the E2E still validates the wire.
 
@@ -182,6 +182,8 @@ Same five buckets, applied to:
 - Shared helpers
 - Recorded fixtures (HTTP cassettes etc.)
 
+Bucket the recorded fixtures themselves as usual. Add no `net-new` or `promote` entry for automated fixture refresh, re-recording or drift checking unless the target repo's root `CLAUDE.md` has a `## Recorded-fixture drift check` section with the value `enabled`. See `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md`.
+
 ### Step 7 — effort estimate per bucket
 
 For each entry, assign small / medium / large effort. These feed Phase 4's milestone sequencing.
@@ -218,9 +220,17 @@ That covers the per-bucket counts and the number of tests scanned. The artifact 
 
 ---
 
+## Next step
+
+Run `/shipwright:test-roadmap` to synthesize all three artifacts into the executable roadmap.
+
+## Notes
+
+- Read-only on source. Never edits test files.
+
 ## Failure modes to avoid
 
-- **Don't auto-delete based on filename or directory.** Read the test. A `unit/foo.test.ts` that spins up a DB is integration, not unit. The file-naming convention principle (`t8_file_naming_convention` in `references/principles.md`) is about correctly encoding the layer in the filename, not inferring the layer from it; the code is the truth.
+- **Don't auto-delete based on filename or directory.** Read the test. A `unit/foo.test.ts` that spins up a DB is integration, not unit. The file-naming convention principle (`t8_file_naming_convention` in `references/principles.yml`) is about correctly encoding the layer in the filename, not inferring the layer from it; the code is the truth.
 - **Don't mark "passes locally" as reuse-grade.** It must pass locally AND assert behavior AND be at the canonical layer AND meet speed budget.
 - **Don't accept "we already have an E2E for that" as canary coverage.** Canary requires read-only or self-cleaning; most E2E tests are not.
 - **Don't skip the risk callout on `delete` verdicts.** A test currently flagged green being recommended for deletion is the single most reviewable judgment call in the report.

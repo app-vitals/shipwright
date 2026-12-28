@@ -98,7 +98,7 @@ export function createTaskStoreOpenWorkPort(
         }
       }
     }
-    return [...byId.values()].filter((t) => t.repo && repos.includes(t.repo));
+    return [...byId.values()];
   }
 
   /** Open, unblocked PR records the agent owns or has claimed. */
@@ -115,9 +115,7 @@ export function createTaskStoreOpenWorkPort(
     );
     return prs.filter(
       (pr) =>
-        !pr.blocked &&
-        repos.includes(pr.repo) &&
-        (pr.agentId === agentId || pr.claimedBy === agentId),
+        !pr.blocked && (pr.agentId === agentId || pr.claimedBy === agentId),
     );
   }
 

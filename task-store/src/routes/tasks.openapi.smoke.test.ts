@@ -9,12 +9,20 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import {
+  assertCanAccessTask,
+  assertCanUpdateTaskFields,
+  type Principal,
+} from "../access-policy.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { ApiError, BadRequestError, NotFoundError } from "../errors.ts";
+import { ownedGet } from "../fake-owned-get.ts";
+import { withServiceList } from "../fake-service-list.ts";
 import { buildTaskStoreSpec } from "../generate-spec.ts";
 import type { Task, TaskEvent } from "../index.ts";
 import { type SpecParam, sampleValue } from "../lib/spec-param-sample.ts";
 import type { TaskServiceLike } from "../task-service.ts";
+import { scopeAll, scopeOne } from "../test-principal.ts";
 import { createTasksRoutes } from "./tasks.ts";
 
 function makeTask(overrides: Partial<Task> = {}): Task {
@@ -98,6 +106,9 @@ function fakeTaskService(
   opts: {
     tasks?: Task[];
     onList?: (filters: unknown) => void;
+    ownerLookup?: "ok" | "unavailable";
+    onListReady?: (filters: unknown) => void;
+    onListBlocked?: (filters: unknown) => void;
     onBulk?: (tasks: unknown) => void;
     onUpdate?: (id: string, data: unknown) => void;
     onCreate?: (data: unknown) => void;
@@ -109,64 +120,82 @@ function fakeTaskService(
   } = {},
 ): TaskServiceLike {
   const tasks = opts.tasks ?? [];
-  return {
+  return withServiceList({
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },
-    async list(filters) {
+    async list(_principal, filters) {
       opts.onList?.(filters);
       return {
         tasks: tasks.map(withBlockedBy),
         total: tasks.length,
         limit: 50,
+        ...(opts.ownerLookup ? { ownerLookup: opts.ownerLookup } : {}),
       };
     },
-    async listReady() {
+    ...(opts.ownerLookup
+      ? {
+          async resolveOwner() {
+            return {
+              filters: {
+                ownerId: opts.ownerLookup === "ok" ? "mem_a" : "no-match",
+              },
+              ownerLookup: opts.ownerLookup,
+            };
+          },
+        }
+      : {}),
+    async listReady(_principal, filters) {
+      opts.onListReady?.(filters);
       return tasks;
     },
-    async listBlocked() {
+    async listBlocked(_principal, _sort, filters) {
+      opts.onListBlocked?.(filters);
       return tasks.map(withBlockedBy);
     },
-    async get(id: string) {
+    get: ownedGet(async (id: string) => {
       const t = tasks.find((t) => t.id === id);
       return t ? withBlockedBy(t) : null;
-    },
-    async create(data) {
+    }),
+    async create(principal: Principal, data) {
+      data = scopeOne(principal, data);
       opts.onCreate?.(data);
       return makeTask({ ...(data as Partial<Task>), id: "created-1" });
     },
-    async update(id, data) {
+    async update(principal: Principal, id, data) {
+      assertCanUpdateTaskFields(principal, data as Record<string, unknown>);
       opts.onUpdate?.(id, data);
       return makeTask({ ...(data as Partial<Task>), id });
     },
     async remove() {
       return;
     },
-    async claim(id: string, claimedBy: string) {
+    async claim(_principal: Principal, id: string, claimedBy?: string) {
       return makeTask({ id, status: "in_progress", claimedBy });
     },
-    async heartbeat(id: string) {
+    async heartbeat(_principal: Principal, id: string) {
       return makeTask({ id, status: "in_progress" });
     },
-    async complete(id: string) {
+    async complete(_principal: Principal, id: string) {
       return makeTask({ id, status: "done" });
     },
-    async fail(id: string) {
+    async fail(_principal: Principal, id: string) {
       return makeTask({ id, status: "blocked" });
     },
-    async release(id: string) {
+    async release(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async recordSkip(id: string) {
+    async recordSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 1 });
     },
-    async resetSkip(id: string) {
+    async resetSkip(_principal: Principal, id: string) {
       return makeTask({ id, skipCount: 0 });
     },
-    async unblock(id: string) {
+    async unblock(_principal: Principal, id: string) {
       return makeTask({ id, status: "pending" });
     },
-    async bulk(data) {
+    async bulk(principal: Principal, data) {
+      data = scopeAll(principal, data);
       opts.onBulk?.(data);
       return { inserted: 0, updated: 0, skipped: [] };
     },
@@ -179,17 +208,19 @@ function fakeTaskService(
     async recordClosingMessage() {
       throw new Error("not implemented");
     },
-    async getEvents(id, eventsOpts) {
+    async getEvents(principal, id, eventsOpts) {
       opts.getEventsCalls?.push({ id, opts: eventsOpts });
       if (opts.eventsResult !== undefined) {
         if (opts.eventsResult instanceof Error) throw opts.eventsResult;
         return opts.eventsResult;
       }
-      const exists = tasks.some((t) => t.id === id);
-      if (!exists) throw new NotFoundError("task not found");
+      const task = tasks.find((t) => t.id === id);
+      if (!task) throw new NotFoundError("task not found");
+      // The real service resolves the task through loadAccessible (403).
+      assertCanAccessTask({ ...principal, accountId: null }, task);
       return { events: [], total: 0 };
     },
-  };
+  });
 }
 
 /** Build a typed parent app that injects the given auth context (agentId, repos, scopeDegraded). */
@@ -203,6 +234,7 @@ function makeParent(
   parent.use("*", async (c, next) => {
     c.set("agentId", agentId);
     c.set("repos", repos);
+    if (agentId !== null) c.set("accountId", "acct-test");
     c.set("scopeDegraded", scopeDegraded);
     await next();
   });
@@ -286,6 +318,60 @@ describe("createTasksRoutes — OpenAPIHono migration (TSM-1.2)", () => {
     expect(res.status).toBe(404);
   });
 
+  it("GET /?owner= surfaces ownerLookup from the service in the response", async () => {
+    for (const status of ["ok", "unavailable"] as const) {
+      const app = createTasksRoutes(fakeTaskService({ ownerLookup: status }));
+      const res = await makeAdminParent(app).request("/?owner=a@example.com");
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { ownerLookup?: string }).ownerLookup).toBe(
+        status,
+      );
+    }
+  });
+
+  it("GET /?ready=true|state=ready|state=blocked&owner= surfaces ownerLookup and passes the resolved ownerId", async () => {
+    for (const status of ["ok", "unavailable"] as const) {
+      for (const query of ["ready=true", "state=ready", "state=blocked"]) {
+        let received: { owner?: string; ownerId?: string } | undefined;
+        const capture = (f: unknown) => {
+          received = f as { owner?: string; ownerId?: string };
+        };
+        const app = createTasksRoutes(
+          fakeTaskService({
+            ownerLookup: status,
+            onListReady: capture,
+            onListBlocked: capture,
+          }),
+        );
+        const res = await makeAdminParent(app).request(
+          `/?${query}&owner=a@example.com`,
+        );
+        expect(res.status).toBe(200);
+        expect(
+          ((await res.json()) as { ownerLookup?: string }).ownerLookup,
+        ).toBe(status);
+        expect(received?.owner).toBeUndefined();
+        expect(received?.ownerId).toBe(status === "ok" ? "mem_a" : "no-match");
+      }
+    }
+  });
+
+  it("GET /?ready=true|state=blocked without owner omits ownerLookup", async () => {
+    for (const query of ["ready=true", "state=blocked"]) {
+      const app = createTasksRoutes(fakeTaskService({ ownerLookup: "ok" }));
+      const res = await makeAdminParent(app).request(`/?${query}`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).not.toHaveProperty("ownerLookup");
+    }
+  });
+
+  it("GET / without owner omits ownerLookup from the response", async () => {
+    const app = createTasksRoutes(fakeTaskService());
+    const res = await makeAdminParent(app).request("/");
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty("ownerLookup");
+  });
+
   it("GET /?sort=desc passes sort: 'desc' through to taskService.list()", async () => {
     const task = makeTask({ id: "t-1" });
     let receivedFilters: unknown;
@@ -359,6 +445,32 @@ describe("createTasksRoutes — OpenAPIHono migration (TSM-1.2)", () => {
     expect((receivedFilters as { updatedSince?: string }).updatedSince).toBe(
       updatedSince,
     );
+  });
+
+  it("GET /?anchorFrom&anchorTo pass through to taskService.list(); absent they are undefined", async () => {
+    let receivedFilters: unknown;
+    const app = createTasksRoutes(
+      fakeTaskService({
+        tasks: [makeTask({ id: "t-1" })],
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+    const parent = makeAdminParent(app);
+
+    const res = await parent.request(
+      "/?anchorFrom=2026-07-01T00:00:00.000Z&anchorTo=2026-07-07T00:00:00.000Z",
+    );
+    expect(res.status).toBe(200);
+    const f = receivedFilters as { anchorFrom?: string; anchorTo?: string };
+    expect(f.anchorFrom).toBe("2026-07-01T00:00:00.000Z");
+    expect(f.anchorTo).toBe("2026-07-07T00:00:00.000Z");
+
+    await parent.request("/");
+    const g = receivedFilters as { anchorFrom?: string; anchorTo?: string };
+    expect(g.anchorFrom).toBeUndefined();
+    expect(g.anchorTo).toBeUndefined();
   });
 
   it("GET / with no updatedSince param passes updatedSince: undefined through to taskService.list() (existing behavior)", async () => {
@@ -493,6 +605,42 @@ describe("createTasksRoutes — OpenAPIHono migration (TSM-1.2)", () => {
 
     const res = await parent.request("/?hitl=garbage");
     expect(res.status).toBe(400);
+  });
+
+  it("GET /?hasPr=true|false passes hasPr through to taskService.list()", async () => {
+    for (const [q, want] of [
+      ["true", true],
+      ["false", false],
+    ] as const) {
+      let receivedFilters: unknown;
+      const app = createTasksRoutes(
+        fakeTaskService({
+          tasks: [makeTask({ id: "t-1" })],
+          onList: (filters) => {
+            receivedFilters = filters;
+          },
+        }),
+      );
+      const res = await makeAdminParent(app).request(`/?hasPr=${q}`);
+      expect(res.status).toBe(200);
+      expect((receivedFilters as { hasPr?: boolean }).hasPr).toBe(want);
+    }
+  });
+
+  it("GET / without hasPr leaves hasPr undefined; hasPr=garbage is a 400", async () => {
+    let receivedFilters: unknown;
+    const app = createTasksRoutes(
+      fakeTaskService({
+        tasks: [makeTask({ id: "t-1" })],
+        onList: (filters) => {
+          receivedFilters = filters;
+        },
+      }),
+    );
+    const parent = makeAdminParent(app);
+    expect((await parent.request("/")).status).toBe(200);
+    expect((receivedFilters as { hasPr?: boolean }).hasPr).toBeUndefined();
+    expect((await parent.request("/?hasPr=garbage")).status).toBe(400);
   });
 
   it("GET /?kind=prd passes kind: 'prd' through to taskService.list() (TKD-1.1)", async () => {
@@ -1185,5 +1333,74 @@ describe("GET /tasks unknown query parameters (PLU-1.1)", () => {
       );
       expect(`${p.name}:${res.status}`).toBe(`${p.name}:200`);
     }
+  });
+});
+
+describe("GET /tasks claimState / claimExpiresAt (SLC-26.1)", () => {
+  const minutesAgo = (m: number) =>
+    new Date(Date.now() - m * 60_000).toISOString();
+
+  it("list and get-by-id carry claimState and claimExpiresAt", async () => {
+    const hb = minutesAgo(2);
+    const app = makeAdminParent(
+      createTasksRoutes(
+        fakeTaskService({
+          tasks: [
+            makeTask({
+              id: "claimed",
+              claimedAt: minutesAgo(90),
+              heartbeatAt: hb,
+            }),
+            makeTask({
+              id: "old",
+              claimedAt: minutesAgo(120),
+              heartbeatAt: null,
+            }),
+            makeTask({ id: "free" }),
+          ],
+        }),
+      ),
+    );
+    const list = (await (await app.request("/")).json()) as {
+      tasks: Array<{
+        id: string;
+        claimState: string;
+        claimExpiresAt: string | null;
+      }>;
+    };
+    const byId = Object.fromEntries(list.tasks.map((t) => [t.id, t]));
+    expect(byId.claimed?.claimState).toBe("fresh");
+    expect(byId.claimed?.claimExpiresAt).toBe(
+      new Date(new Date(hb).getTime() + 3_900_000).toISOString(),
+    );
+    expect(byId.old?.claimState).toBe("stale");
+    expect(byId.free?.claimState).toBe("none");
+    expect(byId.free?.claimExpiresAt).toBeNull();
+
+    const one = (await (await app.request("/old")).json()) as {
+      claimState: string;
+    };
+    expect(one.claimState).toBe("stale");
+  });
+
+  it("?fields= omits claimState unless named, and computes it when named", async () => {
+    const app = makeAdminParent(
+      createTasksRoutes(
+        fakeTaskService({
+          tasks: [
+            makeTask({ id: "t", claimedAt: minutesAgo(40), heartbeatAt: null }),
+          ],
+        }),
+      ),
+    );
+    const plain = (await (await app.request("/?fields=status")).json()) as {
+      tasks: Array<Record<string, unknown>>;
+    };
+    expect(plain.tasks[0]).toEqual({ id: "t", status: "pending" });
+    const named = (await (
+      await app.request("/?fields=claimState,claimExpiresAt")
+    ).json()) as { tasks: Array<Record<string, unknown>> };
+    expect(named.tasks[0]?.claimState).toBe("aging");
+    expect(typeof named.tasks[0]?.claimExpiresAt).toBe("string");
   });
 });

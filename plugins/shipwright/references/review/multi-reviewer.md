@@ -1,6 +1,6 @@
 # review: multiple reviewers (MPS-2.1, MPS-2.2, MPS-2.3)
 
-Read this when `REVIEW_SUBAGENT_TYPE` contains a comma (`commands/review.md` Step 7). The spine keeps the four
+Read this when `REVIEW_SUBAGENT_TYPE` contains a comma (`skills/review/SKILL.md` Step 7). The spine keeps the four
 must-run rules: dispatch all reviewers in one parallel call, merge before any Step 8 threshold, verify with
 `shipwright:finding-verifier` when more than one response survives, and verifier failure is non-fatal.
 
@@ -15,7 +15,7 @@ has more than one entry.
 ## Parallel dispatch
 
 Dispatch every reviewer in ONE parallel Agent call: a single message containing one Agent tool use per entry in
-`REVIEWERS`, each with `subagent_type` set to that entry, that entry's resolved `model` (the entry's model, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else
+`REVIEWERS`, each with `subagent_type` set to that entry, that entry's resolved `model` (the entry's model if it is `haiku`, `sonnet` or `opus`, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else
 `'sonnet'`; see step7-dispatch.md),
 `run_in_background: false`, and the identical prompt block and contract inputs. The fan-out is still synchronous and
 blocking; there is no wakeup or poll step. Each response is parsed independently.
@@ -47,6 +47,11 @@ merge. Merge BEFORE applying any policy threshold.
   types: the `subagent_type` of every reviewer that reported a member of the group, in configured order. On merge keep the
   union of the subagent types of all group members (never only the winning member's). Like `agreement`, it is not added to
   the finding object, so the review contract output shape is unchanged.
+- **Sibling repos relied on.** In a third main-thread side map keyed by the merged finding, keep the UNION of the
+  `siblingRepos` of every member of the group (deduplicated, first-seen order), not only the winning member's. Like
+  `sources`, it is not added to the finding object. Also keep, keyed by reviewer type, the union of each reviewer's
+  `siblingsOpened` (a `siblingsOpened` side map; reviewers that omit it contribute nothing).
+- **Held outside `enforce`.** A merged finding whose `siblingRepos` union is non-empty is held as advisory in `report` and `report-private` (Step 8, siblings.md): it still goes into the pass payload with `advisory: true`, `posted: false` and its `siblingsRelied`.
 - **Non-duplicates** pass through unchanged, with `agreement` = 1 and `sources` = the one reviewer that reported it.
 - **`priorFindingsStatus[]`.** Merge conservatively, per `ref`: `resolved: true` only if EVERY surviving reviewer that
   returned an entry for that `ref` attested `resolved: true`; if any said `false`, the merged entry is `resolved: false`
@@ -65,8 +70,8 @@ reviewer's response.
 
 Runs only when `REVIEWERS` had more than one entry AND more than one surviving response was merged; after the Merge and
 BEFORE any policy threshold. The verifier is a fixed built-in: dispatch `shipwright:finding-verifier` — never read from
-config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unchanged: the verifier does not use per-reviewer models) and `run_in_background: false`, passing the `diffPath`, `filesPath` and `claudeMdPath` (paths only, never the pasted diff), and the merged `findings[]` each tagged with its `index`. It returns
-`{"verdicts": [{"index", "substantiated", "evidence"}]}`.
+config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unchanged: the verifier does not use per-reviewer models) and `run_in_background: false`, passing the `diffPath`, `filesPath` and `claudeMdPath` (paths only, never the pasted diff) and the same `siblingReposPath` (when set) and `repoVisibility` as the reviewers, the same `dependencySourcesPath` (when set) with its rules ([dependencies.md](dependencies.md)), the linked task's description and acceptance criteria as `taskText` (the same text the reviewers got as `acceptanceCriteria`; omit it when the PR maps to no task, and the verifier then returns `no_task`), and the merged `findings[]` each tagged with its `index`. It returns
+`{"verdicts": [{"index", "substantiated", "evidence", "criteriaCoverage"}]}`. `criteriaCoverage` (`named`, `not_named` or `no_task`) is a judgment of whether the task text named the finding's concern; it never changes `substantiated` or what is dropped.
 
 - Drop every merged finding whose verdict is `substantiated: false`, and remove it from the `agreement` side map and from the
   `sources` side map. Count each dropped finding toward the dropped by verifier total of every reviewer in its `sources`
@@ -96,9 +101,9 @@ and omits all of this.
   - shipwright:code-reviewer (sonnet, no findings)
   - security:reviewer (opus, 1 finding)
   ```
+  `scripts/compute-review-roster.ts` builds this text (Step 10.3); do not write it by hand. Command: `ROSTER=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/compute-review-roster.ts" "$(jq -n --argjson reviewers "$ROSTER_REVIEWERS" --argjson sources "$MERGED_SOURCES" '{reviewers: $reviewers, sources: $sources}')" | jq -r .roster)` (`ROSTER_REVIEWERS` = configured order as `[{type, model}]` with each resolved model; `MERGED_SOURCES` = the merged `sources` map of the posted findings). Append `ROSTER` to `BODY` and the review file after the findings and before the risk details block.
 - **Pre-post check (Step 10.6).** `scripts/check-review-prepost.ts` rejects a multi-reviewer body whose roster block is
-  absent or lacks a line for any configured reviewer, and any configured reviewer without a saved well-formed response
-  (`pr_{pr}_reviewer_{type}.json` in `state/reviews/`, saved by the main thread at Step 7). Single reviewer: no roster.
+  absent or lacks a line for any configured reviewer. Single reviewer: no roster.
 - **Wording.** Attribution text states only who reported what. It must not contain the word `verdict`, never reports a
   reviewer's own recommendation, and never mentions config paths. Staged reviews (`auto_post_reviews` false) carry the
   attribution through the same review JSON, so nothing extra is stored.
@@ -106,5 +111,5 @@ and omits all of this.
 ## Review pass record (Step 11a)
 
 The pass payload reads the data this file defines: the configured roster (each entry's resolved `model`) and the merged `sources` side map for
-each finding's `reviewers`, which also gives the per-reviewer returned counts (merged findings naming the reviewer). Keep verifier-dropped findings long enough to hand to the builder with `substantiated: false`.
+each finding's `reviewers`, which also gives the per-reviewer returned counts (merged findings naming the reviewer). The sibling side maps feed the payload's per-finding `siblingsRelied` and per-reviewer `siblingsOpened`. Keep verifier-dropped findings long enough to hand to the builder with `substantiated: false`.
 Mechanics: [ledger-and-findings.md](ledger-and-findings.md).

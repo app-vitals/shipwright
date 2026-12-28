@@ -1,0 +1,6 @@
+interface:
+  display_name: "Plan Sesh"
+  short_description: "Alias for /plan-session"
+
+policy:
+  allow_implicit_invocation: false

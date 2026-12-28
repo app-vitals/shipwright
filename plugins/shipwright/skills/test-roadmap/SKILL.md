@@ -1,7 +1,7 @@
 ---
 name: test-roadmap
-description: >
-  Phase 4 of the test-readiness pipeline. Synthesizes the three prior artifacts (inventory, system design, migration) into a single executable roadmap `test-readiness-plan.md` with five sequenced milestones and an agent-executable task list. Includes mandatory sections on where we are now, where we want to be, the gap, the speed delta, and open risks. Output is suitable for handoff to an engineer or to `shipwright /dev-task`. Invoke when the `/test-roadmap` command runs.
+description: Phase 4 — synthesize the three prior artifacts into a single executable roadmap (`test-readiness-plan.md`) with sequenced milestones and an agent-executable task list.
+argument-hint: "[path]"
 ---
 
 # test-roadmap skill
@@ -194,6 +194,8 @@ Anything the audit couldn't determine without a human call. Common entries:
 - Tests in the `delete (redundant)` bucket where the canonical owner is itself untested (don't delete until owner exists)
 - External dep with no clean local substitute (does the team accept a recorded-fixture-only approach?)
 - Tests at the wrong layer that may be doing important work the inventory didn't capture (human verification needed)
+
+**Recorded-fixture drift check (opt-in):** emit no task and no open-risk entry for automated fixture refresh, re-recording or drift checking unless the target repo's root `CLAUDE.md` has a `## Recorded-fixture drift check` section with the value `enabled`. When it does, emit at most one task, never a `CI` job or required check. See `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md`.
 
 ## Process
 
@@ -401,6 +403,14 @@ That covers the task-list size and tasks added or removed against the prior road
   PR (only a material change does; see `/shipwright:test-readiness`).
 
 ---
+
+## Handoff
+
+The output is intended to be handed to an engineer for manual execution, or to `/shipwright:dev-task` for autonomous execution (consume the task list as a queue).
+
+## Notes
+
+- Read-only. The synthesis step never modifies source or test files.
 
 ## Failure modes to avoid
 

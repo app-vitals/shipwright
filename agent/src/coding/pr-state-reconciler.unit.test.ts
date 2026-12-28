@@ -13,17 +13,18 @@
  * real network/gh calls, per this repo's unit-test isolation contract.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Clock, FixedClock } from "@app-vitals/agent-runtime/clock";
 import type { PrReviewData, ReviewNode, ReviewThread } from "./check-patch.ts";
-import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import {
   __resetPrOpenTasksCursorForTests,
   buildProductionDeps,
   buildReviewStateProductionDeps,
+  derivePrTelemetry,
+  deriveTaskPrLink,
   type GhPrView,
   isPrNotFoundError,
   type PrOpenTaskRecord,
@@ -87,6 +88,13 @@ interface MakeDepsOptions {
   pageLimit?: number;
   /** pr_open tasks for the new reconcile-tasks pass; defaults to [] so existing tests are unaffected. */
   prOpenTasks?: PrOpenTaskRecord[];
+  /** in_progress tasks for the PR-link pass; defaults to []. */
+  inProgressTasks?: PrOpenTaskRecord[];
+  /** "repo#branch" -> open PRs for the head branch, or an Error to throw. */
+  openPrsForBranch?: Record<
+    string,
+    Array<{ number: number; createdAt: string }> | Error
+  >;
   /** "repo#branch" -> merged-PR-list result, or an Error to throw, for the branch-fallback path. */
   branchResults?: Record<string, Array<{ number: number }> | Error>;
   now?: () => string;
@@ -125,6 +133,8 @@ function makeDeps({
   ghResults = {},
   pageLimit = 50,
   prOpenTasks = [],
+  inProgressTasks = [],
+  openPrsForBranch = {},
   branchResults = {},
   now = () => FAKE_NOW,
   getScopedRepos = () => repos,
@@ -206,6 +216,13 @@ function makeDeps({
     listPrOpenTasks: async (limit: number, cursor: string | null) => {
       listPrOpenTasksCalls.push({ limit, cursor });
       return fakeCursorPage(prOpenTasks, limit, cursor);
+    },
+    listInProgressTasks: async (limit: number, cursor: string | null) =>
+      fakeCursorPage(inProgressTasks, limit, cursor),
+    ghListOpenPrsForBranch: async (repo: string, branch: string) => {
+      const result = openPrsForBranch[`${repo}#${branch}`];
+      if (result instanceof Error) throw result;
+      return result ?? [];
     },
     updateTaskStatus: async (id: string, fields: Record<string, unknown>) => {
       taskPatchCalls.push({ id, fields });
@@ -400,6 +417,8 @@ describe("reconcilePrState", () => {
           throw new Error("not configured");
         },
         listMergedPrRecords: async () => ({ items: [], nextCursor: null }),
+        listInProgressTasks: async () => ({ items: [], nextCursor: null }),
+        ghListOpenPrsForBranch: async () => [],
         listPrOpenTasks: async () => ({ items: [], nextCursor: null }),
         updateTaskStatus: async () => {},
         ghListMergedPrsForBranch: async () => [],
@@ -460,13 +479,12 @@ describe("reconcilePrState", () => {
     expect(patchCalls[0].id).toBe("pr-2");
     expect(patchCalls[0].fields.state).toBe("merged");
     expect(patchCalls[0].fields.mergedAt).toBe("2026-07-14T09:00:00.000Z");
-    expect(patchCalls[0].fields.claimedBy).toBeNull();
-    expect(patchCalls[0].fields.claimedAt).toBeNull();
-    expect(patchCalls[0].fields.heartbeatAt).toBeNull();
-    expect(patchCalls[0].fields.phase).toBeNull();
+    // Claim fields and phase are cleared server-side, not sent in the PATCH.
+    expect(patchCalls[0].fields.claimedBy).toBeUndefined();
+    expect(patchCalls[0].fields.phase).toBeUndefined();
   });
 
-  test("closed on GitHub gets reconciled — state synced, no mergedAt, claim fields cleared", async () => {
+  test("closed on GitHub gets reconciled — state synced, no mergedAt", async () => {
     const record = makeRecord({ id: "pr-3", prNumber: 3 });
     const { deps, patchCalls } = makeDeps({
       openRecords: { "acme/example-repo": [record] },
@@ -481,10 +499,9 @@ describe("reconcilePrState", () => {
     expect(patchCalls[0].id).toBe("pr-3");
     expect(patchCalls[0].fields.state).toBe("closed");
     expect(patchCalls[0].fields.mergedAt).toBeUndefined();
-    expect(patchCalls[0].fields.claimedBy).toBeNull();
-    expect(patchCalls[0].fields.claimedAt).toBeNull();
-    expect(patchCalls[0].fields.heartbeatAt).toBeNull();
-    expect(patchCalls[0].fields.phase).toBeNull();
+    // Claim fields and phase are cleared server-side, not sent in the PATCH.
+    expect(patchCalls[0].fields.claimedBy).toBeUndefined();
+    expect(patchCalls[0].fields.phase).toBeUndefined();
   });
 
   test("gh lookup failure for one PR does not abort reconciliation of the others in the same batch", async () => {
@@ -843,7 +860,6 @@ interface MakeReviewStateDepsOptions {
   reviewResults?: Record<string, PrReviewData | Error>;
   pageLimit?: number;
   clock?: Clock;
-  claimTtlMs?: number;
   /** Defaults to `() => repos` so every existing test keeps passing unchanged. */
   getScopedRepos?: () => string[];
 }
@@ -855,7 +871,6 @@ function makeReviewStateDeps({
   reviewResults = {},
   pageLimit = 50,
   clock = FixedClock(new Date("2026-07-15T12:00:00.000Z")),
-  claimTtlMs,
   getScopedRepos = () => repos,
 }: MakeReviewStateDepsOptions = {}): {
   deps: PrReviewStateReconcilerDeps;
@@ -876,7 +891,6 @@ function makeReviewStateDeps({
     getScopedRepos,
     pageLimit,
     clock,
-    ...(claimTtlMs !== undefined ? { claimTtlMs } : {}),
     listPendingReviewRecords: async (
       repo: string,
       limit: number,
@@ -933,6 +947,8 @@ function makeReviewStateRecord(
     claimedBy: null,
     claimedAt: null,
     heartbeatAt: null,
+    claimState: "none",
+    claimExpiresAt: null,
     ...overrides,
   };
 }
@@ -1219,12 +1235,51 @@ describe("reconcileReviewState", () => {
       id: "pr-claimed",
       prNumber: 8,
       claimedBy: "some-agent",
-      // 5 minutes ago — well within the default 65-minute TTL.
+      // 5 minutes ago — server classifies it "fresh".
       heartbeatAt: "2026-07-15T11:55:00.000Z",
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const { deps, patchCalls, fetchCalls } = makeReviewStateDeps({
       pendingRecords: { "acme/example-repo": [record] },
       clock,
+    });
+
+    await reconcileReviewState(deps);
+
+    expect(patchCalls).toHaveLength(0);
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  test("claimState aging still counts as actively claimed — skipped", async () => {
+    const record = makeReviewStateRecord({
+      id: "pr-aging-claim",
+      prNumber: 12,
+      claimedBy: "some-agent",
+      heartbeatAt: "2026-07-15T11:00:00.000Z",
+      claimState: "aging",
+      claimExpiresAt: "2026-07-15T12:05:00.000Z",
+    });
+    const { deps, patchCalls, fetchCalls } = makeReviewStateDeps({
+      pendingRecords: { "acme/example-repo": [record] },
+    });
+
+    await reconcileReviewState(deps);
+
+    expect(patchCalls).toHaveLength(0);
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  test("claimedBy set with claimState absent counts as actively claimed — skipped", async () => {
+    const record = makeReviewStateRecord({
+      id: "pr-missing-claim-state",
+      prNumber: 13,
+      claimedBy: "some-agent",
+      heartbeatAt: "2026-07-15T11:55:00.000Z",
+      claimState: undefined,
+    });
+    const { deps, patchCalls, fetchCalls } = makeReviewStateDeps({
+      pendingRecords: { "acme/example-repo": [record] },
     });
 
     await reconcileReviewState(deps);
@@ -1239,8 +1294,10 @@ describe("reconcileReviewState", () => {
       id: "pr-stale-claim",
       prNumber: 9,
       claimedBy: "some-agent",
-      // 70 minutes ago — beyond the default 65-minute TTL.
+      // 70 minutes ago — server classifies it "stale".
       heartbeatAt: "2026-07-15T10:50:00.000Z",
+      claimState: "stale",
+      claimExpiresAt: "2026-07-15T11:55:00.000Z",
     });
     const reviewData = makeReviewData({
       headRefOid: "head-sha",
@@ -1274,6 +1331,8 @@ describe("reconcileReviewState", () => {
       claimedBy: null,
       claimedAt: "2026-07-15T11:55:00.000Z",
       heartbeatAt: null,
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const reviewData = makeReviewData({
       headRefOid: "head-sha",
@@ -1306,6 +1365,8 @@ describe("reconcileReviewState", () => {
       claimedBy: "some-agent",
       claimedAt: "2026-07-15T11:55:00.000Z",
       heartbeatAt: null,
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const { deps, patchCalls, fetchCalls } = makeReviewStateDeps({
       pendingRecords: { "acme/example-repo": [record] },
@@ -1628,8 +1689,10 @@ describe("reconcileReviewState — posted-scan pass (CHU-2.4)", () => {
       id: "pr-posted-claimed",
       prNumber: 1818,
       claimedBy: "some-agent",
-      // 5 minutes ago — well within the default 65-minute TTL.
+      // 5 minutes ago — server classifies it "fresh".
       heartbeatAt: "2026-07-15T11:55:00.000Z",
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const { deps, patchCalls, fetchCalls } = makeReviewStateDeps({
       postedRecords: { "acme/example-repo": [record] },
@@ -1808,53 +1871,6 @@ describe("reconcileReviewState — posted-scan pass (CHU-2.4)", () => {
   });
 });
 
-// ─── buildReviewStateProductionDeps ─────────────────────────────────────────────
-
-describe("buildReviewStateProductionDeps", () => {
-  const savedEnv = {
-    SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS:
-      process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS,
-  };
-
-  beforeEach(() => {
-    delete process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS;
-  });
-
-  afterEach(() => {
-    if (savedEnv.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS === undefined) {
-      delete process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS;
-    } else {
-      process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS =
-        savedEnv.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS;
-    }
-  });
-
-  test("claimTtlMs falls back to the default when the env var is unset", () => {
-    const deps = buildReviewStateProductionDeps({
-      ghGraphql: <T>() => Promise.resolve({}) as Promise<T>,
-      getScopedRepos: () => [],
-      // A nonexistent workspace path is fine — resolveAllRepos() just
-      // returns [] when workspace/repos/ doesn't exist, and this suite only
-      // cares about the claimTtlMs field.
-      workspacePath: "/nonexistent/workspace-for-unit-test",
-    });
-
-    expect(deps.claimTtlMs).toBe(DEFAULT_CLAIM_TTL_MS);
-  });
-
-  test("claimTtlMs reads SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS when set, matching stale-claim-reaper.ts", () => {
-    process.env.SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS = "60000";
-
-    const deps = buildReviewStateProductionDeps({
-      ghGraphql: <T>() => Promise.resolve({}) as Promise<T>,
-      getScopedRepos: () => [],
-      workspacePath: "/nonexistent/workspace-for-unit-test",
-    });
-
-    expect(deps.claimTtlMs).toBe(60_000);
-  });
-});
-
 describe("buildProductionDeps — task-store GET /tasks pagination (TCR-1.2)", () => {
   /**
    * Fake fetchFn that simulates the task-store's GET /tasks?status=<status>
@@ -1924,6 +1940,31 @@ describe("buildProductionDeps — task-store GET /tasks pagination (TCR-1.2)", (
       process.env.SHIPWRIGHT_TASK_STORE_TOKEN =
         savedTaskStoreEnv.SHIPWRIGHT_TASK_STORE_TOKEN;
     }
+  });
+
+  test("production ghViewPr requests createdAt so the prCreatedAt backfill has a value", async () => {
+    const seen: Array<{ args: string[]; owner: string }> = [];
+    const deps = buildProductionDeps({
+      ghJson: (async (args: string[], owner: string) => {
+        seen.push({ args, owner });
+        return {
+          state: "OPEN",
+          mergedAt: null,
+          createdAt: "2026-07-01T10:00:00Z",
+        };
+      }) as never,
+      fetchFn: makeFakeTaskStoreFetch({ tasksByStatus: {} }).fetchFn,
+      getScopedRepos: () => [],
+      workspacePath: "/nonexistent/workspace-for-unit-test",
+    });
+
+    const view = await deps.ghViewPr("acme/example-repo", 5);
+
+    expect(view.createdAt).toBe("2026-07-01T10:00:00Z");
+    expect(seen).toHaveLength(1);
+    expect(seen[0].owner).toBe("acme");
+    const jsonIdx = seen[0].args.indexOf("--json");
+    expect(seen[0].args[jsonIdx + 1]).toBe("state,mergedAt,createdAt");
   });
 
   test("listPrOpenTasks issues a single GET when under the page limit — no updatedSince param (RCB-1.1)", async () => {
@@ -3419,7 +3460,9 @@ describe("reconcileReviewState — per-pass summary logging (RCO-1.5)", () => {
       id: "pr-pending-claimed",
       prNumber: 2,
       claimedBy: "some-agent",
-      heartbeatAt: "2026-07-15T11:55:00.000Z", // fresh — within TTL
+      heartbeatAt: "2026-07-15T11:55:00.000Z",
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const erroredRecord = makeReviewStateRecord({
       id: "pr-pending-erroring",
@@ -3480,7 +3523,9 @@ describe("reconcileReviewState — per-pass summary logging (RCO-1.5)", () => {
       id: "pr-posted-claimed",
       prNumber: 1818,
       claimedBy: "some-agent",
-      heartbeatAt: "2026-07-15T11:55:00.000Z", // fresh — within TTL
+      heartbeatAt: "2026-07-15T11:55:00.000Z",
+      claimState: "fresh",
+      claimExpiresAt: "2026-07-15T13:00:00.000Z",
     });
     const erroredRecord = makeReviewStateRecord({
       id: "pr-posted-erroring",
@@ -3797,6 +3842,41 @@ describe("reconcilePrState — commits at merge", () => {
     await reconcilePrState(deps);
     expect(patchCalls).toEqual([{ id: "b", fields: { commitsAtMerge: 9 } }]);
   });
+
+  test("recently merged record still gets its review-pass id derived, even when already counted", async () => {
+    const sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+    const merged = makeRecord({
+      id: "pr-9",
+      prNumber: 9,
+      state: "merged",
+      commitsAtMerge: 3,
+    });
+    const { deps, patchCalls } = makeDeps({
+      mergedRecords: { [repo]: [merged] },
+    });
+    const puts: Array<[string, string, string]> = [];
+    deps.reviewPassIds = {
+      getCurrentUser: async () => "the-agent",
+      listPasses: async () => [
+        { passKey: `commit:${sha}`, githubReviewId: null },
+      ],
+      ghListReviews: async () => [
+        {
+          id: 77,
+          state: "APPROVED",
+          user: { login: "the-agent", type: "User" },
+          commit_id: sha,
+        },
+      ],
+      putGithubReviewId: async (prId, passKey, reviewId) => {
+        puts.push([prId, passKey, reviewId]);
+      },
+    };
+    await reconcilePrState(deps);
+    expect(puts).toEqual([["pr-9", `commit:${sha}`, "77"]]);
+    // counts already present: the count path stays a no-op
+    expect(patchCalls).toEqual([]);
+  });
 });
 
 describe("count at open (quality recording 9.1)", () => {
@@ -3930,5 +4010,334 @@ describe("count at open (quality recording 9.1)", () => {
     });
     await reconcilePrState(deps);
     expect(patchCalls).toEqual([]);
+  });
+});
+
+describe("derivePrTelemetry hook", () => {
+  const key = "acme/example-repo#1";
+
+  test("shipwright record with no count: returns commitsAtOpen", async () => {
+    const { deps, openCountCalls } = makeDeps({ openCounts: { [key]: 2 } });
+    const fields = await derivePrTelemetry(
+      deps,
+      makeRecord({ origin: "shipwright", commitsAtOpen: null }),
+    );
+    expect(fields).toEqual({ commitsAtOpen: 2 });
+    expect(openCountCalls).toHaveLength(1);
+  });
+
+  test("first write wins: an existing count (including 0) makes no call", async () => {
+    const { deps, openCountCalls } = makeDeps({ openCounts: { [key]: 5 } });
+    const fields = await derivePrTelemetry(
+      deps,
+      makeRecord({ origin: "shipwright", commitsAtOpen: 0 }),
+    );
+    expect(fields).toEqual({});
+    expect(openCountCalls).toEqual([]);
+  });
+
+  test("non-shipwright origin: no call, no fields", async () => {
+    const { deps, openCountCalls } = makeDeps({ openCounts: { [key]: 1 } });
+    expect(
+      await derivePrTelemetry(deps, makeRecord({ origin: "human" })),
+    ).toEqual({});
+    expect(await derivePrTelemetry(deps, makeRecord({ origin: null }))).toEqual(
+      {},
+    );
+    expect(openCountCalls).toEqual([]);
+  });
+
+  test("fetch failure leaves the field absent, never 0", async () => {
+    const { deps } = makeDeps({ openCounts: { [key]: new Error("boom") } });
+    const fields = await derivePrTelemetry(
+      deps,
+      makeRecord({ origin: "shipwright" }),
+    );
+    expect(fields).toEqual({});
+    expect("commitsAtOpen" in fields).toBe(false);
+  });
+
+  test("merged PR's single PATCH carries both counts", async () => {
+    const { deps, patchCalls } = makeDeps({
+      openRecords: {
+        "acme/example-repo": [makeRecord({ origin: "shipwright" })],
+      },
+      ghResults: {
+        [key]: { state: "MERGED", mergedAt: "2026-08-11T00:00:00.000Z" },
+      },
+      commitCounts: { [key]: 4 },
+      openCounts: { [key]: 2 },
+    });
+    await reconcilePrState(deps);
+    expect(patchCalls).toHaveLength(1);
+    expect(patchCalls[0].fields).toMatchObject({
+      state: "merged",
+      commitsAtOpen: 2,
+      commitsAtMerge: 4,
+    });
+  });
+});
+
+describe("prCreatedAt backfill for a task that already has pr", () => {
+  const REPO = "acme/example-repo";
+  const CREATED = "2026-07-01T10:00:00Z";
+  const run = async (
+    task: PrOpenTaskRecord,
+    gh: GhPrView,
+    opts: { patchError?: boolean; failBackfillOnly?: boolean } = {},
+  ) => {
+    const { deps, taskPatchCalls } = makeDeps({
+      prOpenTasks: [task],
+      ghResults: { [`${REPO}#${task.pr}`]: gh },
+    });
+    if (opts.patchError) {
+      deps.updateTaskStatus = async () => {
+        throw new Error("task-store down");
+      };
+    }
+    if (opts.failBackfillOnly) {
+      // Fails only the prCreatedAt-only PATCH; the merge PATCH goes through.
+      const record = deps.updateTaskStatus;
+      deps.updateTaskStatus = async (id, fields) => {
+        if ("prCreatedAt" in fields && !("status" in fields)) {
+          throw new Error("task-store down");
+        }
+        return record(id, fields);
+      };
+    }
+    await reconcilePrOpenTasks(deps);
+    return taskPatchCalls;
+  };
+  const base = (o: Partial<PrOpenTaskRecord> = {}): PrOpenTaskRecord => ({
+    id: "t-bf",
+    repo: REPO,
+    pr: 900,
+    ...o,
+  });
+
+  test("an open PR with a null task prCreatedAt gets GitHub's created_at, with no status change", async () => {
+    const calls = await run(base(), {
+      state: "OPEN",
+      mergedAt: null,
+      createdAt: CREATED,
+    });
+    expect(calls).toEqual([{ id: "t-bf", fields: { prCreatedAt: CREATED } }]);
+  });
+
+  test("an existing prCreatedAt is never overwritten", async () => {
+    const calls = await run(base({ prCreatedAt: "2026-06-30T00:00:00Z" }), {
+      state: "OPEN",
+      mergedAt: null,
+      createdAt: CREATED,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test("a bundled task (shared branch) is backfilled too, since nothing is linked", async () => {
+    const calls = await run(base({ branch: "feat/bundle" }), {
+      state: "OPEN",
+      mergedAt: null,
+      createdAt: CREATED,
+    });
+    expect(calls).toEqual([{ id: "t-bf", fields: { prCreatedAt: CREATED } }]);
+  });
+
+  test("no createdAt from GitHub -> no PATCH", async () => {
+    const calls = await run(base(), { state: "OPEN", mergedAt: null });
+    expect(calls).toEqual([]);
+  });
+
+  test("a failed backfill is logged and does not abort the merge heal", async () => {
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const calls = await run(
+        base(),
+        {
+          state: "MERGED",
+          mergedAt: "2026-07-02T00:00:00Z",
+          createdAt: CREATED,
+        },
+        { failBackfillOnly: true },
+      );
+      // Only the merge PATCH landed: the backfill threw and was contained.
+      expect(calls).toEqual([
+        {
+          id: "t-bf",
+          fields: { status: "merged", mergedAt: "2026-07-02T00:00:00Z" },
+        },
+      ]);
+      // The inner handler logged it (the outer per-task catch logs a
+      // different message and would have skipped the merge PATCH).
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(String(spy.mock.calls[0][0])).toContain(
+        "prCreatedAt backfill failed for task t-bf",
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("a merged PR is backfilled and then still merged", async () => {
+    const calls = await run(base(), {
+      state: "MERGED",
+      mergedAt: "2026-07-02T00:00:00Z",
+      createdAt: CREATED,
+    });
+    expect(calls.map((c) => Object.keys(c.fields).sort())).toEqual([
+      ["prCreatedAt"],
+      ["mergedAt", "status"],
+    ]);
+  });
+});
+
+describe("deriveTaskPrLink (server-derived PR link)", () => {
+  const REPO = "acme/example-repo";
+  const BRANCH = "feat/x";
+  const KEY = `${REPO}#${BRANCH}`;
+  const OPEN = [{ number: 77, createdAt: "2026-07-01T10:00:00Z" }];
+  const task = (o: Partial<PrOpenTaskRecord> = {}): PrOpenTaskRecord => ({
+    id: "t1",
+    repo: REPO,
+    branch: BRANCH,
+    pr: undefined,
+    ...o,
+  });
+
+  test("links pr and prCreatedAt from the single open PR, without a status change", async () => {
+    const { deps, taskPatchCalls } = makeDeps({
+      openPrsForBranch: { [KEY]: OPEN },
+    });
+    await deriveTaskPrLink(deps, task());
+    expect(taskPatchCalls).toEqual([
+      { id: "t1", fields: { pr: 77, prCreatedAt: "2026-07-01T10:00:00Z" } },
+    ]);
+    expect("status" in taskPatchCalls[0].fields).toBe(false);
+  });
+
+  test("bundle branch is a no-op", async () => {
+    const { deps, taskPatchCalls } = makeDeps({
+      openPrsForBranch: { [KEY]: OPEN },
+      tasksForBranch: {
+        [KEY]: [
+          { id: "t1", repo: REPO, branch: BRANCH },
+          { id: "t2", repo: REPO, branch: BRANCH },
+        ],
+      },
+    });
+    await deriveTaskPrLink(deps, task());
+    expect(taskPatchCalls).toHaveLength(0);
+  });
+
+  test("degraded scope is a no-op", async () => {
+    const { deps, taskPatchCalls } = makeDeps({
+      openPrsForBranch: { [KEY]: OPEN },
+      tasksForBranch: { [KEY]: SCOPE_DEGRADED },
+    });
+    await deriveTaskPrLink(deps, task());
+    expect(taskPatchCalls).toHaveLength(0);
+  });
+
+  test("no open PR and multiple open PRs are no-ops", async () => {
+    const none = makeDeps();
+    await deriveTaskPrLink(none.deps, task());
+    expect(none.taskPatchCalls).toHaveLength(0);
+    const many = makeDeps({
+      openPrsForBranch: {
+        [KEY]: [...OPEN, { number: 78, createdAt: "2026-07-02T00:00:00Z" }],
+      },
+    });
+    await deriveTaskPrLink(many.deps, task());
+    expect(many.taskPatchCalls).toHaveLength(0);
+  });
+
+  test("a task that already has pr is never overwritten (no lookups)", async () => {
+    const { deps, taskPatchCalls, listAllTasksForBranchCalls } = makeDeps({
+      openPrsForBranch: { [KEY]: OPEN },
+    });
+    await deriveTaskPrLink(deps, task({ pr: 5 }));
+    expect(taskPatchCalls).toHaveLength(0);
+    expect(listAllTasksForBranchCalls).toHaveLength(0);
+  });
+
+  test("a task with no branch is a no-op", async () => {
+    const { deps, taskPatchCalls } = makeDeps({
+      openPrsForBranch: { [KEY]: OPEN },
+    });
+    await deriveTaskPrLink(deps, task({ branch: undefined }));
+    expect(taskPatchCalls).toHaveLength(0);
+  });
+
+  test("reconcilePrState tick links an in_progress task: pr and prCreatedAt become non-null", async () => {
+    __resetPrOpenTasksCursorForTests();
+    const { deps, taskPatchCalls } = makeDeps({
+      inProgressTasks: [task()],
+      openPrsForBranch: { [KEY]: OPEN },
+    });
+    await reconcilePrState(deps);
+    expect(taskPatchCalls).toHaveLength(1);
+    const f = taskPatchCalls[0].fields;
+    expect(f.pr).toBe(77);
+    expect(f.prCreatedAt).not.toBeNull();
+    expect("status" in f).toBe(false);
+  });
+
+  test("reconcilePrState tick links a pr_open task with pr null", async () => {
+    __resetPrOpenTasksCursorForTests();
+    const { deps, taskPatchCalls } = makeDeps({
+      prOpenTasks: [task({ startedAt: null })],
+      openPrsForBranch: { [KEY]: OPEN },
+    });
+    await reconcilePrState(deps);
+    expect(taskPatchCalls.map((c) => c.fields)).toContainEqual({
+      pr: 77,
+      prCreatedAt: "2026-07-01T10:00:00Z",
+    });
+  });
+
+  test("a PR-link lookup that throws for one pr_open task does not stop merge healing for the next", async () => {
+    __resetPrOpenTasksCursorForTests();
+    const { deps, taskPatchCalls } = makeDeps({
+      prOpenTasks: [
+        task({ id: "t-throws", startedAt: null }),
+        { id: "t-merged", repo: REPO, pr: 42 },
+      ],
+      openPrsForBranch: { [KEY]: new Error("gh pr list exploded") },
+      ghResults: {
+        [`${REPO}#42`]: {
+          state: "MERGED",
+          mergedAt: "2026-07-10T00:00:00.000Z",
+        },
+      },
+    });
+
+    await reconcilePrState(deps);
+
+    expect(taskPatchCalls).toHaveLength(1);
+    expect(taskPatchCalls[0].id).toBe("t-merged");
+    expect(taskPatchCalls[0].fields.status).toBe("merged");
+    expect(taskPatchCalls[0].fields.mergedAt).toBe("2026-07-10T00:00:00.000Z");
+  });
+
+  test("an in_progress task in an out-of-scope repo gets no gh call and no PATCH", async () => {
+    __resetPrOpenTasksCursorForTests();
+    const OUT_REPO = "acme/out-of-scope";
+    const { deps, taskPatchCalls, listAllTasksForBranchCalls } = makeDeps({
+      repos: [REPO, OUT_REPO],
+      getScopedRepos: () => [REPO],
+      inProgressTasks: [task({ id: "t-out", repo: OUT_REPO })],
+      openPrsForBranch: { [`${OUT_REPO}#${BRANCH}`]: OPEN },
+    });
+    const ghCalls: string[] = [];
+    const originalGhListOpenPrsForBranch = deps.ghListOpenPrsForBranch;
+    deps.ghListOpenPrsForBranch = async (repo: string, branch: string) => {
+      ghCalls.push(`${repo}#${branch}`);
+      return await originalGhListOpenPrsForBranch(repo, branch);
+    };
+
+    await reconcilePrState(deps);
+
+    expect(ghCalls).toHaveLength(0);
+    expect(listAllTasksForBranchCalls).toHaveLength(0);
+    expect(taskPatchCalls).toHaveLength(0);
   });
 });

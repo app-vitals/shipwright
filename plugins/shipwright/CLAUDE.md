@@ -4,9 +4,56 @@ This file is the design constitution for the Shipwright plugin. Before modifying
 file, evaluate the change against the principles below. Any change that violates a principle
 needs an explicit justification and a corresponding update to the principle itself.
 
-**Terminology note:** `dev-task`, `plan-session`, `review`, `patch`, and `merge` are
-implemented as commands (`commands/`), not skills (`skills/`). This document uses "skill" as a
-conceptual label for any invocable workflow unit.
+**Terminology note:** every workflow unit (`dev-task`, `review`, `patch`, `merge`,
+`plan-session`, ...) is implemented as a skill (`skills/<name>/SKILL.md`). This
+document uses "skill" as a conceptual label for any invocable workflow unit.
+
+---
+
+## Authoring plugin markdown (`plugin-src/`)
+
+Plugin markdown is **edited in `plugin-src/shipwright/`** (`agents/`, `references/`, `skills/`),
+never in `plugins/shipwright/`. The mapping from each source tree to its output
+directory lives in `plugin-src/plugin-gen.json`.
+
+Workflow: edit the source, run `bun run generate:plugin` to regenerate `plugins/shipwright/`, then
+commit the source and the regenerated output together. `bun run check:plugin` reports stale,
+missing or orphan output without writing anything. CI's drift gate (the "Check generated plugin
+files are current" step in the `ci` job of `.github/workflows/ci.yml`) reruns `generate:plugin`
+and fails if `plugins/shipwright` differs from what is committed.
+
+The `codex` target also writes `plugins/shipwright/codex/` (skills, agents as skills, references), plus each
+skill's `agents/openai.yaml` (display metadata, and `allow_implicit_invocation: false` for the explicit-only
+skills listed in `scripts/codex-metadata.ts`). The Codex forbidden-string check is hard: the baseline
+`plugin-src/codex-forbidden-baseline.json` is empty and must stay so, so any Claude-only string in the Codex
+rendering fails CI. Fix the source (use a tag or a per-target fragment), never the baseline. Every skill source needs a `name:` frontmatter line equal to its directory,
+which Codex requires. The package manifest is `.codex-plugin/plugin.json` and the marketplace is the repo-root
+`.agents/plugins/marketplace.json`; both are versionless like the Claude ones. CI's `codex-package` job installs
+the package with the real Codex CLI, run via `bunx` at the `CODEX_VERSION` pinned in that job (Renovate-managed).
+
+### Contributing to the Codex target
+
+Install for manual testing: `codex plugin marketplace add app-vitals/shipwright`, then
+`codex plugin add shipwright@shipwright`. Skills are invoked by name (`$shipwright:dev-task <id>`) or via `/skills`,
+not `/shipwright:dev-task`; the `{% cmd %}` tag renders the right form per target.
+
+1. Edit only `plugin-src/shipwright/` (and fragments, below); never `plugins/shipwright/`.
+2. Where wording or a tool construct differs per target, add a fragment with the same name in both
+   `plugin-src/fragments/claude/` and `plugin-src/fragments/codex/` and reference it with `{% include <name> %}`.
+3. Run `bun run generate:plugin`; commit source and regenerated output (including `codex/`) together.
+4. The forbidden-string check must report nothing: fix the source, never `codex-forbidden-baseline.json`.
+
+Source files use a closed set of four `{% %}` tags; any other `{%` is a generator error:
+
+- `{% plugin_root %}` renders the target's plugin root (Claude: `${CLAUDE_PLUGIN_ROOT}`).
+- `{% config_dir %}` renders the target's config directory (Claude: `.claude/shipwright`).
+- `{% cmd <plugin>:<name> %}` renders the target's command form (Claude: `/<plugin>:<name>`).
+- `{% include <name> %}` inlines `plugin-src/fragments/<target>/<name>.md`, rendered in place.
+
+Per-target fragments live under `plugin-src/fragments/<target>/`: `claude` (`plugin-src/fragments/claude/`)
+holds one fragment per tool-specific construct, and `codex` (`plugin-src/fragments/codex/`) holds the Codex
+counterparts (native Codex wording; every fragment must exist in both directories). Do not write
+target-specific literals into source; use a tag so the output stays correct for every target.
 
 ---
 
@@ -181,7 +228,7 @@ only thing that no longer exists is a mode where the command scans for its own c
 ## Phase-First, Promote-When-Proven
 
 **New business logic defaults to phase-owned code.** Logic that decides what a phase does
-belongs to that phase: its command in `commands/`, its candidate provider in `agent/src`
+belongs to that phase: its skill in `skills/`, its candidate provider in `agent/src`
 (`check-*.ts`), or a dedicated phase-owned module. It does not go into `loop-orchestrator.ts`
 by default. The orchestrator is the shared dispatch spine; phase decisions written into it
 couple every phase to one phase's rules.
@@ -211,6 +258,8 @@ with `status: blocked` and a `blockedReason`; a PR is blocked with `blocked=true
 `blockedReason`. Both are cleared the same way, via `/unblock`. No feature may add a parallel
 hold, pause, or freeze state (a new column, field, or status that keeps an item out of
 dispatch). Reuse `blocked` and give it a distinct `blockedReason` prefix instead.
+
+**Which flag, which record.** `hitl` is intentional, human-executed work and exists only on a task. `blocked` means the automation cannot move forward; it goes on a task or a PR, whichever work item the command or skill is operating on: patch, merge and review block the PR; dev-task, plan-session and dev-command block the task.
 
 `hitl` is a separate concept: it marks work that needs a human to execute it. It is not a
 second way to block, and does not replace `blocked`.
