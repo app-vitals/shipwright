@@ -11,7 +11,10 @@ import {
   type AdherenceReportOptions,
   AdherenceService,
   adherenceTrend,
+  buildAdherenceSummary,
   buildAdherenceTrend,
+  buildReport,
+  buildRunAdherence,
   REQUIRED_STEPS,
   trendBucketStart,
 } from "./adherence.ts";
@@ -247,6 +250,49 @@ describe("adherenceTrend over a retried task", () => {
     });
     expect(t.commands[0].buckets.map((b) => [b.bucketStart, b.runs])).toEqual([
       ["2026-01-05", 1],
+    ]);
+  });
+});
+
+describe("dev-task step 10 in the summary and the trend", () => {
+  const scored = (ciGateResult: string | null) => {
+    const run = buildRunAdherence(
+      REQUIRED_STEPS,
+      { id: "r1", itemId: "T-1", contextFingerprint: null },
+      [],
+      {
+        task: {
+          repo: "o/r",
+          startedAt: null,
+          pr: null,
+          prCreatedAt: null,
+          ciGateResult,
+        },
+        checks: [],
+        pr: null,
+      },
+    );
+    run.startedAt = "2026-01-05T09:00:00Z";
+    return buildReport(REQUIRED_STEPS, [run]);
+  };
+  const counts = (ciGateResult: string | null) => {
+    const report = scored(ciGateResult);
+    const summary = buildAdherenceSummary("dev-task", report);
+    const [bucket] = buildAdherenceTrend("dev-task", report).buckets;
+    return [summary, bucket].map((view) => {
+      const s = view.steps.find((x) => x.stepNumber === "10");
+      return [s?.followed, s?.skipped, s?.unmeasured];
+    });
+  };
+
+  it("counts followed with a stored ciGateResult, unmeasured without one", () => {
+    expect(counts("passed")).toEqual([
+      [1, 0, 0],
+      [1, 0, 0],
+    ]);
+    expect(counts(null)).toEqual([
+      [0, 0, 1],
+      [0, 0, 1],
     ]);
   });
 });
