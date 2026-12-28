@@ -41,7 +41,8 @@ Before starting, check for flags:
 - `--origin-cron <id>` — internal arg, passed by `/shipwright:test-readiness` phase 5 (e.g.
   `--origin-cron test-readiness`). When present, Step 5 stamps `originKind: "cron"` and
   `originRef: <id>` on every task instead of the standalone skill origin, and turns on the
-  new-approach hold (Step 4.6). Not for manual use. Standalone runs (no `--origin-cron`) never hold.
+  new-approach hold (Step 4.6) and the cron's open-task cap (Step 7.1). Not for manual use.
+  Standalone runs (no `--origin-cron`) never hold.
 - `--dry-run` — print what would be queued (including each row's route) without querying
   the task store for dedup and without writing anything.
 
@@ -565,6 +566,9 @@ exactly when the task store says it is, by walking `dependencies`.
 
 If a row has no predecessors, `dependencies` is an empty array.
 
+A predecessor that Step 2 or 4.5 dropped because its gap is already closed or resolved will never
+be filed: leave it out of `dependencies`.
+
 ---
 
 ## Step 6: Dry-Run Output (if --dry-run)
@@ -602,6 +606,8 @@ Re-run without --dry-run to queue tasks.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
+With `--origin-cron`, the open-task cap is applied only on a real run, so the preview lists every row.
+
 Stop after printing.
 
 ---
@@ -613,16 +619,31 @@ Skip this step if `--dry-run` was passed (handled in Step 6).
 ### 7.1 Write and Append
 
 1. Write all task objects built in Step 5 to `/tmp/test-fix-tasks-{unix-timestamp}.json` as a
-   JSON array.
-2. Run:
+   JSON array, in plan order.
+2. **Apply the open-task cap** (cron runs only, with `--origin-cron`). The cron has a
+   max-open-tasks number per repo; the shared script writes the rows that fit the free slots, in
+   plan order, and no row whose dependency is neither filed already nor filed with it:
+   ```bash
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/patrol-task-cap.ts" --cron "{origin-cron id}" --repo {org/repo} \
+     --tasks /tmp/test-fix-tasks-{unix-timestamp}.json \
+     --out /tmp/test-fix-selected-{unix-timestamp}.json
+   ```
+   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
+   `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
+   A held row is not written anywhere; a later run files it as slots free up.
+
+   A standalone run has no cap: skip the script and copy the array to
+   `/tmp/test-fix-selected-{unix-timestamp}.json`.
+3. Run:
    ```bash
    curl -sf -X POST \
      -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      -H "Content-Type: application/json" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" \
-     --data-binary @/tmp/test-fix-tasks-{unix-timestamp}.json | jq .
+     --data-binary @/tmp/test-fix-selected-{unix-timestamp}.json | jq .
    ```
-3. Delete the temp file after appending.
+4. Delete the temp files after appending.
 
 ### 7.2 Print Summary
 
@@ -636,6 +657,9 @@ TEST FIX — QUEUED
   FLAGGED    {F} tasks (possible near-duplicate, not skipped)
   SUPPRESSED {S} - resolved per test-readiness-decisions.md
   HELD       {H} tasks (waiting on a new test approach to merge)
+  CAPPED     {C} tasks (held back by the open-task cap; a later run files them)
+
+{The cap script's `summary` line, cron runs only}
 
 Tasks queued:
   test-{t-nnn}-{repo-slug} — {outcome}  [layer: {test-layer}, priority: low, tier: {tier}, route: {auto|review|plan}]
@@ -675,11 +699,12 @@ through the shared recorder (see "System-cron contract" in
 [docs/task-store.md](../../../../docs/task-store.md)):
 
 ```json
-{ "queued": 0, "auto": 0, "review": 0, "plan": 0, "skipped": 0, "flagged": 0, "suppressed": 0, "held": 0 }
+{ "queued": 0, "auto": 0, "review": 0, "plan": 0, "skipped": 0, "flagged": 0, "suppressed": 0, "held": 0, "capped": 0 }
 ```
 
 `auto`, `review` and `plan` are counted separately; `held` counts rows Step 4.6 withheld (always 0 on a standalone run); a `--dry-run` reports the would-queue counts
-and writes nothing.
+and writes nothing. `capped` is the cap script's `heldCount` (0 on a standalone or dry run), and
+`queued`, `auto`, `review` and `plan` count only filed rows.
 
 ---
 

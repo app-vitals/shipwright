@@ -51,6 +51,7 @@ const CALLS: Record<
     ui.patchTaskStoreSession("s-1", { owner: "o" }, a),
   fetchSystemCrons: (ui, a) => ui.fetchSystemCrons(a),
   fetchSystemCronTriggers: (ui, a) => ui.fetchSystemCronTriggers("c-1", 5, a),
+  fetchBlockedSystemCronTasks: (ui, a) => ui.fetchBlockedSystemCronTasks(a),
   fetchLatestCronRunsByRepo: (ui, a) => ui.fetchLatestCronRunsByRepo("c-1", a),
   patchSystemCron: (ui, a) => ui.patchSystemCron("c-1", { enabled: true }, a),
   createSystemCron: (ui, a) => ui.createSystemCron({ name: "x" }, a),

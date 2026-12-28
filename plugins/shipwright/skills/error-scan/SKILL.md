@@ -153,8 +153,39 @@ bun "${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts" record --cron "$CRON_ID
 ```
 
 The result file already holds `{outcome, metrics, machineState: {projectRepoMap}, findings}`
-(`outcome` is `no_op` when nothing was new, regressed or resolved). Delete `$TMP` afterwards.
+(`outcome` is `no_op` when nothing was new, regressed or resolved). Delete `$TMP` after Step 5.5.
 Findings upsert by fingerprint, so a re-run is idempotent.
+
+---
+
+## Step 5.5: Close Tasks Whose Issue Is Gone
+
+Runs only when Step 4 succeeded (a provider error or a truncated listing fails the script and
+produces no result file, so nothing closes); under `--dry-run` pass `--dry-run` to the script,
+which then only lists what would change. An issue still unresolved for this repo is in the result
+with `status: "open"`; any other issue a task was filed for is gone. A task covering several
+issues (an error-fix cluster) stays open until all of them are gone. An issue whose project the
+Step 3 map does not map to this repo could not be checked, however long ago the mapping was lost,
+so it is listed as skipped. With no prior findings there is nothing to check against: skip
+everything (`["*"]`).
+
+```bash
+# $TMP/prior.json and $TMP/map.json are the Step 4 inputs.
+jq --arg repo "$REPO" --slurpfile prior "$TMP/prior.json" --slurpfile map "$TMP/map.json" '
+  {scan: "error-scan", outcome: "ok",
+   reported: [.findings[] | select(.status == "open") | .fingerprint],
+   skipped: (if ($prior[0] | length) == 0 then ["*"] else
+     [$prior[0][]
+      | select(($map[0][.detail.project // ""] // "" | ascii_downcase) != ($repo | ascii_downcase))
+      | .fingerprint] end)}' \
+  "$TMP/result.json" > "$TMP/close.json"
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/patrol-close.ts" --patrol error --repo "$REPO" --report "$TMP/close.json"
+```
+
+The script cancels only an error-fix task (primary or `-obs` companion) nobody has started, and
+restores one it cancelled earlier when its issue is reported again. It prints `closed` and
+`reopened`. A non-zero exit closed nothing: note it in the summary and carry on; it never
+fails the scan.
 
 ---
 
@@ -165,7 +196,7 @@ response at 3-5 lines**: a status line, the counts, and a hint. Detail stays in 
 
 ```
 ERROR SCAN COMPLETE — {org/repo}: {N} new, {M} regressed ({U} unchanged, not reported)
-Unmapped: {N} · Other repo: {N}
+Unmapped: {N} · Other repo: {N} · Tasks closed: {N}
 {If new/regressed: "Next: /error-fix --repo {org/repo} to queue tasks."}  {If zero: "✓ No new or regressed issues."}
 {If --dry-run: "Dry run — nothing recorded."}  {Else: "Recorded to the task store."}
 ```
@@ -219,10 +250,11 @@ Datadog-specific details, implemented in `scripts/error-patrol/datadog.ts`:
 - **`--repo` is required.** No fallback to the current directory or a repo list, and no
   multi-repo scan.
 - **No code changes, no repo writes.** No report file, nothing under the project tree. The only
-  local files are the transient temp files in Step 4/5, deleted after the run.
+  local files are the transient temp files in Step 4/5/5.5, deleted after the run.
 - **Findings live in the store.** The hand-off to `/error-fix` is the store, not a file.
 - **No git operations** (reading `git rev-parse HEAD` is fine). No PR or task creation: queueing
-  belongs to `/error-fix`.
+  belongs to `/error-fix`. The only task changes are closing an unstarted task whose issue is gone,
+  and reopening it if the issue returns, through `scripts/patrol-close.ts` (Step 5.5).
 - **Read-only provider access.** Only read calls (no `resolveIssue`); resolving belongs to `/error-resolve`.
 - **No hardcoded org, project, service or repo names.**
 - **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`; for Datadog, `$DD_API_KEY` or `$DD_APP_KEY`).**

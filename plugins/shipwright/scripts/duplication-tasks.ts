@@ -7,14 +7,22 @@
  * depends on the one before it, has its own branch and has the id
  * `duplication-{fp8}-{repo-slug}-{YYYY-Www}-{step}`.
  *
+ * The open-task cap (patrol-task-cap.ts) may file only the head of a chain, so
+ * the builder also continues one: given the repo's `duplication-` tasks as
+ * `existing`, it emits just the unfiled steps, from the plan recorded in the
+ * filed tasks' `Chain input:` line, and nothing for a candidate already queued.
+ *
  * Route rules enforced here: a candidate with no usable `proposedPattern`, or
  * with an open `question`, never runs as auto; its pattern task is created
  * blocked (`needs-review:`) and the dependency edges hold the rest.
  *
  * Exports: buildDuplicationTasks
  * CLI:     bun duplication-tasks.ts [input.json|-] [--week YYYY-Www]
+ *                                   [--existing tasks.json]
  *          input is {"repo": "org/repo", "candidates": [...]} (file or stdin);
- *          prints the task array. No network, no dedup (the skill does both).
+ *          --existing is the array of task-store tasks, as GET /tasks returns
+ *          them. Prints the task array, continuations first, and notes skipped
+ *          or continued chains on stderr. No network.
  *
  * The builder is pure and deterministic: same candidates + repo + week =>
  * same output.
@@ -42,6 +50,13 @@ export interface DuplicationCandidate {
   coexist?: string[][];
   firstSeen?: string;
   lastSeen?: string;
+}
+
+/** A `duplication-` task already in the store. */
+export interface ExistingTask {
+  id: string;
+  status: string;
+  description?: string;
 }
 
 export interface DuplicationTask {
@@ -79,6 +94,14 @@ const WEEK_RE = /^\d{4}-W\d{2}$/;
 const PATTERN_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 const ROUTES: readonly string[] = ["auto", "review", "plan"];
 const MAX_OCCURRENCES = 20;
+const INPUT_LINE = "Chain input: ";
+const CLOSED_STATUSES = new Set([
+  "merged",
+  "done",
+  "deployed",
+  "released",
+  "cancelled",
+]);
 
 const text = (v: unknown) => typeof v === "string" && v.trim() !== "";
 const list = (v: unknown) =>
@@ -231,17 +254,87 @@ function steps(
   ];
 }
 
-function buildChain(
-  c: DuplicationCandidate,
-  repo: string,
-  week: string,
-): DuplicationTask[] {
-  validate(c);
-  const fp8 = c.fingerprint
+const fp8Of = (fingerprint: string) =>
+  fingerprint
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "")
     .slice(0, 8);
-  const slug = (repo.split("/").pop() as string).toLowerCase();
+
+const slugOf = (repo: string) =>
+  (repo.split("/").pop() as string).toLowerCase();
+
+interface Chain {
+  candidate: DuplicationCandidate;
+  week: string;
+  /** Step name to the id of the task already filed for it. */
+  filed: Map<string, string>;
+}
+
+/** The plan the filed tasks carry, so later steps match the earlier ones. */
+function recordedInput(tasks: ExistingTask[]): DuplicationCandidate | null {
+  for (const t of tasks) {
+    // The builder writes it last.
+    const line = t.description
+      ?.split("\n")
+      .reverse()
+      .find((l) => l.startsWith(INPUT_LINE));
+    if (!line) continue;
+    try {
+      return JSON.parse(line.slice(INPUT_LINE.length));
+    } catch {
+      // An edited line is ignored; another task may still carry it.
+    }
+  }
+  return null;
+}
+
+/**
+ * What to build for a candidate: the rest of a partly filed chain, a new chain,
+ * or null when it is already queued.
+ */
+function planChain(
+  c: DuplicationCandidate,
+  repo: string,
+  week: string,
+  existing: ExistingTask[],
+): Chain | null {
+  validate(c);
+  const prefix = `duplication-${fp8Of(c.fingerprint)}-${slugOf(repo)}-`;
+  const mine = existing.filter((t) => t.id.startsWith(prefix));
+  const filed = mine.flatMap((task) => {
+    const m = /^(\d{4}-W\d{2})-(.+)$/.exec(task.id.slice(prefix.length));
+    return m ? [{ task, week: m[1], step: m[2] }] : [];
+  });
+  const latest = filed
+    .map((f) => f.week)
+    .sort()
+    .at(-1);
+  const chain = filed.filter((f) => f.week === latest);
+  const complete = chain.some(
+    (f) => f.step === "eliminate" || f.step === "plan",
+  );
+  // All cancelled means rejected, so there is nothing to continue.
+  if (!complete && chain.some((f) => f.task.status !== "cancelled"))
+    return {
+      candidate: recordedInput(chain.map((f) => f.task)) ?? c,
+      week: latest as string,
+      filed: new Map(chain.map((f) => [f.step, f.task.id])),
+    };
+
+  const open = (t: ExistingTask) => !CLOSED_STATUSES.has(t.status);
+  const queued =
+    mine.some(open) ||
+    existing.some((t) => open(t) && t.description?.includes(c.fingerprint));
+  return queued ? null : { candidate: c, week, filed: new Map() };
+}
+
+function buildChain(
+  { candidate: c, week, filed }: Chain,
+  repo: string,
+): DuplicationTask[] {
+  validate(c);
+  const fp8 = fp8Of(c.fingerprint);
+  const slug = slugOf(repo);
   const pattern = usablePattern(c.proposedPattern);
   const patternId = pattern?.id ?? `dup-${fp8}`;
   const asked = c.question?.trim();
@@ -271,10 +364,17 @@ function buildChain(
     "3. Eliminate — remove the old implementation(s); complete only when the baseline is empty",
     "",
     `Fingerprint: ${c.fingerprint} | First seen: ${c.firstSeen ?? "unknown"} | Last seen: ${c.lastSeen ?? "unknown"} | Route: ${route}`,
+    // The pattern as used: a custom baseline path was dropped above.
+    `${INPUT_LINE}${JSON.stringify({ ...c, proposedPattern: pattern })}`,
   ].join("\n");
 
   let previous: string | undefined;
-  return steps(c, pattern, patternId, question).map((s) => {
+  return steps(c, pattern, patternId, question).flatMap((s) => {
+    const done = filed.get(s.step);
+    if (done) {
+      previous = done;
+      return [];
+    }
     const id = `duplication-${fp8}-${slug}-${week}-${s.step}`;
     const task: DuplicationTask = {
       id,
@@ -295,7 +395,7 @@ function buildChain(
       description: `${s.instructions}\n\n${context}`,
     };
     previous = id;
-    return task;
+    return [task];
   });
 }
 
@@ -303,9 +403,23 @@ export function buildDuplicationTasks(
   candidates: DuplicationCandidate[],
   repo: string,
   week: string,
+  existing: ExistingTask[] = [],
+  note: (message: string) => void = () => {},
 ): DuplicationTask[] {
   if (!REPO_RE.test(repo)) throw new Error(`repo must be org/repo: ${repo}`);
-  return candidates.flatMap((c) => buildChain(c, repo, week));
+  const chains = candidates.flatMap((c) => {
+    const chain = planChain(c, repo, week, existing);
+    if (!chain) note(`Skipping ${c.fingerprint} — task already active`);
+    else if (chain.filed.size)
+      note(
+        `Continuing ${c.fingerprint}: ${chain.filed.size} steps already filed`,
+      );
+    return chain ? [chain] : [];
+  });
+  // Finish what was started before starting something new.
+  return chains
+    .sort((a, b) => Number(b.filed.size > 0) - Number(a.filed.size > 0))
+    .flatMap((chain) => buildChain(chain, repo));
 }
 
 // ─── CLI ──────────────────────────────────────────────────────────────────────
@@ -320,13 +434,29 @@ function main(argv: string[]): void {
     week = w;
     args.splice(wi, 2);
   }
+  let existing: ExistingTask[] = [];
+  const ei = args.indexOf("--existing");
+  if (ei !== -1) {
+    const path = args[ei + 1];
+    if (!path) throw new Error("--existing requires a file");
+    existing = JSON.parse(readFileSync(path, "utf-8"));
+    if (!Array.isArray(existing))
+      throw new Error("--existing must hold a JSON array of tasks");
+    args.splice(ei, 2);
+  }
   const src = args[0];
   const input = JSON.parse(
     readFileSync(!src || src === "-" ? 0 : src, "utf-8"),
   ) as { repo?: string; candidates?: DuplicationCandidate[] };
   if (!Array.isArray(input.candidates))
     throw new Error("input.candidates must be an array");
-  const tasks = buildDuplicationTasks(input.candidates, input.repo ?? "", week);
+  const tasks = buildDuplicationTasks(
+    input.candidates,
+    input.repo ?? "",
+    week,
+    existing,
+    (m) => process.stderr.write(`${m}\n`),
+  );
   process.stdout.write(`${JSON.stringify(tasks, null, 2)}\n`);
 }
 

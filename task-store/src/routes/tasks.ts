@@ -66,6 +66,8 @@
  *   POST   /tasks/:id/unblock   atomic unblock (409 unless status='blocked') —
  *                              clears blockedReason/blockedAt/claimedBy/claimedAt/
  *                              heartbeatAt and resets skipCount/lastSkippedAt
+ *   POST   /tasks/:id/close-unstarted  cancel a task nobody started {reason} (409 when
+ *                              claimed, started, with a PR, closed, or blocked other than for review)
  *   POST   /tasks/:id/closing-message  record a run's closing message {runId, phase?, message, statedReasons?, stepsRan?}
  *                              as a TaskEvent (field "closingMessage"); no other state changes
  *   POST   /tasks/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?, runId?, statedReasons?, stepsRan?}
@@ -98,6 +100,7 @@ import {
   BulkInsertResponseSchema,
   ClaimBodySchema,
   ClosingMessageBodySchema,
+  CloseUnstartedBodySchema,
   CreateTaskBodySchema,
   DistinctResponseSchema,
   ErrorSchema,
@@ -691,7 +694,7 @@ const updateRoute = createRoute({
   tags: ["tasks"],
   summary: "Update a task",
   description:
-    "Applies partial task fields. Agent tokens can only update tasks within their ownership/repo scope (by `assignee`, `claimedBy`, or a `repo` in the token's scoped repos) and cannot set `claimedBy`, `claimedAt`, `heartbeatAt`, or `status: 'pending'` via this route — those are managed exclusively by `/claim` and `/release` so a generic PATCH can never bypass the atomic claim protocol. Admin tokens may set any field. A common use is setting `status: 'blocked'` alongside `blockedReason` when an agent hits an unrecoverable dead end.",
+    "Applies partial task fields. Agent tokens can only update tasks within their ownership/repo scope (by `assignee`, `claimedBy`, or a `repo` in the token's scoped repos) and cannot set `claimedBy`, `claimedAt`, `heartbeatAt`, or `status: 'pending'` via this route — those are managed exclusively by `/claim` and `/release` so a generic PATCH can never bypass the atomic claim protocol. Admin tokens may set any field. A common use is setting `status: 'blocked'` alongside `blockedReason` when an agent hits an unrecoverable dead end. A PATCH that moves a task into `blocked` stamps `blockedAt` with the current time unless the body supplies one; a task that is already blocked keeps its `blockedAt`.",
   request: {
     params: TaskIdParamSchema,
     body: {
@@ -924,7 +927,7 @@ const skipRoute = createRoute({
   tags: ["tasks"],
   summary: "Record a skip — increments skipCount, auto-blocks at threshold",
   description:
-    'Increments `skipCount` and updates `lastSkippedAt` to now. Called by orchestrators when a task is repeatedly re-selected but produces no visible outcome ([silent] dispatch). Optional body `{ reason: string }` (SRB-1.1) is compared against the task\'s current `lastSkipReason`: a match increments `skipCount`, a difference (including from no prior reason) resets `skipCount` to 1 and stores the new reason — so only *consecutive occurrences of the same reason* count toward the threshold. `reason` defaults server-side to `"unspecified"` when omitted. When the (possibly-reset) `skipCount` crosses the threshold (3, `SPIN_DETECTION_THRESHOLD`), the task is auto-set to `status=blocked` (`hitl` is left unchanged), with `blockedReason` naming the consecutive count and reason.',
+    'Increments `skipCount` and updates `lastSkippedAt` to now. Called by orchestrators when a task is repeatedly re-selected but produces no visible outcome ([silent] dispatch). Optional body `{ reason: string }` (SRB-1.1) is compared against the task\'s current `lastSkipReason`: a match increments `skipCount`, a difference (including from no prior reason) resets `skipCount` to 1 and stores the new reason — so only *consecutive occurrences of the same reason* count toward the threshold. `reason` defaults server-side to `"unspecified"` when omitted. When the (possibly-reset) `skipCount` crosses the threshold (3, `SPIN_DETECTION_THRESHOLD`), the task is auto-set to `status=blocked` (`hitl` is left unchanged), with `blockedReason` naming the consecutive count and reason, and `blockedAt` stamped with the current time (a task that is already blocked keeps its `blockedAt`).',
   request: {
     params: TaskIdParamSchema,
     body: {
@@ -1022,6 +1025,48 @@ const unblockRoute = createRoute({
     409: {
       description:
         "Conflict — task is not currently blocked, or its PR is closed without merging and no explicit `to` was given",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const closeUnstartedRoute = createRoute({
+  method: "post",
+  path: "/:id/close-unstarted",
+  tags: ["tasks"],
+  summary: "Cancel a task nobody has started",
+  description:
+    "Cancels a task only while nobody has started it (patrol-self-cleanup-3.1): no `claimedBy`, no `startedAt`, no `pr`/`prUrl`, and status `pending` or `blocked` with a `blockedReason` starting `needs-review:` or `needs-plan:` (a task a patrol created blocked for review). Used by patrols to close the task filed for a finding a later successful scan no longer reports. The row is locked and checked in one transaction, so a concurrent claim either wins (this call returns `409`) or finds the task cancelled (the claim returns `409`). Sets `status: cancelled`, `cancelledAt` and `note` to `reason`, records a TaskEvent (method `closeUnstarted`) and fires `task.write`. Agent tokens may call it on tasks within their ownership/repo scope.",
+  request: {
+    params: TaskIdParamSchema,
+    body: {
+      content: { "application/json": { schema: CloseUnstartedBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "Cancelled task",
+      content: { "application/json": { schema: TaskSchema } },
+    },
+    400: {
+      description: "Bad request — missing or empty `reason`",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    403: {
+      description: "Forbidden",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    404: {
+      description: "Not found",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    409: {
+      description:
+        "Conflict — the task is claimed, started, has a PR, is closed, or is blocked for a reason other than review; nothing changed",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -1523,6 +1568,18 @@ export function createTasksRoutes(
       to = result.data.to;
     }
     const task = await taskService.unblock(principal, id, { to });
+    return c.json(task, 200);
+  });
+
+  // ─── Close unstarted (patrol-self-cleanup-3.1) ────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(closeUnstartedRoute, async (c): Promise<any> => {
+    const principal = principalFromContext(c);
+    const id = c.req.param("id");
+    // Ownership (404/403) is decided before the body is checked.
+    await taskService.get(principal, id);
+    const { reason } = c.req.valid("json");
+    const task = await taskService.closeUnstarted(principal, id, reason);
     return c.json(task, 200);
   });
 

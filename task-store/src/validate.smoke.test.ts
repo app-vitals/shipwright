@@ -137,6 +137,9 @@ function fakeTaskService(
   opts: { getResult?: Task | null } = {},
 ): TaskServiceLike {
   return {
+    async closeUnstarted() {
+      throw new Error("not implemented");
+    },
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },

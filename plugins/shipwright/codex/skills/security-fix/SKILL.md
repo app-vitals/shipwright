@@ -108,7 +108,8 @@ duplicate copy of this table elsewhere.
 2. Filter to rules with `PR-worthy: true` in the Step 2 table.
 3. If `--rule` was passed, keep only that rule; if none match print
    "No open findings for rule `{rule_id}`. Nothing to queue." and stop.
-4. Sort critical → high → medium → low.
+4. Sort critical → high → medium → low. If several open findings share a rule (a held finding
+   from an earlier week), keep only the newest week's.
 5. If nothing survives, print `No PR-worthy findings to queue.` (posture-cve-scan-stale, posture-sast-scan-stale, posture-sbom-missing and
    posture-branch-protection-missing are left for manual triage) and stop.
 6. Run each survivor through `references/pre-filing-verification.md` (relative to the plugin
@@ -197,11 +198,14 @@ Would route {N} tasks:
 No tasks written. Re-run without --dry-run to queue.
 ```
 
+The open-task cap is applied only on a real run, so a preview lists every candidate.
+
 ---
 
 ## Step 6: Queue Tasks
 
-Cap at 10 groups per run (highest severity first); note the cap if more remain.
+Take at most 10 groups per run (highest severity first) and note the limit if more remain;
+critical and high groups are never cut by this limit.
 
 ### 6.1 Dedup Check
 
@@ -277,6 +281,7 @@ For each rule group:
   "status": "pending | blocked",
   "blockedReason": "needs-review: <question>  (review route only)",
   "hitl": false,
+  "capSeverity": "<detail.severity: critical | high | medium | low>",
   "description": "<see 6.3 / 6.4>"
 }
 ```
@@ -352,27 +357,41 @@ Rule: {rule} | Severity: {severity} | Tier: {tier} | HITL: true | requires-crede
 ### 6.5 Write, Append and Link Back
 
 1. Write the task array to a temp file outside the repo (`TASKS="$(mktemp -d)/security-tasks.json"`).
-2. `POST $SHIPWRIGHT_TASK_STORE_URL/tasks/bulk` with `--data-binary @"$TASKS"` (bearer auth,
-   `Content-Type: application/json`); delete the temp file afterwards.
-3. Set `taskId` back on each routed finding (the batch keeps `detail`; status stays `open`):
+2. **Apply the open-task cap.** The cron has a max-open-tasks number per repo; the shared script
+   writes to `$SELECTED` the most severe tasks that fit the free slots. Critical and high findings
+   are filed even when the cap is reached (the script reads `source` and `capSeverity`):
+   ```bash
+   SELECTED="${TASKS%.json}-selected.json"
+   bun "../../../scripts/patrol-task-cap.ts" --cron "$CRON_ID" --repo "$REPO" \
+     --tasks "$TASKS" --out "$SELECTED"
+   ```
+   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
+   `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
+3. `POST $SHIPWRIGHT_TASK_STORE_URL/tasks/bulk` with `--data-binary @"$SELECTED"` (bearer auth,
+   `Content-Type: application/json`); delete both temp files afterwards.
+4. Set `taskId` back on a finding only for ids in `filed` (the batch keeps `detail`; status stays
+   `open`). A finding whose task was held keeps no `taskId`, so a later run files it:
    ```bash
    curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
      "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings/batch" \
      --data '{"cronId":"'"$CRON_ID"'","repo":"'"$REPO"'","findings":[{"fingerprint":"<fp>","status":"open","taskId":"<fp>"}]}'
    ```
-4. Record one run with the routing counts (the temp result file lives outside the repo):
+5. Record one run with the routing counts of filed tasks and the number held back (the temp
+   result file lives outside the repo):
    ```bash
    bun "../../../scripts/cron-run-recorder.ts" record --cron "$CRON_ID" --repo "$REPO" \
      --commit "$(git rev-parse HEAD)" --result "$RESULT"
    ```
-   `$RESULT` = `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"credential":N,"skipped":N}}`
-   (`"no_op"` when nothing was routed). Do not pass a legacy-import flag; the import belongs to
+   `$RESULT` = `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"credential":N,"skipped":N,"capped":N}}`
+   (`capped` is `heldCount`; `"no_op"` when nothing was routed). Do not pass a legacy-import flag; the import belongs to
    `/security-scan`.
 
 ### 6.6 Print Summary
 
 ```
-SECURITY FIX — {repo}: {A} auto, {R} review, {P} plan, {C} credential (hitl); {S} skipped
+SECURITY FIX — {repo}: {A} auto, {R} review, {P} plan, {C} credential (hitl); {S} skipped, {H} held back
+{The cap script's `summary` line}
 {If any skipped: one line per rule — "Skipped (already active)", "Skipped (recently closed, within 14-day dedup window): {rule} — closed {date} as {outcome}", or "Skipped (suppressed in .shipwright/suppressions.yml): {rule} — {status}: {reason}".}
 Auto tasks run via the loop; review tasks wait for a human unblock; plan and credential tasks go to $shipwright:prd | $shipwright:plan-session and $shipwright:hitl.
 ```

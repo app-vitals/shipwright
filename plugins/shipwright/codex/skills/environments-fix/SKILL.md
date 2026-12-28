@@ -30,6 +30,7 @@ Usage: $shipwright:environments-fix --repo org/repo [--dry-run]
 ```
 
 `--dry-run` prints what would be queued; it neither queries nor writes the task store and records no run.
+The open-task cap is applied only on a real run, so a preview lists every candidate.
 
 ## Step 1: Locate the handoff
 
@@ -73,21 +74,58 @@ invalid suppressions file fails the scan. Cancelling a task is not a waiver.
 The scan's planned tasks already exclude checks with an active task. Re-check right before
 writing: query `pending`, `in_progress`, `pr_open` and `blocked` tasks for the repo (`limit=1000`, follow
 `nextCursor` until it is null) and drop any planned task whose check already has an id starting
-`environments-{check}-{repo-slug}-`. Then `POST /tasks/bulk` the rest. A re-run on an unchanged
-repo therefore queues nothing. Count the accepted tasks per route.
+`environments-{check}-{repo-slug}-`. A re-run on an unchanged repo therefore queues nothing.
+
+**Apply the open-task cap.** The cron has a max-open-tasks number per repo. Write the remaining
+tasks, in handoff order, as a JSON array to a temp file outside the repo, let the shared script
+pick the ones that fit the free slots, and post only those:
+
+```bash
+TASKS="$(mktemp -d)/environments-tasks.json"   # write the array here first
+SELECTED="${TASKS%.json}-selected.json"
+bun "../../../scripts/patrol-task-cap.ts" --cron environments --repo {org}/{repo} \
+  --tasks "$TASKS" --out "$SELECTED"
+curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" --data-binary @"$SELECTED"
+```
+
+The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
+`summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
+`filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop. A held
+check is not stored anywhere: the next scan plans it again and a later run files it. Delete the
+temp files and count the accepted tasks per route.
+
+## Step 3.5: Close tasks whose check now passes
+
+Skip under `--dry-run`, and skip unless `/environments-scan` completed in this same session and
+wrote this handoff (a `--summary` or failed scan writes none). The handoff's `findings` list every
+check still open, so a check missing from it passed or was waived this run. Build the scan report
+and run the shared close rule, which cancels only an environments task nobody has started:
+
+```bash
+jq '{scan: "environments-scan", outcome: "ok", reported: [.findings[].id], skipped: []}' \
+  .environments-patrol/findings.json > /tmp/environments-close.json
+bun "../../../scripts/patrol-close.ts" --patrol environments --repo {org}/{repo} \
+  --report /tmp/environments-close.json
+```
+
+Count `closed` for the run metrics. A non-zero exit closed nothing: note it in the summary and
+carry on; it never fails the run.
 
 ## Step 4: Record the run
 
-Skip under `--dry-run`. `outcome` is `ok` when anything was queued or the docs changed, `no_op`
-otherwise, `failed` on error (`"error": 1`).
+Skip under `--dry-run`. `outcome` is `ok` when anything was queued or closed or the docs changed,
+`no_op` otherwise, `failed` on error (`"error": 1`).
 
 ```bash
-echo '{"outcome":"ok","metrics":{"findings":7,"auto":2,"review":2,"plan":3}}' > /tmp/environments-result.json
+echo '{"outcome":"ok","metrics":{"findings":7,"auto":1,"review":1,"plan":1,"capped":4,"closed":1}}' > /tmp/environments-result.json
 bun run "../../../scripts/cron-run-recorder.ts" record --cron environments \
   --repo {org}/{repo} --commit {handoff.commitSha} --result /tmp/environments-result.json
 ```
 
-Add `--task {SC-... id}` when dispatched from a system-cron task. Print a 3-5 line summary.
+`capped` is the cap script's `heldCount`. Add `--task {SC-... id}` when dispatched from a
+system-cron task. Print a 3-5 line summary that includes the cap script's `summary` line (how many
+tasks were held back).
 
 ## Error Handling
 
@@ -98,5 +136,6 @@ because dedup skips checks that already have an active task.
 
 - **`--repo` is required.**
 - **One task per check**, never bundled.
-- **Queue only** — never opens PRs or edits code.
+- **Queue only** — never opens PRs or edits code. The only task it changes is an unstarted
+  task whose check passed, through `scripts/patrol-close.ts` (Step 3.5).
 - **No local state** beyond the handoff scratch.

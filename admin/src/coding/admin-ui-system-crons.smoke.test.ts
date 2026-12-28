@@ -63,10 +63,17 @@ function makeStore(seed: SystemCronItem[] = [makeCron({ builtIn: true })]) {
       patch: {
         repoScope?: "all" | "selected";
         repos?: string[];
+        maxOpenTasks?: number;
       },
       accountId: string,
     ) => {
       calls.push(`patch ${id} ${JSON.stringify(patch)}`);
+      const cap: unknown = patch.maxOpenTasks;
+      if (cap !== undefined && !(Number.isInteger(cap) && (cap as number) > 0))
+        throw Object.assign(new Error("task-store PATCH → 422"), {
+          status: 422,
+          detail: "Max open tasks must be a whole number.",
+        });
       if (patch.repoScope === "selected" && !patch.repos?.length)
         throw Object.assign(new Error("task-store PATCH → 422"), {
           status: 422,
@@ -931,6 +938,7 @@ describe("system cron settings help tooltips (admin-ui-tooltips-8.1)", () => {
     "cron-schedule",
     "cron-scope",
     "cron-repositories",
+    "cron-max-open-tasks",
     "cron-title-template",
     "cron-description-template",
     "cron-repo-archived",
@@ -1940,4 +1948,212 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
       store.crons.filter((c) => c.accountId === "acct-b").map((c) => c.id),
     ).toEqual([BUILT_IN]);
   });
+});
+
+describe("failing crons on the page", () => {
+  const blocked = (over: Record<string, unknown> = {}) => ({
+    repo: "acme/api",
+    originRef: "dep-audit",
+    blockedReason: "scan failed: provider returned 401",
+    blockedAt: "2026-11-20T10:00:00.000Z",
+    ...over,
+  });
+
+  async function render(extra: Record<string, unknown>) {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore(),
+      ...extra,
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    expect(res.status).toBe(200);
+    return res.text();
+  }
+
+  const latest = (outcome: string, finishedAt: string) => async () => ({
+    runs: [
+      {
+        repo: "acme/api",
+        outcome,
+        finishedAt,
+        commitSha: "abc1234",
+        metrics: {},
+      },
+    ],
+  });
+
+  it("shows the failing repo, reason and since, with a badge in the summary", async () => {
+    const asked: string[] = [];
+    const html = await render({
+      fetchBlockedSystemCronTasks: async (accountId: string) => {
+        asked.push(accountId);
+        return [
+          blocked(),
+          blocked({ originRef: "other-cron", repo: "acme/zzz" }),
+        ];
+      },
+      fetchLatestCronRunsByRepo: latest("failed", "2026-11-20T10:05:00.000Z"),
+    });
+    expect(asked).toEqual(["acct-a"]);
+    const summary = html.match(
+      /data-system-cron="dep-audit"[\s\S]*?<\/summary>/,
+    )?.[0] as string;
+    expect(summary).toMatch(/data-cron-failing-badge[^>]*>Failing \(1\)</);
+    const item = html.match(
+      /<li data-cron-failure="acme\/api">[\s\S]*?<\/li>/,
+    )?.[0] as string;
+    expect(item).toContain("since 2026-11-20 10:00 UTC");
+    expect(item).toContain("scan failed: provider returned 401");
+    expect(html).not.toContain('data-cron-failure="acme/zzz"');
+    expect(html).not.toContain("data-failures-unavailable");
+  });
+
+  it("clears the failure after a later successful run", async () => {
+    const html = await render({
+      fetchBlockedSystemCronTasks: async () => [blocked()],
+      fetchLatestCronRunsByRepo: latest("ok", "2026-11-21T10:00:00.000Z"),
+    });
+    expect(html).toContain('data-system-cron="dep-audit"');
+    expect(html).not.toContain("data-cron-failure");
+    expect(html).not.toContain("data-cron-failing-badge");
+  });
+
+  it("shows nothing once the task is no longer blocked", async () => {
+    const html = await render({
+      fetchBlockedSystemCronTasks: async () => [],
+      fetchLatestCronRunsByRepo: latest("failed", "2026-11-21T10:00:00.000Z"),
+    });
+    expect(html).not.toContain("data-cron-failure");
+    expect(html).not.toContain("data-cron-failing-badge");
+  });
+
+  it("keeps showing the failure when run history cannot be loaded", async () => {
+    const html = await render({
+      fetchBlockedSystemCronTasks: async () => [blocked()],
+      fetchLatestCronRunsByRepo: async () => {
+        throw new Error("boom");
+      },
+    });
+    expect(html).toContain('data-cron-failure="acme/api"');
+  });
+
+  it("warns when failure status cannot be loaded", async () => {
+    const html = await render({
+      fetchBlockedSystemCronTasks: async () => {
+        throw new Error("boom");
+      },
+    });
+    expect(html).toContain("data-failures-unavailable");
+    expect(html).toContain('data-system-cron="dep-audit"');
+  });
+
+  it("escapes and caps the reason", async () => {
+    const html = await render({
+      fetchBlockedSystemCronTasks: async () => [
+        blocked({
+          blockedReason: `<script>alert(1)</script>${"x".repeat(600)}TAIL`,
+        }),
+      ],
+    });
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>alert(1)");
+    expect(html).not.toContain("TAIL");
+  });
+});
+
+describe("max open tasks setting", () => {
+  const seed = () =>
+    makeStore([
+      makeCron({ id: "built", builtIn: true, maxOpenTasks: 7 }),
+      makeCron({ id: "mine", builtIn: false, maxOpenTasks: 3 }),
+    ]);
+  const open = async (store: ReturnType<typeof makeStore>) => {
+    const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
+    const cookie = await adminCookie();
+    return {
+      get: async () =>
+        (await app.request(PATH, { headers: { Cookie: cookie } })).text(),
+      post: (id: string, fields: Record<string, string>) =>
+        app.request(`${PATH}/${id}${Q}`, {
+          method: "POST",
+          headers: {
+            Cookie: cookie,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams(fields).toString(),
+        }),
+    };
+  };
+  const card = (html: string, id: string) =>
+    html.split(`data-system-cron="${id}"`)[1]?.split("</details>")[0] ?? "";
+  const input = (html: string, id: string) =>
+    card(html, id).match(/<input[^>]*name="maxOpenTasks"[^>]*>/)?.[0] ?? "";
+  const CUSTOM_FIELDS = {
+    name: "Dependency audit",
+    schedule: "0 9 * * 1",
+    titleTemplate: "Audit: {repo}",
+    descriptionTemplate: "Audit {repo} deps.",
+    repoScope: "all",
+  };
+
+  it("shows each cron's stored value on its card", async () => {
+    const html = await (await open(seed())).get();
+    expect(input(html, "built")).toContain('value="7"');
+    expect(input(html, "mine")).toContain('value="3"');
+    expect(card(html, "built")).toContain("Max open tasks per repository");
+  });
+
+  it("renders no input when the store reports no value", async () => {
+    const html = await (await open(makeStore())).get();
+    expect(html).not.toContain('name="maxOpenTasks"');
+  });
+
+  it("saves the value of a built-in and of a custom cron", async () => {
+    const store = seed();
+    const page = await open(store);
+    const built = await page.post("built", {
+      repoScope: "all",
+      maxOpenTasks: "5",
+    });
+    expect(built.status).toBe(302);
+    expect(store.calls).toContain(
+      'patch built {"repoScope":"all","repos":[],"maxOpenTasks":5}',
+    );
+    const mine = await page.post("mine", {
+      ...CUSTOM_FIELDS,
+      maxOpenTasks: "11",
+    });
+    expect(mine.status).toBe(302);
+    expect(store.crons.map((c) => c.maxOpenTasks)).toEqual([5, 11]);
+    const html = await page.get();
+    expect(input(html, "built")).toContain('value="5"');
+    expect(input(html, "mine")).toContain('value="11"');
+  });
+
+  it("leaves the value alone when a post carries no such field", async () => {
+    const store = seed();
+    await (await open(store)).post("built", { repoScope: "all" });
+    expect(store.calls.join()).not.toContain("maxOpenTasks");
+    expect(store.crons[0]?.maxOpenTasks).toBe(7);
+  });
+
+  it.each([["0"], ["3.5"], ["1e2"], [""], ["abc"]])(
+    "shows the store's error for %j and keeps the typed value",
+    async (typed) => {
+      const store = seed();
+      const res = await (await open(store)).post("built", {
+        repoScope: "all",
+        maxOpenTasks: typed,
+      });
+      expect(res.status).toBe(400);
+      const html = await res.text();
+      expect(card(html, "built")).toContain(
+        "Max open tasks must be a whole number.",
+      );
+      expect(input(html, "built")).toContain(`value="${typed}"`);
+      expect(store.crons[0]?.maxOpenTasks).toBe(7);
+    },
+  );
 });

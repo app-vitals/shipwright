@@ -90,6 +90,7 @@ import {
   PullRequestService,
 } from "./pull-request-service.ts";
 import { resolveReadyTasks } from "./ready.ts";
+import { cancelReplacedScanNotices } from "./scan-task.ts";
 import {
   dropOwnerInput,
   hasOwnerFilter,
@@ -101,7 +102,11 @@ import {
 } from "./session-owner.ts";
 import { SessionService } from "./session-service.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
-import { classifyTaskState, type TaskState } from "./task-state.ts";
+import {
+  classifyTaskState,
+  isUnstartedTask,
+  type TaskState,
+} from "./task-state.ts";
 
 export type { TaskColumn };
 
@@ -975,6 +980,16 @@ export interface TaskServiceLike {
     principal: Principal,
     id: string,
     opts?: { to?: UnblockTarget },
+  ): Promise<Task>;
+  /**
+   * Cancel a task nobody has started (isUnstartedTask), recording `reason`
+   * as its note (patrol-self-cleanup-3.1). 409 (ConflictError) when the task
+   * is started, has a PR or is closed; 404 when missing.
+   */
+  closeUnstarted(
+    principal: Principal,
+    id: string,
+    reason: string,
   ): Promise<Task>;
   /**
    * Record one required-dispatch gate outcome (review-dispatch-gate-3.3):
@@ -2159,6 +2174,8 @@ export class TaskService implements TaskServiceLike {
         if (streak.blocked) {
           skipData.status = "blocked";
           skipData.blockedReason = streak.blockedReason;
+          // The reaped task was in_progress, so this enters `blocked`.
+          skipData.blockedAt = at;
         }
         const skipUpdated = await tx.task.update({
           where: { id: returned.id },
@@ -2171,7 +2188,7 @@ export class TaskService implements TaskServiceLike {
       }
 
       return reapedTasks.length;
-    });
+    }, WEBHOOK_TX_OPTIONS);
   }
 
   async resetSkip(principal: Principal, id: string): Promise<Task> {
@@ -2186,6 +2203,53 @@ export class TaskService implements TaskServiceLike {
   ): Promise<Task> {
     const task = await this.loadAccessible(principal, id);
     return withSessionOwner(this.prisma, await this.unblockRow(task.id, opts));
+  }
+
+  /**
+   * Cancel a task nobody has started, for a patrol whose finding is gone
+   * (patrol-self-cleanup-3.1). The row is locked (SELECT ... FOR UPDATE) and
+   * re-read before isUnstartedTask decides, so a concurrent claim either
+   * lands first (this call then 409s) or waits and finds the task cancelled
+   * (claim's conditional UPDATE then 409s): a claimed task is never cancelled.
+   * Sets status `cancelled`, `cancelledAt` and `note` = reason, with a
+   * TaskEvent (method "closeUnstarted") and the task.write webhook.
+   */
+  async closeUnstarted(
+    principal: Principal,
+    id: string,
+    reason: string,
+  ): Promise<Task> {
+    const { id: taskId } = await this.loadAccessible(principal, id);
+    const now = this.clock.now().toISOString();
+    const task = await this.transact(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${taskId} FOR UPDATE`;
+      const before = await tx.task.findUnique({ where: { id: taskId } });
+      if (!before) throw new NotFoundError("task not found");
+      if (!isUnstartedTask(before)) {
+        throw new ConflictError(
+          "task has been started, has a PR or is closed; it is left unchanged",
+        );
+      }
+      const after = await tx.task.update({
+        where: { id: taskId },
+        data: {
+          status: "cancelled",
+          cancelledAt: now,
+          note: reason,
+          blockedReasonCode: null,
+        },
+      });
+      await this.recordTaskTransition(
+        tx,
+        before,
+        after,
+        "closeUnstarted",
+        principal.agentId ?? "system",
+      );
+      await this.webhookDispatcher("task.write", [after]);
+      return after;
+    }, WEBHOOK_TX_OPTIONS);
+    return withSessionOwner(this.prisma, task);
   }
 
   /**
@@ -2352,7 +2416,7 @@ export class TaskService implements TaskServiceLike {
         }
       }
       return { ...after, gateMissCount };
-    });
+    }, WEBHOOK_TX_OPTIONS);
     return withSessionOwner(this.prisma, task);
   }
 
@@ -2821,6 +2885,19 @@ export class TaskService implements TaskServiceLike {
           }
         }
 
+        // A PATCH that moves the task into `blocked` stamps blockedAt, so views
+        // keyed off it see when the block started. A caller-supplied value
+        // wins; a stale value left by an earlier block is replaced; a task
+        // that was already blocked keeps its own.
+        if (
+          existing &&
+          patch.status === "blocked" &&
+          existing.status !== "blocked" &&
+          patch.blockedAt === undefined
+        ) {
+          data.blockedAt = this.clock.now().toISOString();
+        }
+
         // Lifting a block drops its code unless the caller sets one in the same write.
         if (
           patch.status !== undefined &&
@@ -3165,6 +3242,9 @@ export class TaskService implements TaskServiceLike {
         if (streak.blocked) {
           data.status = "blocked";
           data.blockedReason = streak.blockedReason;
+          // Entering `blocked` stamps the block time; an already-blocked
+          // task keeps its own.
+          if (before.status !== "blocked") data.blockedAt = now;
         }
         const updated = await tx.task.update({ where: { id }, data });
         // Actor is the claim holder if any; recordSkip can fire on unclaimed
@@ -3292,6 +3372,7 @@ export class TaskService implements TaskServiceLike {
     for (const { id } of blocked) {
       tasks.push(await this.unblockRowInTx(tx, id, undefined));
     }
+    await this.replaceScanNotices(tx, queue);
     return {
       tasks,
       afterCommit: async () => {
@@ -3467,10 +3548,45 @@ export class TaskService implements TaskServiceLike {
   }
 
   /**
+   * For each queued status change, cancel the blocked scan tasks the finished
+   * one replaces (scan-task.ts), record those transitions and dispatch them.
+   * Runs after the write that queued the change, so its webhook goes first.
+   */
+  private async replaceScanNotices(
+    tx: Prisma.TransactionClient,
+    queue: readonly QueuedTransition[],
+  ): Promise<void> {
+    // A copy: recording a cancellation appends to the queue.
+    for (const [before, after] of [...queue]) {
+      if (!before || before.status === after.status) continue;
+      const replaced = await cancelReplacedScanNotices(
+        tx,
+        after,
+        this.clock.now().toISOString(),
+      );
+      if (replaced.length === 0) continue;
+      for (const notice of replaced) {
+        await this.recordTaskTransition(
+          tx,
+          notice.before,
+          notice.after,
+          "replace",
+          "system",
+        );
+      }
+      await this.webhookDispatcher(
+        "task.write",
+        replaced.map((notice) => notice.after),
+      );
+    }
+  }
+
+  /**
    * Run `fn` in a `$transaction`, then — only once it has committed — hand each
    * transition queued on its `tx` to `onTransition`. A rollback queues nothing
    * and fires nothing. Callback failures never reach the caller (see
-   * fireTransition).
+   * fireTransition). Before the commit, replaceScanNotices() runs over what
+   * `fn` queued.
    */
   private async transact<T>(
     fn: (tx: Prisma.TransactionClient) => Promise<T>,
@@ -3479,7 +3595,9 @@ export class TaskService implements TaskServiceLike {
     const queue: QueuedTransition[] = [];
     const result = await this.prisma.$transaction(async (tx) => {
       this.queues.set(tx, queue);
-      return fn(tx);
+      const value = await fn(tx);
+      await this.replaceScanNotices(tx, queue);
+      return value;
     }, opts);
     for (const [before, after, method, actor] of queue) {
       await fireTransition(this.onTransition, before, after, method, actor);
@@ -3487,7 +3605,7 @@ export class TaskService implements TaskServiceLike {
     return result;
   }
 
-  /** Queue a transition for `transact` to fire after commit; no-op with no callback. */
+  /** Queue a transition for `transact` to act on and fire after commit. */
   private queueTransition(
     tx: object,
     before: Task | null,
@@ -3495,7 +3613,6 @@ export class TaskService implements TaskServiceLike {
     method: string,
     actor: string | null,
   ): void {
-    if (!this.onTransition) return;
     this.queues.get(tx)?.push([before, after, method, actor]);
   }
 
