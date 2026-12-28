@@ -1298,6 +1298,18 @@ export interface components {
              * @example org/repo
              */
             repo?: string;
+            /**
+             * @description Declared priority. Absent from older agents.
+             * @example low
+             * @enum {string}
+             */
+            priority?: "low" | "medium" | "high";
+            /**
+             * @description Priority the agent ranked the item by, after low-priority aging. Absent from older agents.
+             * @example medium
+             * @enum {string}
+             */
+            effectivePriority?: "low" | "medium" | "high";
         };
         PushWorkQueueSnapshotBody: {
             /**

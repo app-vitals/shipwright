@@ -152,7 +152,9 @@ to work next across the plan/dev-task/review/patch/merge phases, as last pushed 
 If no snapshot has ever been reported, the section shows a plain empty-state message instead of
 erroring. When a snapshot exists, it shows "Last computed: `<relative time>`" and a table with
 columns #, Type (Task/PR badge), Phase (plan/dev-task/review/patch/merge badge), Item (linked id +
-title), and Age (relative time, title-hover shows the ISO timestamp).
+title), Priority (low/medium/high badge; medium when none is set), and Age (relative time, title-hover
+shows the ISO timestamp). The **All agents** view orders rows by priority (a low item that has aged
+counts as medium), then oldest first.
 
 **Past** — every cron run across every cron the agent owns, filterable by **Cron** (dropdown) and
 **Outcome** (`posted` / `dm` / `silent` / `skipped` / `error`), paginated 20 per page. Table columns:

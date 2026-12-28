@@ -20,6 +20,11 @@ import {
   type WorkQueueSnapshotItem,
 } from "./admin-ui-queue-pages.ts";
 
+/** The priority shown in each work-queue row, in document order. */
+function priorityCells(html: string): string[] {
+  return [...html.matchAll(/data-priority="([a-z]+)"/g)].map((m) => m[1]);
+}
+
 // ─── renderQueueActivityPage — Past section (cron run history) ─────────────
 //
 // AXR-3.1 merged the former standalone renderCronLogsPage into
@@ -865,6 +870,33 @@ describe("renderQueueActivityPage — Upcoming section", () => {
     expect(html).toContain("Review PR");
   });
 
+  test("shows each item's declared priority in a Priority column, medium when missing", () => {
+    const html = render({
+      computedAt: new Date("2026-06-01T09:55:00Z"),
+      items: [
+        makeItem({ id: "TSK-1", priority: "high" }),
+        makeItem({
+          id: "TSK-2",
+          priority: "low",
+          effectivePriority: "medium",
+        }),
+        makeItem({ id: "TSK-3" }),
+      ],
+    });
+    expect(html).toContain("<th>Priority ");
+    expect(priorityCells(html)).toEqual(["high", "low", "medium"]);
+  });
+
+  test("the empty-queue row spans all six Upcoming columns", () => {
+    const html = render({
+      computedAt: new Date("2026-06-01T09:55:00Z"),
+      items: [],
+    });
+    expect(html).toContain(
+      '<td colspan="6" class="empty-state">Queue is empty',
+    );
+  });
+
   test("renders a back link to the agent detail page", () => {
     const html = render({
       computedAt: new Date("2026-06-01T09:55:00Z"),
@@ -1164,7 +1196,99 @@ describe("buildMergedWorkQueueRows", () => {
     ]);
   });
 
-  test("sorts merged rows oldest-first by age, matching rankWorkItems()'s convention", () => {
+  function mergedIds(items: WorkQueueItem[]): string[] {
+    return buildMergedWorkQueueRows(
+      items.map((item, i) => ({ agentId: `agent-${i}`, items: [item] })),
+      [],
+    ).map((r) => r.id);
+  }
+
+  test("sorts higher effective priority first, then oldest first", () => {
+    expect(
+      mergedIds([
+        prItem({
+          id: "o/r#low",
+          priority: "low",
+          effectivePriority: "low",
+          age: "2026-06-01T01:00:00Z",
+        }),
+        prItem({
+          id: "o/r#medium",
+          priority: "medium",
+          effectivePriority: "medium",
+          age: "2026-06-01T02:00:00Z",
+        }),
+        prItem({
+          id: "o/r#high-newer",
+          priority: "high",
+          effectivePriority: "high",
+          age: "2026-06-01T04:00:00Z",
+        }),
+        prItem({
+          id: "o/r#high-older",
+          priority: "high",
+          effectivePriority: "high",
+          age: "2026-06-01T03:00:00Z",
+        }),
+      ]),
+    ).toEqual(["o/r#high-older", "o/r#high-newer", "o/r#medium", "o/r#low"]);
+  });
+
+  test("an aged low item sorts with medium items by age", () => {
+    expect(
+      mergedIds([
+        prItem({
+          id: "o/r#unaged-low",
+          priority: "low",
+          effectivePriority: "low",
+          age: "2026-06-01T08:00:00Z",
+        }),
+        prItem({
+          id: "o/r#medium-newer",
+          priority: "medium",
+          effectivePriority: "medium",
+          age: "2026-06-01T09:00:00Z",
+        }),
+        prItem({
+          id: "o/r#aged-low",
+          priority: "low",
+          effectivePriority: "medium",
+          age: "2026-05-01T00:00:00Z",
+        }),
+        prItem({
+          id: "o/r#medium-oldest",
+          priority: "medium",
+          effectivePriority: "medium",
+          age: "2026-04-01T00:00:00Z",
+        }),
+      ]),
+    ).toEqual([
+      "o/r#medium-oldest",
+      "o/r#aged-low",
+      "o/r#medium-newer",
+      "o/r#unaged-low",
+    ]);
+  });
+
+  test("falls back to priority, then medium, when effectivePriority is not reported", () => {
+    expect(
+      mergedIds([
+        prItem({
+          id: "o/r#low",
+          priority: "low",
+          age: "2026-06-01T01:00:00Z",
+        }),
+        prItem({ id: "o/r#none", age: "2026-06-01T02:00:00Z" }),
+        prItem({
+          id: "o/r#high",
+          priority: "high",
+          age: "2026-06-01T03:00:00Z",
+        }),
+      ]),
+    ).toEqual(["o/r#high", "o/r#none", "o/r#low"]);
+  });
+
+  test("sorts oldest-first by age within one priority", () => {
     const rows = buildMergedWorkQueueRows(
       [
         {
@@ -1300,6 +1424,28 @@ describe("renderMergedQueueActivityPage", () => {
     expect(html).toContain(
       '<a href="/admin/agents/agent-beta" style="color:var(--vos-brand, #6366f1);text-decoration:none">Beta Agent</a>',
     );
+  });
+
+  test("shows each merged row's declared priority in a Priority column, medium when missing", () => {
+    const html = renderMergedQueueActivityPage({
+      agents: AGENTS,
+      agentNames: AGENT_NAMES,
+      workQueueRows: [
+        mergedRow({ priority: "high" }),
+        mergedRow({
+          id: "app-vitals/shipwright#101",
+          priority: "low",
+          effectivePriority: "medium",
+        }),
+        mergedRow({ id: "app-vitals/shipwright#102" }),
+      ],
+      workQueuePagination: { total: 3, limit: 20, page: 1 },
+      runs: [],
+      runsPagination: { total: 0, limit: 20, page: 1 },
+      userName: "admin@example.com",
+    });
+    expect(html).toContain("<th>Priority ");
+    expect(priorityCells(html)).toEqual(["high", "low", "medium"]);
   });
 
   test("renders an em-dash for Eligible agents / Queued by when both lists are empty", () => {
@@ -1520,6 +1666,7 @@ describe("Queue & Activity help tooltips", () => {
     "queue-past",
     "queue-col-type",
     "queue-col-phase",
+    "queue-col-priority",
     "queue-col-age",
     ...RUN_IDS,
   ];

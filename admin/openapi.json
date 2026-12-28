@@ -5062,6 +5062,26 @@
             "type": "string",
             "example": "org/repo",
             "description": "The task's `org/repo`, present on task items whose candidate carried one (PR items encode their repo in the id). Used to annotate eligible agents for task rows."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "example": "low",
+            "description": "Declared priority. Absent from older agents."
+          },
+          "effectivePriority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "example": "medium",
+            "description": "Priority the agent ranked the item by, after low-priority aging. Absent from older agents."
           }
         },
         "required": [

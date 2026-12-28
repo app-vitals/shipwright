@@ -165,6 +165,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "The step of the delivery loop the item is waiting for: dev-task (build the task), plan (plan a session), review (review a pull request), patch (fix review findings or failing checks), or merge (merge an approved pull request).",
     anchor: "queue-col-phase",
   },
+  "queue-col-priority": {
+    summary:
+      "The priority set on the task, or on a pull request's linked task; medium when none is set. A low-priority item that has waited long enough still shows low here but is ranked as medium.",
+    anchor: "queue-col-priority",
+  },
   "queue-col-age": {
     summary: "How long the item has been waiting.",
     anchor: "queue-col-age",

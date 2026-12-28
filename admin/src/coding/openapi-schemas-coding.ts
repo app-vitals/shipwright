@@ -67,6 +67,8 @@ export const PhaseParamSchema = z.object({
  * tick, so a phase the agent can emit but this enum doesn't list 400s the
  * whole snapshot (PDR-4.1 added "plan").
  */
+const WorkQueuePrioritySchema = z.enum(["low", "medium", "high"]);
+
 const RankedWorkItemSchema = z
   .object({
     type: z.enum(["task", "pr"]).openapi({ example: "task" }),
@@ -86,6 +88,15 @@ const RankedWorkItemSchema = z
       example: "org/repo",
       description:
         "The task's `org/repo`, present on task items whose candidate carried one (PR items encode their repo in the id). Used to annotate eligible agents for task rows.",
+    }),
+    priority: WorkQueuePrioritySchema.optional().openapi({
+      example: "low",
+      description: "Declared priority. Absent from older agents.",
+    }),
+    effectivePriority: WorkQueuePrioritySchema.optional().openapi({
+      example: "medium",
+      description:
+        "Priority the agent ranked the item by, after low-priority aging. Absent from older agents.",
     }),
   })
   .openapi("RankedWorkItem");
