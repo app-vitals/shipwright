@@ -108,6 +108,46 @@ describe("merge-lean — references", () => {
   });
 });
 
+describe("merge-lean — consolidated references", () => {
+  it("has exactly the pre-merge and merge-and-post reference files", () => {
+    expect([...refFiles].sort()).toEqual(["merge-and-post.md", "pre-merge.md"]);
+  });
+
+  it("points each step's Mechanics link at its pre- or post-merge file", () => {
+    const expected = {
+      "1": "pre-merge.md",
+      "2a": "pre-merge.md",
+      "3b": "merge-and-post.md",
+      "4": "merge-and-post.md",
+      "5": "merge-and-post.md",
+    };
+    for (const [stepNumber, file] of Object.entries(expected)) {
+      const links = [
+        ...stepBlock(stepNumber).matchAll(
+          /\]\(\.\.\/\.\.\/references\/merge\/([^)\s#]+)/g,
+        ),
+      ].map((m) => m[1]);
+      expect({ stepNumber, links }).toEqual({ stepNumber, links: [file] });
+      expect(existsSync(join(REFERENCES_DIR, file))).toBe(true);
+    }
+  });
+
+  it("no longer ships the five pre-consolidation files", () => {
+    for (const f of [
+      "target-and-bundle-gate.md",
+      "approval-and-checks.md",
+      "claim-and-merge.md",
+      "post-merge-ci.md",
+      "handoff.md",
+    ]) {
+      expect({ f, exists: existsSync(join(REFERENCES_DIR, f)) }).toEqual({
+        f,
+        exists: false,
+      });
+    }
+  });
+});
+
 describe("merge-lean — guardrails kept", () => {
   it("own-PRs-only, bundle gate skip-reasons and fail-closed lookup", () => {
     const own = norm(stepBlock("1a"));
