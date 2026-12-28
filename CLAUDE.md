@@ -216,7 +216,10 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 
 - **docs/architecture.md** — the four-artifact A→B→C→D design (plugin / metrics / agent / task-store), supporting surfaces, and workspace layout
 - **docs/testing.md** — the five-layer test model (unit / integration / smoke / e2e / content), run commands, speed budgets, and the isolation contract
-- **docs/metrics.md** — metrics service (B): JSON endpoints, server-rendered dashboard, dual auth (Bearer / session), and environment
+- **docs/metrics.md** — metrics service (B): overview, running locally, dual auth (Bearer / session), environment, key files, shared read cache and testing
+- **docs/metrics-api.md** — metrics service JSON endpoints, CSV exports, system-crons and origin classification rules, and utility routes — split out of docs/metrics.md to stay under the docs line-count threshold
+- **docs/metrics-api-responses.md** — metrics coverage, readiness and merged-prs response shapes — split out of docs/metrics.md to stay under the docs line-count threshold
+- **docs/metrics-dashboard.md** — metrics dashboard panels, theme, Quality and Operations tabs, and staged section loading — split out of docs/metrics.md to stay under the docs line-count threshold
 - **docs/agent.md** — Shipwright agent (C): run modes, HTTP surfaces (runtime + admin CRUD APIs), the fourteen-model Prisma store, and encryption notes
 - **docs/agent-web-ui.md** — Shipwright agent (C) browser-facing surfaces: admin chat UI, sessions list UI, public read-only task board, dev auto-login, and PWA shell — split out of docs/agent.md to stay under the docs line-count threshold
 - **docs/configuration-agent.md** — Shipwright agent (C) runtime env var reference (Claude/Anthropic, Slack, GitHub, Shipwright platform, server, database, provisioning, workspace/tooling, voice, dev-only) — split out of docs/configuration.md to stay under the docs line-count threshold

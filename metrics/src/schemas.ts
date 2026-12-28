@@ -380,7 +380,7 @@ const OriginBreakdownSchema = z
 // Commits-per-PR breakdown (CPP-1.3) — average commit count per qualifying
 // PR (origin:"shipwright", non-null commitCount), split by pipeline phase.
 // Distinct from the plugin's "CI first-pass rate" metric — see
-// docs/metrics.md's response-shape section for the full explanation.
+// docs/metrics-api-responses.md for the full explanation.
 const CommitBreakdownSchema = z
   .object({
     docsRefresh: z.number().openapi({ example: 0.4 }),
