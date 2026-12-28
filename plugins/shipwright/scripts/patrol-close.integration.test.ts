@@ -85,6 +85,24 @@ function fakeStore(
       task.note = (body as { reason: string }).reason;
       return Response.json(task);
     }
+    const patch = /^\/tasks\/([^/]+)$/.exec(url.pathname);
+    if (method === "PATCH" && patch) {
+      const task = tasks.find((t) => t.id === decodeURIComponent(patch[1]));
+      if (!task) return Response.json({ error: "not found" }, { status: 404 });
+      // The real route refuses status "pending" from an agent token.
+      if ((body as { status?: string }).status === "pending")
+        return Response.json({ error: "use /release" }, { status: 400 });
+      Object.assign(task, body);
+      return Response.json(task);
+    }
+    const unblock = /^\/tasks\/([^/]+)\/unblock$/.exec(url.pathname);
+    if (method === "POST" && unblock) {
+      const task = tasks.find((t) => t.id === decodeURIComponent(unblock[1]));
+      if (task?.status !== "blocked")
+        return Response.json({ error: "not blocked" }, { status: 409 });
+      task.status = "pending";
+      return Response.json(task);
+    }
     return new Response("unexpected", { status: 500 });
   };
   return { fetchFn: fetchFn as typeof fetch, requests };
@@ -243,5 +261,50 @@ describe("runPatrolClose", () => {
       { id: "environments-lockfile-widget-2026-W52", status: 500 },
     ]);
     expect(out.closed).toEqual(["environments-tool-versions-widget-2026-W52"]);
+  });
+});
+
+describe("runPatrolClose — reopening a regressed error issue", () => {
+  const selfClosed = (id: string, extra: Partial<StoredTask> = {}) => ({
+    id,
+    status: "cancelled",
+    source: "error-fix",
+    repo: REPO,
+    note: "patrol self-close: error-scan no longer reports it",
+    ...extra,
+  });
+  const report: ScanReport = {
+    scan: "error-scan",
+    outcome: "ok",
+    reported: ["101", "102"],
+    skipped: [],
+  };
+
+  test("restores pending and blocked-for-review tasks without PATCHing pending", async () => {
+    const tasks: StoredTask[] = [
+      selfClosed("error-101"),
+      selfClosed("error-102", { blockedReason: "needs-review: which fix?" }),
+    ];
+    const { fetchFn } = fakeStore(tasks);
+    const out = await runPatrolClose(
+      { patrol: "error", repo: REPO, report },
+      { baseUrl: "http://store.test", token: TOKEN, fetchFn },
+    );
+    expect(out.reopened).toEqual(["error-101", "error-102"]);
+    expect(out.failed).toEqual([]);
+    expect(tasks.map((t) => [t.status, t.note])).toEqual([
+      ["pending", null],
+      ["blocked", null],
+    ]);
+  });
+
+  test("dry run lists what would reopen and writes nothing", async () => {
+    const { fetchFn, requests } = fakeStore([selfClosed("error-101")]);
+    const out = await runPatrolClose(
+      { patrol: "error", repo: REPO, report, dryRun: true },
+      { baseUrl: "http://store.test", token: TOKEN, fetchFn },
+    );
+    expect(out.wouldReopen).toEqual(["error-101"]);
+    expect(requests.every((r) => r.method === "GET")).toBe(true);
   });
 });

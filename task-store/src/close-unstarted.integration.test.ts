@@ -143,6 +143,26 @@ describeOrSkip("TaskService.closeUnstarted (integration)", () => {
     });
   }
 
+  it("an agent token can restore a self-closed task: PATCH blocked, then unblock", async () => {
+    // The route sequence patrol-close.ts uses when an error issue returns.
+    const agent = { agentId: "agent-1", repos: [REPO], accountId: null };
+    await makeTask("env-5");
+    await taskService.closeUnstarted(agent, "env-5", REASON);
+    await taskService.update(agent, "env-5", {
+      status: "blocked",
+      cancelledAt: null,
+      note: null,
+    });
+    const out = await taskService.unblock(agent, "env-5");
+    expect([out.status, out.cancelledAt, out.note]).toEqual([
+      "pending",
+      null,
+      null,
+    ]);
+    const claimed = await taskService.claim(agent, "env-5");
+    expect(claimed.status).toBe("in_progress");
+  });
+
   it("404s on a missing task", async () => {
     await expect(
       taskService.closeUnstarted(SYSTEM_PRINCIPAL, "nope", REASON),

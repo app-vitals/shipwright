@@ -19,6 +19,12 @@
  *     (isUnstartedTask in task-store/src/task-state.ts), under a row lock so a
  *     concurrent claim always wins. A 409 there means "started": left alone.
  *
+ * Reopening: an error task is keyed on the issue id, not the week, so a
+ * cancelled one would block that issue from ever being filed again. When a
+ * later successful scan reports an issue whose task this rule cancelled, the
+ * task is restored (to pending, or blocked for review). Patrols that date
+ * their task ids file a fresh task instead.
+ *
  * The scan report (`--report`, JSON) is written by the skill from its own scan
  * output: { scan, outcome, reported: string[], skipped: string[] }.
  *
@@ -40,6 +46,7 @@ export interface CandidateTask {
   source?: string | null;
   repo?: string | null;
   blockedReason?: string | null;
+  note?: string | null;
   metadata?: unknown;
 }
 
@@ -63,6 +70,8 @@ export interface PatrolProfile {
   keysOf(task: CandidateTask, repoSlug: string): string[];
   /** Maps a reported/skipped key to the form keysOf returns. */
   normalizeKey(key: string): string;
+  /** Task ids carry no date, so a self-closed task is restored when its finding returns. */
+  reopen?: true;
 }
 
 const WEEK = String.raw`\d{4}-W\d{2}`;
@@ -135,10 +144,11 @@ export const PATROLS: Record<PatrolId, PatrolProfile> = {
       return [...new Set([own, ...memberIssueIds(task)])];
     },
     normalizeKey: identity,
+    reopen: true,
   },
 };
 
-export function isPatrolId(v: string): v is PatrolId {
+function isPatrolId(v: string): v is PatrolId {
   return Object.hasOwn(PATROLS, v);
 }
 
@@ -236,6 +246,32 @@ export function planClose(
   return plan;
 }
 
+/** Marks a note written by this rule; only such tasks are ever reopened. */
+const SELF_CLOSE_PREFIX = "patrol self-close:";
+
+/** Self-closed tasks whose finding this successful scan reports again. Pure. */
+export function planReopen(
+  patrolId: PatrolId,
+  repo: string,
+  report: ScanReport,
+  tasks: CandidateTask[],
+): Array<{ id: string; blocked: boolean }> {
+  const patrol = PATROLS[patrolId];
+  if (!patrol.reopen || report.outcome !== "ok") return [];
+  const reported = new Set(report.reported.map(patrol.normalizeKey));
+  const slug = repoSlug(repo);
+  return tasks
+    .filter(
+      (t) =>
+        t.status === "cancelled" &&
+        t.source === patrol.source &&
+        (t.repo ?? "").toLowerCase() === repo.toLowerCase() &&
+        t.note?.startsWith(SELF_CLOSE_PREFIX) === true &&
+        patrol.keysOf(t, slug).some((k) => reported.has(k)),
+    )
+    .map((t) => ({ id: t.id, blocked: Boolean(t.blockedReason) }));
+}
+
 // ─── Task-store I/O ───────────────────────────────────────────────────────────
 
 export interface StoreOpts {
@@ -247,11 +283,12 @@ export interface StoreOpts {
 /** Statuses a closable task can have; the store re-checks every close. */
 const CANDIDATE_STATUSES = "pending,blocked";
 
-/** The patrol's pending and blocked tasks for the repo, every page. */
-export async function fetchCandidates(
+/** The patrol's tasks for the repo in the given statuses, every page. */
+async function fetchCandidates(
   patrolId: PatrolId,
   repo: string,
   o: StoreOpts,
+  statuses: string = CANDIDATE_STATUSES,
 ): Promise<CandidateTask[]> {
   const fetchFn = o.fetchFn ?? fetch;
   const all: CandidateTask[] = [];
@@ -260,7 +297,7 @@ export async function fetchCandidates(
     const qs = new URLSearchParams({
       repo,
       idPrefix: PATROLS[patrolId].idPrefix,
-      status: CANDIDATE_STATUSES,
+      status: statuses,
       limit: "1000",
     });
     if (cursor) qs.set("cursor", cursor);
@@ -278,9 +315,9 @@ export async function fetchCandidates(
   return all;
 }
 
-export type CloseResult = "closed" | "started" | { status: number };
+type CloseResult = "closed" | "started" | { status: number };
 
-export async function closeTask(
+async function closeTask(
   id: string,
   reason: string,
   o: StoreOpts,
@@ -302,6 +339,37 @@ export async function closeTask(
   return { status: res.status };
 }
 
+/**
+ * Restores a self-closed task through routes agent tokens may call: PATCH to
+ * blocked (they may not PATCH "pending"), then unblock unless it was closed
+ * while blocked for review. Returns the failing status, or null.
+ */
+async function reopenTask(
+  id: string,
+  blocked: boolean,
+  o: StoreOpts,
+): Promise<number | null> {
+  const fetchFn = o.fetchFn ?? fetch;
+  const url = `${o.baseUrl}/tasks/${encodeURIComponent(id)}`;
+  const headers = {
+    Authorization: `Bearer ${o.token}`,
+    "Content-Type": "application/json",
+  };
+  const patched = await fetchFn(url, {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({ status: "blocked", cancelledAt: null, note: null }),
+  });
+  if (!patched.ok) return patched.status;
+  if (blocked) return null;
+  const unblocked = await fetchFn(`${url}/unblock`, {
+    method: "POST",
+    headers,
+    body: "{}",
+  });
+  return unblocked.ok ? null : unblocked.status;
+}
+
 export interface RunInput {
   patrol: PatrolId;
   repo: string;
@@ -319,7 +387,9 @@ export interface RunSummary {
   started: string[];
   kept: Array<{ id: string; why: string }>;
   failed: Array<{ id: string; status: number }>;
+  reopened: string[];
   wouldClose?: string[];
+  wouldReopen?: string[];
 }
 
 export async function runPatrolClose(
@@ -334,22 +404,37 @@ export async function runPatrolClose(
     started: [],
     kept: [],
     failed: [],
+    reopened: [],
   };
   // Decide "held" before touching the store: a failed or skipped scan makes no call.
   const held = planClose(input.patrol, input.repo, input.report, []).held;
   if (held) return { ...summary, held };
 
   const tasks = await fetchCandidates(input.patrol, input.repo, o);
+  const cancelled = PATROLS[input.patrol].reopen
+    ? await fetchCandidates(input.patrol, input.repo, o, "cancelled")
+    : [];
   const plan = planClose(input.patrol, input.repo, input.report, tasks);
+  const reopen = planReopen(input.patrol, input.repo, input.report, cancelled);
   summary.kept = plan.keep;
-  if (input.dryRun)
-    return { ...summary, wouldClose: plan.close.map((c) => c.id) };
+  if (input.dryRun) {
+    return {
+      ...summary,
+      wouldClose: plan.close.map((c) => c.id),
+      wouldReopen: reopen.map((r) => r.id),
+    };
+  }
 
   for (const c of plan.close) {
     const result = await closeTask(c.id, c.reason, o);
     if (result === "closed") summary.closed.push(c.id);
     else if (result === "started") summary.started.push(c.id);
     else summary.failed.push({ id: c.id, status: result.status });
+  }
+  for (const r of reopen) {
+    const status = await reopenTask(r.id, r.blocked, o);
+    if (status === null) summary.reopened.push(r.id);
+    else summary.failed.push({ id: r.id, status });
   }
   return summary;
 }

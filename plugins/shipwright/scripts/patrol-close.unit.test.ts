@@ -12,6 +12,7 @@ import {
   PATROLS,
   parseScanReport,
   planClose,
+  planReopen,
   type ScanReport,
 } from "./patrol-close.ts";
 
@@ -304,5 +305,67 @@ describe("PATROLS — task id to finding keys", () => {
         "widget",
       ),
     ).toEqual([]);
+  });
+});
+
+describe("planReopen — a self-closed error issue is reported again", () => {
+  const report: ScanReport = {
+    scan: "error-scan",
+    outcome: "ok",
+    reported: ["101"],
+    skipped: [],
+  };
+  const closed = (id: string, extra: Partial<CandidateTask> = {}) =>
+    ({
+      id,
+      status: "cancelled",
+      source: "error-fix",
+      repo: REPO,
+      note: "patrol self-close: error-scan no longer reports 101",
+      ...extra,
+    }) as CandidateTask;
+
+  test("reopens to the status the task was closed from", () => {
+    const out = planReopen("error", REPO, report, [
+      closed("error-101"),
+      closed("error-101-obs", { blockedReason: "needs-review: which level?" }),
+    ]);
+    expect(out).toEqual([
+      { id: "error-101", blocked: false },
+      { id: "error-101-obs", blocked: true },
+    ]);
+  });
+
+  test("reopens a cluster task when any member issue is reported", () => {
+    const task = closed("error-200", {
+      metadata: { errorPatrol: { memberIssueIds: ["101"] } },
+    });
+    expect(planReopen("error", REPO, report, [task]).map((t) => t.id)).toEqual([
+      "error-200",
+    ]);
+  });
+
+  test.each([
+    ["cancelled by someone else", closed("error-101", { note: "not wanted" })],
+    ["no note", closed("error-101", { note: null })],
+    ["issue still gone", closed("error-999")],
+    ["another repo", closed("error-101", { repo: "example-org/other" })],
+    ["not cancelled", closed("error-101", { status: "done" })],
+  ])("leaves a task alone: %s", (_label, task) => {
+    expect(planReopen("error", REPO, report, [task])).toEqual([]);
+  });
+
+  test("a failed scan reopens nothing", () => {
+    expect(
+      planReopen("error", REPO, { ...report, outcome: "failed" }, [
+        closed("error-101"),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("patrols that date their task ids never reopen; they file a fresh task", () => {
+    for (const id of ["environments", "security", "entropy"] as const) {
+      expect(PATROLS[id].reopen).toBeUndefined();
+    }
   });
 });

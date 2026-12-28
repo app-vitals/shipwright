@@ -98,7 +98,8 @@ describe("patrol skills apply the shared close rule", () => {
   it("error-scan closes nothing when this repo's projects could not be attributed", () => {
     const body = skill("error-scan");
     expect(body).toContain("projectRepoMap");
-    expect(body).toContain('then ["*"]');
+    expect(body).toContain('skip\neverything (`["*"]`)');
+    expect(body).toContain("--slurpfile map");
   });
 
   it("entropy-scan hands its partial rules to entropy-fix, and a missing list closes nothing", () => {
