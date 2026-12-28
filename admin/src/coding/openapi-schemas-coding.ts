@@ -56,6 +56,8 @@ export const PhaseParamSchema = z.object({
 
 // ─── AgentWorkQueueSnapshot ───────────────────────────────────────────────────
 
+const WorkQueuePrioritySchema = z.enum(["low", "medium", "high"]);
+
 /**
  * A single ranked work item, mirroring the RankedWorkItem interface in
  * agent/src/coding/work-selector.ts (type/phase are string enums there — validated
@@ -67,8 +69,6 @@ export const PhaseParamSchema = z.object({
  * tick, so a phase the agent can emit but this enum doesn't list 400s the
  * whole snapshot (PDR-4.1 added "plan").
  */
-const WorkQueuePrioritySchema = z.enum(["low", "medium", "high"]);
-
 const RankedWorkItemSchema = z
   .object({
     type: z.enum(["task", "pr"]).openapi({ example: "task" }),
