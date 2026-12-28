@@ -153,3 +153,24 @@ describe("moveStranded", () => {
     expect(w.writes).toEqual([]);
   });
 });
+
+describe("moveStranded max open tasks", () => {
+  it("carries each cron's cap into the target account", async () => {
+    const writes: unknown[] = [];
+    await moveStranded("acct-a", {
+      fetchSystemCrons: async (a: string) => ({
+        systemCrons:
+          a === DEFAULT_ACCOUNT_ID
+            ? [
+                cron({ id: "b", builtIn: true, maxOpenTasks: 8 }),
+                cron({ id: "x", maxOpenTasks: 9 }),
+              ]
+            : [],
+      }),
+      patchSystemCron: async (_id, patch) => writes.push(patch),
+      setSystemCronEnabled: async () => ({}),
+      createSystemCron: async (body) => writes.push(body),
+    });
+    expect(writes).toMatchObject([{ maxOpenTasks: 8 }, { maxOpenTasks: 9 }]);
+  });
+});
