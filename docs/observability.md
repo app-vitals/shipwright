@@ -52,6 +52,10 @@ The admin service instruments its own `pg.Pool` (separate from task-store's) usi
 - **Monitor** — every `SHIPWRIGHT_ADMIN_POOL_MONITOR_INTERVAL_MS` (default 30000) it logs `pg pool has waiting clients` while any client is queued. It is stopped during graceful shutdown.
 - **Sentry** — when an unhandled error captured by the admin API is a pool timeout (Prisma `P2028`, "Unable to start a transaction", or a pg connection timeout), the event carries a `pg_pool` context (`total`, `idle`, `waiting`, `max`, `route`) and `route` / `server_name` tags. Other errors are captured unchanged.
 
+### System-cron blocked captures
+
+When a command dispatch leaves a system-cron scan task `blocked`, the agent captures an exception to Sentry as `SystemCronBlockedError` (`agent/src/coding/system-cron-failure-reporter.ts`, run by the loop orchestrator after each command dispatch). The message names the cron and repo and carries the block reason, secret-scrubbed and cut to 300 characters. The fingerprint is per cron and repo (`system-cron-blocked`, cron id, lowercase `org/repo`), so repeated failures of one patrol group into one issue. Nothing is captured when Sentry is not configured, and the check never fails a dispatch. The same blocked tasks drive the failing-repo status on the admin system-crons page (see [agent-web-ui.md](./agent-web-ui.md)).
+
 ## Read side
 
 Where the sections above cover services *reporting* their own errors into Sentry (the write side), the **error-patrol** subsystem reads *out* of Sentry's Issues API (or Datadog Error Tracking) to drive automated triage, fixing, and resolution. It's a separate credential pair — `SENTRY_ORG` / `SENTRY_AUTH_TOKEN` — from the write-side `SENTRY_DSN`, and the two are independent: a service can report to Sentry without error-patrol configured, and vice versa.

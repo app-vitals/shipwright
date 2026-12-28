@@ -4137,6 +4137,46 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
     expect(updated.skipCount).toBe(3);
   });
 
+  it("stamps blockedAt when the third consecutive skip blocks the task", async () => {
+    const { prisma, updateData } = makeUpdateRecordingDouble(
+      makeSkipSeedTask({
+        skipCount: 2,
+        lastSkipReason: "reason-a",
+      } as Partial<Task>),
+    );
+    const service = new TaskService(prisma, clock);
+
+    const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      "reason-a",
+    );
+
+    expect(updateData[0]?.blockedAt).toBe("2026-09-01T12:00:00.000Z");
+    expect(updated.blockedAt as unknown).toBe("2026-09-01T12:00:00.000Z");
+  });
+
+  it("keeps the blockedAt of a task that is already blocked", async () => {
+    const { prisma, updateData } = makeUpdateRecordingDouble(
+      makeSkipSeedTask({
+        status: "blocked",
+        skipCount: 3,
+        lastSkipReason: "reason-a",
+        blockedAt: "2026-08-30T00:00:00.000Z",
+      } as unknown as Partial<Task>),
+    );
+    const service = new TaskService(prisma, clock);
+
+    const updated = await service.recordSkip(
+      SYSTEM_PRINCIPAL,
+      "task-1",
+      "reason-a",
+    );
+
+    expect(updateData[0]?.blockedAt).toBeUndefined();
+    expect(updated.blockedAt as unknown).toBe("2026-08-30T00:00:00.000Z");
+  });
+
   it("passes a literal 1 when a different reason resets the streak", async () => {
     const { prisma, updateData } = makeUpdateRecordingDouble(
       makeSkipSeedTask({
@@ -4172,6 +4212,116 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
 
     expect(updateData[0]?.skipCount).toBe(1);
     expect(updated.skipCount).toBe(1);
+  });
+});
+
+// ─── TaskService.update() — blockedAt stamp on entering blocked ───────────────
+
+describe("TaskService.update() blockedAt stamp", () => {
+  const clock = FixedClock(new Date("2026-09-01T12:00:00.000Z"));
+
+  function makeDouble(existing: Record<string, unknown>) {
+    const updateData: Record<string, unknown>[] = [];
+    const prisma = {
+      session: { findMany: async () => [] },
+      task: {
+        findUnique: async () => existing,
+        findFirst: async () => existing,
+        update: async ({ data }: { data: Record<string, unknown> }) => {
+          updateData.push(data);
+          return { ...existing, ...data };
+        },
+      },
+      taskEvent: { create: async () => ({}) },
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
+    };
+    return { prisma: prisma as unknown as PrismaClient, updateData };
+  }
+
+  it("stamps blockedAt when a PATCH moves the task into blocked", async () => {
+    const { prisma, updateData } = makeDouble({
+      id: "t1",
+      status: "in_progress",
+      repo: "org/repo",
+      pr: null,
+      blockedAt: null,
+    });
+    const service = new TaskService(prisma, clock);
+
+    await service.update(SYSTEM_PRINCIPAL, "t1", {
+      status: "blocked",
+      blockedReason: "non-retryable",
+    } as never);
+
+    expect(updateData[0]?.blockedAt).toBe("2026-09-01T12:00:00.000Z");
+  });
+
+  it("replaces a stale blockedAt left by an earlier block", async () => {
+    const { prisma, updateData } = makeDouble({
+      id: "t1",
+      status: "pending",
+      repo: "org/repo",
+      pr: null,
+      blockedAt: "2026-07-01T00:00:00.000Z",
+    });
+    const service = new TaskService(prisma, clock);
+
+    await service.update(SYSTEM_PRINCIPAL, "t1", {
+      status: "blocked",
+    } as never);
+
+    expect(updateData[0]?.blockedAt).toBe("2026-09-01T12:00:00.000Z");
+  });
+
+  it("keeps a caller-supplied blockedAt", async () => {
+    const { prisma, updateData } = makeDouble({
+      id: "t1",
+      status: "pending",
+      repo: "org/repo",
+      pr: null,
+      blockedAt: null,
+    });
+    const service = new TaskService(prisma, clock);
+
+    await service.update(SYSTEM_PRINCIPAL, "t1", {
+      status: "blocked",
+      blockedAt: "2026-08-15T00:00:00.000Z",
+    } as never);
+
+    expect(updateData[0]?.blockedAt).toBe("2026-08-15T00:00:00.000Z");
+  });
+
+  it("leaves blockedAt alone on a task that is already blocked", async () => {
+    const { prisma, updateData } = makeDouble({
+      id: "t1",
+      status: "blocked",
+      repo: "org/repo",
+      pr: null,
+      blockedAt: "2026-08-30T00:00:00.000Z",
+    });
+    const service = new TaskService(prisma, clock);
+
+    await service.update(SYSTEM_PRINCIPAL, "t1", {
+      status: "blocked",
+      blockedReason: "new reason",
+    } as never);
+
+    expect(updateData[0]?.blockedAt).toBeUndefined();
+  });
+
+  it("does not stamp blockedAt for a PATCH that does not block", async () => {
+    const { prisma, updateData } = makeDouble({
+      id: "t1",
+      status: "in_progress",
+      repo: "org/repo",
+      pr: null,
+      blockedAt: null,
+    });
+    const service = new TaskService(prisma, clock);
+
+    await service.update(SYSTEM_PRINCIPAL, "t1", { title: "x" } as never);
+
+    expect(updateData[0]?.blockedAt).toBeUndefined();
   });
 });
 

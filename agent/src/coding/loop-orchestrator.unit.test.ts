@@ -496,6 +496,9 @@ interface MakeDepsOptions {
   // Direct raw-callable override for the plan qualification fn (PDR-4.1) —
   // same escape hatch as getDevTaskCandidates above.
   getPlanCandidates?: () => Promise<WorkTaskCandidate[]>;
+  // Command phase pool; inert unless the shipwright-command job is enabled.
+  commandCandidates?: WorkTaskCandidate[];
+  reportSystemCronBlocked?: LoopOrchestratorDeps["reportSystemCronBlocked"];
   // Pre-claim hook (CBD-1.2) invoked before dispatching a winning dev-task
   // item. Defaults to a stub that always resolves true (claim succeeds), so
   // existing tests that don't pass this option are unaffected.
@@ -579,6 +582,13 @@ function makeDeps(options: MakeDepsOptions = {}): LoopOrchestratorDeps {
     getPlanCandidates:
       options.getPlanCandidates ??
       poolStub("plan", options.planCandidates, consumed, calls),
+    getCommandCandidates: poolStub(
+      "command",
+      options.commandCandidates,
+      consumed,
+      calls,
+    ),
+    reportSystemCronBlocked: options.reportSystemCronBlocked,
     getReviewCandidates: poolStub(
       "review",
       options.reviewCandidates,
@@ -6872,5 +6882,74 @@ describe("Claude weekly-quota backoff", () => {
       expect(s.dispatched.length).toBeGreaterThanOrEqual(before);
       expect(s.dispatched.length).toBe(2);
     }
+  });
+});
+
+describe("system-cron blocked reporting", () => {
+  const COMMAND_ON = [job("shipwright-command", true)];
+  const commandTask: WorkTaskCandidate = {
+    id: "CMD-1",
+    createdAt: "2026-01-01T00:00:00Z",
+    phase: "command",
+  };
+
+  function setup(overrides: Partial<MakeDepsOptions> = {}) {
+    const consumed = new Set<string>();
+    const events: string[] = [];
+    const loop = createLoopOrchestrator(
+      makeDeps({
+        commandCandidates: [commandTask],
+        consumed,
+        claimTask: consumingClaimTask(consumed),
+        recordSkip: async () => {
+          events.push("recordSkip");
+        },
+        reportSystemCronBlocked: async (taskId) => {
+          events.push(`report ${taskId}`);
+        },
+        ...overrides,
+      }),
+    );
+    return { loop, events };
+  }
+
+  test("reports once after a command dispatch", async () => {
+    const { loop, events } = setup();
+    await loop(COMMAND_ON);
+    expect(events).toEqual(["report CMD-1"]);
+  });
+
+  test("reports after recordSkip when the runner throws", async () => {
+    const { loop, events } = setup({
+      runner: async () => {
+        throw new Error("boom");
+      },
+    });
+    await withCapturedWarnings(() => loop(COMMAND_ON));
+    expect(events).toEqual(["recordSkip", "report CMD-1"]);
+  });
+
+  test("does not report for other phases", async () => {
+    const consumed = new Set<string>();
+    const { loop, events } = setup({
+      commandCandidates: [],
+      devTaskCandidates: [task("DEV-1", "2026-01-01T00:00:00Z")],
+      consumed,
+      claimTask: consumingClaimTask(consumed),
+    });
+    await loop(ALL_PHASES_ON);
+    expect(events.filter((e) => e.startsWith("report"))).toEqual([]);
+  });
+
+  test("a failing reporter never changes the dispatch outcome", async () => {
+    const rec = makeRecordingReporter();
+    const { loop } = setup({
+      reporter: rec.reporter,
+      reportSystemCronBlocked: async () => {
+        throw new Error("report failed");
+      },
+    });
+    await withCapturedWarnings(() => loop(COMMAND_ON));
+    expect(rec.completes.map((c) => c.outcome)).toEqual(["completed"]);
   });
 });

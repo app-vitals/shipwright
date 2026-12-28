@@ -17,6 +17,10 @@
  * GET /system-crons/:id/triggers; a failed fetch renders an inline note for
  * that cron only. Skipped ticks are not shown.
  *
+ * A cron with a blocked scan task is marked failing, per repo, with the reason
+ * and since when, until the task leaves `blocked` or a later run succeeds
+ * (system-cron-failures.ts).
+ *
  * A thin UI over the SCR-1.1 task-store endpoints (GET /system-crons, PATCH
  * /system-crons/:id, POST /system-crons/:id/{enable,disable}) via the injected
  * fetchers. Without them the page renders in degraded mode.
@@ -49,6 +53,11 @@ import {
   lookupHelp,
   renderHelpTip,
 } from "./help-catalogue.ts";
+import {
+  type BlockedSystemCronTask,
+  type CronRepoFailure,
+  cronFailures,
+} from "./system-cron-failures.ts";
 import {
   collectCronForm,
   collectMaxOpenTasksForm,
@@ -218,6 +227,10 @@ export interface SystemCronsFetchers {
     cronId: string,
     accountId: string,
   ) => Promise<{ runs: RepoRunSummary[] }>;
+  /** Every blocked system-cron scan task in the account. */
+  fetchBlockedSystemCronTasks?: (
+    accountId: string,
+  ) => Promise<BlockedSystemCronTask[]>;
   /**
    * Repos covered by a loop-enabled agent in the account: the same helper the
    * scheduler uses (listAccountCoveredRepos). Absent or failing → no coverage
@@ -287,6 +300,10 @@ interface PageOpts {
   recentRuns?: Record<string, RecentRuns>;
   /** Latest run per repo, keyed by cron id (PCR-5.1); a missing cron entry hides the table. */
   repoHistory?: Record<string, RepoRunHistory>;
+  /** Failing repos keyed by cron id; a cron with none has no entry or []. */
+  failures?: Record<string, CronRepoFailure[]>;
+  /** The blocked-task read failed, so no cron can be marked failing. */
+  failuresUnavailable?: boolean;
   /** Repos a loop-enabled agent covers; undefined when unknown (no warnings). */
   coveredRepos?: string[];
   /** Id of the one cron card to render open (`?cron=`); unknown ids open nothing. */
@@ -563,6 +580,27 @@ function renderRepoHistory(repos: string[], history: RepoRunHistory): string {
   return `<div data-repo-history="table" style="margin-top:16px"><div class="form-label">${escapeHtml(summary)}</div>${note}${HISTORY_CONTROLS}<table style="font-size:13px;width:100%;margin-top:4px"><thead><tr><th align="left">Repository</th><th align="left">Last run</th><th align="left">Outcome</th><th align="left">Commit</th><th align="left">Metrics</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+/** Longest failure reason shown, in characters. */
+const REASON_LIMIT = 500;
+
+/** The repos this cron is failing for, or "" when it is failing for none. */
+function renderFailures(failures: CronRepoFailure[]): string {
+  if (failures.length === 0) return "";
+  const items = failures
+    .map((f) => {
+      const reason =
+        f.reason.length > REASON_LIMIT
+          ? `${f.reason.slice(0, REASON_LIMIT)}…`
+          : f.reason;
+      const since = f.since
+        ? `since ${escapeHtml(formatScheduledFor(f.since))}`
+        : "since an unknown time";
+      return `<li data-cron-failure="${escapeHtml(f.repo)}"><strong>${escapeHtml(f.repo)}</strong> ${since}: ${escapeHtml(reason)}</li>`;
+    })
+    .join("");
+  return `<div class="alert alert-error" data-cron-failures style="font-size:13px;margin:0 0 12px">Failing repositories<ul style="margin:4px 0 0;padding-left:20px;overflow-wrap:anywhere">${items}</ul></div>`;
+}
+
 /** Shared info tooltip for a cron with catalogue docs; "" otherwise. */
 function renderCronInfo(cronId: string): string {
   const doc = systemCronDocs(cronId);
@@ -723,11 +761,17 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
     ? `?${ACCOUNT_PARAM}=${encodeURIComponent(opts.account.id)}`
     : "";
   const open = draft ? true : opts.openCron === c.id;
+  const failures = opts.failures?.[c.id] ?? [];
+  // Cards are collapsed by default, so the summary has to say it is failing.
+  const failingBadge = failures.length
+    ? `<span class="badge" data-cron-failing-badge style="color:var(--vos-danger, #b91c1c);margin-left:auto">Failing (${failures.length})</span>`
+    : "";
   return `<details class="card" name="${CRON_GROUP}" data-system-cron="${escapeHtml(c.id)}"${open ? " open" : ""}>
     <summary class="card-title" style="display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer">
       <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)} ${renderCronKind(c)}<span style="display:block;font-size:12px;font-weight:normal;color:var(--vos-text-muted, #6b7280)">Schedule <code data-summary-schedule>${escapeHtml(c.schedule)}</code> · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></span></span>
-      <span class="badge">${c.enabled ? "Enabled" : "Disabled"}</span>
+      ${failingBadge}<span class="badge">${c.enabled ? "Enabled" : "Disabled"}</span>
     </summary>
+    ${renderFailures(failures)}
     ${renderCoverageWarning(c, opts)}
     <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}/${c.enabled ? "disable" : "enable"}${q}" style="margin:0 0 12px">
       <button type="submit" class="btn btn-secondary" style="font-size:12px">${toggleLabel}</button>
@@ -808,6 +852,10 @@ export function renderSystemCronsPage(opts: PageOpts): string {
         : `<div class="card"><p class="empty-state">${opts.account ? "No system crons are defined for this account." : "No account is available to show."}</p></div>`
       : opts.crons.map((c) => renderCronCard(c, opts)).join("\n");
 
+  const failuresUnavailable = opts.failuresUnavailable
+    ? `<div class="alert alert-warning" data-failures-unavailable>Failure status could not be loaded, so failing crons may not be marked.</div>`
+    : "";
+
   const createCard = renderCreateCard(opts);
   return renderAdminPage({
     title: "System Crons — Shipwright Admin",
@@ -818,7 +866,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       active: SYSTEM_CRONS_SETTINGS_PATH,
       isAdmin: opts.viewer !== "owner",
       isOwner: opts.viewer === "owner",
-      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${opts.viewer !== "owner" && opts.stranded ? renderStrandedBanner(opts.stranded) : ""}${degraded}${notice}${error}${warnings}
+      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${opts.viewer !== "owner" && opts.stranded ? renderStrandedBanner(opts.stranded) : ""}${degraded}${notice}${error}${warnings}${failuresUnavailable}
     ${opts.crons.length > 0 ? renderFieldGuide() : ""}${createCard}${cards}${opts.crons.length > 0 || createCard ? SCOPE_SCRIPT : ""}`,
     }),
   });
@@ -967,6 +1015,7 @@ export function registerSystemCronsRoutes(
       }
     }
     const repoHistory: Record<string, RepoRunHistory> = {};
+    const latestRuns: Record<string, RepoRunSummary[]> = {};
     const fetchLatest = deps.fetchLatestCronRunsByRepo;
     if (fetchLatest && account) {
       await Promise.all(
@@ -982,6 +1031,7 @@ export function registerSystemCronsRoutes(
           }
           try {
             const { runs } = await fetchLatest(cron.id, account.id);
+            latestRuns[cron.id] = runs;
             const byRepo = new Map(runs.map((r) => [r.repo, r]));
             for (const repo of repos) {
               const run = byRepo.get(repo);
@@ -992,6 +1042,21 @@ export function registerSystemCronsRoutes(
           }
         }),
       );
+    }
+    const failures: Record<string, CronRepoFailure[]> = {};
+    let failuresUnavailable = false;
+    if (deps.fetchBlockedSystemCronTasks && account) {
+      try {
+        const blocked = await deps.fetchBlockedSystemCronTasks(account.id);
+        for (const cron of crons)
+          failures[cron.id] = cronFailures(
+            cron.id,
+            blocked,
+            latestRuns[cron.id],
+          );
+      } catch {
+        failuresUnavailable = true;
+      }
     }
     let coveredRepos: string[] | undefined;
     if (deps.fetchCoveredRepos && account && crons.some((x) => x.enabled)) {
@@ -1026,6 +1091,8 @@ export function registerSystemCronsRoutes(
         crons,
         recentRuns,
         repoHistory,
+        failures,
+        failuresUnavailable,
         repoListing,
         coveredRepos,
         stranded,

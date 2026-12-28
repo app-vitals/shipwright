@@ -169,3 +169,54 @@ describe("system-cron rejections", () => {
     expect((err as { detail?: string }).detail).toBe("Name is required.");
   });
 });
+
+describe("fetchBlockedSystemCronTasks", () => {
+  it("GETs blocked system-cron tasks with a projection, scoped to the account", async () => {
+    const { fetchers, calls } = make(200, {
+      tasks: [{ id: "t1" }],
+      nextCursor: null,
+    });
+    expect(
+      await fetchers.fetchBlockedSystemCronTasks<{ id: string }>(
+        accountScope("acct-a"),
+      ),
+    ).toEqual([{ id: "t1" }]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url.pathname).toBe("/tasks");
+    expect(Object.fromEntries(calls[0]?.url.searchParams ?? [])).toEqual({
+      source: "system-cron",
+      status: "blocked",
+      fields: "repo,originRef,blockedReason,blockedAt",
+      limit: "1000",
+      accountId: "acct-a",
+    });
+  });
+
+  it("follows nextCursor until it is null", async () => {
+    const cursors: (string | null)[] = [];
+    const fetchers = createTaskStoreFetchers({
+      url: "http://ts.test",
+      adminToken: "tok",
+      fetch: async (input) => {
+        const cursor = new URL(input).searchParams.get("cursor");
+        cursors.push(cursor);
+        return Response.json(
+          cursor
+            ? { tasks: [{ id: "t2" }], nextCursor: null }
+            : { tasks: [{ id: "t1" }], nextCursor: "c1" },
+        );
+      },
+    });
+    expect(
+      await fetchers.fetchBlockedSystemCronTasks<{ id: string }>(ALL_ACCOUNTS),
+    ).toEqual([{ id: "t1" }, { id: "t2" }]);
+    expect(cursors).toEqual([null, "c1"]);
+  });
+
+  it("throws on a non-2xx", async () => {
+    const { fetchers } = make(500, {});
+    await expect(
+      fetchers.fetchBlockedSystemCronTasks(ALL_ACCOUNTS),
+    ).rejects.toThrow("500");
+  });
+});

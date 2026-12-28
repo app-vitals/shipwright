@@ -1950,6 +1950,119 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
   });
 });
 
+describe("failing crons on the page", () => {
+  const blocked = (over: Record<string, unknown> = {}) => ({
+    repo: "acme/api",
+    originRef: "dep-audit",
+    blockedReason: "scan failed: provider returned 401",
+    blockedAt: "2026-11-20T10:00:00.000Z",
+    ...over,
+  });
+
+  async function render(extra: Record<string, unknown>) {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore(),
+      ...extra,
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    expect(res.status).toBe(200);
+    return res.text();
+  }
+
+  const latest = (outcome: string, finishedAt: string) => async () => ({
+    runs: [
+      {
+        repo: "acme/api",
+        outcome,
+        finishedAt,
+        commitSha: "abc1234",
+        metrics: {},
+      },
+    ],
+  });
+
+  it("shows the failing repo, reason and since, with a badge in the summary", async () => {
+    const asked: string[] = [];
+    const html = await render({
+      fetchBlockedSystemCronTasks: async (accountId: string) => {
+        asked.push(accountId);
+        return [
+          blocked(),
+          blocked({ originRef: "other-cron", repo: "acme/zzz" }),
+        ];
+      },
+      fetchLatestCronRunsByRepo: latest("failed", "2026-11-20T10:05:00.000Z"),
+    });
+    expect(asked).toEqual(["acct-a"]);
+    const summary = html.match(
+      /data-system-cron="dep-audit"[\s\S]*?<\/summary>/,
+    )?.[0] as string;
+    expect(summary).toMatch(/data-cron-failing-badge[^>]*>Failing \(1\)</);
+    const item = html.match(
+      /<li data-cron-failure="acme\/api">[\s\S]*?<\/li>/,
+    )?.[0] as string;
+    expect(item).toContain("since 2026-11-20 10:00 UTC");
+    expect(item).toContain("scan failed: provider returned 401");
+    expect(html).not.toContain('data-cron-failure="acme/zzz"');
+    expect(html).not.toContain("data-failures-unavailable");
+  });
+
+  it("clears the failure after a later successful run", async () => {
+    const html = await render({
+      fetchBlockedSystemCronTasks: async () => [blocked()],
+      fetchLatestCronRunsByRepo: latest("ok", "2026-11-21T10:00:00.000Z"),
+    });
+    expect(html).toContain('data-system-cron="dep-audit"');
+    expect(html).not.toContain("data-cron-failure");
+    expect(html).not.toContain("data-cron-failing-badge");
+  });
+
+  it("shows nothing once the task is no longer blocked", async () => {
+    const html = await render({
+      fetchBlockedSystemCronTasks: async () => [],
+      fetchLatestCronRunsByRepo: latest("failed", "2026-11-21T10:00:00.000Z"),
+    });
+    expect(html).not.toContain("data-cron-failure");
+    expect(html).not.toContain("data-cron-failing-badge");
+  });
+
+  it("keeps showing the failure when run history cannot be loaded", async () => {
+    const html = await render({
+      fetchBlockedSystemCronTasks: async () => [blocked()],
+      fetchLatestCronRunsByRepo: async () => {
+        throw new Error("boom");
+      },
+    });
+    expect(html).toContain('data-cron-failure="acme/api"');
+  });
+
+  it("warns when failure status cannot be loaded", async () => {
+    const html = await render({
+      fetchBlockedSystemCronTasks: async () => {
+        throw new Error("boom");
+      },
+    });
+    expect(html).toContain("data-failures-unavailable");
+    expect(html).toContain('data-system-cron="dep-audit"');
+  });
+
+  it("escapes and caps the reason", async () => {
+    const html = await render({
+      fetchBlockedSystemCronTasks: async () => [
+        blocked({
+          blockedReason: `<script>alert(1)</script>${"x".repeat(600)}TAIL`,
+        }),
+      ],
+    });
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>alert(1)");
+    expect(html).not.toContain("TAIL");
+  });
+});
+
 describe("max open tasks setting", () => {
   const seed = () =>
     makeStore([

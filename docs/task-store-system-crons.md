@@ -29,6 +29,8 @@ The scheduler is the admin's `system-cron-scheduler` background pass (`admin/src
 
 To query recent claimed slots, use `GET /system-crons/:id/triggers?accountId=&limit=N` (agent and admin tokens; the account's slots only; returns `{ triggers: [...], nextCursor }`, and `&cursor=` pages through older slots). Triggers are sorted newest first by `scheduledFor` (tie-break: `createdAt` desc), capped at `limit` (1–50, default 5). Each trigger object contains `scheduledFor` (ISO timestamp of the slot), `claimedAt` (when the slot was claimed), and `taskCount` (number of tasks created for that slot). This is read-only and does not record skipped ticks.
 
+A scan task that ends `blocked` keeps `source: "system-cron"` and its `originRef` (the cron id), which is what the admin system-crons page uses to list the repos a cron is failing for, and what the agent reports to Sentry (see [observability.md](./observability.md)). A repo stops failing once its task leaves `blocked`, or once a later run for that repo finishes without failing.
+
 ## Finding routing (auto / review / plan)
 
 Patrol and system-cron fix skills route every finding one of three ways, so a human is involved only where judgment is needed and agents still do the execution. Every routed task carries `originKind: "cron"`, `originRef` = the system-cron definition id, and `repo`, and the run's `RepoCronRun.metrics` count `auto`, `review` and `plan` separately.

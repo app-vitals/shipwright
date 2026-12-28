@@ -143,6 +143,7 @@ describeOrSkip("reaper service methods (integration)", () => {
       const row = await prisma.task.findUniqueOrThrow({ where: { id: t.id } });
       expect(row.skipCount).toBe(3);
       expect(row.status).toBe("blocked");
+      expect(row.blockedAt).toBe(AT);
       expect(await service.reapStale(SYSTEM_PRINCIPAL, CUTOFF, AT)).toBe(0);
     });
 
