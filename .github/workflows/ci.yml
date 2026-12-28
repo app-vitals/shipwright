@@ -138,7 +138,7 @@ jobs:
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.app == 'true')
     services:
       postgres:
-        image: ghcr.io/app-vitals/mirror/library/postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        image: ghcr.io/app-vitals/mirror/library/postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
         env:
           POSTGRES_USER: shipwright
           POSTGRES_PASSWORD: shipwright
@@ -537,7 +537,7 @@ jobs:
     # GitHub/Slack are unconfigured, and sessions are minted in the specs.
     services:
       postgres:
-        image: ghcr.io/app-vitals/mirror/library/postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        image: ghcr.io/app-vitals/mirror/library/postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
         env:
           POSTGRES_USER: shipwright
           POSTGRES_PASSWORD: shipwright
