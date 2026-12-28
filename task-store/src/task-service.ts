@@ -90,6 +90,7 @@ import {
   PullRequestService,
 } from "./pull-request-service.ts";
 import { resolveReadyTasks } from "./ready.ts";
+import { cancelReplacedScanNotices } from "./scan-task.ts";
 import {
   dropOwnerInput,
   hasOwnerFilter,
@@ -2171,7 +2172,7 @@ export class TaskService implements TaskServiceLike {
       }
 
       return reapedTasks.length;
-    });
+    }, WEBHOOK_TX_OPTIONS);
   }
 
   async resetSkip(principal: Principal, id: string): Promise<Task> {
@@ -2352,7 +2353,7 @@ export class TaskService implements TaskServiceLike {
         }
       }
       return { ...after, gateMissCount };
-    });
+    }, WEBHOOK_TX_OPTIONS);
     return withSessionOwner(this.prisma, task);
   }
 
@@ -3292,6 +3293,7 @@ export class TaskService implements TaskServiceLike {
     for (const { id } of blocked) {
       tasks.push(await this.unblockRowInTx(tx, id, undefined));
     }
+    await this.replaceScanNotices(tx, queue);
     return {
       tasks,
       afterCommit: async () => {
@@ -3467,10 +3469,45 @@ export class TaskService implements TaskServiceLike {
   }
 
   /**
+   * For each queued status change, cancel the blocked scan tasks the finished
+   * one replaces (scan-task.ts), record those transitions and dispatch them.
+   * Runs after the write that queued the change, so its webhook goes first.
+   */
+  private async replaceScanNotices(
+    tx: Prisma.TransactionClient,
+    queue: readonly QueuedTransition[],
+  ): Promise<void> {
+    // A copy: recording a cancellation appends to the queue.
+    for (const [before, after] of [...queue]) {
+      if (!before || before.status === after.status) continue;
+      const replaced = await cancelReplacedScanNotices(
+        tx,
+        after,
+        this.clock.now().toISOString(),
+      );
+      if (replaced.length === 0) continue;
+      for (const notice of replaced) {
+        await this.recordTaskTransition(
+          tx,
+          notice.before,
+          notice.after,
+          "replace",
+          "system",
+        );
+      }
+      await this.webhookDispatcher(
+        "task.write",
+        replaced.map((notice) => notice.after),
+      );
+    }
+  }
+
+  /**
    * Run `fn` in a `$transaction`, then — only once it has committed — hand each
    * transition queued on its `tx` to `onTransition`. A rollback queues nothing
    * and fires nothing. Callback failures never reach the caller (see
-   * fireTransition).
+   * fireTransition). Before the commit, replaceScanNotices() runs over what
+   * `fn` queued.
    */
   private async transact<T>(
     fn: (tx: Prisma.TransactionClient) => Promise<T>,
@@ -3479,7 +3516,9 @@ export class TaskService implements TaskServiceLike {
     const queue: QueuedTransition[] = [];
     const result = await this.prisma.$transaction(async (tx) => {
       this.queues.set(tx, queue);
-      return fn(tx);
+      const value = await fn(tx);
+      await this.replaceScanNotices(tx, queue);
+      return value;
     }, opts);
     for (const [before, after, method, actor] of queue) {
       await fireTransition(this.onTransition, before, after, method, actor);
@@ -3487,7 +3526,7 @@ export class TaskService implements TaskServiceLike {
     return result;
   }
 
-  /** Queue a transition for `transact` to fire after commit; no-op with no callback. */
+  /** Queue a transition for `transact` to act on and fire after commit. */
   private queueTransition(
     tx: object,
     before: Task | null,
@@ -3495,7 +3534,6 @@ export class TaskService implements TaskServiceLike {
     method: string,
     actor: string | null,
   ): void {
-    if (!this.onTransition) return;
     this.queues.get(tx)?.push([before, after, method, actor]);
   }
 
