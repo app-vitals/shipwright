@@ -54,7 +54,7 @@ export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
   },
   "shipwright-command": {
     summary:
-      "Runs the command task the loop selects: executes the command the task describes and reports the result back on the task. Off by default; turn it on to let the agent work through queued command tasks.",
+      "Runs the command task the loop selects: executes the command the task describes and reports the result back on the task. On by default for new agents; turn it off to stop the agent working through queued command tasks.",
     docsAnchor: "shipwright-command",
   },
   "learn-dream": {

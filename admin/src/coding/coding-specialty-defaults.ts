@@ -67,7 +67,7 @@ const CODING_CRONS: readonly SpecialtyDefaultCron[] = [
     schedule: "* * * * *",
     prompt: "/shipwright:dev-command",
     silent: true,
-    enabled: false,
+    enabled: true,
     parentCron: "shipwright-loop",
   },
   {

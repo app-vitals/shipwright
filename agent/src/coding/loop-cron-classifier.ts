@@ -105,7 +105,7 @@ interface LoopPhaseToggles {
   merge: boolean;
   /**
    * Command phase (`kind: "command"` tasks → /shipwright:dev-command). Read
-   * from the `shipwright-command` child row; ships disabled. Gated by this
+   * from the `shipwright-command` child row; ships enabled for new agents. Gated by this
    * toggle alone — there is no code-level env kill switch.
    */
   command: boolean;
