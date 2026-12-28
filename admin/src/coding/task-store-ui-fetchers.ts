@@ -60,6 +60,8 @@ export function uiTaskStoreFetchers(f: Fetchers) {
     ) => f.fetchSystemCronTriggers<T>(id, limit, s(accountId)),
     fetchLatestCronRunsByRepo: <T>(cronId: string, accountId?: string) =>
       f.fetchLatestCronRunsByRepo<T>(cronId, s(accountId)),
+    fetchBlockedSystemCronTasks: <T>(accountId?: string) =>
+      f.fetchBlockedSystemCronTasks<T>(s(accountId)),
     patchSystemCron: (
       id: string,
       patch: Record<string, unknown>,

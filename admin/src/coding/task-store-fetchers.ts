@@ -616,6 +616,35 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
         "/cron-runs/latest-by-repo",
       ),
 
+    /**
+     * Every blocked system-cron scan task (GET /tasks, following `nextCursor`),
+     * projected to what the settings page's failure status reads.
+     */
+    fetchBlockedSystemCronTasks: async <T>(
+      scope: AccountScope,
+    ): Promise<T[]> => {
+      const tasks: T[] = [];
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({
+          source: "system-cron",
+          status: "blocked",
+          fields: "repo,originRef,blockedReason,blockedAt",
+          limit: "1000",
+        });
+        if (cursor) params.set("cursor", cursor);
+        const body: { tasks: T[]; nextCursor?: string | null } = await getJson(
+          "/tasks",
+          params,
+          scope,
+          "/tasks",
+        );
+        tasks.push(...body.tasks);
+        cursor = body.nextCursor ?? null;
+      } while (cursor);
+      return tasks;
+    },
+
     /** PATCH /system-crons/:id — resolves null on 404; throws on other non-2xx. */
     patchSystemCron: async (
       id: string,
