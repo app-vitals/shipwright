@@ -59,9 +59,34 @@ describe("duplication-tasks CLI", () => {
     expect(JSON.parse(r.out)[0].id).toMatch(/-\d{4}-W\d{2}-pattern$/);
   });
 
+  it("continues a partly filed chain from existing, noting it on stderr", () => {
+    const dir = mkdtempSync(join(tmpdir(), "duplication-tasks-"));
+    try {
+      const file = join(dir, "existing.json");
+      writeFileSync(
+        file,
+        JSON.stringify([
+          {
+            id: "duplication-a1b2c3d4-widgets-2026-W40-pattern",
+            status: "done",
+          },
+        ]),
+      );
+      const r = run(["-", "--week", "2026-W48", "--existing", file], INPUT);
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.out).map((t: { id: string }) => t.id)).toEqual([
+        "duplication-a1b2c3d4-widgets-2026-W40-plan",
+      ]);
+      expect(r.err).toContain("Continuing a1b2c3d4e5f6");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     ["a malformed --week", ["--week", "48"], INPUT, "--week"],
     ["input without candidates", [], '{"repo":"acme/widgets"}', "candidates"],
+    ["--existing with no file", ["--existing"], INPUT, "--existing"],
   ])("exits 2 on %s", (_name, args, stdin, message) => {
     const r = run(args, stdin);
     expect(r.code).toBe(2);

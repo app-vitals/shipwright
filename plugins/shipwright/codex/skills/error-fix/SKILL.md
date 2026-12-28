@@ -129,7 +129,8 @@ PATCH the de-duplicated union of the existing list and the new hint ids — neve
 
 `metadata.errorPatrol` holds `memberIssueIds` (confirmed members, used by dedup) and
 `relatedIssueIds` (suspected, hints). `buildRelatedHints` in `scripts/error-patrol/cluster.ts`
-turns pairs into both-sided lists. Hints are suggestions: **never auto-merge** tasks, never move
+turns pairs into both-sided lists. A new task that Step 7.3 holds back was not created, so write
+no hint naming it on either side. Hints are suggestions: **never auto-merge** tasks, never move
 ids into `memberIssueIds` here, and a pending `relatedIssueIds` hint never changes dedup.
 
 ### Confirming a cluster (human triage, via the agent in Slack)
@@ -203,6 +204,8 @@ Would route {N} tasks:
 No tasks written. Re-run without --dry-run to queue.
 ```
 
+The open-task cap is applied only on a real run, so a preview lists every candidate.
+
 ---
 
 ## Step 7: Queue Tasks
@@ -226,9 +229,13 @@ Cap at 10 issues per run (highest `count` first); note the cap if more remain.
   "status": "pending | blocked",
   "blockedReason": "needs-review: <question>  (review route) | needs-plan: <why>  (plan route)",
   "hitl": false,
+  "capGroup": "error-{issue-id}",
   "description": "<see 7.2>"
 }
 ```
+
+A primary and its companion carry the same `capGroup`, so Step 7.3 files both or holds both. List
+the companion before its primary in the array.
 
 The companion id is `error-{issue-id}-obs`, title `Error fix (observability): {call
 site}`, branch `fix/{companion-id-lowercased}`. The primary id is the finding's
@@ -260,31 +267,43 @@ The companion description names the gap, the call site, fix guidance and, when r
 ### 7.3 Write, Append and Link Back
 
 1. Write the task array to a temp file outside the repo (`TASKS="$(mktemp -d)/error-tasks.json"`).
-2. `POST $SHIPWRIGHT_TASK_STORE_URL/tasks/bulk` with `--data-binary @"$TASKS"` (bearer auth,
-   `Content-Type: application/json`); delete the temp file afterwards.
-3. Link each routed finding to its **primary** task (or the companion for a noise-only issue)
-   in the store; status stays `open`:
+2. **Apply the open-task cap.** The cron has a max-open-tasks number per repo; the shared script
+   writes to `$SELECTED` only the tasks that fit the free slots, in the order given:
+   ```bash
+   SELECTED="${TASKS%.json}-selected.json"
+   bun "../../../scripts/patrol-task-cap.ts" --cron "$CRON_ID" --repo "$REPO" \
+     --tasks "$TASKS" --out "$SELECTED"
+   ```
+   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
+   `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
+3. `POST $SHIPWRIGHT_TASK_STORE_URL/tasks/bulk` with `--data-binary @"$SELECTED"` (bearer auth,
+   `Content-Type: application/json`); delete both temp files afterwards.
+4. Link a finding to its **primary** task (or the companion for a noise-only issue) in the store,
+   only for ids in `filed`; status stays `open`. A finding whose task was held keeps no
+   `taskId`, so a later run files it:
    ```bash
    curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
      "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings/batch" \
      --data '{"cronId":"'"$CRON_ID"'","repo":"'"$REPO"'","findings":[{"fingerprint":"<issue id>","status":"open","taskId":"<task id>"}]}'
    ```
    This finding-to-task link is what `/error-resolve` reads; there is no ledger file.
-4. Record one run with the routing counts:
+5. Record one run with the routing counts (of filed tasks) and the number held back:
    ```bash
    bun "../../../scripts/cron-run-recorder.ts" record --cron "$CRON_ID" --repo "$REPO" \
      --commit "$(git rev-parse HEAD)" --result "$RESULT"
    ```
    `$RESULT` (temp file outside the repo) =
-   `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"skipped":N}}` (`"no_op"` when
-   nothing was routed). Pass no legacy-import flag; the import belongs to `/error-scan`.
+   `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"skipped":N,"capped":N}}`
+   (`capped` is `heldCount`; `"no_op"` when nothing was routed). Pass no legacy-import flag; the import belongs to `/error-scan`.
 
 ---
 
 ## Step 8: Print Summary
 
 ```
-ERROR FIX — {repo}: {A} auto, {R} review, {P} plan; {S} skipped
+ERROR FIX — {repo}: {A} auto, {R} review, {P} plan; {S} skipped, {H} held back
+{The cap script's `summary` line}
 {If any skipped: one line each — "Skipped (already active)" or "Skipped (provider fetch failed)": {shortId}}
 Auto tasks run via the loop; review tasks wait for a human unblock; plan tasks wait for $shipwright:prd | $shipwright:plan-session.
 ```
