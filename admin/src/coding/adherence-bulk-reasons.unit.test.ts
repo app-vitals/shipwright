@@ -203,18 +203,31 @@ describe("summary: verification-check skip reasons", () => {
   });
 
   it("keeps the learned category on a learned skip without changing the count", async () => {
-    const summary = await summarise(
-      [devRun],
-      taskStore(
-        stepEightFacts({
-          reasonCategory: "learned_skip",
-          learnedFromCategory: "missing_tool",
-        }),
-      ),
+    const store = taskStore(
+      stepEightFacts({
+        reasonCategory: "learned_skip",
+        learnedFromCategory: "missing_tool",
+      }),
     );
+    const summary = await summarise([devRun], store);
     const step = stepOf(summary, "dev-task", "8");
     expect(step?.skipped).toBe(1);
     expect(step?.skippedWithReasonBySource["verification-check"]).toBe(1);
+
+    // The counts need only reasonCategory; the reason text needs both fields.
+    const bulk = await service([devRun], store).report(
+      undefined,
+      undefined,
+      undefined,
+      "dev-task",
+      { scope: ALL_ACCOUNTS, bulk: true },
+    );
+    expect(
+      bulk.runs[0]?.steps.find((s) => s.stepNumber === "8"),
+    ).toMatchObject({
+      status: "skipped",
+      reason: "learned_skip (learned from missing_tool)",
+    });
   });
 
   it("reads a store that predates the category fields as before", async () => {
