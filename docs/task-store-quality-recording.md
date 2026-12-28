@@ -1,14 +1,25 @@
 # Task Store - Quality Recording
 
-Split out of [`task-store-pr-tracking.md`](./task-store-pr-tracking.md) to stay under the docs line-count threshold. Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
+Companion to [`task-store.md`](./task-store.md), covering quality recording and review passes; PR records and checks are in [`task-store-pr-tracking.md`](./task-store-pr-tracking.md). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
 
 ## Commits after open
 
 `PullRequest` stores two nullable `Int` columns (quality recording): `commitsAtOpen`, the PR's total commit count right after it was opened, and `commitsAtMerge`, its total when observed merged or closed. Use the commit total GitHub reports, not the length of a listed `commits` array (that list is capped). Every commit counts, including a base-branch merge and commits pushed by a person. Both columns are added by an additive migration; existing rows read back `null` and there is no backfill.
 
-- **Write:** `PATCH /prs/:id` accepts `commitsAtOpen` and `commitsAtMerge` as non-negative integers (anything else is `400`). A count is written only when actually supplied: a `null` or omitted value changes nothing and a stored count is never overwritten with `null`. A missing count is never stored as `0`. The census sweep does not write these fields. `commitsAtOpen` is also written by the background PR-state check when the commands did not record it (see [PR tracking](./task-store-pr-tracking.md#count-at-open-from-the-pr-state-check)).
+- **Write:** `PATCH /prs/:id` accepts `commitsAtOpen` and `commitsAtMerge` as non-negative integers (anything else is `400`). A count is written only when actually supplied: a `null` or omitted value changes nothing and a stored count is never overwritten with `null`. A missing count is never stored as `0`. The census sweep does not write these fields. `commitsAtOpen` is also written by the background PR-state check when the commands did not record it (see [Count at open from the PR-state check](#count-at-open-from-the-pr-state-check)).
 - **Read:** `GET /prs` and `GET /prs/:id` (and the PATCH response) return both raw counts plus the derived, unstored `commitsAfterOpen`. It is `null` when either count is unknown (not `0`), otherwise `max(0, commitsAtMerge - commitsAtOpen)`, so a lower count at merge returns `0` and both raw counts are kept. With `?fields=`, `commitsAfterOpen` is returned only when both raw counts are requested.
 - **Separate from the commit split:** `commitCount` and the four `commits*` split columns written by the census sweep are unchanged. The pure calculation is `commitsAfterOpen()` in `task-store/src/commits-after-open.ts`.
+
+## Count at open from the PR-state check
+
+`commitsAtOpen` does not depend on the agent following the post-create command step. The background PR-state check (`agent/src/coding/pr-state-reconciler.ts`) records it for `origin=shipwright` records whose `commitsAtOpen` is still null:
+
+- **Open records:** the scan fetches the PR's GitHub `created_at` and its commits (up to GitHub's 250-commit cap) and PATCHes `commitsAtOpen` with the number of commits whose committer date is at or before the PR creation time. Commits pushed later (the CI fix loop) are excluded even when the check first sees the PR minutes afterwards.
+- **Found merged or closed in the same visit:** the count rides the same PATCH as the state change.
+- **Recently merged records:** the bounded merge-count backfill pass fills a null count the same way. The task-store re-evaluates a blank verdict when `commitsAtOpen` (or `commitsAtMerge`) arrives, so the commits part is no longer unknown.
+- **First write wins:** a non-null `commitsAtOpen` (including `0`) is never re-fetched or overwritten, and other origins are never touched.
+- **Failure:** a failed fetch leaves the count null (never `0`) and does not fail the pass; the next tick retries.
+- **Known limit (accepted):** a branch rebased before the PR was opened carries rewritten committer dates, so some commits can be dated after creation and the count reads low.
 
 ## Human friction
 
