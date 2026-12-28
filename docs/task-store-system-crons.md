@@ -46,6 +46,8 @@ A review task is created directly in `blocked` (see "Create-as-blocked" in [Task
 
 **Pattern findings.** `entropy-fix` takes the route from the pattern's `route` field: `auto` → auto, `review` (the default) → review, `hitl` → plan. Each task's acceptance criteria require removing the fixed entries from the pattern's baseline in the same PR.
 
+**Published surface.** `entropy-scan` and `entropy-fix` pass every `dead_exports` and `unreferenced_files` finding through [`published-surface.ts`](../plugins/shipwright/scripts/published-surface.ts). A package is published when its `package.json` is not private and has `publishConfig` or `files`. Removing anything reachable from its `exports`, `main` or `bin` entry points is a breaking change: such findings are listed in `docs/patrols/entropy.md` as published surface and never create a task.
+
 ## System-cron contract
 
 Every system cron (docs-freshness, test-readiness, entropy, environments, security, duplication, error, agent-readiness) meets these seven points, and any future cron is held to them. Plan-session treats them as acceptance criteria for a new cron task. Patrol and cron skills link here rather than restating them.

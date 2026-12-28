@@ -27,8 +27,9 @@ export interface CheckGuidance {
   waiver: string;
 }
 
+// A one-line flow mapping: each guidance section renders as a single doc line.
 const WAIVER =
-  'If this check does not apply to this repo, waive it in docs/patrols/environments-waivers.json: {"waivers":[{"check":"<check-id>","reason":"<why>"}]}. Waived checks create no finding or task.';
+  'If this check does not apply to this repo, waive it under `suppressions:` in .shipwright/suppressions.yml: `- {rule: environment, match: {check: <check-id>}, status: false_positive, reason: "why it does not apply", addedBy: "your-handle", date: YYYY-MM-DD}`. Set date to the day you add it. To defer it instead, use status: accepted_risk and add expires: YYYY-MM-DD. Waived checks create no finding or task.';
 
 const waiver = (id: EnvCheckId) => WAIVER.replace("<check-id>", id);
 

@@ -95,3 +95,13 @@ describe("pattern-check-ci CLI", () => {
     expect(out).toContain("::error title=pattern-check::");
   });
 });
+
+describe("pattern-check-ci config schemas", () => {
+  it("exits 1 and annotates an invalid config file", () => {
+    const { code, out } = run({ ".shipwright/branches.json": "[]" });
+    expect(code).toBe(1);
+    expect(out).toContain(
+      "::error file=.shipwright/branches.json,title=config-schema::Invalid config",
+    );
+  });
+});

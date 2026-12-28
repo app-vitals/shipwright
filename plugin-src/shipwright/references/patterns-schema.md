@@ -191,11 +191,16 @@ Copy `snippet` from `pattern-check` output (a violation's `snippet`, the same te
 runs every enabled `enforce` pattern (exemplars are skipped) and prints one JSON document:
 `patternsDeclared` (0 with an empty `patterns` list when none are declared), per-pattern
 `new` / `known` / `stale` / `counts` / `exempted`, `totals` (with `exempted` and `staleExemptions`), the
-`staleExemptions` list and `disabled`. `--metrics` adds a `metrics` key with
+`staleExemptions` list, `configErrors` and `disabled`. `--metrics` adds a `metrics` key with
 per-pattern baseline sizes (known + stale entries in the baseline file) and totals.
-Exit codes: `0` no new or stale violations and no stale exemption, `1` otherwise, `2` usage error,
+Exit codes: `0` no new or stale violations, no stale exemption and no invalid config, `1` otherwise, `2` usage error,
 pattern load error, invalid `patternExemptions` or unresolvable `--base` (stdout is `{error, errors}`). Header of
 `scripts/pattern-check.ts` has the full shape.
+
+The same run checks the JSON and YAML files Shipwright reads under `.shipwright/` against the JSON
+Schemas in [`schemas/`](schemas/pattern.schema.json), with or without defaults. `configErrors` lists
+each problem as `{file, field, message}`, never a value. Absent and unknown files are ignored.
+`--base` does not apply to it: an invalid file fails even when the change did not touch it.
 
 When `--defaults` is omitted the CLI loads the plugin's own `references/patterns`, found next to the
 script; `--defaults <dir>` loads another directory instead. `--no-defaults` loads none, so a repo

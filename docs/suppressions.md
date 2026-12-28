@@ -52,6 +52,7 @@ An entry matches a finding when the `rule` is equal and every match-key field is
 | `posture` | `path` | exact | `posture-*` |
 | `entropy` | `file` + `symbol` | exact, no wildcards | every entropy principle |
 | `duplication` | `pattern` | judgment match by the duplication skills | `duplication-scan` candidates |
+| `environment` | `check` | exact; an unknown check id fails `environments-scan` | `environments-scan` checks (`lockfile`, `tool-versions`, `preview-environment`, `structured-logging`, `error-tracking`, `tracing-metrics`, `staged-canary`) |
 
 Entropy findings that report no named symbol use a fixed per-principle `symbol` convention, documented in [`entropy-scan/references/suppressions.md`](../plugins/shipwright/skills/entropy-scan/references/suppressions.md). `rule_id` is not part of the key, so one entry suppresses every principle that reports the same `file` + `symbol`.
 
@@ -77,13 +78,25 @@ The parser does not fill in a missing `expires`; it rejects the entry and sugges
 | `entropy-fix` | 3.5 | Same re-check for the scan handoff (`.entropy-patrol/findings.json`). |
 | PR CVE gate (`cve-gate` job in `.github/workflows/ci.yml`) | — | Passes `.shipwright/suppressions.yml` from the PR head checkout to `cve-gate.ts`, so suppressed `osv`/`grype` CVEs do not fail the pull request (see [PR CVE gate](./pr-cve-gate.md)). Because it reads the PR head, an entry takes effect on the PR that adds it. |
 
-All four call the shared script from the repo being scanned or fixed:
+The four skills above (not the CVE gate) call the shared script from the repo being scanned or fixed:
 
 ```bash
 bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressions.yml candidates.json
 ```
 
 It prints `{kept, suppressed, expired}`. If the file is invalid the script exits non-zero; the skill prints the error, treats it as "no suppressions applied" and carries on. A bad suppressions file never aborts a scan or fix run.
+
+`environments-scan` reads `rule: environment` entries (match key `check`) through the same parser and expiry. An active entry waives the check: no finding, task or metric count, and `docs/patrols/environments.md` lists it under `## Waived checks` with its reason. Use `false_positive` when the check does not apply and `accepted_risk` with `expires` to defer it. Unlike the skills above, this scan fails on an invalid suppressions file.
+
+```yaml
+suppressions:
+  - rule: environment
+    match: { check: staged-canary }
+    status: false_positive
+    reason: Docs-only repo, nothing is deployed
+    addedBy: dave
+    date: 2026-01-01
+```
 
 `duplication-scan` and `duplication-fix` read this file too, for `rule: duplication` entries (match key `pattern`) that record accepted duplication debt; see [Duplication](./duplication.md).
 
@@ -92,7 +105,8 @@ It prints `{kept, suppressed, expired}`. If the file is invalid the script exits
 Expired entries stop suppressing. Their findings stay in `kept` and are reported again like any new finding, and each scan reports them so a human can renew or drop them:
 
 - `security-scan`: the summary prints `Expired suppressions: {N}.` The scan tracks each expired entry's rule, match key and `expires`, and its findings are reported again like any other.
-- `entropy-scan`: the summary prints `Expired suppressions: {N} — see handoff.`, and the expired `entropy` entries are listed in `docs/patrols/entropy.md` and the handoff file (`.entropy-patrol/findings.json`). Expired `osv`/`grype`/`posture` entries are not that scan's to report, so they are left out.
+- `entropy-scan`: the summary prints `Expired suppressions: {N} — see handoff.`, and the expired `entropy` entries are listed in `docs/patrols/entropy.md` and the handoff file (`.entropy-patrol/findings.json`). Expired `osv`/`grype`/`posture`/`environment` entries are not that scan's to report, so they are left out.
+- `environments-scan`: the check is reported again as an open finding and leaves the `## Waived checks` list.
 
 To renew a risk, edit the entry's `expires` (and `reason` if it changed) in a PR. To retire it, delete the entry.
 

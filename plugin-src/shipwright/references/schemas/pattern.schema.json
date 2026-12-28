@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": ".shipwright/patterns/<id>.yml",
+  "type": "object",
+  "required": ["id"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)?$"
+    },
+    "extends": { "type": "string", "pattern": "^shipwright/" },
+    "disabled": { "type": "string", "pattern": "\\S" },
+    "kind": { "enum": ["enforce", "exemplar"] },
+    "description": { "type": "string", "pattern": "\\S" },
+    "canonical_home": { "type": "string", "pattern": "\\S" },
+    "detector": {
+      "type": "object",
+      "properties": { "type": { "type": "string", "pattern": "\\S" } }
+    },
+    "paths": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "\\S" }
+    },
+    "applies_when": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "\\S" }
+    },
+    "severity": { "enum": ["low", "medium", "high", "critical"] },
+    "route": { "enum": ["auto", "review", "hitl"] },
+    "principle": { "type": "string", "pattern": "\\S" },
+    "baseline": { "type": "string", "pattern": "\\S" }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [{ "required": ["extends"] }, { "required": ["disabled"] }]
+      },
+      "else": {
+        "required": ["kind", "description", "detector", "paths"],
+        "properties": { "detector": { "required": ["type"] } }
+      }
+    },
+    {
+      "if": { "required": ["disabled"] },
+      "then": {
+        "properties": {
+          "id": { "pattern": "^shipwright/" },
+          "disabled": {}
+        },
+        "additionalProperties": false
+      },
+      "else": { "properties": { "id": { "pattern": "^[^/]*$" } } }
+    }
+  ]
+}

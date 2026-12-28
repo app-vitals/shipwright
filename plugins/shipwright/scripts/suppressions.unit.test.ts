@@ -616,6 +616,36 @@ suppressions:
   });
 });
 
+describe("environment rule", () => {
+  const file = (match: string) =>
+    `suppressions:\n  - rule: environment\n    match: ${match}\n    status: false_positive\n    reason: r\n    addedBy: d\n    date: 2026-01-01\n`;
+
+  test("parses and matches on check", () => {
+    const entries = parseSuppressions(file("{ check: lockfile }"));
+    const now = clockAt("2026-02-01T00:00:00Z");
+    expect(
+      findSuppression(entries, { rule: "environment", check: "lockfile" }, now),
+    ).toBeDefined();
+    expect(
+      findSuppression(
+        entries,
+        { rule: "environment", check: "staged-canary" },
+        now,
+      ),
+    ).toBeUndefined();
+  });
+
+  test("requires match.check and rejects other keys", () => {
+    const errors = errorsOf(file("{ path: a }")).join("\n");
+    expect(errors).toContain("match.check is required");
+    expect(errors).toContain("unexpected match.path");
+  });
+
+  test("leaves check ids to the consumer", () => {
+    expect(parseSuppressions(file("{ check: anything }"))).toHaveLength(1);
+  });
+});
+
 // ─── patternExemptions ───────────────────────────────────────────────────────
 
 const EXEMPTION: Record<string, string> = {

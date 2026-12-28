@@ -9,6 +9,7 @@
  *   - each stale baseline entry becomes an error annotation (file, no line)
  *   - each stale pattern exemption becomes an error annotation on
  *     .shipwright/suppressions.yml
+ *   - each invalid config field becomes an error annotation on its file
  *   - load, exemption or baseline errors become one error annotation each
  *
  * Violation snippets come from the pull request's code, so every value that
@@ -18,8 +19,9 @@
  *
  *   bun scripts/pattern-check-ci.ts --repo . --defaults plugins/shipwright/references/patterns
  *
- * Exit codes: 0 no new or stale violations and no stale exemption; 1 otherwise;
- * 2 usage, pattern load, invalid patternExemptions or baseline error.
+ * Exit codes: 0 no new or stale violations, no stale exemption and no invalid
+ * config; 1 otherwise; 2 usage, pattern load, invalid patternExemptions or
+ * baseline error.
  */
 
 import {
@@ -48,6 +50,7 @@ export interface CheckOutput {
   patterns: PatternResult[];
   totals: { new: number; known: number; stale: number; exempted: number };
   staleExemptions: { pattern: string; file: string; snippet: string }[];
+  configErrors?: { file: string; field: string; message: string }[];
 }
 
 const MAX_SNIPPET = 200;
@@ -72,7 +75,10 @@ function clip(s: string): string {
   return s.length > MAX_SNIPPET ? `${s.slice(0, MAX_SNIPPET - 3)}...` : s;
 }
 
-/** Annotations for new violations, stale baseline entries and stale exemptions. */
+/**
+ * Annotations for new violations, stale baseline entries, stale exemptions and
+ * invalid config fields.
+ */
 export function reportLines(out: CheckOutput): string[] {
   const lines: string[] = [];
   for (const p of out.patterns) {
@@ -111,6 +117,17 @@ export function reportLines(out: CheckOutput): string[] {
       ),
     );
   }
+  for (const e of out.configErrors ?? []) {
+    lines.push(
+      errorCommand(
+        [
+          ["file", e.file],
+          ["title", "config-schema"],
+        ],
+        `Invalid config in ${e.file}: ${e.field}: ${e.message}`,
+      ),
+    );
+  }
   return lines;
 }
 
@@ -121,7 +138,8 @@ export function errorLines(errors: string[]): string[] {
 
 export function totalsLine(out: CheckOutput): string {
   const t = out.totals;
-  return `pattern-check: ${out.patternsDeclared} pattern(s), ${t.new} new, ${t.known} known, ${t.stale} stale, ${t.exempted} exempted`;
+  const invalid = out.configErrors?.length;
+  return `pattern-check: ${out.patternsDeclared} pattern(s), ${t.new} new, ${t.known} known, ${t.stale} stale, ${t.exempted} exempted${invalid ? `, ${invalid} config error(s)` : ""}`;
 }
 
 function main(argv: string[]): number {

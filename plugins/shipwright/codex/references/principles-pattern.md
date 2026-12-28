@@ -102,6 +102,11 @@ same new-then-legacy precedence (legacy `.codex/shipwright/test-readiness-decisi
 plugin default. Agents can write `.shipwright/` but not the host config directory, which is why the repo-side
 location moved.
 
+`pattern-check` checks these files against JSON Schemas:
+[principles](schemas/principles.schema.json) and
+[decisions](schemas/test-readiness-decisions.schema.json). It fails a decision entry that the loader
+would skip.
+
 #### YAML shape
 
 ```yaml

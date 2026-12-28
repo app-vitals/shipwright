@@ -4,6 +4,8 @@
  *
  * Run every enabled `enforce` pattern against a repo and classify the result
  * against each pattern's shrink-only baseline. `exemplar` patterns are skipped.
+ * The config files under `.shipwright/` are checked against their JSON Schemas
+ * (config-schemas.ts), with or without defaults; --base does not apply to them.
  *
  *   bun pattern-check.ts [--repo <dir>] [--defaults <dir> | --no-defaults]
  *                        [--base <ref>] [--metrics] [--update-baseline]
@@ -48,6 +50,7 @@
  *     notApplicable: string[],         // ids skipped: no file matches `applies_when`
  *     totals: {new, known, stale, exempted, staleExemptions},
  *     staleExemptions: [{pattern, file, snippet}],  // exemptions matching nothing
+ *     configErrors: [{file, field, message}],  // invalid config; no values
  *     init?: {                         // only with --init-baseline
  *       created: string[],             // ids of patterns given a new baseline
  *       skipped: string[]              // ids of patterns that already had one
@@ -69,8 +72,8 @@
  * with --no-defaults, `shipwright/` entries cannot be evaluated and are skipped.
  *
  * Exit codes:
- *   0  no new or stale violations in any pattern and no stale exemption
- *   1  at least one new or stale violation, or a stale exemption
+ *   0  no new or stale violations, no stale exemption and no invalid config
+ *   1  at least one new or stale violation, stale exemption or invalid config
  *   2  usage error, pattern load error, invalid patternExemptions, baseline
  *      error, or a --base that does not resolve to a commit; stdout is
  *      {error: string, errors: string[]} (PatternError and SuppressionsError
@@ -89,6 +92,7 @@ import {
   updateBaseline,
 } from "./baselines.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import { checkConfig } from "./config-schemas.ts";
 import {
   DETECTOR_TYPES,
   listFiles,
@@ -387,6 +391,8 @@ export function check(o: Options, clock: Clock = SystemClock()) {
     };
   });
 
+  // After the baseline flags, so a baseline they write is checked too.
+  const configErrors = checkConfig(o.repo);
   const sum = (f: (r: (typeof results)[number]) => number) =>
     results.reduce((n, r) => n + f(r), 0);
   const totals = {
@@ -407,6 +413,7 @@ export function check(o: Options, clock: Clock = SystemClock()) {
       staleExemptions: staleExemptions.length,
     },
     staleExemptions,
+    configErrors,
     disabled,
     ...(o.init ? { init } : {}),
   };
@@ -420,7 +427,10 @@ export function check(o: Options, clock: Clock = SystemClock()) {
       totals: { baselineSize: sum((r) => r.baselineSize), ...totals },
     };
   const failed =
-    totals.new > 0 || totals.stale > 0 || staleExemptions.length > 0;
+    totals.new > 0 ||
+    totals.stale > 0 ||
+    staleExemptions.length > 0 ||
+    configErrors.length > 0;
   return { out, failed };
 }
 

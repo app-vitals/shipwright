@@ -90,21 +90,38 @@ Write the findings and planned tasks to `.environments-patrol/findings.json` in 
 ## Waiving a check
 
 A repo can waive checks that do not apply to it (for example a markdown-only repo with no
-running service). Commit `docs/patrols/environments-waivers.json` to the scanned repo:
+running service). Add an `environment` entry to `.shipwright/suppressions.yml` in the scanned
+repo ([suppressions schema](../../references/suppressions-schema.md)):
 
-```json
-{ "waivers": [{ "check": "staged-canary", "reason": "docs-only repo, nothing is deployed" }] }
+```yaml
+suppressions:
+  - rule: environment
+    match: { check: staged-canary }
+    status: false_positive          # the check does not apply
+    reason: Docs-only repo, nothing is deployed
+    addedBy: your-handle
+    date: 2027-01-01
+  - rule: environment
+    match: { check: error-tracking }
+    status: accepted_risk           # defer it
+    reason: No provider chosen yet
+    addedBy: your-handle
+    date: 2027-01-01
+    expires: 2027-04-01
 ```
 
-- `check` — one of `lockfile`, `tool-versions`, `preview-environment`, `structured-logging`,
+- `match.check` — one of `lockfile`, `tool-versions`, `preview-environment`, `structured-logging`,
   `error-tracking`, `tracing-metrics`, `staged-canary`
-- `reason` — required, human-written, non-empty
+- `status` — `false_positive` when the check does not apply (never expires), `accepted_risk` with
+  `expires` to defer it
+- `reason`, `addedBy` and `date` — required
 
 A waived check produces no finding, no task and no metric count. `docs/patrols/environments.md`
 lists it under `## Waived checks` with its reason, and adding or removing a waiver is a material
-doc change. A missing file means no waivers. An invalid file (bad JSON, unknown check id, missing
-reason) fails the scan with an error naming the file and entry. Cancelling a fix task is **not** a
-waiver: the next weekly run files the finding again.
+doc change. An expired `accepted_risk` entry stops waiving, so the check is reported again. A
+missing file means no waivers. An invalid suppressions file (any entry in it) or an `environment`
+entry with an unknown check id fails the scan with an error naming the file. Cancelling a fix task
+is **not** a waiver: the next weekly run files the finding again.
 
 ## Step 4: Write docs/patrols/environments.md
 

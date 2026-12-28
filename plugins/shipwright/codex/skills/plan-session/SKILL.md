@@ -497,7 +497,7 @@ If a task has no breaking change, mark it: `Safe to deploy standalone: yes`.
 
 **Required verification before emitting a flagged edge.** A gate on a status that tasks in the dependency's repo never reach would block the task forever. Before writing `{ID}@released` or `{ID}@deployed`, query the task store (`GET /tasks?repo={dependency repo}`) and confirm that tasks in the dependency's repo actually reach that status, e.g. a recent task there with a non-null `releasedAt` (for `@released`) or `deployedAt` (for `@deployed`). If you cannot confirm it, emit a plain edge (`{ID}`) instead and say so in the plan — in the Dependency Map or, under `--autonomous`, the `## Decision Log` — naming the edge and why the flag was dropped. Repo-specific release or migration guidance belongs in that repo's AGENTS.md, not here.
 
-**Contract-change pairing (optional, config-driven).** Skip this step unless both hold: the repo being planned has a `.shipwright/contract.json` that lists contract paths, and both `DOWNSTREAM_CONSUMERS_URL` and `DOWNSTREAM_CONSUMERS_KEY` are set in the environment. If either is missing, plan exactly as before and add nothing.
+**Contract-change pairing (optional, config-driven).** Skip this step unless both hold: the repo being planned has a `.shipwright/contract.json` that lists contract paths (`{"paths": ["..."]}`, [schema](../../references/schemas/contract.schema.json)), and both `DOWNSTREAM_CONSUMERS_URL` and `DOWNSTREAM_CONSUMERS_KEY` are set in the environment. If either is missing, plan exactly as before and add nothing.
 
 For each task whose files or description touch a path listed in `.shipwright/contract.json`:
 

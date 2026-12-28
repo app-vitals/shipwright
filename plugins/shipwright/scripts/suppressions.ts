@@ -22,7 +22,8 @@ export type SuppressionRule =
   | "entropy"
   | "posture"
   | "duplication"
-  | "contract";
+  | "contract"
+  | "environment";
 export type SuppressionStatus = "false_positive" | "accepted_risk";
 
 export const DEFAULT_ACCEPTED_RISK_DAYS = 90;
@@ -35,6 +36,7 @@ export const MATCH_KEYS: Record<SuppressionRule, readonly string[]> = {
   posture: ["path"],
   duplication: ["pattern"],
   contract: ["class", "path"],
+  environment: ["check"],
 };
 
 /** Who decided to tolerate something, why, and until when. */
@@ -76,6 +78,8 @@ export interface Finding {
   pattern?: string;
   /** Catalog class id of a contract-driven finding (rule `contract`). */
   class?: string;
+  /** Environments patrol check id (rule `environment`). */
+  check?: string;
   line?: number;
 }
 

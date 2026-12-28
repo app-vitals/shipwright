@@ -37,6 +37,11 @@ import {
   detectTracingMetricsInstrumented,
   type ReadinessReader,
 } from "./readiness-detectors.ts";
+import {
+  evaluateExpiry,
+  parseSuppressions,
+  type Suppression,
+} from "./suppressions.ts";
 
 export type Route = "auto" | "review" | "plan";
 export type EnvCheckId =
@@ -58,7 +63,7 @@ export const ENV_CHECK_IDS: readonly EnvCheckId[] = [
   "staged-canary",
 ];
 
-export const WAIVERS_PATH = "docs/patrols/environments-waivers.json";
+const SUPPRESSIONS_PATH = ".shipwright/suppressions.yml";
 
 export interface Waiver {
   check: EnvCheckId;
@@ -66,37 +71,28 @@ export interface Waiver {
 }
 
 /**
- * Read and validate the per-repo waiver file. Absent file -> no waivers.
- * Any malformed content throws an Error naming the file and the entry.
+ * Checks waived by the repo's `environment` suppression entries: false_positive
+ * for good, accepted_risk until it expires. Absent file -> no waivers. An
+ * invalid file or an unknown check id throws an Error naming the file.
  */
-export function loadWaivers(io: RepoIO): Waiver[] {
-  const raw = io.readFile(WAIVERS_PATH);
-  if (raw === null) return [];
-  let parsed: unknown;
+export function environmentWaivers(io: RepoIO, clock: Clock): Waiver[] {
+  let entries: Suppression[];
   try {
-    parsed = JSON.parse(raw);
+    entries = parseSuppressions(io.readFile(SUPPRESSIONS_PATH) ?? "");
   } catch (e) {
-    throw new Error(`${WAIVERS_PATH}: invalid JSON (${(e as Error).message})`);
+    throw new Error(`${SUPPRESSIONS_PATH}: ${(e as Error).message}`);
   }
-  const list = (parsed as { waivers?: unknown } | null)?.waivers;
-  if (!Array.isArray(list)) {
-    throw new Error(`${WAIVERS_PATH}: expected {"waivers": [...]}`);
-  }
-  return list.map((entry, i) => {
-    const e = entry as { check?: unknown; reason?: unknown } | null;
-    const where = `${WAIVERS_PATH}: waivers[${i}]`;
-    if (
-      typeof e?.check !== "string" ||
-      !ENV_CHECK_IDS.includes(e.check as EnvCheckId)
-    ) {
+  return entries.flatMap((entry, i) => {
+    if (entry.rule !== "environment") return [];
+    const check = entry.match.check as EnvCheckId;
+    if (!ENV_CHECK_IDS.includes(check)) {
       throw new Error(
-        `${where}: unknown check id ${JSON.stringify(e?.check)} (expected one of ${ENV_CHECK_IDS.join(", ")})`,
+        `${SUPPRESSIONS_PATH}: suppressions[${i}]: unknown environment check ${JSON.stringify(check)} (expected one of ${ENV_CHECK_IDS.join(", ")})`,
       );
     }
-    if (typeof e.reason !== "string" || e.reason.trim() === "") {
-      throw new Error(`${where} (${e.check}): missing reason`);
-    }
-    return { check: e.check as EnvCheckId, reason: e.reason.trim() };
+    if (evaluateExpiry(entry, clock).expired) return [];
+    // One line, so a multi-line reason cannot break the doc's list.
+    return [{ check, reason: entry.reason.replace(/\s+/g, " ") }];
   });
 }
 
@@ -396,7 +392,7 @@ export function runEnvironmentsScan(opts: {
   currentDoc: string | null;
   activeTasks: ActiveTask[];
 }): RunResult {
-  const waivers = loadWaivers(opts.io);
+  const waivers = environmentWaivers(opts.io, opts.clock);
   const waived = new Set<string>(waivers.map((w) => w.check));
   const findings = scanRepo(opts.io).filter((f) => !waived.has(f.id));
   const doc = renderEnvironmentsDoc(findings, waivers);
@@ -448,11 +444,13 @@ if (import.meta.main) {
   let result: RunResult;
   try {
     result = runEnvironmentsScan({
-    repo,
-    io: dirIO(root),
-    clock: SystemClock(),
-    currentDoc: existsSync(docPath) ? readFileSync(docPath, "utf8") : null,
-    activeTasks: activePath ? JSON.parse(readFileSync(activePath, "utf8")) : [],
+      repo,
+      io: dirIO(root),
+      clock: SystemClock(),
+      currentDoc: existsSync(docPath) ? readFileSync(docPath, "utf8") : null,
+      activeTasks: activePath
+        ? JSON.parse(readFileSync(activePath, "utf8"))
+        : [],
     });
   } catch (e) {
     console.error(`environments-scan: ${(e as Error).message}`);

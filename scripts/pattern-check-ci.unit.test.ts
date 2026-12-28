@@ -193,3 +193,26 @@ describe("stale pattern exemptions", () => {
     expect(totalsLine(stale)).toContain("3 exempted");
   });
 });
+
+describe("config errors", () => {
+  const bad: CheckOutput = {
+    ...clean,
+    configErrors: [
+      {
+        file: ".shipwright/coverage.json",
+        field: "a\n::add-mask::x",
+        message: "unknown field",
+      },
+    ],
+  };
+
+  it("annotates each on its file, naming the field, escaped", () => {
+    expect(reportLines(bad)).toEqual([
+      "::error file=.shipwright/coverage.json,title=config-schema::Invalid config in .shipwright/coverage.json: a%0A::add-mask::x: unknown field",
+    ]);
+  });
+
+  it("counts them in the totals line", () => {
+    expect(totalsLine(bad)).toEndWith(", 1 config error(s)");
+  });
+});
