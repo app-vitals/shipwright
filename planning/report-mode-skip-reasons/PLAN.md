@@ -91,3 +91,58 @@ Not carried:
 Every change is additive. `skippedNoReason` and `reasons.noReason` keep their names and meaning. New CSV columns are appended after the existing ones. Admin, task store and metrics deploy separately, and each reads absent fields as "none".
 
 Safe to deploy standalone: yes, for all six tasks.
+
+## Pass 2 — 2026-12-28 — specs 2
+
+Reporting only. No task changes plugin text, skills, prompts, required-steps tables, gate mode or gate reactions.
+
+### Design
+
+**Trend drops retried tasks.** `foldRunGroup` in `admin/src/coding/adherence.ts` builds the merged row without `startedAt` or `completedAt`, and the trend skips runs with no start. The merged row keeps the first row's `startedAt` and the latest row's `completedAt`, so a retried task is bucketed by when it began.
+
+**Cut-off runs.** Skill usage is written when a run completes. The runtime already tracks dispatches as the stream arrives, and the run update route already upserts `skillUsage` without a completion, so no schema or route change is needed.
+
+- Platform runtime: the progress callback gains an optional telemetry snapshot and fires when a new skill or agent dispatch appears; `recordProgress` gains an optional `skillUsage` argument. Both additive.
+- Loop orchestrator: passes the snapshot on, and pushes a new dispatch at once instead of waiting out the debounce.
+- Admin scoring, which must land first: today a record counts as lost only when a run has no completion and no usage. A partial record would otherwise be read as complete, and steps not yet reached as skipped. New rule: recorded dispatches count as ran. Missing dispatch-proven steps on an item whose latest run never completed read unmeasured. Once a later run completes, missing steps are judged as usual.
+
+Known limit: a push that fails is swallowed, so a dispatch made just before a cut-off can still be missed.
+
+**Step 10.** `ciGateResult` is written only by the Step 10 hand-off. A stored value reads ran; no value reads unmeasured, never skipped, like the other task-record proofs. Rates do not move.
+
+**Skipped-steps list.** It reads task, PR, check and event data one item at a time. It moves to one bulk facts read. The bulk facts drop each check's `reasonCategory` and `learnedFromCategory`, so step 8 reasons from verification checks are missing from the summary today; the facts read adds both fields first. The CSV export of the same list uses the slow all-runs read, so it moves to the paged skipped-steps read. A one-day range is allowed for this list, its MCP tool and its CSV export only.
+
+No web search was needed: each choice follows an existing repo pattern or is confirmed at plan review.
+
+### Tasks
+
+All `medium` priority. No human-only steps. Ids are prefixed `report-mode-skip-reasons-`.
+
+| Task | Repo | Title | Depends on | Model | Hours |
+|------|------|-------|------------|-------|-------|
+| 4.1 | shipwright | fix: keep the start time when adherence merges a task's runs | — | haiku | 1 |
+| 5.1 | agent | feat: report skill usage while a run is still going | — | sonnet | 4 |
+| 5.2 | shipwright | fix: judge cut-off runs from the dispatches they recorded | 4.1 | sonnet | 4 |
+| 5.3 | shipwright | feat: record loop run dispatches as they happen | 5.1@released, 5.2@deployed | sonnet | 3 |
+| 6.1 | shipwright | feat: prove dev-task step 10 from the task store | — | haiku | 2 |
+| 7.1 | shipwright | fix: return check skip categories in adherence facts | — | haiku | 2 |
+| 7.2 | shipwright | perf: read the skipped-steps list from bulk adherence facts | 7.1 | sonnet | 5 |
+| 7.3 | shipwright | fix: allow a one-day skipped-steps range and page its CSV export | 7.2 | sonnet | 3 |
+
+### Dependency Map
+
+```
+[START]
+  ├─ 4.1 ─ 5.2 (scoring ready) ─┐
+  ├─ 5.1 (runtime, released) ───┴─ 5.3
+  ├─ 6.1
+  └─ 7.1 ─ 7.2 ─ 7.3
+```
+
+`5.1@released` covers the new package exports; the release conductor owns the pin, and 5.3 runs on `chore/platform-release`. The changed surface is additive and only this repo's loop uses it, so no other consumer task is planned.
+
+Not carried: "No agent instruction changes" is a scope limit, held by the line at the top of this pass.
+
+### Breaking Change Safety
+
+Every change is additive. 5.2 lands and deploys before any partial record is written (5.3 depends on it). Safe to deploy standalone: yes, for all eight tasks.
