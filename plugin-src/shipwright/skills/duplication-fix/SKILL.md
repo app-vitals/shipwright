@@ -162,6 +162,8 @@ See `references/suppressions-schema.md` for the file schema and
    - Checklist Item 4 (task ID / branch collisions) is satisfied by this skill's
      own Step 5 dedup check; no separate action is needed here beyond noting the
      overlap.
+   A candidate with a partly filed chain (Step 5) is never dropped as stale: its
+   remaining steps still have to be queued, even when its call sites are migrated.
    This runs once, here in Step 3, so both the `--dry-run` preview (Step 4) and the
    real queue path (Step 5 onward) operate on the same already-verified candidate
    set.
@@ -171,7 +173,8 @@ See `references/suppressions-schema.md` for the file schema and
 ## Step 4: Dry-Run Output (if --dry-run)
 
 If `--dry-run` was passed, do not query or write the task store. Draft the inputs
-(Step 6), route them (Step 7), run the builder (Step 8), print this preview and stop:
+(Step 6), route them (Step 7), run the builder (Step 8, without `--existing`), print this preview
+and stop. The open-task cap is applied only on a real run:
 
 ```
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -209,10 +212,15 @@ Run (URL-encode the repo, e.g. `app-vitals%2Fshipwright`). `GET /tasks`
 defaults to `limit=50` and truncates silently unless the caller raises it — pass an
 explicit high `limit=1000`. Chains are long-lived and a chain's remaining tasks may sit
 behind a blocked, `pr_open` or `approved` one, so one query lists all five active
-statuses and narrows to this skill's task ids with `idPrefix`:
+statuses and narrows to this skill's task ids with `idPrefix`, and a second lists the
+finished ones, which show how far each chain got:
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending,in_progress,blocked,pr_open,approved&idPrefix=duplication-&repo={url-encoded-repo}&limit=1000" | jq .
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending,in_progress,blocked,pr_open,approved&idPrefix=duplication-&repo={url-encoded-repo}&limit=1000" \
+  > /tmp/duplication-active-{unix-timestamp}.json
+curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=merged,done,deployed,released,cancelled&idPrefix=duplication-&repo={url-encoded-repo}&limit=1000" \
+  > /tmp/duplication-finished-{unix-timestamp}.json
 ```
 
 The `&repo=` filter scopes dedup to tasks for the repo currently being scanned —
@@ -220,21 +228,34 @@ without it, a pattern active for one repo would incorrectly block or interfere w
 dedup for a different repo.
 
 **Pagination guard — do not silently proceed with a partial result set.** `limit=1000`
-covers the common case, but a repo can still have more than 1000 active tasks. After the call, check the response's `nextCursor`: if it is `null`, the page is complete. If it is a string,
+covers the common case, but a repo can still have more than 1000 such tasks. After each call, check the response's `nextCursor`: if it is `null`, the page is complete. If it is a string,
 the first `limit=1000` page did not cover every active task — re-run the same query with
 `&cursor=<nextCursor>` (the opaque string from the previous response; never parse or build one)
 and merge the `.tasks` arrays, repeating until `nextCursor` is `null`. Only treat the dedup
 query as complete once every page has been fetched this way; never build the "already active"
 set (below) from a page that fails this check.
 
-Parse the `.tasks` array. Every task it returns already has this skill's id format, so no
+Save each further page beside its query's file (`...-{unix-timestamp}-2.json`, and so on). Then
+merge every page of both queries into one array, unedited:
+```bash
+jq -s '[.[].tasks[]]' /tmp/duplication-active-{unix-timestamp}*.json \
+  /tmp/duplication-finished-{unix-timestamp}*.json > /tmp/duplication-existing-{unix-timestamp}.json
+```
+
+Every task in it already has this skill's id format, so no
 local `source` or title filtering is needed. Ids are
 `duplication-{fp8}-{repo-slug}-{YYYY-Www}-{step}`, where `fp8` is the first 8 characters of
-the fingerprint. A candidate is already active when any returned task id starts with
-`duplication-{fp8}-{repo-slug}-` (any week, any step suffix or none), or its `description`
-names the candidate's full fingerprint (tasks queued under an older id form).
+the fingerprint, so a chain's tasks start with `duplication-{fp8}-{repo-slug}-`.
 
-If a candidate is already active, skip it. Print: `Skipping {fingerprint} — task already active`.
+Do not drop candidates here: pass every surviving candidate to the builder with that file as
+`--existing` (Step 8), and it decides:
+
+- **Partly filed chain** (no Eliminate or Plan task yet, filed tasks not all cancelled): the
+  open-task cap held the rest. It builds only the missing steps, from the plan recorded on the
+  `Chain input:` line of the filed descriptions, not from your draft.
+- **Already active** (an open task of the chain, or an open task whose `description` names the
+  full fingerprint): it builds nothing and prints `Skipping {fingerprint} — task already active`.
+- **Otherwise:** a new chain.
 
 No new task-store schema is introduced anywhere in this skill — every field on the Step 8
 tasks is one the task store already supports for any other task.
@@ -341,10 +362,11 @@ Do not hand-assemble task JSON. Write the routed candidates to
 }
 ```
 
-Then run the builder, which prints the task array:
+Then run the builder with the Step 5 tasks, which prints the task array:
 
 ```bash
 bun "{% plugin_root %}/scripts/duplication-tasks.ts" /tmp/duplication-input-{unix-timestamp}.json \
+  --existing /tmp/duplication-existing-{unix-timestamp}.json \
   > /tmp/duplication-tasks-{unix-timestamp}.json
 ```
 
@@ -397,23 +419,34 @@ Plus the route fields:
 
 ## Step 9: Write and Append
 
-1. Append the builder's output:
+1. **Apply the open-task cap.** The cron has a max-open-tasks number per repo; the shared script
+   writes the tasks that fit the free slots, in order, never one before its dependency:
+   ```bash
+   bun "{% plugin_root %}/scripts/patrol-task-cap.ts" --cron duplication-patrol --repo {org/repo} \
+     --tasks /tmp/duplication-tasks-{unix-timestamp}.json \
+     --out /tmp/duplication-selected-{unix-timestamp}.json
+   ```
+   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
+   `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
+   A chain may be filed only in part; a later run continues it (Step 5).
+2. Append the selected tasks:
    ```bash
    curl -sf -X POST \
      -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      -H "Content-Type: application/json" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" \
-     --data-binary @/tmp/duplication-tasks-{unix-timestamp}.json | jq .
+     --data-binary @/tmp/duplication-selected-{unix-timestamp}.json | jq .
    ```
    One call takes at most 500 tasks; split a larger array between chains, never inside one.
-2. Delete both temp files after appending.
+3. Delete the temp files after appending.
 
 ---
 
 ## Step 10: Record the Run and Print Summary
 
 Record exactly one run with the recorder (not under `--dry-run`). Write a result file
-`{ "outcome": "ok" | "no_op", "metrics": { "auto": N, "review": N, "plan": N, "skipped": N, "suppressed": N } }`
+`{ "outcome": "ok" | "no_op", "metrics": { "auto": N, "review": N, "plan": N, "skipped": N, "suppressed": N, "capped": N } }`
 (`no_op` when nothing was queued) and post it:
 
 ```bash
@@ -423,7 +456,8 @@ bun {% plugin_root %}/scripts/cron-run-recorder.ts record \
 ```
 
 The `auto`, `review` and `plan` metrics count the three routes separately; they, like
-`skipped` and `suppressed`, count patterns, not tasks. A candidate's route is the
+`skipped` and `suppressed`, count patterns, not tasks (a pattern counts when a task of it was
+filed). `capped` is the cap script's `heldCount`, in tasks. A candidate's route is the
 `Route:` line of its task descriptions. Then print:
 
 ```
@@ -434,6 +468,9 @@ DUPLICATION FIX — QUEUED — {org/repo}
   QUEUED     {T} tasks in {N} chains   ({A} auto, {R} review, {P} plan)
   SKIPPED    {N} candidates (already active)
   SUPPRESSED {N} candidates (accepted as debt per .shipwright/suppressions.yml)
+  HELD BACK  {N} tasks (open-task cap)
+
+{The cap script's `summary` line}
 
 Chains queued:
   duplication-{fp8}-{repo-slug}-{YYYY-Www} — {pattern description}  [route: {auto|review|plan}]

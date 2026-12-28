@@ -106,7 +106,7 @@ const GOLDEN_CODING_CRONS: GoldenCron[] = [
     prompt: "/shipwright:dev-command",
     silent: true,
     preCheck: null,
-    enabled: false,
+    enabled: true,
     parentCron: "shipwright-loop",
   },
   {
@@ -223,6 +223,34 @@ describeOrSkip("AgentCronJobService coding golden set (integration)", () => {
     const jobs = await service.list(agentId);
     const systemJobs = jobs.filter((j) => j.system);
     expect(systemJobs.length).toBe(GOLDEN_CODING_CRONS.length);
+  });
+
+  // The command cron now ships enabled for new agents, but reconcile must not
+  // flip the enabled state of an existing row: an agent whose shipwright-command
+  // row was turned off stays off after a re-reconcile (and its schedule/prompt
+  // are still re-synced).
+  it("reconcileSystemCrons() leaves an existing shipwright-command row disabled", async () => {
+    const agentId = await createAgent(prisma, "Coding Agent", "coding");
+    await service.reconcileSystemCrons(agentId);
+    const command = (await service.list(agentId)).find(
+      (j) => j.name === "shipwright-command",
+    );
+    expect(command).toBeDefined();
+    if (!command) return;
+    await prisma.agentCronJob.update({
+      where: { id: command.id },
+      data: { enabled: false },
+    });
+
+    const result = await service.reconcileSystemCrons(agentId);
+
+    expect(result.created).toBe(0);
+    expect(result.updated).toBe(GOLDEN_CODING_CRONS.length);
+    const after = (await service.list(agentId)).find(
+      (j) => j.name === "shipwright-command",
+    );
+    expect(after?.enabled).toBe(false);
+    expect(after?.prompt).toBe("/shipwright:dev-command");
   });
 
   // MPD-3.2: the deploy phase is gone from the defaults; reconcile's orphan

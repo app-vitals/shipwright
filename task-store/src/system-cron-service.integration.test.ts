@@ -461,7 +461,26 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       });
     }
 
-    for (const status of ["pending", "in_progress", "blocked"] as const) {
+    it("a blocked scan task does not stop the next firing", async () => {
+      await seedTask("blocked", "acme/widgets", "blocked", "system-cron");
+      const result = await service.fire(
+        SYSTEM_PRINCIPAL,
+        CRON_ID,
+        {
+          scheduledFor: SCHEDULED_FOR,
+          repos: REPOS,
+        },
+        ACCOUNT,
+      );
+      expect(result.taskIds).toHaveLength(3);
+      // Firing leaves the notice: only a finished later scan replaces it.
+      const notice = await prisma.task.findUniqueOrThrow({
+        where: { id: "SC-seed-blocked" },
+      });
+      expect(notice.status).toBe("blocked");
+    });
+
+    for (const status of ["pending", "in_progress"] as const) {
       it(`skips a repo with an open system-cron task (${status})`, async () => {
         await seedTask(status, "acme/widgets", status, "system-cron");
         const result = await service.fire(

@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   buildDuplicationTasks,
   type DuplicationCandidate,
+  type ExistingTask,
 } from "./duplication-tasks.ts";
 
 const PATTERN = {
@@ -232,5 +233,99 @@ describe("input validation", () => {
 
   it("returns no tasks for no candidates", () => {
     expect(build()).toEqual([]);
+  });
+});
+
+// ─── Continuing a chain the open-task cap split ───────────────────────────────
+
+describe("partly filed chain", () => {
+  const LATER = "2026-W50";
+  const first = build(cand());
+  const filedAs = (n: number, status = "done"): ExistingTask[] =>
+    first
+      .slice(0, n)
+      .map((t) => ({ id: t.id, status, description: t.description }));
+  const rebuild = (existing: ExistingTask[], c = cand()) =>
+    buildDuplicationTasks([c], REPO, LATER, existing);
+
+  it("emits only the unfiled steps, under the chain's first week", () => {
+    const tasks = rebuild(filedAs(2));
+    expect(tasks.map((t) => t.id)).toEqual(chainIds.slice(2));
+    expect(tasks[0].dependencies).toEqual([chainIds[1]]);
+    expect(tasks[1].dependencies).toEqual([chainIds[2]]);
+  });
+
+  it("follows the recorded plan, not a redrafted one", () => {
+    const redrafted = cand({
+      coexist: [["src/zzz.ts:1"]],
+      proposedPattern: { ...PATTERN, id: "other-name" },
+    });
+    expect(rebuild(filedAs(2), redrafted)).toEqual(
+      first.slice(2) as ReturnType<typeof rebuild>,
+    );
+  });
+
+  it("uses the drafted candidate when no plan is recorded", () => {
+    const bare = filedAs(3).map(({ id, status }) => ({ id, status }));
+    expect(rebuild(bare).map((t) => t.id)).toEqual(chainIds.slice(3));
+  });
+
+  it("keeps continuing across several instalments", () => {
+    const second = rebuild(filedAs(3));
+    const filed = [
+      ...filedAs(3),
+      { ...second[0], status: "pending" },
+    ] as ExistingTask[];
+    expect(rebuild(filed).map((t) => t.id)).toEqual(chainIds.slice(4));
+  });
+
+  it("does not continue a chain whose filed tasks were all cancelled", () => {
+    expect(rebuild(filedAs(2, "cancelled")).map((t) => t.id)).toEqual(
+      chainIds.map((id) => id.replace(WEEK, LATER)),
+    );
+  });
+
+  it("queues nothing for a fully filed chain that still has an open task", () => {
+    expect(rebuild(filedAs(5, "blocked"))).toEqual([]);
+  });
+
+  it("starts a new chain once a fully filed one is finished", () => {
+    expect(rebuild(filedAs(5)).map((t) => t.id)).toEqual(
+      chainIds.map((id) => id.replace(WEEK, LATER)),
+    );
+  });
+
+  it("treats a filed plan task as completing a plan chain", () => {
+    const planned = cand({ route: "plan" });
+    const existing = build(planned).map((t) => ({
+      id: t.id,
+      status: "pending",
+    }));
+    expect(rebuild(existing, planned)).toEqual([]);
+  });
+
+  it("skips a candidate that an open task under an older id form names", () => {
+    const old = {
+      id: "duplication-old-form",
+      status: "pending",
+      description: "Fingerprint: a1b2c3d4e5f6",
+    };
+    expect(rebuild([old])).toEqual([]);
+    expect(rebuild([{ ...old, status: "done" }])).toHaveLength(5);
+  });
+
+  it("emits continuations before new chains", () => {
+    const other = cand({
+      fingerprint: "ffff0000aaaa",
+      coexist: [["src/c.ts:1"]],
+    });
+    const tasks = buildDuplicationTasks(
+      [other, cand()],
+      REPO,
+      LATER,
+      filedAs(2),
+    );
+    expect(tasks.slice(0, 3).map((t) => t.id)).toEqual(chainIds.slice(2));
+    expect(tasks[3].id).toBe(`duplication-ffff0000-widgets-${LATER}-pattern`);
   });
 });

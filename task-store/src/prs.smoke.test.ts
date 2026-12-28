@@ -714,6 +714,9 @@ function fakePrService(
 /** Minimal TaskServiceLike fake for app construction. */
 function fakeTaskService(): TaskServiceLike {
   return {
+    async closeUnstarted() {
+      throw new Error("not implemented");
+    },
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },

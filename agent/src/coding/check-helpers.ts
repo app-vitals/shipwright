@@ -56,6 +56,8 @@ export interface Task {
   title: string;
   status: TaskStatus;
   source?: string;
+  /** What the task's originKind points at; a system cron's id for its tasks. */
+  originRef?: string;
   session?: string;
   repo?: string;
   description?: string;

@@ -12,7 +12,7 @@ As you read on, you'll run into two categorically different systems. The **deliv
 - **[Local all-in-one image](./local-image.md)** — the preferred way to try Shipwright without Kubernetes: one Docker container, one Claude Code prompt.
 - **[Architecture](./architecture.md)** — the four-artifact design (plugin → metrics → agent → task-store), supporting surfaces, and workspace layout.
 - **[Testing](./testing.md)** — the five-layer test model (unit / integration / smoke / e2e / content), run commands, speed budgets, and the isolation contract.
-- **[Metrics dashboard](./metrics.md)** — the provider-agnostic metrics service (fixtures / task-store): JSON endpoints, dashboard, auth, and environment.
+- **[Metrics dashboard](./metrics.md)** — the provider-agnostic metrics service (fixtures / task-store): JSON endpoints, dashboard, auth, and environment, with companion docs for the [API](./metrics-api.md), [response shapes](./metrics-api-responses.md) and [dashboard UI](./metrics-dashboard.md).
 - **[Shipwright agent](./agent.md)** — the autonomous runner: runtime + admin APIs, data model, and environment.
 - **[Deploying to Kubernetes](./deploy-kubernetes.md)** — the Helm chart's auth modes, with companion docs for the [networking model](./deploy-kubernetes-networking.md) and [agent provisioning model](./deploy-kubernetes-provisioning.md); see [Cloud provider guides](./deploy-kubernetes-providers.md) for the GKE (Gateway API + cert-manager), EKS (ALB), Traefik, and cloud-native walkthroughs, and [Optional add-ons](./deploy-kubernetes-addons.md) for agent voice (STT/TTS), Web Push notifications, bring-your-own-PostgreSQL, and the bundled ingress-controller/cert-manager subcharts.
 - **[Anthropic usage by agent (IT runbook)](./platform/anthropic-usage-by-agent.md)** — split the Anthropic usage report by per-agent service account (perAgent identity mode) and map each `svac_…` ID to its agent name and owner.
@@ -30,6 +30,7 @@ As you read on, you'll run into two categorically different systems. The **deliv
 - **[Patterns and patrols](./patterns.md)** — repo rules a script checks: default patterns, shrink-only baselines, the PR gate, `.shipwright/` config and the patrol contract.
 - **[Finding suppressions](./suppressions.md)** — `.shipwright/suppressions.yml`: match keys, `false_positive` vs `accepted_risk` expiry, which scan/fix skills honor it, and the hitl proposal flow.
 - **[PR CVE gate](./pr-cve-gate.md)** — the `cve-gate` CI job: when it runs, what blocks (new fixable High/Critical), what it skips, scanner-error policy, and how to respond.
+- **[Image mirror](./mirror.md)** — third-party images copied to GHCR with digests preserved: when the sync runs, PR mode for dependency-bot bumps, and how to add an image.
 - **[Preview environment](./preview-environment.md)** — the automatic stack test and the label-triggered, password-gated public preview: one-time GitHub setup, requesting and ending a preview, how the password is protected, limits and troubleshooting.
 - **[Configuration](./configuration.md)** — all configuration options: plugin env vars, agent env vars, and policy fields.
 

@@ -934,7 +934,7 @@
           "tasks"
         ],
         "summary": "Update a task",
-        "description": "Applies partial task fields. Agent tokens can only update tasks within their ownership/repo scope (by `assignee`, `claimedBy`, or a `repo` in the token's scoped repos) and cannot set `claimedBy`, `claimedAt`, `heartbeatAt`, or `status: 'pending'` via this route — those are managed exclusively by `/claim` and `/release` so a generic PATCH can never bypass the atomic claim protocol. Admin tokens may set any field. A common use is setting `status: 'blocked'` alongside `blockedReason` when an agent hits an unrecoverable dead end.",
+        "description": "Applies partial task fields. Agent tokens can only update tasks within their ownership/repo scope (by `assignee`, `claimedBy`, or a `repo` in the token's scoped repos) and cannot set `claimedBy`, `claimedAt`, `heartbeatAt`, or `status: 'pending'` via this route — those are managed exclusively by `/claim` and `/release` so a generic PATCH can never bypass the atomic claim protocol. Admin tokens may set any field. A common use is setting `status: 'blocked'` alongside `blockedReason` when an agent hits an unrecoverable dead end. A PATCH that moves a task into `blocked` stamps `blockedAt` with the current time unless the body supplies one; a task that is already blocked keeps its `blockedAt`.",
         "parameters": [
           {
             "schema": {
@@ -1418,7 +1418,7 @@
           "tasks"
         ],
         "summary": "Record a skip — increments skipCount, auto-blocks at threshold",
-        "description": "Increments `skipCount` and updates `lastSkippedAt` to now. Called by orchestrators when a task is repeatedly re-selected but produces no visible outcome ([silent] dispatch). Optional body `{ reason: string }` (SRB-1.1) is compared against the task's current `lastSkipReason`: a match increments `skipCount`, a difference (including from no prior reason) resets `skipCount` to 1 and stores the new reason — so only *consecutive occurrences of the same reason* count toward the threshold. `reason` defaults server-side to `\"unspecified\"` when omitted. When the (possibly-reset) `skipCount` crosses the threshold (3, `SPIN_DETECTION_THRESHOLD`), the task is auto-set to `status=blocked` (`hitl` is left unchanged), with `blockedReason` naming the consecutive count and reason.",
+        "description": "Increments `skipCount` and updates `lastSkippedAt` to now. Called by orchestrators when a task is repeatedly re-selected but produces no visible outcome ([silent] dispatch). Optional body `{ reason: string }` (SRB-1.1) is compared against the task's current `lastSkipReason`: a match increments `skipCount`, a difference (including from no prior reason) resets `skipCount` to 1 and stores the new reason — so only *consecutive occurrences of the same reason* count toward the threshold. `reason` defaults server-side to `\"unspecified\"` when omitted. When the (possibly-reset) `skipCount` crosses the threshold (3, `SPIN_DETECTION_THRESHOLD`), the task is auto-set to `status=blocked` (`hitl` is left unchanged), with `blockedReason` naming the consecutive count and reason, and `blockedAt` stamped with the current time (a task that is already blocked keeps its `blockedAt`).",
         "parameters": [
           {
             "schema": {
@@ -1627,6 +1627,97 @@
           },
           "409": {
             "description": "Conflict — task is not currently blocked, or its PR is closed without merging and no explicit `to` was given",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{id}/close-unstarted": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Cancel a task nobody has started",
+        "description": "Cancels a task only while nobody has started it (patrol-self-cleanup-3.1): no `claimedBy`, no `startedAt`, no `pr`/`prUrl`, and status `pending` or `blocked` with a `blockedReason` starting `needs-review:` or `needs-plan:` (a task a patrol created blocked for review). Used by patrols to close the task filed for a finding a later successful scan no longer reports. The row is locked and checked in one transaction, so a concurrent claim either wins (this call returns `409`) or finds the task cancelled (the claim returns `409`). Sets `status: cancelled`, `cancelledAt` and `note` to `reason`, records a TaskEvent (method `closeUnstarted`) and fires `task.write`. Agent tokens may call it on tasks within their ownership/repo scope.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseUnstartedBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — missing or empty `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — the task is claimed, started, has a PR, is closed, or is blocked for a reason other than review; nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -7327,7 +7418,7 @@
           "System Crons"
         ],
         "summary": "Create a system-cron definition — admin-only",
-        "description": "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `name`, `schedule` (a 5-field cron expression the scheduler can evaluate), `titleTemplate` and `descriptionTemplate` are required. Every field-validation failure (bad id, missing field, invalid schedule, bad scope) is a single `422` whose `error` lists every problem in plain sentences the UI shows as-is. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in), is `409`; the same custom id may exist in other accounts.",
+        "description": "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `name`, `schedule` (a 5-field cron expression the scheduler can evaluate), `titleTemplate` and `descriptionTemplate` are required. Every field-validation failure (bad id, missing field, invalid schedule, bad scope) is a single `422` whose `error` lists every problem in plain sentences the UI shows as-is. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. `maxOpenTasks` (default 3) is a positive integer. An id already in that account, or a built-in id (every account already has each built-in), is `409`; the same custom id may exist in other accounts.",
         "parameters": [
           {
             "schema": {
@@ -7411,7 +7502,7 @@
           "System Crons"
         ],
         "summary": "Update a system-cron definition — admin-only",
-        "description": "Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Field-validation failures (blank name or template, invalid schedule, bad scope) are one `422` listing every problem. Use /enable and /disable to toggle `enabled`.",
+        "description": "Updates `repoScope`, `repos` and `maxOpenTasks` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`; `maxOpenTasks` is a positive integer, else `422`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); changing a setting of a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Field-validation failures (blank name or template, invalid schedule, bad scope, bad `maxOpenTasks`) are one `422` listing every problem. Use /enable and /disable to toggle `enabled`.",
         "parameters": [
           {
             "schema": {
@@ -7724,7 +7815,7 @@
           "System Crons"
         ],
         "summary": "Fire one slot of a system cron, exactly once — admin-only",
-        "description": "Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. An empty `repos` list is accepted: the slot is claimed with no tasks (`201`, `taskIds: []`). When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.",
+        "description": "Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending` or `in_progress`; a blocked scan task does not hold the repo and stays as the failure notice until a later scan task for it succeeds, which cancels it, or fails, which replaces it; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. An empty `repos` list is accepted: the slot is claimed with no tasks (`201`, `taskIds: []`). When every repo already has a pending or in-progress scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.",
         "parameters": [
           {
             "schema": {
@@ -9287,6 +9378,21 @@
             "description": "Target status. Omit to infer from task.pr and the PR record (never deployed/released)."
           }
         }
+      },
+      "CloseUnstartedBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Why the task is cancelled, stored as the task note. Name the scan that no longer reports the finding.",
+            "example": "patrol self-close: environments-scan no longer reports lockfile for org/repo"
+          }
+        },
+        "required": [
+          "reason"
+        ]
       },
       "GateBody": {
         "type": "object",
@@ -16686,6 +16792,11 @@
             ],
             "description": "org/repo list used when repoScope is 'selected'; always [] when 'all'."
           },
+          "maxOpenTasks": {
+            "type": "integer",
+            "example": 3,
+            "description": "Cap on unfinished tasks this cron may have filed per repo (default 3). The patrol fix skills apply it when filing; the task store does not reject writes over it."
+          },
           "createdAt": {
             "type": [
               "string",
@@ -16707,7 +16818,7 @@
           "builtIn": {
             "type": "boolean",
             "example": false,
-            "description": "True for a built-in cron: name, schedule, timezone and both templates always come from code; the account stores only enabled, enabledAt, repoScope and repos."
+            "description": "True for a built-in cron: name, schedule, timezone and both templates always come from code; the account stores only enabled, enabledAt, repoScope, repos and maxOpenTasks."
           }
         },
         "required": [
@@ -16722,6 +16833,7 @@
           "descriptionTemplate",
           "repoScope",
           "repos",
+          "maxOpenTasks",
           "createdAt",
           "updatedAt",
           "builtIn"
@@ -16778,6 +16890,13 @@
               "acme/widgets"
             ],
             "description": "org/repo list; required non-empty when repoScope is 'selected', ignored when 'all'. De-duplicated; capped at 500."
+          },
+          "maxOpenTasks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "example": 3,
+            "description": "Positive integer; defaults to 3."
           }
         },
         "required": [
@@ -16823,6 +16942,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "maxOpenTasks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "example": 3,
+            "description": "Positive integer; omitted leaves it unchanged."
           }
         }
       },

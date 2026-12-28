@@ -46,6 +46,7 @@ const DEF: ResolvedSystemCron = {
   descriptionTemplate: "Audit {repo}",
   repoScope: "all",
   repos: [],
+  maxOpenTasks: 3,
   createdAt: new Date("2026-11-14T00:00:00.000Z"),
   updatedAt: new Date("2026-11-14T00:00:00.000Z"),
   builtIn: false,

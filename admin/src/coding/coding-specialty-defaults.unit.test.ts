@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { AgentCronJobService } from "@app-vitals/agent-admin/services";
+import { SPECIALIST_TYPE } from "@app-vitals/agent-lib/specialist-type";
 import { codingAdminExtension } from "./coding-admin-extension.ts";
 import {
   CODING_SPECIALTY_DEFAULTS,
@@ -69,16 +70,21 @@ describe("coding specialtyDefaults hook", () => {
     expect(byName("shipwright-merge")?.enabled).toBe(false);
   });
 
-  it("shipwright-command runs /shipwright:dev-command and ships disabled", () => {
+  it("shipwright-command runs /shipwright:dev-command and ships enabled", () => {
     expect(byName("shipwright-command")?.prompt).toBe(
       "/shipwright:dev-command",
     );
-    expect(byName("shipwright-command")?.enabled).toBe(false);
+    expect(byName("shipwright-command")?.enabled).toBe(true);
   });
 
-  it("only the dev-task, patch and review phases ship enabled", () => {
+  it("only the dev-task, patch, review and command crons ship enabled", () => {
     expect(crons.filter((c) => c.enabled !== false).map((c) => c.name)).toEqual(
-      ["shipwright-dev-task", "shipwright-patch", "shipwright-review"],
+      [
+        "shipwright-dev-task",
+        "shipwright-patch",
+        "shipwright-review",
+        "shipwright-command",
+      ],
     );
   });
 
@@ -108,20 +114,8 @@ describe("coding specialtyDefaults hook", () => {
     }
   });
 
-  it("returns the full tool set, in order", () => {
-    expect(defaults?.tools).toEqual([
-      "Read",
-      "Write",
-      "Edit",
-      "Glob",
-      "Grep",
-      "Bash",
-      "WebSearch",
-      "WebFetch",
-      "Skill",
-      "Agent",
-      "Monitor",
-    ]);
+  it("takes its tools from the platform specialist type, not a hand-written list", () => {
+    expect(defaults?.tools).toBe(SPECIALIST_TYPE.tools);
   });
 
   it("returns the shipwright plugin", () => {

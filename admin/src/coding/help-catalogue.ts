@@ -534,6 +534,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Whether the job runs against every repository this account has, including ones added later, or only the repositories you tick. Without the GitHub lookup App, they come from this account's agents; with it, archived ones are skipped.",
     anchor: "cron-repositories",
   },
+  "cron-max-open-tasks": {
+    summary:
+      "The most unfinished tasks this cron should have open per repository, counting ones waiting on a person; the default is 3. Further findings wait for a later run, but critical and high security findings are filed regardless.",
+    anchor: "cron-max-open-tasks",
+  },
   "cron-title-template": {
     summary:
       "The title given to each task the job creates. The repo placeholder is replaced with the organisation and repository name; nothing else in the template is evaluated.",

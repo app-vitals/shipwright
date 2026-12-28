@@ -27,9 +27,9 @@
  *   GET   /system-crons              list (?enabled, ?accountId) → { systemCrons }
  *   POST  /system-crons              create a definition → 201
  *   PATCH /system-crons/:id          update a definition. Default (platform-owned)
- *                                    ids accept only repoScope/repos; name,
- *                                    schedule, timezone and templates are 422. Invalid
- *                                    field values are 422 too (messages for the UI).
+ *                                    ids accept only repoScope/repos/maxOpenTasks;
+ *                                    name, schedule, timezone and templates are 422.
+ *                                    Invalid field values are 422 too (UI messages).
  *                                    Custom ids also edit name/schedule/templates.
  *                                    timezone is never editable (UTC only).
  *   DELETE /system-crons/:id         delete a custom cron and its trigger history
@@ -129,7 +129,7 @@ const createDefRoute = createRoute({
   tags: TAGS,
   summary: "Create a system-cron definition — admin-only",
   description:
-    "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `name`, `schedule` (a 5-field cron expression the scheduler can evaluate), `titleTemplate` and `descriptionTemplate` are required. Every field-validation failure (bad id, missing field, invalid schedule, bad scope) is a single `422` whose `error` lists every problem in plain sentences the UI shows as-is. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in), is `409`; the same custom id may exist in other accounts.",
+    "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `name`, `schedule` (a 5-field cron expression the scheduler can evaluate), `titleTemplate` and `descriptionTemplate` are required. Every field-validation failure (bad id, missing field, invalid schedule, bad scope) is a single `422` whose `error` lists every problem in plain sentences the UI shows as-is. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. `maxOpenTasks` (default 3) is a positive integer. An id already in that account, or a built-in id (every account already has each built-in), is `409`; the same custom id may exist in other accounts.",
   request: {
     query: SystemCronAccountQuerySchema,
     body: {
@@ -156,7 +156,7 @@ const patchRoute = createRoute({
   tags: TAGS,
   summary: "Update a system-cron definition — admin-only",
   description:
-    "Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Field-validation failures (blank name or template, invalid schedule, bad scope) are one `422` listing every problem. Use /enable and /disable to toggle `enabled`.",
+    "Updates `repoScope`, `repos` and `maxOpenTasks` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`; `maxOpenTasks` is a positive integer, else `422`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); changing a setting of a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Field-validation failures (blank name or template, invalid schedule, bad scope, bad `maxOpenTasks`) are one `422` listing every problem. Use /enable and /disable to toggle `enabled`.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
@@ -241,7 +241,7 @@ const fireRoute = createRoute({
   tags: TAGS,
   summary: "Fire one slot of a system cron, exactly once — admin-only",
   description:
-    "Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. An empty `repos` list is accepted: the slot is claimed with no tasks (`201`, `taskIds: []`). When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.",
+    "Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending` or `in_progress`; a blocked scan task does not hold the repo and stays as the failure notice until a later scan task for it succeeds, which cancels it, or fails, which replaces it; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. An empty `repos` list is accepted: the slot is claimed with no tasks (`201`, `taskIds: []`). When every repo already has a pending or in-progress scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
@@ -338,16 +338,23 @@ function pickKeys<K extends string>(
   return out;
 }
 
-/** repoScope/repos pass through untyped; the service validates them (422). */
-function pickScope(body: Record<string, unknown>): {
+/**
+ * repoScope/repos/maxOpenTasks pass through untyped; the service validates
+ * them (422).
+ */
+function pickSettings(body: Record<string, unknown>): {
   repoScope?: string;
   repos?: unknown;
+  maxOpenTasks?: unknown;
 } {
   return {
     ...(body.repoScope !== undefined
       ? { repoScope: body.repoScope as string }
       : {}),
     ...(body.repos !== undefined ? { repos: body.repos } : {}),
+    ...(body.maxOpenTasks !== undefined
+      ? { maxOpenTasks: body.maxOpenTasks }
+      : {}),
   };
 }
 
@@ -393,7 +400,7 @@ export function createSystemCronsRoutes(
     if (body.timezone !== undefined) validateTimezone(body.timezone);
     const def = await service.create(principalFromContext(c), {
       ...(pickKeys(body, ["id", ...PATCHABLE]) as CreateSystemCronInput),
-      ...pickScope(body),
+      ...pickSettings(body),
       ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
     });
     return c.json(def, 201);
@@ -409,7 +416,7 @@ export function createSystemCronsRoutes(
       c.req.param("id"),
       {
         ...(pickKeys(body, PATCHABLE) as UpdateSystemCronInput),
-        ...pickScope(body),
+        ...pickSettings(body),
       },
     );
     return c.json(def, 200);

@@ -116,6 +116,9 @@ function fakeTaskService(opts: {
   capturedListBlockedFilters?: Array<Record<string, unknown> | undefined>;
 }): TaskServiceLike {
   return {
+    async closeUnstarted() {
+      throw new Error("not implemented");
+    },
     async markMergedByPr() {
       return { updated: [], unchanged: [], skipped: [] };
     },

@@ -123,7 +123,7 @@ list, picks the single highest-ranked ready item via the work-selector (task pri
 `medium` > `low`, then oldest first; no phase bias — a stale PR can win over a newer task and
 vice versa), pre-claims it, and dispatches the
 matching command — then repeats immediately until the queue drains dry. `dev-task`, `review`,
-and `patch` ship enabled by default; `merge`, `plan`, and `shipwright-loop` itself ship
+`patch`, and `command` ship enabled by default; `merge`, `plan`, and `shipwright-loop` itself ship
 disabled, opt-in from the agent's Cron Jobs card — and `plan` is double-gated, additionally
 requiring the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var before the loop will
 collect or dispatch a single plan candidate.

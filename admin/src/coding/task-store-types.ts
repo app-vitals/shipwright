@@ -5049,7 +5049,7 @@ export interface paths {
     };
     /**
      * List the joined facts the adherence report scores runs against
-     * @description Returns `{ phase, tasks, prs, limit, nextCursor }`. Each task carries its verification `checks` and each PR record its `gateEvents`, joined server-side, so one walk replaces separate task, PR, check and gate-event reads. A page holds rows of one `phase`: `tasks` pages first, then `prs` pages, each oldest first by `updatedAt` then `id` (default `limit=200`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching row and nothing is dropped; a page may be empty while `nextCursor` is set (the step from tasks to prs). Selection: `since` (inclusive ISO timestamp on `updatedAt`); `taskIds` limits the tasks to those ids and adds the PR records they point at; `prRefs` (`org/repo#N`) adds PR records directly, for review and patch runs that have no task. With neither, every task and PR record updated since `since` is returned. A bad timestamp, `limit`, `prRefs` entry, cursor or more than 500 selectors is a 400. Agent tokens only see their own account's rows, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Read-only; used by the admin adherence report. Not part of the public MCP tool surface.
+     * @description Returns `{ phase, tasks, prs, limit, nextCursor }`. Each task carries its verification `checks`, and each task and PR record its `gateEvents` and `closingEvents` (`{ runId, statedReasons, stepsRan }` per recorded closing message, including those with no stated line; the message text is never returned), joined server-side, so one walk replaces separate task, PR, check and event reads. A page holds rows of one `phase`: `tasks` pages first, then `prs` pages, each oldest first by `updatedAt` then `id` (default `limit=200`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching row and nothing is dropped; a page may be empty while `nextCursor` is set (the step from tasks to prs). Selection: `since` (inclusive ISO timestamp on `updatedAt`); `taskIds` limits the tasks to those ids and adds the PR records they point at; `prRefs` (`org/repo#N`) adds PR records directly, for review and patch runs that have no task. With neither, every task and PR record updated since `since` is returned. A bad timestamp, `limit`, `prRefs` entry, cursor or more than 500 selectors is a 400. Agent tokens only see their own account's rows, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Read-only; used by the admin adherence report. Not part of the public MCP tool surface.
      */
     get: {
       parameters: {
@@ -5567,7 +5567,7 @@ export interface paths {
     put?: never;
     /**
      * Create a system-cron definition — admin-only
-     * @description Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `name`, `schedule` (a 5-field cron expression the scheduler can evaluate), `titleTemplate` and `descriptionTemplate` are required. Every field-validation failure (bad id, missing field, invalid schedule, bad scope) is a single `422` whose `error` lists every problem in plain sentences the UI shows as-is. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in), is `409`; the same custom id may exist in other accounts.
+     * @description Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `name`, `schedule` (a 5-field cron expression the scheduler can evaluate), `titleTemplate` and `descriptionTemplate` are required. Every field-validation failure (bad id, missing field, invalid schedule, bad scope) is a single `422` whose `error` lists every problem in plain sentences the UI shows as-is. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. `maxOpenTasks` (default 3) is a positive integer. An id already in that account, or a built-in id (every account already has each built-in), is `409`; the same custom id may exist in other accounts.
      */
     post: {
       parameters: {
@@ -5715,7 +5715,7 @@ export interface paths {
     head?: never;
     /**
      * Update a system-cron definition — admin-only
-     * @description Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Field-validation failures (blank name or template, invalid schedule, bad scope) are one `422` listing every problem. Use /enable and /disable to toggle `enabled`.
+     * @description Updates `repoScope`, `repos` and `maxOpenTasks` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`; `maxOpenTasks` is a positive integer, else `422`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); changing a setting of a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Field-validation failures (blank name or template, invalid schedule, bad scope, bad `maxOpenTasks`) are one `422` listing every problem. Use /enable and /disable to toggle `enabled`.
      */
     patch: {
       parameters: {
@@ -5937,7 +5937,7 @@ export interface paths {
     put?: never;
     /**
      * Fire one slot of a system cron, exactly once — admin-only
-     * @description Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. An empty `repos` list is accepted: the slot is claimed with no tasks (`201`, `taskIds: []`). When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.
+     * @description Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending` or `in_progress`; a blocked scan task does not hold the repo and stays as the failure notice until a later scan task for it succeeds, which cancels it, or fails, which replaces it; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. An empty `repos` list is accepted: the slot is claimed with no tasks (`201`, `taskIds: []`). When every repo already has a pending or in-progress scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.
      */
     post: {
       parameters: {
@@ -6824,7 +6824,7 @@ export interface components {
        * @example cmrchtve8000bcf0182orcsbb
        */
       runId?: string;
-      /** @description Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome. */
+      /** @description Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch and merge, which have no gate record) and never changes a gate outcome. GET /adherence-facts returns the closing-message ones parsed, without the message text. */
       statedReasons?: {
         /**
          * @description Id of the required step the reason is about.
@@ -6858,7 +6858,7 @@ export interface components {
       phase?: string;
       /** @description The run's final message, already scrubbed of secret patterns and capped by the caller. */
       message: string;
-      /** @description Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch) and never changes a gate outcome. */
+      /** @description Optional self-reported reasons for missed required steps. Distinct from `reason` (why a run was exempt). Stored in the event's JSON value only (gate event, or closing-message event for patch and merge, which have no gate record) and never changes a gate outcome. GET /adherence-facts returns the closing-message ones parsed, without the message text. */
       statedReasons?: {
         /**
          * @description Id of the required step the reason is about.
@@ -9693,6 +9693,10 @@ export interface components {
       ciGateResult: string | null;
       /** @description The task's verification checks, oldest first. */
       checks: components["schemas"]["AdherenceFactCheck"][];
+      /** @description The task's gate events, oldest first. */
+      gateEvents: components["schemas"]["AdherenceFactGateEvent"][];
+      /** @description One entry per recorded closing message, oldest first, including those with no stated line. The message text is not returned. */
+      closingEvents: components["schemas"]["AdherenceFactClosingEvent"][];
     };
     AdherenceFactCheck: {
       /** @example ran_passed */
@@ -9700,6 +9704,29 @@ export interface components {
       /** @example lint */
       checkName: string;
       at: string;
+    };
+    AdherenceFactGateEvent: {
+      id: string;
+      /** @example gate */
+      field: string;
+      /** @example recordGate */
+      method: string;
+      /** @description Gate payload as JSON: outcome, missing reviewer types and run id. */
+      newValue: string | null;
+      at: string;
+    };
+    AdherenceFactClosingEvent: {
+      runId: string;
+      /** @description Self-reported reasons stored on the event; empty when it stored none. */
+      statedReasons: {
+        step: string;
+        reason: string;
+      }[];
+      /** @description Self-reported steps done stored on the event; empty when it stored none. */
+      stepsRan: {
+        step: string;
+        result: string;
+      }[];
     };
     AdherenceFactPr: {
       id: string;
@@ -9720,16 +9747,8 @@ export interface components {
       agentId: string | null;
       /** @description The PR's gate events, oldest first. */
       gateEvents: components["schemas"]["AdherenceFactGateEvent"][];
-    };
-    AdherenceFactGateEvent: {
-      id: string;
-      /** @example gate */
-      field: string;
-      /** @example recordGate */
-      method: string;
-      /** @description Gate payload as JSON: outcome, missing reviewer types and run id. */
-      newValue: string | null;
-      at: string;
+      /** @description One entry per recorded closing message, oldest first, including those with no stated line. The message text is not returned. */
+      closingEvents: components["schemas"]["AdherenceFactClosingEvent"][];
     };
     BlockedSummaryResponse: {
       totals: {
@@ -10107,6 +10126,11 @@ export interface components {
        */
       repos: string[];
       /**
+       * @description Cap on unfinished tasks this cron may have filed per repo (default 3). The patrol fix skills apply it when filing; the task store does not reject writes over it.
+       * @example 3
+       */
+      maxOpenTasks: number;
+      /**
        * Format: date-time
        * @description When the account's stored row was created; null for a built-in the account has never enabled, disabled or scoped.
        * @example 2026-11-14T00:00:00.000Z
@@ -10119,7 +10143,7 @@ export interface components {
        */
       updatedAt: string | null;
       /**
-       * @description True for a built-in cron: name, schedule, timezone and both templates always come from code; the account stores only enabled, enabledAt, repoScope and repos.
+       * @description True for a built-in cron: name, schedule, timezone and both templates always come from code; the account stores only enabled, enabledAt, repoScope, repos and maxOpenTasks.
        * @example false
        */
       builtIn: boolean;
@@ -10158,6 +10182,11 @@ export interface components {
        *     ]
        */
       repos?: string[];
+      /**
+       * @description Positive integer; defaults to 3.
+       * @example 3
+       */
+      maxOpenTasks?: number;
     };
     PatchSystemCronBody: {
       /** @description Custom definitions only; 422 for platform default ids. */
@@ -10173,6 +10202,11 @@ export interface components {
       /** @enum {string} */
       repoScope?: "all" | "selected";
       repos?: string[];
+      /**
+       * @description Positive integer; omitted leaves it unchanged.
+       * @example 3
+       */
+      maxOpenTasks?: number;
     };
     FireSystemCronResponse: {
       /**

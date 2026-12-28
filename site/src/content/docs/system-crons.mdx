@@ -36,15 +36,21 @@ over different repos without affecting each other.
   a repo scope. It is created disabled and always runs in UTC, and its id cannot be the id of a
   built-in. Deleting one also removes its trigger history; tasks it already filed stay. Built-in
   cards keep their name, schedule and templates read-only and cannot be deleted.
+- **Max open tasks.** Every cron card has a max-open-tasks number per repository, 3 unless changed,
+  saved per account. Each unfinished task the cron filed for the repository counts, including ones
+  waiting on a person; scan tasks do not. A patrol files only as many new tasks as there are free
+  places, most severe first, and a later run files the rest. Critical and high security findings
+  are filed even at the limit. Scans always run.
 - **Task ids.** Tasks queued for the store's bootstrap account keep the id
   `SC-{cron}-{slot}-{owner}-{repo}`. In any other account the account id is added after the slot.
 - **The stranded-cron banner.** Older installs may have crons enabled in the `default` account
   while their agents live in a different account. When the deployment has exactly one account, it is
   not `default`, and a cron is enabled in `default`, platform admins see a banner naming those
   crons and the target account. Nothing changes until you confirm. On confirm, each enabled cron is
-  enabled in the target account with the same repo selection (custom crons are copied and enabled
-  there) and then disabled in `default`. A cron the target already has enabled is skipped and
-  listed, so confirming twice changes nothing. Trigger history and filed tasks are not moved.
+  enabled in the target account with the same repo selection and max-open-tasks number (custom crons
+  are copied and enabled there; a disabled copy the target already holds keeps its own settings) and
+  then disabled in `default`. A cron the target already has enabled is skipped and listed, so
+  confirming twice changes nothing. Trigger history and filed tasks are not moved.
 
 Every cron below reports one of three outcomes: **ran** (it did work), **no-op** (nothing needed
 doing), or **failed** (it errored and is recorded as such).
@@ -233,7 +239,7 @@ Checks a repo for seven environment basics, from a committed lockfile to a stage
 | `preview-environment` | There is no bring-up entry point (a compose file, Tilt or Skaffold file, or a task, make or package script target), or no CI workflow brings the stack up and runs tests against it. Both are needed | plan |
 | `structured-logging` | No structured logging library is found in the dependencies or source | review |
 | `error-tracking` | No error-tracking SDK is a dependency | review |
-| `tracing-metrics` | No OpenTelemetry, Prometheus or StatsD client is a dependency | plan |
+| `tracing-metrics` | No OpenTelemetry, Prometheus or StatsD client is a dependency, and no Sentry metric is sent | plan |
 | `staged-canary` | No workflow or manifest stages a rollout or runs a canary | plan |
 
 The report is `docs/patrols/environments.md`: current open items only, highest priority first, at most 150 lines, with no counts, history or timestamps. It is written through a docs pull request on a `docs/environments-patrol-` branch, and only when the content has materially changed; a pure reorder opens nothing. All numbers go to the run record instead. On the system crons page, the cron's card shows the latest run record for each repo under "Run history by repository" (outcome, commit and metrics); its "Recent runs" list shows scheduler fires and how many tasks each created.

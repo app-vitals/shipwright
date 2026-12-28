@@ -5,6 +5,7 @@
  *
  *   classifyTaskState(task)           → "ready" | "in_progress" | "blocked" | "closed"
  *   bucketTaskColumn(task, prBlocked) → the admin board column
+ *   isUnstartedTask(task)             → may a patrol cancel it (nobody started it)
  *
  * Task reads serve `classifyTaskState` as `state` (see TaskService), session
  * reads serve the rollup (session-rollup.ts), and `GET /tasks?column=` is the
@@ -61,6 +62,40 @@ export function classifyTaskState(task: TaskStateLike): TaskState {
     return "in_progress";
   }
   return "ready";
+}
+
+/**
+ * `blockedReason` prefixes of a task a patrol files straight into `blocked`
+ * to wait for a human decision before any work starts (finding routing's
+ * review route, and error-fix's plan route).
+ */
+export const REVIEW_BLOCK_PREFIXES = ["needs-review:", "needs-plan:"] as const;
+
+/** The fields isUnstartedTask reads; the Prisma Task satisfies it. */
+export interface UnstartedTaskLike extends TaskStateLike {
+  startedAt?: string | null;
+  pr?: number | null;
+  prUrl?: string | null;
+  blockedReason?: string | null;
+}
+
+/**
+ * True when nobody has started the task, so a patrol whose finding is gone
+ * may cancel it (patrol-self-cleanup-3.1). Unstarted means: never claimed
+ * (no claimedBy, no startedAt), no PR, and either pending (ready, or waiting
+ * on a dependency or a human) or created blocked for review. Anything
+ * classifyTaskState puts in_progress or closed is started or finished.
+ */
+export function isUnstartedTask(task: UnstartedTaskLike): boolean {
+  if (task.claimedBy || task.startedAt) return false;
+  if (task.pr != null || task.prUrl) return false;
+  const state = classifyTaskState(task);
+  if (state === "closed" || state === "in_progress") return false;
+  if (task.status === "pending") return true;
+  return (
+    task.status === "blocked" &&
+    REVIEW_BLOCK_PREFIXES.some((p) => task.blockedReason?.startsWith(p))
+  );
 }
 
 /**

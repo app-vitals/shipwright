@@ -2,10 +2,10 @@
  * agent/scripts/cutover-validate.ts
  * CLI entry point for validating a shipwright agent is ready for cutover.
  *
- * Calls GET /agents/{id}/config and GET /agents/{id}/crons on the shipwright
- * config service; asserts SLACK_BOT_TOKEN, GitHub auth credentials, and at
- * least one cron are present. Exits 0 on pass, non-zero with per-check report
- * on failure.
+ * Calls GET /agents/{id}/config, GET /agents/{id}/crons and
+ * GET /agents/{id}/runtime-credentials (names only) on the shipwright config
+ * service; asserts SLACK_BOT_TOKEN, GitHub auth credentials, and at least one
+ * cron are present. Exits 0 on pass, non-zero with per-check report on failure.
  *
  * Required env vars:
  *   SHIPWRIGHT_API_URL      — base URL of the shipwright agent API
@@ -17,11 +17,13 @@
  *     bun agent/scripts/cutover-validate.ts
  */
 
+import type { paths } from "@app-vitals/agent-lib/admin-types";
 import {
   type CheckResult,
   validateCutover,
 } from "@app-vitals/agent-runtime/cutover-validate";
 import { HttpShipwrightRuntimeClient } from "@app-vitals/agent-runtime/shipwright-runtime-client";
+import createClient from "openapi-fetch";
 
 const USAGE = `Usage: SHIPWRIGHT_API_URL=<url> SHIPWRIGHT_AGENT_API_KEY=<key> AGENT_ID=<id> bun cutover-validate.ts
 
@@ -32,7 +34,8 @@ Required env vars:
 
 Checks performed:
   SLACK_BOT_TOKEN   — present in the agent's env bundle
-  github_auth       — GH_TOKEN
+  github_auth       — a configured GitHub App, or GH_TOKEN in the runtime
+                      credential record (an env bundle copy is ignored)
   crons             — at least one cron job configured
 
 Exit codes:
@@ -63,10 +66,30 @@ const client = {
   getConfig: (id: string) => runtimeClient.getAgentConfigBundle(id),
   getCrons: (id: string) => runtimeClient.listAgentCronJobs(id),
 };
+const adminClient = createClient<paths>({
+  baseUrl: apiUrl,
+  headers: { Authorization: `Bearer ${apiKey}` },
+});
+
+/** Names (never values) in the runtime credential record, where a PAT lives. */
+async function listRuntimeCredentialNames(id: string): Promise<string[]> {
+  const { data, response } = await adminClient.GET(
+    "/agents/{id}/runtime-credentials",
+    { params: { path: { id } } },
+  );
+  if (!data) {
+    throw new Error(
+      `GET /agents/${id}/runtime-credentials failed: ${response.status}`,
+    );
+  }
+  return data.credentials.map((c) => c.name);
+}
 
 let results: CheckResult[];
 try {
-  results = await validateCutover(client, agentId);
+  results = await validateCutover(client, agentId, {
+    runtimeCredentialNames: await listRuntimeCredentialNames(agentId),
+  });
 } catch (err) {
   const msg = err instanceof Error ? err.message : String(err);
   console.error(`Error: failed to fetch agent config — ${msg}`);

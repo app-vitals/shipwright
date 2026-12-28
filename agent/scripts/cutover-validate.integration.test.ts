@@ -34,6 +34,16 @@ globalThis.fetch = async (input) => {
       : json(200, { env: fake.env ?? {} });
   }
   if (path.endsWith("/crons")) return json(200, fake.crons ?? []);
+  if (path.endsWith("/runtime-credentials")) {
+    return fake.credentialsStatus && fake.credentialsStatus !== 200
+      ? json(fake.credentialsStatus, { error: "boom" })
+      : json(200, {
+          credentials: (fake.credentialNames ?? []).map((name) => ({
+            name,
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          })),
+        });
+  }
   return json(404, { error: "not found" });
 };
 `;
@@ -55,6 +65,8 @@ interface FakeApi {
   env?: Record<string, string>;
   crons?: Array<{ id: string; enabled: boolean }>;
   configStatus?: number;
+  credentialNames?: string[];
+  credentialsStatus?: number;
 }
 
 async function run(
@@ -83,12 +95,17 @@ async function run(
   return { stdout, stderr, exitCode };
 }
 
-const GOOD_ENV = { SLACK_BOT_TOKEN: "xoxb-1", GH_TOKEN: "ghp_1" };
+const GOOD_ENV = { SLACK_BOT_TOKEN: "xoxb-1" };
+const PAT_RECORD = ["GH_TOKEN"];
 const ONE_CRON = [{ id: "c1", enabled: true }];
 
 describe("cutover-validate CLI", () => {
   it("exits 0 with a passing report when all checks pass", async () => {
-    const r = await run({ env: GOOD_ENV, crons: ONE_CRON });
+    const r = await run({
+      env: GOOD_ENV,
+      credentialNames: PAT_RECORD,
+      crons: ONE_CRON,
+    });
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toContain("✓ SLACK_BOT_TOKEN: SLACK_BOT_TOKEN is present");
     expect(r.stdout).toContain("✓ github_auth");
@@ -97,7 +114,7 @@ describe("cutover-validate CLI", () => {
   });
 
   it("reports missing SLACK_BOT_TOKEN as chat-only without failing", async () => {
-    const r = await run({ env: { GH_TOKEN: "ghp_1" }, crons: ONE_CRON });
+    const r = await run({ credentialNames: PAT_RECORD, crons: ONE_CRON });
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toContain("✓ SLACK_BOT_TOKEN");
     expect(r.stdout).toContain("chat-only agent");
@@ -118,8 +135,21 @@ describe("cutover-validate CLI", () => {
     expect(r.stderr).toContain("Validation failed");
   });
 
+  it("does not count a GH_TOKEN that is only in the env bundle", async () => {
+    const r = await run({
+      env: { ...GOOD_ENV, GH_TOKEN: "ghp_1" },
+      crons: ONE_CRON,
+    });
+    expect(r.exitCode).toBe(1);
+    expect(r.stdout).toContain("✗ github_auth");
+  });
+
   it("exits 1 and reports crons failure when there are zero crons", async () => {
-    const r = await run({ env: GOOD_ENV, crons: [] });
+    const r = await run({
+      env: GOOD_ENV,
+      credentialNames: PAT_RECORD,
+      crons: [],
+    });
     expect(r.exitCode).toBe(1);
     expect(r.stdout).toContain("✗ crons: No enabled cron jobs configured");
     expect(r.stdout).toContain("✓ github_auth");
@@ -129,6 +159,7 @@ describe("cutover-validate CLI", () => {
   it("does not count disabled crons", async () => {
     const r = await run({
       env: GOOD_ENV,
+      credentialNames: PAT_RECORD,
       crons: [{ id: "c1", enabled: false }],
     });
     expect(r.exitCode).toBe(1);
@@ -147,6 +178,13 @@ describe("cutover-validate CLI", () => {
     const r = await run({ configStatus: 500, crons: ONE_CRON });
     expect(r.exitCode).toBe(1);
     expect(r.stderr).toContain("failed to fetch agent config");
+  });
+
+  it("exits 1 with an error when the runtime credential list fails", async () => {
+    const r = await run({ credentialsStatus: 503, crons: ONE_CRON });
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("failed to fetch agent config");
+    expect(r.stderr).toContain("/runtime-credentials failed: 503");
   });
 
   it("exits 1 with usage when a required env var is missing", async () => {

@@ -26,7 +26,7 @@ No arguments → respond `[silent]` and stop, no GitHub scan. An optional traili
 
 Look up the task (`GET /tasks?repo={org}/{repo}&pr={pr}`): `TASK_ID`, `TASK_STATUS`, `TASK_IDS` (every `pr_open` task on the PR, bundle-mates
 included). No task or status not `pr_open` → `MERGE_ONLY=true`, no task updates. Every early exit below releases a pre-claim first
-(`POST /prs/$PRECLAIM_RECORD_ID/release`). Mechanics: [target-and-bundle-gate.md](../../references/merge/target-and-bundle-gate.md).
+(`POST /prs/$PRECLAIM_RECORD_ID/release`). Mechanics: [pre-merge.md](../../references/merge/pre-merge.md).
 
 ### 1a. Own-PRs-Only Check
 
@@ -49,7 +49,7 @@ with `[silent]` and stop. In-flight siblings → release the pre-claim, print th
 `reviewDecision == "APPROVED"` → `approval_source = "github"`. Otherwise read `allowSelfReview` from the agent config with `select(. != null)`
 (never `// empty`; default `false`); only when true does a clean APPROVE review body (leading `APPROVE` after stripping `**`, or a
 `Verdict: APPROVE` label) count as `approval_source = "self_review"`. No approval → release the pre-claim, print `✗ Pre-flight failed: PR #{pr} is not approved.` and stop.
-Exact queries and messages: [approval-and-checks.md](../../references/merge/approval-and-checks.md).
+Exact queries and messages: [pre-merge.md](../../references/merge/pre-merge.md).
 **Proof:** `[step-ran:2a] <result>`.
 
 ### 2b. Verify All Checks Are Green
@@ -74,7 +74,7 @@ claim call); a stale marker is released first, then self-claim. No marker → `P
 **PR record** (never the task) `blocked` with a `jq -n --arg` body: branch protection ("base branch policy prohibits the merge") or generic failure; print the
 failure and stop. On success poll `state` until `MERGED` (12 × 5s, check first), capture `SQUASH_SHA`; not merged in 60s → release the claim and stop.
 **Never PATCH the task to `blocked` for a merge failure or conflict** (patch handles DIRTY PRs). Then PATCH every `TASK_IDS` task to `merged` with `mergedAt`
-(skip in merge-only mode). Mechanics: [claim-and-merge.md](../../references/merge/claim-and-merge.md).
+(skip in merge-only mode). Mechanics: [merge-and-post.md](../../references/merge/merge-and-post.md).
 **Proof:** `[step-ran:3b] <result>`.
 
 ### 3c. Update PullRequest Record (post-merge)
@@ -88,12 +88,12 @@ Poll CI on `SQUASH_SHA` every 30s for up to 10 minutes as one foreground Bash ca
 using `scripts/is-ci-green.ts`. Green → tasks stay `merged`. A failed run is classified by `scripts/classify-ci-failure.ts` (fail closed to `real-failure`);
 an `infra-flake` is rerun once per run id; `real-failure` or an exhausted rerun blocks every `TASK_IDS` task with `Post-merge CI failed` (or the PR record in
 merge-only mode). Still pending at timeout → tasks stay `merged`. Classification send, rerun and block details:
-[post-merge-ci.md](../../references/merge/post-merge-ci.md).
+[merge-and-post.md](../../references/merge/merge-and-post.md).
 **Proof:** `[step-ran:4] <result>`.
 
 ## Step 5: Print Handoff
 
 Cap the final response at 3-5 lines (cron posts nobody can reply to): `MERGED: {task_id}`, `PR:   #{pr} — {pr_title}`, `SHA:  {SQUASH_SHA[0..7]}`, the PR URL.
-Format: [handoff.md](../../references/merge/handoff.md).
+Format: [merge-and-post.md](../../references/merge/merge-and-post.md).
 **Proof:** the handoff block and `[step-ran:5] <result>`. End the run with one `[step-ran:<step-id>] <result>` line per step you ran (1a, 1b, 2a, 2b, 3a, 3b, 3c, 4, 5) and one
 `[missed-step:<step-id>] <reason>` line per required step not done; a missing reason never blocks the run ([stated-reasons.md](../../references/stated-reasons.md)).

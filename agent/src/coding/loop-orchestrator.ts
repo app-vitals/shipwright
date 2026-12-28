@@ -153,6 +153,7 @@ import {
   evaluatePatchOutcome,
   type PatchStateSnapshot,
 } from "./patch-outcome-check.ts";
+import { createSystemCronFailureReporter } from "./system-cron-failure-reporter.ts";
 import type { WorkQueueReporter } from "./work-queue-reporter.ts";
 import {
   rankWorkItems,
@@ -195,6 +196,12 @@ export interface LoopOrchestratorDeps {
    * toggle is on. Pre-claimed via claimTask like every other task item.
    */
   getCommandCandidates?: () => Promise<WorkTaskCandidate[]>;
+  /**
+   * Called once after every command dispatch, thrown ones included, so a
+   * system-cron task that ended blocked is captured (see
+   * system-cron-failure-reporter.ts). A rejection is swallowed.
+   */
+  reportSystemCronBlocked?: (taskId: string) => Promise<void>;
   /** WL-2.2 review qualification — candidates tagged phase: "review". */
   getReviewCandidates: () => Promise<WorkPrCandidate[]>;
   /** WL-2.2 patch qualification — candidates tagged phase: "patch". */
@@ -931,6 +938,7 @@ export function createLoopOrchestrator(
     getDevTaskCandidates,
     getPlanCandidates,
     getCommandCandidates,
+    reportSystemCronBlocked,
     getReviewCandidates,
     getPatchCandidates,
     getMergeCandidates,
@@ -2051,6 +2059,20 @@ export function createLoopOrchestrator(
   }
 
   /**
+   * Runs reportSystemCronBlocked, outside dispatchScoped's Sentry fork so the
+   * capture carries no item_type/item_id tags. Never throws.
+   */
+  async function reportCommandBlocked(taskId: string): Promise<void> {
+    try {
+      await reportSystemCronBlocked?.(taskId);
+    } catch (err) {
+      console.warn(
+        `[loop-orchestrator] system-cron blocked report failed for ${taskId}: ${String(err)} — swallowing`,
+      );
+    }
+  }
+
+  /**
    * PHS-3.1 — wraps dispatchScoped() for patch dispatches with the state-based
    * outcome check: snapshot the PR's candidacy before, run the dispatch, and
    * on every non-throwing exit (a throw propagates unchanged and skips the
@@ -2058,7 +2080,8 @@ export function createLoopOrchestrator(
    * "settled, changed, or escalated" invariant, so escalate the PR record
    * (blocked + specific reason) rather than let the next tick re-dispatch it.
    * Everything here is best-effort: a failed read or escalation is logged and
-   * never fails the dispatch. Non-patch phases pass straight through.
+   * never fails the dispatch. Command dispatches get the system-cron blocked
+   * report afterwards; other phases pass straight through.
    */
   async function dispatch(
     phase: LoopPhase,
@@ -2071,15 +2094,21 @@ export function createLoopOrchestrator(
     prAuthor?: string,
   ): Promise<void> {
     if (phase !== "patch" || itemType !== "pr" || !patchOutcome) {
-      return dispatchScoped(
-        phase,
-        phaseId,
-        itemType,
-        itemId,
-        recordId,
-        preClaimMarker,
-        commandArgs,
-      );
+      try {
+        return await dispatchScoped(
+          phase,
+          phaseId,
+          itemType,
+          itemId,
+          recordId,
+          preClaimMarker,
+          commandArgs,
+        );
+      } finally {
+        // `finally` also covers a thrown dispatch, after its recordSkip may
+        // have auto-blocked the task.
+        if (phase === "command") await reportCommandBlocked(itemId);
+      }
     }
     const before = await patchOutcome.snapshot(itemId, prAuthor);
     patchLiveBefore.set(itemId, { before, prAuthor });
@@ -2894,6 +2923,10 @@ async function createProductionLoopOrchestrator(
     getDevTaskCandidates: () => getDevTaskCandidates(devTaskDeps),
     getPlanCandidates: () => getPlanCandidates(planDeps),
     getCommandCandidates: () => getCommandCandidates(commandDeps),
+    reportSystemCronBlocked: createSystemCronFailureReporter({
+      getTask: (id) => taskStoreClient.getTask(id),
+      sentryClient: opts.sentryClient,
+    }),
     getReviewCandidates: () => getReviewCandidates(reviewDeps),
     getPatchCandidates: () => getPatchCandidates(patchDeps),
     getMergeCandidates: () => getMergeCandidates(mergeDeps),
