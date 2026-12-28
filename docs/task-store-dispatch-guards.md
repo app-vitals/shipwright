@@ -42,6 +42,12 @@ A pending task is excluded from the ready set if another task in the same repo s
 
 This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check. The same repo-scoping applies to the dependency rule in [`task-store-lifecycle.md`](./task-store-lifecycle.md#dependency-satisfaction-rules) that treats a `pr_open` or `approved` dependency on the same branch as satisfied (except on branches listed as unbundled; see [Unbundled branches](#unbundled-branches-shipwrightbranchesjson)).
 
+## Unbundled branches (`.shipwright/branches.json`)
+
+A repo can list branches that do not bundle their tasks: `{"unbundled": ["branch", ...]}`. For a listed branch, a same-branch `pr_open` or `approved` dependency no longer satisfies a task (the dependency must be merged, as for a cross-branch edge) in both the ready set and `blockedBy`, and the PR blocked rollup (`GET /prs?blocked=true`) looks only at the task that owns the PR (the most recently created task linked to it) instead of every linked task. The same-branch exclusivity guard still serializes tasks on the branch.
+
+The task store has no GitHub access, so it reads the file from `$SHIPWRIGHT_TASK_STORE_REPO_CONFIG_DIR/<org>/<repo>/.shipwright/branches.json` (cached 60s per repo). With the variable unset or the file missing or empty, behavior is unchanged; a malformed file is ignored with a logged warning. Loader: `task-store/src/branches-config.ts`.
+
 ## Session archive sweep
 
 A background job, `SessionRetentionReaper` (`task-store/src/session-retention-reaper.ts`), archives sessions that have gone inactive. It runs on a 1-hour interval registered in `task-store/src/main.ts` (`SESH-8.1`) — a housekeeping pass, not a liveness check like the stale-claim reaper in the same-branch guard section.
@@ -63,14 +69,6 @@ through the sweep; "retention" here means "stop showing it by default," never "r
 ## Block reason codes
 
 A PR record that becomes blocked opens a block episode, and one that stops being blocked closes it (see [Block episodes](#block-episodes) for the record, the seeded reason codes and the resolvers). `PATCH /prs/:id` accepts an optional `reasonCode` (string or `null`) next to `blocked` and `blockedReason`. It is stored on the record as `blockedReasonCode`, returned wherever the PR is read, and wins over parsing `blockedReason` when the episode opens; a code outside the seeded table is stored as given with resolver `unknown`. Omitting it keeps older plugins working (the code is parsed from the text). The code is cleared when the block lifts: `PATCH` with `blocked: false`, `POST /prs/:id/unblock`, `POST /prs/:id/skip/reset` on a skip block, a closed PR, a merged PR whose patch-phase block is cleared, and a gate pass that clears a gate block.
-
-Episodes are written by `PullRequestService` through an optional `onTransition(before, after, method, actor)` callback, called after the update commits and never inside the transaction. An error it throws is logged as a warning and the update stays committed. With no callback the service is unchanged. The skip-threshold auto-block (`recordSkip`), the CI-failure-streak auto-block (`patch`), unblock, skip reset, gate enforcement and `PATCH` all fire it; a PR that merges or closes while blocked closes its episode as `merged` or `cancelled`.
-
-## Unbundled branches (`.shipwright/branches.json`)
-
-A repo can list branches that do not bundle their tasks: `{"unbundled": ["branch", ...]}`. For a listed branch, a same-branch `pr_open` or `approved` dependency no longer satisfies a task (the dependency must be merged, as for a cross-branch edge) in both the ready set and `blockedBy`, and the PR blocked rollup (`GET /prs?blocked=true`) looks only at the task that owns the PR (the most recently created task linked to it) instead of every linked task. The same-branch exclusivity guard still serializes tasks on the branch.
-
-The task store has no GitHub access, so it reads the file from `$SHIPWRIGHT_TASK_STORE_REPO_CONFIG_DIR/<org>/<repo>/.shipwright/branches.json` (cached 60s per repo). With the variable unset or the file missing or empty, behavior is unchanged; a malformed file is ignored with a logged warning. Loader: `task-store/src/branches-config.ts`.
 
 ## Block episodes
 
