@@ -27,9 +27,9 @@
  *   GET   /system-crons              list (?enabled, ?accountId) → { systemCrons }
  *   POST  /system-crons              create a definition → 201
  *   PATCH /system-crons/:id          update a definition. Default (platform-owned)
- *                                    ids accept only repoScope/repos/maxOpenTasks; name,
- *                                    schedule, timezone and templates are 422. Invalid
- *                                    field values are 422 too (messages for the UI).
+ *                                    ids accept only repoScope/repos/maxOpenTasks;
+ *                                    name, schedule, timezone and templates are 422.
+ *                                    Invalid field values are 422 too (UI messages).
  *                                    Custom ids also edit name/schedule/templates.
  *                                    timezone is never editable (UTC only).
  *   DELETE /system-crons/:id         delete a custom cron and its trigger history
