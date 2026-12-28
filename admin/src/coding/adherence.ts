@@ -21,10 +21,11 @@
  * as Step 5 ran — covered by a unit fixture. A single dispatch does not also
  * satisfy 6.5 (see evaluateRun).
  *
- * Task-store join (DTA-6.2): steps 2, 6, 8, 9 and 9b are proven by task-store
+ * Task-store join (DTA-6.2): steps 2, 6, 8, 9, 9b and 10 are proven by task-store
  * data rather than a dispatch — task.startedAt (2), task.simplifyTotal (6, the
  * lean dev-task PATCHes the Simplify counts at Step 10; DTA-8.3), verification-check rows
- * (8), task.pr/prCreatedAt (9) and task.ciFixAttempts (9b, 0 counts as ran). They are
+ * (8), task.pr/prCreatedAt (9), task.ciFixAttempts (9b, 0 counts as ran) and
+ * task.ciGateResult (10, the hand-off; any stored value, "none" included). They are
  * measured only when the caller supplies a RunEnrichment for the run;
  * otherwise (no fetchers, task 404, fetch failure) they stay "unmeasured".
  * Any step whose stored proof is absent reads "unmeasured", never "skipped";
@@ -156,8 +157,9 @@
  * no-record rule.
  *
  * IMPORTANT: a dispatch proves a step *started*, not that it was done well.
- * Steps with neither a dispatch nor task-store proof (7, 10) are reported
- * as "unmeasured" and excluded from adherence rates.
+ * Step 7 is proven by the run's own `[step-ran:7]` line; a step with no proof
+ * of its kind (no dispatch, stored value or stated line) is reported as
+ * "unmeasured" and excluded from adherence rates.
  */
 
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
@@ -1119,7 +1121,7 @@ function isDispatchStep(step: RequiredStep): boolean {
 }
 
 // Steps proven by task-store data instead of an agent dispatch.
-const ENRICHMENT_STEPS = new Set(["2", "6", "8", "9", "9b"]);
+const ENRICHMENT_STEPS = new Set(["2", "6", "8", "9", "9b", "10"]);
 
 /**
  * Steps whose proof is the task or PR record as a whole (enrichment), not one
@@ -1176,6 +1178,8 @@ function evaluateEnrichedStep(
       return e.task.pr != null || e.task.prCreatedAt != null ? true : null;
     case "9b":
       return e.task.ciFixAttempts != null ? true : null;
+    case "10":
+      return e.task.ciGateResult ? true : null;
     default:
       return null;
   }
