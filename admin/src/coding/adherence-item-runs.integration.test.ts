@@ -732,6 +732,42 @@ describe("one row per run (adherence-reasons 3.3)", () => {
     }
   });
 
+  it("dev-task step 10 is ran from a stored ciGateResult on a lone row, unmeasured without one and on every row of a multi-row item", async () => {
+    const taskWith = (ciGateResult: string | null) => ({
+      getTask: async () => ({
+        repo: "o/r",
+        startedAt: null,
+        pr: null,
+        prCreatedAt: null,
+        ciGateResult,
+      }),
+    });
+    const step10 = (r: { steps: { stepNumber: string; status: string }[] }) =>
+      r.steps.find((s) => s.stepNumber === "10")?.status;
+    const report = (rows: Row[], fetchers: object) =>
+      makeService(rows, fetchers).report(
+        undefined,
+        undefined,
+        undefined,
+        "dev-task",
+        { scope: ALL_ACCOUNTS, itemId: "T-1" },
+      );
+    const lone = [row("a", "T-1", 1)];
+    const pair = [
+      row("a", "T-1", 1, { sessionId: "s1" }),
+      row("b", "T-1", 9, { sessionId: "s2" }),
+    ];
+    expect(
+      ((await report(lone, taskWith("none"))).itemRuns ?? []).map(step10),
+    ).toEqual(["ran"]);
+    expect(
+      ((await report(lone, taskWith(null))).itemRuns ?? []).map(step10),
+    ).toEqual(["unmeasured"]);
+    expect(
+      ((await report(pair, taskWith("passed"))).itemRuns ?? []).map(step10),
+    ).toEqual(["unmeasured", "unmeasured"]);
+  });
+
   it("with itemId and no command, a PR record id lists review and patch runs oldest first", async () => {
     const svc = makeService(
       [
