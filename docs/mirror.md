@@ -73,7 +73,7 @@ A normal (non-bot) PR mirrors nothing by itself: the copy happens once it merges
    ```
 
 3. Check it with `bun test mirror/ mirror-refs.content.test.ts`, then open and merge the PR.
-4. Confirm the `mirror-images` run on `main` succeeded.
+4. Confirm the `mirror-images` run on `main` succeeded. The first sync of a new image can fail with `DENIED`; re-run the workflow.
 5. **First sync of a new repository path only:** GHCR creates the package as private. Make it public once, by hand, in the package settings; until then anonymous pulls fail.
 6. In a follow-up PR, point consumers at the mirror, pinned by tag and digest: `ghcr.io/app-vitals/mirror/<path>:<tag>@sha256:...`. For a new Dockerfile, also add it to the list in `mirror-refs.content.test.ts`.
 
@@ -100,4 +100,4 @@ Where a test compares a consumer with the manifest (below), both must change in 
 | `mirror/images.unit.test.ts` | A fixed set of sources stays in the manifest, including the `bitnami/postgresql` digest the chart deploys. |
 | `mirror-pr-sync.content.test.ts` | The guards, permissions and checkout layout of PR mode. |
 
-**Not checked against the manifest:** `whisper/Dockerfile`, `whisper/verify-image.sh`, the chart's references (values, templates, `Chart.yaml` and `Chart.lock`), other workflows and the docs. After changing one of those images, search for the old tag and digest and update them by hand. `charts/shipwright/tests/image_defaults_test.yaml` repeats the Whisper and BusyBox references, so it changes with them.
+**Not checked against the manifest:** `whisper/Dockerfile`, `whisper/verify-image.sh`, the chart's references (values, templates, `Chart.yaml` and `Chart.lock`; the Bitnami PostgreSQL digest above is the exception), other workflows and the docs. After changing one of those images, search for the old tag and digest and update them by hand. `charts/shipwright/tests/image_defaults_test.yaml` repeats the Whisper and BusyBox references, so it changes with them.
