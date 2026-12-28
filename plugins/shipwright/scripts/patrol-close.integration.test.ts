@@ -308,3 +308,35 @@ describe("runPatrolClose — reopening a regressed error issue", () => {
     expect(requests.every((r) => r.method === "GET")).toBe(true);
   });
 });
+
+describe("patrol-close CLI exit codes", () => {
+  const script = `${import.meta.dir}/patrol-close.ts`;
+  // An unroutable store: none of these runs may reach it.
+  const env = {
+    ...process.env,
+    SHIPWRIGHT_TASK_STORE_URL: "http://127.0.0.1:1",
+    SHIPWRIGHT_TASK_STORE_TOKEN: TOKEN,
+  };
+  const run = (args: string[]) => {
+    const p = Bun.spawnSync(["bun", script, ...args], { env });
+    return { code: p.exitCode, err: p.stderr.toString() };
+  };
+
+  test("a usage error exits 2", () => {
+    expect(run(["--patrol", "nope"]).code).toBe(2);
+  });
+
+  test("an unreadable scan report exits 1 and closes nothing", () => {
+    const out = run([
+      "--patrol",
+      "environments",
+      "--repo",
+      REPO,
+      "--report",
+      "/nonexistent/report.json",
+    ]);
+    expect(out.code).toBe(1);
+    expect(out.err).toContain("closed nothing");
+    expect(out.err).not.toContain(TOKEN);
+  });
+});
