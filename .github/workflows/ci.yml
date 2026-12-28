@@ -375,7 +375,7 @@ jobs:
       # binary stay out of the service images, which copy the root node_modules.
       - name: Install the Codex package and assert the skill list
         env:
-          CODEX_VERSION: "0.179.0" # renovate: datasource=npm depName=@openai/codex
+          CODEX_VERSION: "0.180.0" # renovate: datasource=npm depName=@openai/codex
         run: |
           set -euo pipefail
           export CODEX_HOME="$RUNNER_TEMP/codex-home"

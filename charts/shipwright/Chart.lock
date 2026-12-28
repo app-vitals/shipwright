@@ -10,9 +10,9 @@ dependencies:
   version: 4.15.1
 - name: traefik
   repository: https://traefik.github.io/charts
-  version: 43.3.0
+  version: 43.4.0
 - name: cert-manager
   repository: https://charts.jetstack.io
-  version: v1.21.3
-digest: sha256:c15d69e7859e378d7326da3e25f60afa00a9e33d61d37400452b277dd7cecc2d
-generated: "2026-12-16T22:57:29.476945729Z"
+  version: v1.22.0
+digest: sha256:320bb85f85c627e209732b88d75968248dd0f4236b26dde5edda5ae64dee8e6b
+generated: "2026-12-28T00:30:29.568940115Z"
