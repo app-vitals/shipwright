@@ -9,8 +9,8 @@ import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   type AdherenceCommand,
   type AdherenceReportOptions,
-  adherenceTrend,
   AdherenceService,
+  adherenceTrend,
   buildAdherenceTrend,
   REQUIRED_STEPS,
   trendBucketStart,
