@@ -153,6 +153,7 @@ import {
   evaluatePatchOutcome,
   type PatchStateSnapshot,
 } from "./patch-outcome-check.ts";
+import { createSystemCronFailureReporter } from "./system-cron-failure-reporter.ts";
 import type { WorkQueueReporter } from "./work-queue-reporter.ts";
 import {
   rankWorkItems,
@@ -195,6 +196,12 @@ export interface LoopOrchestratorDeps {
    * toggle is on. Pre-claimed via claimTask like every other task item.
    */
   getCommandCandidates?: () => Promise<WorkTaskCandidate[]>;
+  /**
+   * Called once after every command dispatch, thrown ones included, so a
+   * system-cron task that ended blocked is captured (see
+   * system-cron-failure-reporter.ts). A rejection is swallowed.
+   */
+  reportSystemCronBlocked?: (taskId: string) => Promise<void>;
   /** WL-2.2 review qualification — candidates tagged phase: "review". */
   getReviewCandidates: () => Promise<WorkPrCandidate[]>;
   /** WL-2.2 patch qualification — candidates tagged phase: "patch". */
@@ -931,6 +938,7 @@ export function createLoopOrchestrator(
     getDevTaskCandidates,
     getPlanCandidates,
     getCommandCandidates,
+    reportSystemCronBlocked,
     getReviewCandidates,
     getPatchCandidates,
     getMergeCandidates,
@@ -2058,7 +2066,8 @@ export function createLoopOrchestrator(
    * "settled, changed, or escalated" invariant, so escalate the PR record
    * (blocked + specific reason) rather than let the next tick re-dispatch it.
    * Everything here is best-effort: a failed read or escalation is logged and
-   * never fails the dispatch. Non-patch phases pass straight through.
+   * never fails the dispatch. Command dispatches get the system-cron blocked
+   * report afterwards; other phases pass straight through.
    */
   async function dispatch(
     phase: LoopPhase,
@@ -2070,6 +2079,30 @@ export function createLoopOrchestrator(
     commandArgs?: string,
     prAuthor?: string,
   ): Promise<void> {
+    if (phase === "command" && reportSystemCronBlocked) {
+      // Outside dispatchScoped's Sentry fork, so the capture carries no
+      // item_type/item_id tags. `finally` also covers a thrown dispatch, after
+      // its recordSkip may have auto-blocked the task.
+      try {
+        return await dispatchScoped(
+          phase,
+          phaseId,
+          itemType,
+          itemId,
+          recordId,
+          preClaimMarker,
+          commandArgs,
+        );
+      } finally {
+        try {
+          await reportSystemCronBlocked(itemId);
+        } catch (err) {
+          console.warn(
+            `[loop-orchestrator] system-cron blocked report failed for ${itemId}: ${String(err)} — swallowing`,
+          );
+        }
+      }
+    }
     if (phase !== "patch" || itemType !== "pr" || !patchOutcome) {
       return dispatchScoped(
         phase,
@@ -2894,6 +2927,10 @@ async function createProductionLoopOrchestrator(
     getDevTaskCandidates: () => getDevTaskCandidates(devTaskDeps),
     getPlanCandidates: () => getPlanCandidates(planDeps),
     getCommandCandidates: () => getCommandCandidates(commandDeps),
+    reportSystemCronBlocked: createSystemCronFailureReporter({
+      getTask: (id) => taskStoreClient.getTask(id),
+      sentryClient: opts.sentryClient,
+    }),
     getReviewCandidates: () => getReviewCandidates(reviewDeps),
     getPatchCandidates: () => getPatchCandidates(patchDeps),
     getMergeCandidates: () => getMergeCandidates(mergeDeps),
