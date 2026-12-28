@@ -9704,9 +9704,15 @@ export interface components {
       /** @example lint */
       checkName: string;
       at: string;
-      /** @example null */
+      /**
+       * @description The check's environmental reason category, set alongside status skipped or timed_out.
+       * @example null
+       */
       reasonCategory: string | null;
-      /** @example null */
+      /**
+       * @description Only set alongside reasonCategory learned_skip: the original category that triggered the learned classification.
+       * @example null
+       */
       learnedFromCategory: string | null;
     };
     AdherenceFactGateEvent: {

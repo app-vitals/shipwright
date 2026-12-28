@@ -109,12 +109,7 @@ export const ADHERENCE_FACTS_PAGE_LIMIT = 1000;
 interface AdherenceFactsPage {
   tasks?: (AdherenceFactTask &
     AdherenceFactRowEvents & {
-      checks?: {
-        status: string;
-        checkName?: string;
-        reasonCategory?: string | null;
-        learnedFromCategory?: string | null;
-      }[];
+      checks?: Omit<AdherenceFactCheck, "taskId">[];
     })[];
   prs?: (AdherenceFactPr & AdherenceFactRowEvents)[];
   nextCursor?: string | null;
