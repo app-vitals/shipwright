@@ -33,6 +33,7 @@ describe("cron settings and agent card entries (admin-ui-tooltips-8.1)", () => {
       "cron-schedule",
       "cron-scope",
       "cron-repositories",
+      "cron-max-open-tasks",
       "cron-title-template",
       "cron-description-template",
       "cron-repo-archived",
