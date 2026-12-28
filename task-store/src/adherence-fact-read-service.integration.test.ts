@@ -11,7 +11,14 @@
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */
 
-import { afterAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import { type Principal, SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import {
   AdherenceFactReadService,
@@ -118,8 +125,13 @@ describeOrSkip("AdherenceFactReadService (integration)", () => {
       minutes,
     );
 
-  beforeEach(async () => {
+  // One client for the file: a client per test leaves its pooled connections
+  // open, and the shared CI Postgres runs out of them in later files.
+  beforeAll(() => {
     prisma = createPrismaClient(TEST_DB as string);
+  });
+
+  beforeEach(async () => {
     await prisma.verificationCheck.deleteMany();
     await prisma.pullRequestEvent.deleteMany();
     await prisma.prFinding.deleteMany();
