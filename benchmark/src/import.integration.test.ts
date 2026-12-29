@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepareCheckout } from "./checkout.ts";
 import type { Case } from "./format.ts";
-import { type GitCommand, spawnGit } from "./git-command.ts";
+import { type GitCommand, type GitRunner, spawnGit } from "./git-command.ts";
 import { importCommand } from "./import.ts";
 import { labelRanges, patchPaths } from "./import-cases.ts";
 import { isJavaTestFile, JAVA_SOURCE_URL } from "./java-source.ts";
@@ -40,7 +40,7 @@ const scratch = mkdtempSync(join(tmpdir(), "benchmark-import-"));
 const sets = join(scratch, "sets");
 let source: JavaSource;
 
-async function run(args: string[], commands?: GitCommand[]) {
+async function run(args: string[], runner: GitRunner = spawnGit) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await importCommand(
@@ -55,10 +55,7 @@ async function run(args: string[], commands?: GitCommand[]) {
     ],
     {
       overrides: source.overrides,
-      run: (command) => {
-        commands?.push(command);
-        return spawnGit(command);
-      },
+      run: runner,
       out: (line) => out.push(line),
       err: (line) => err.push(line),
     },
@@ -106,7 +103,10 @@ const EVERYTHING = ["--seed", "3", "--defect", "9", "--clean", "9"];
 
 beforeAll(async () => {
   source = buildJavaSource(scratch);
-  all = await run(["--id", "all", ...EVERYTHING], commands);
+  all = await run(["--id", "all", ...EVERYTHING], (command) => {
+    commands.push(command);
+    return spawnGit(command);
+  });
   cases = load("all");
 });
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -143,6 +143,13 @@ describe("import", () => {
       "Lang-4: the published patch does not apply cleanly",
     );
     expect(all.out).toContain("Lang-5: the patch changes a test file");
+    expect(all.out).toContain(
+      "Lang-6: the fix commit has no message to describe the defect",
+    );
+    expect(all.out).toContain("Cli-5: no changed line in the head to label");
+    expect(all.out).toContain(
+      "Gson-4: the diff changes a file the patch does not name",
+    );
     expect(all.out).toContain("only 3 of 9 defect and 3 of 9 clean");
   });
 
@@ -232,6 +239,26 @@ describe("import", () => {
     ]);
     expect(result.code).toBe(1);
     expect(existsSync(join(sets, "broken"))).toBe(false);
+  });
+
+  test("ends the import when a project fetch fails unexpectedly", async () => {
+    const problem = "fatal: Could not resolve host: github.com";
+    let failed = 0;
+    const result = await run(["--id", "offline", ...EVERYTHING], (command) => {
+      const isProjectFetch =
+        command.argv.includes("fetch") && /\/project-\w+$/.test(command.cwd);
+      if (!isProjectFetch || failed > 0) return spawnGit(command);
+      failed++;
+      return Promise.resolve({
+        exitCode: 128,
+        stdout: new Uint8Array(),
+        stderr: problem,
+      });
+    });
+    expect(failed).toBe(1);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain(problem);
+    expect(existsSync(join(sets, "offline"))).toBe(false);
   });
 
   test("answers a wrong call with its usage", async () => {

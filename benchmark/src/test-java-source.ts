@@ -37,12 +37,16 @@ export const FIX_MESSAGES = {
   "Lang-3": "Restore the walrus sentinel assignment",
   "Lang-4": "Stop losing the marmot offset",
   "Lang-5": "Keep the ocelot flag",
+  // Only a trailer, so nothing is left to describe the defect with.
+  "Lang-6": "git-svn-id: https://example.com/svn/trunk@6 demo",
   "Cli-1": "Reset the pelican cursor between runs",
   "Cli-3": "Honour the narwhal separator",
   "Cli-4": "Correct the ferret notice",
+  "Cli-5": "Add the missing heron adapter",
   "Gson-1": "Close the badger scope",
   "Gson-2": "Count the lemur entries once",
   "Gson-3": "Release the otter lock",
+  "Gson-4": "Flush the gecko buffer",
 } as const;
 
 export interface JavaSource {
@@ -61,6 +65,8 @@ interface Bug {
   path: string;
   /** How the fixed text differs in the buggy version. */
   change?: (body: string[]) => string[];
+  /** The fix adds the file, so the buggy version has none. */
+  added?: boolean;
 }
 
 /** One commit with the bug, then its fix; returns the fix and the patch. */
@@ -69,10 +75,17 @@ function addBug(repo: Repo, key: keyof typeof FIX_MESSAGES, bug: Bug) {
   const isJava = bug.path.endsWith(".java");
   const good = isJava ? javaClass(name) : lines("A notice.", "Second line.");
   const bad = isJava ? javaClass(name, bug.change ?? edit) : lines("A notice.");
-  const broken = repo.commit(`Work on ${name}`, { [bug.path]: bad });
+  const broken = repo.commit(
+    `Work on ${name}`,
+    bug.added ? {} : { [bug.path]: bad },
+  );
   const fix = repo.commit(FIX_MESSAGES[key], { [bug.path]: good });
   return { fixed: fix.sha, patch: repo.diff(fix.sha, broken.sha) };
 }
+
+/** A patch without its git headers: git applies it, but no header names a file. */
+const withoutGitHeaders = (patch: string) =>
+  patch.replace(/^(diff --git|index) .*\n/gm, "");
 
 const PROJECTS: Record<string, Bug[]> = {
   Lang: [
@@ -80,16 +93,19 @@ const PROJECTS: Record<string, Bug[]> = {
     { id: "3", path: "src/main/java/demo/Walrus.java", change: drop },
     { id: "4", path: "src/main/java/demo/Marmot.java" },
     { id: "5", path: "src/test/java/demo/OcelotTest.java" },
+    { id: "6", path: "src/main/java/demo/Tapir.java" },
   ],
   Cli: [
     { id: "1", path: "src/java/demo/Pelican.java" },
     { id: "3", path: "src/java/demo/Narwhal.java" },
     { id: "4", path: "NOTICE.txt" },
+    { id: "5", path: "src/java/demo/Heron.java", added: true },
   ],
   Gson: [
     { id: "1", path: "gson/src/main/java/demo/Badger.java" },
     { id: "2", path: "gson/src/main/java/demo/Lemur.java" },
     { id: "3", path: "gson/src/main/java/demo/CleanRoom.java" },
+    { id: "4", path: "gson/src/main/java/demo/Gecko.java" },
   ],
 };
 
@@ -120,6 +136,11 @@ export function buildJavaSource(root: string): JavaSource {
         // Lang-4's patch was made against other text.
         key === "Lang-4" ? patch.replaceAll("v2 = 2", "v2 = 77") : patch;
     }
+    // Gson-4's patch also changes Gson-1's file, without naming it.
+    if (project === "Gson")
+      files["framework/projects/Gson/patches/4.src.patch"] += withoutGitHeaders(
+        files["framework/projects/Gson/patches/1.src.patch"] as string,
+      );
     // A revision the public repository does not have.
     if (project === "Cli") {
       rows.push(row("2", "e".repeat(40)));
