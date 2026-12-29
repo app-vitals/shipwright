@@ -6,7 +6,7 @@ description: >-
   owner/editor roles, wildcard Kubernetes verbs or IAM actions, and the
   org-admin OAuth scope. To allow a reviewed grant, override with
   `extends: shipwright/least-privilege-tokens` and set `detector.allow` to
-  regexes matching the lines to skip.
+  regexes matching the lines to skip; they add to the default's.
 detector:
   type: forbidden-pattern
   flags: m

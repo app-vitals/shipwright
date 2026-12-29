@@ -32,11 +32,25 @@ function unreachable<T>(): T {
   ) as T;
 }
 
+const SECTION_ROUTE_PREFIX = "/admin/agents/:id/:section{";
+
 const pub = (method: string, path: string, reason: string): PublicRoute => ({
   method,
   path,
   reason,
 });
+
+/**
+ * The platform's agent page route, read from the mounted app because its
+ * constraint lists the page's tabs and changes when the platform regroups them.
+ */
+function sectionRoutePath(): string {
+  const route = makeApp().routes.find(
+    (r) => r.method === "GET" && r.path.startsWith(SECTION_ROUTE_PREFIX),
+  );
+  if (!route) throw new Error(`no GET ${SECTION_ROUTE_PREFIX}...} route`);
+  return route.path;
+}
 
 const PUBLIC_ROUTES: PublicRoute[] = [
   pub("GET", "/admin/manifest.webmanifest", "PWA manifest, static"),
@@ -59,8 +73,8 @@ const PUBLIC_ROUTES: PublicRoute[] = [
   ),
   pub(
     "GET",
-    "/admin/agents/:id/:section{general|automation|environment|integrations|access|policy}",
-    "requires a session; the sweep's placeholder segment does not match the section constraint, so it answers 404",
+    sectionRoutePath(),
+    "requires a session; the sweep's placeholder segment does not match the section constraint, so it answers 404. Each real section is requested below",
   ),
   pub("GET", "/public/tasks", "read-only public task board, repo-scoped"),
 ];
@@ -91,6 +105,24 @@ describe("admin route authentication sweep", () => {
       publicRoutes: PUBLIC_ROUTES,
       loginPath: "/admin/login",
     });
+  });
+
+  it("every agent page section rejects a request without a session", async () => {
+    const sections = sectionRoutePath()
+      .slice(SECTION_ROUTE_PREFIX.length, -1)
+      .split("|");
+    expect(sections.length).toBeGreaterThan(1);
+    const app = makeApp();
+    await assertRoutesAuthenticated(
+      {
+        routes: sections.map((section) => ({
+          method: "GET",
+          path: `/admin/agents/:id/${section}`,
+        })),
+        request: (path, init) => app.request(path, init),
+      },
+      { loginPath: "/admin/login" },
+    );
   });
 
   it("GET /admin/version is swept and is not on the public list", () => {

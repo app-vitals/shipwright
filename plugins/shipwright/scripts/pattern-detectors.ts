@@ -134,7 +134,7 @@ function locate(original: string, index: number) {
 
 /**
  * A detector option holding a list of non-blank strings; absent means empty.
- * An empty list is valid, so a repo override can clear a default's list.
+ * An empty list is valid: with `detector.replace`, it clears a default's list.
  */
 export function optionalList(p: DetectorPattern, key: string): string[] {
   const v = p.detector[key];

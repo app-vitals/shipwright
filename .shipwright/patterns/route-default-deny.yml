@@ -17,12 +17,6 @@ description: >-
   routes sit behind the /metrics/* auth middleware or are public by design.
 detector:
   public:
-    # Default health probes.
-    - "GET /health"
-    - "GET /health/ready"
-    - "GET /healthz"
-    - "GET /livez"
-    - "GET /readyz"
     # Public task board (admin) and public-mode dashboard (metrics).
     - "GET /public/tasks"
     - "GET /public/dashboard"

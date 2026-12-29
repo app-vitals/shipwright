@@ -112,7 +112,7 @@ async function mintSession(
 async function loadAgentDetailPage(
   page: Page,
   context: BrowserContext,
-  section: "" | "automation" | "configuration" | "access" | "extensions" = "",
+  section: "" | "automation" | "configuration" = "",
 ): Promise<void> {
   const token = await mintSession();
   await context.addCookies([
@@ -195,7 +195,7 @@ test.describe("GET /admin/agents/:id — authenticated", () => {
     page,
     context,
   }) => {
-    await loadAgentDetailPage(page, context, "access");
+    await loadAgentDetailPage(page, context);
     await expect(page.locator("body")).toContainText("Production token");
   });
 
@@ -221,7 +221,7 @@ test.describe("GET /admin/agents/:id — authenticated", () => {
     page,
     context,
   }) => {
-    await loadAgentDetailPage(page, context, "access");
+    await loadAgentDetailPage(page, context);
     const tokenForm = page.locator('form[action*="/tokens"]').first();
     await expect(tokenForm).toBeAttached();
   });

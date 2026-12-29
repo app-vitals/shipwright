@@ -27,14 +27,15 @@ output instead of from the principle's text.
 | `shipwright/least-privilege-tokens` | `least_privilege_tokens` | `forbidden-pattern` | `allow` |
 
 Allowlists live in the pattern's `detector` options, so a repo changes them with an override that
-`extends` the default. A list in the override replaces the default list, so repeat the entries you
-keep. For example, to declare a public webhook route:
+`extends` the default. A list in the override adds to the default's list
+([merge rules](#merge-rules)). For example, to declare a public webhook route and keep the default
+health probes:
 
 ```yaml
 id: route-default-deny
 extends: shipwright/default-deny-routes
 detector:
-  public: ["GET /health", "POST /webhooks/*"]
+  public: ["POST /webhooks/*"]
 ```
 
 ## Fields
@@ -60,10 +61,45 @@ detector:
 ## Merge rules
 
 - The merged set is: plugin defaults, minus disabled and extended defaults, plus repo patterns.
-- `extends: shipwright/<id>`: the repo pattern takes the default's fields, replaces any field it
-  sets, and merges `detector` one level deep. It replaces the default (the default no longer runs).
+- `extends: shipwright/<id>`: the repo pattern takes the default's fields, replaces any top-level
+  field it sets (`paths`, `applies_when` and the rest, lists included), and merges `detector` one
+  setting at a time. It replaces the default (the default no longer runs).
 - Disable a default with a file whose `id` is the default id and `disabled: <reason>`; no other
   fields are allowed. A blank reason, or an id with no such default, is an error.
+
+### `detector` settings in an override
+
+| Settings | In an override |
+|---|---|
+| Lists: `exclude`, `allow`, `public`, `mounted_behind_auth`, `guard_names`, `secret_names`, `logger_names`, `safe_callees` | **Add** to the default's list; repeated entries count once |
+| String or list: `from`, `home`, `function` | **Add** the same way; a string counts as one entry |
+| Everything else, including the regexes `guard`, `names`, `loggers`, `safe`, `pattern` and `shape` | **Replace** the default's value |
+
+To replace a list, name it in `detector.replace`. The override's value is then used alone, and an
+empty list clears the default's (a string-or-list setting cannot be empty). Each name must be one of
+the list settings above and be set in the same file; `replace` is allowed only with `extends`.
+
+```yaml
+id: route-default-deny
+extends: shipwright/default-deny-routes
+detector:
+  replace: [public]
+  public: ["GET /healthz"] # the only public route
+```
+
+An override that changes `detector.type` adds only to `exclude`: the other settings mean something
+else under another type, so they replace.
+
+A regex key and its name list combine: a name matches when the regex (the default's, or yours) matches
+**or** the name is in the list. So add to the list to extend a rule, and set the regex to redefine it.
+
+Older plugin versions know neither the new keys nor the adding behaviour. Until you upgrade, they:
+
+- replace a default list with yours. `allow`, `public`, `mounted_behind_auth`, `exclude` and `home`
+  overrides that only add entries then report **more**, but `from` and `function` ones detect **less**;
+- ignore `guard_names` and `safe_callees`, so they report **more**;
+- ignore `secret_names` and `logger_names`, so they detect **less**;
+- ignore `replace`, and replace the list anyway.
 
 ## Validation
 
@@ -114,13 +150,23 @@ type information: names and shapes decide, so expect to declare a few allowlist 
 A **secret name** is an identifier, property, string key, header name or callee whose name,
 lowercased with `-` and `_` removed, ends with `token`, `secret`, `password`, `apikey`,
 `signature`, `hmac`, `digest`, `authorization`, `authheader`, `privatekey` or `credential`
-(override with the `names` regex).
+(add names with `secret_names`, or override the rule with the `names` regex).
 
 | `detector.type` | Options | Flags |
 |---|---|---|
-| `route-auth` | `guard` (regex naming auth middleware), `public` (list of `METHOD /path` or `/path`), `mounted_behind_auth` (list of file globs) | A route registration that nothing allows (see below) |
-| `secret-comparison` | `names`, `allow` (operand names that skip the comparison) | `==`, `===`, `!=`, `!==` with a secret-named operand, including a template literal with interpolation. Spared: a plain literal, `null`, `undefined` or boolean on the other side, `typeof`, and `.length` |
-| `secret-logging` | `names` (also matches `headers` and `cookie`), `allow`, `loggers` (regex for the receiver; default `console`, `logger`, `log`, `*Logger`), `safe` (regex for redacting callees; default `redact\|mask\|hash\|fingerprint`) | A log call whose arguments, including `${}` interpolations, write a secret-named value. Spared: string contents, object keys, other properties such as `.length`, `!x`, `typeof x`, `Boolean(x)`, comparisons, ternary conditions and redacted arguments |
+| `route-auth` | `guard` (regex naming auth middleware), `guard_names` (more guard names), `public` (list of `METHOD /path` or `/path`), `mounted_behind_auth` (list of file globs) | A route registration that nothing allows (see below) |
+| `secret-comparison` | `names`, `secret_names`, `allow` (operand names that skip the comparison) | `==`, `===`, `!=`, `!==` with a secret-named operand, including a template literal with interpolation. Spared: a plain literal, `null`, `undefined` or boolean on the other side, `typeof`, and `.length` |
+| `secret-logging` | `names` (also matches `headers` and `cookie`), `secret_names`, `allow`, `loggers` (regex for the receiver; default `console`, `logger`, `log`, `*Logger`), `logger_names`, `safe` (regex for redacting callees; default `redact\|mask\|hash\|fingerprint`), `safe_callees` | A log call whose arguments, including `${}` interpolations, write a secret-named value. Spared: string contents, object keys, other properties such as `.length`, `!x`, `typeof x`, `Boolean(x)`, comparisons, ternary conditions and redacted arguments |
+
+The name lists hold exact names, not regexes, compared the way the matching regex compares. A
+`logger_names` or `safe_callees` entry that is not a single identifier (`app.audit`) is an error:
+
+| List | A name matches |
+|---|---|
+| `guard_names` | A whole identifier in a middleware argument, case included: `requireAdmin` matches `requireAdmin` and `requireAdmin()`. A dotted name such as `auth.required` matches that member chain. Write no parentheses |
+| `secret_names` | The whole secret name, ignoring case, `-` and `_` (`user_pin` matches `userPin`). `allow` still wins |
+| `logger_names` | The one identifier before the method, case included: `audit` matches `audit.info()` and `ctx.audit.info()` |
+| `safe_callees` | The callee's own name, ignoring case: `scrub` matches `scrub(x)` and `util.scrub(x)`, not `scrubAll(x)` |
 
 `route-auth` reads Hono, Express and zod-openapi style registrations:
 `receiver.get|post|put|patch|delete|all(path, ...)` and `receiver.openapi(route, handler)`, where

@@ -7,8 +7,9 @@ description: >-
   `extends: shipwright/default-deny-routes`: `detector.public` lists
   "METHOD /path" or "/path" entries (a trailing /* covers a subtree) and
   `detector.mounted_behind_auth` lists files whose routers a parent app mounts
-  behind auth. A list replaces the default, so repeat the entries you keep.
-  `detector.guard` is the regex naming auth middleware.
+  behind auth. Your entries add to the default's; name a list in
+  `detector.replace` to replace it. `detector.guard_names` adds auth
+  middleware names; `detector.guard` is the regex naming them.
   A file covered by a route sweep test listed under `auth.sweep_tests` in
   .shipwright/security.yml is not reported: the sweep is then what protects it,
   so it must enumerate the app's routes.
