@@ -130,9 +130,9 @@ bun run "${CLAUDE_PLUGIN_ROOT}/scripts/review-pattern-gate.ts" /tmp/review_patte
   it and run again. If it still fails, or the check file is missing or unreadable, the review does not approve; say in the
   posted body that the pattern hits could not be settled.
 - A load error that `pattern-check` reported as JSON (`patternsNotLoaded`) leaves nothing to decide and never changes the verdict; it is
-  named in the body as before. A crash with no JSON is not one: the script exits 1.
+  named in the body as before. Any other `pattern-check` failure, with or without JSON, is not one: the script exits 1.
 - The script saves each dismissal as the entropy patrol does (`cronId=entropy-patrol`, `suppressed`), so the patrol does not judge
-  the same line again for 90 days. A printed `error` means some were not saved: print it and carry on; the patrol will ask.
+  the same line again for 90 days. A printed `error` means a dismissal was not saved or an old one not cleared: print it and carry on.
 - **A dismissal is not an exemption.** It does not make CI pass on an `enforce` hit, and only a person can approve a
   `patternExemptions` entry. Never add one, or tell the author to add one, in place of a decision.
 - Copy `report` to the review file. Delete both files after the last run; the check file holds matched lines.

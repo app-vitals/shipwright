@@ -26,6 +26,8 @@ detector:
     - "**/*.fixtures.*"
     - "**/{test,tests,__tests__,__mocks__,test-helpers,test-support,e2e,fixtures}/**"
     - "**/dist/**"
+    # Enforced by shipwright/least-privilege-tokens.
+    - "**/{k8s,kubernetes,terraform,infra}/**"
 paths: ["**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"]
 applies_when:
   - ".github/workflows/*.{yml,yaml}"

@@ -90,7 +90,7 @@
  *   1  at least one new or stale violation, stale exemption or invalid config
  *   2  usage error, pattern load error, invalid patternExemptions, baseline
  *      error, or a --base that does not resolve to a commit; stdout is
- *      {error: string, errors: string[]} (PatternError and SuppressionsError
+ *      {error: string, errors: string[], loadError?: true} (PatternError and SuppressionsError
  *      list every problem)
  */
 
@@ -518,6 +518,9 @@ if (import.meta.main) {
         {
           error: invalid ?? errors[0],
           errors,
+          // Config that would not load, as opposed to a run that crashed. The
+          // review gate only lets the former through.
+          ...(invalid ? { loadError: true } : {}),
         },
         null,
         2,

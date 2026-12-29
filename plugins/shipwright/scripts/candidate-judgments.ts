@@ -14,6 +14,8 @@
  * A candidate is one (rule, file, line text). Copies of a line in one file are
  * one candidate with several line numbers: they are judged together.
  *
+ * A candidate judged real is stored as `open`, which ends any dismissal of it.
+ *
  * A dismissal is a `suppressed` patrol finding of cron `entropy-patrol`, whose
  * fingerprint is a hash of the three key fields and whose `detail` holds the
  * reason and `dismissedAt`. It holds until the line changes (new fingerprint),
@@ -301,6 +303,7 @@ export function applyVerdicts(
 
   const findings = new Map<string, CandidateFinding>();
   const dismissed: Dismissal[] = [];
+  const real: Candidate[] = [];
   const unjudged: Candidate[] = [];
   for (const g of groups) {
     if (settled.has(g.fingerprint)) continue;
@@ -315,6 +318,7 @@ export function applyVerdicts(
       dismissed.push({ ...publicPart(g), reason, dismissedAt });
       continue;
     }
+    real.push(publicPart(g));
     const route = routeOf(v);
     const id = ruleId(g.patternId, route);
     let finding = findings.get(id);
@@ -342,6 +346,7 @@ export function applyVerdicts(
   return {
     findings: [...findings.values()],
     dismissed,
+    real,
     stillDismissed: pending.stillDismissed,
     unjudged,
     skippedRules: unique(unjudged.map((c) => c.patternId)).flatMap(
@@ -461,6 +466,43 @@ export async function saveDismissals(
   }
 }
 
+/**
+ * A candidate judged real ends any earlier dismissal of the same line, so a
+ * copy of it can never be settled by that old reason.
+ */
+export async function reopenCandidates(
+  repo: string,
+  real: Candidate[],
+  accountFlag: string | undefined,
+  now: Date,
+  deps: Deps,
+): Promise<void> {
+  const accountId = resolveAccountId({
+    flag: accountFlag,
+    flagName: "--account-id",
+    env: deps.env,
+  });
+  const call = store(deps);
+  for (let i = 0; i < real.length; i += BATCH_SIZE) {
+    await call("/batch", {
+      ...(accountId ? { accountId } : {}),
+      cronId: CRON_ID,
+      repo,
+      observedAt: now.toISOString(),
+      findings: real.slice(i, i + BATCH_SIZE).map((c) => ({
+        fingerprint: c.fingerprint,
+        status: "open",
+        detail: {
+          kind: DETAIL_KIND,
+          rule: c.patternId,
+          file: c.file,
+          lines: c.lines,
+        },
+      })),
+    });
+  }
+}
+
 // ─── CLI ──────────────────────────────────────────────────────────────────────
 
 const USAGE =
@@ -560,17 +602,27 @@ async function runApply(
       error = `dismissals could not be saved: ${message(e)}`;
     }
   }
+  const { real, ...result } = out;
+  let notReopened: string[] = [];
+  if (cli.save && real.length > 0) {
+    try {
+      await reopenCandidates(cli.repo, real, cli.account, now, deps);
+    } catch (e) {
+      error = `earlier dismissals could not be cleared: ${message(e)}`;
+      notReopened = real.map((c) => c.patternId);
+    }
+  }
   const dismissed = out.dismissed.map((d) => ({
     ...d,
     saved: saved.has(d.fingerprint),
   }));
   const unsaved = dismissed.filter((d) => !d.saved).map((d) => d.patternId);
   return {
-    ...out,
+    ...result,
     dismissed,
     skippedRules: unique([
       ...out.skippedRules,
-      ...unsaved.flatMap(candidateRuleIds),
+      ...[...unsaved, ...notReopened].flatMap(candidateRuleIds),
     ]),
     metrics: {
       candidatesReal: out.findings.reduce((n, f) => n + f.candidates.length, 0),

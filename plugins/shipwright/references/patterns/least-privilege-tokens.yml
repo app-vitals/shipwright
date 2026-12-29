@@ -7,7 +7,8 @@ description: >-
   scopes, IAM owner/editor roles, wildcard Kubernetes verbs or IAM actions,
   and the org-admin OAuth scope. A line that is only a single-line
   description value is skipped. The same strings in application code are
-  candidates under shipwright/privileged-role-names. To allow a reviewed
+  candidates under shipwright/privileged-role-names, except in infrastructure
+  code folders, where they are enforced here. To allow a reviewed
   grant, override with `extends: shipwright/least-privilege-tokens` and set
   `detector.allow` to regexes matching the lines to skip; they add to the
   default's.
@@ -31,6 +32,8 @@ paths:
   - ".github/workflows/*.{yml,yaml}"
   - "**/*.tf"
   - "**/{k8s,kubernetes,charts,terraform,infra,iam}/**/*.{yml,yaml,json}"
+  # Infrastructure written as code (Pulumi, CDK) is a grant, not a mention.
+  - "**/{k8s,kubernetes,terraform,infra}/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"
 applies_when:
   - ".github/workflows/*.{yml,yaml}"
   - "**/{routes,handlers,middleware,services}/**/*.{ts,js,mjs}"

@@ -20,8 +20,9 @@
  * the patrol asks again. Stored dismissals are not read: code around an
  * unchanged line may change between pushes, so each review decides for itself.
  *
- * When pattern-check could not load the patterns ({error} output) there are no
- * hits to decide and `patternsNotLoaded` is set.
+ * When pattern-check could not load the patterns (`loadError` output) there are
+ * no hits to decide and `patternsNotLoaded` is set. Any other `error` output is
+ * a crashed run: exit 1.
  *
  * The matched line may hold a secret, so its text is never printed or stored,
  * and a reason that quotes a value from it is refused.
@@ -43,6 +44,7 @@ import {
   productionDeps,
   publicPart,
   readJson,
+  reopenCandidates,
   reportLine,
   saveDismissals,
   textProblem,
@@ -52,6 +54,7 @@ type Hit = CandidatePattern["hits"][number] & { lines?: number[] };
 
 interface CheckOutput {
   error?: string;
+  loadError?: boolean;
   patterns?: { id: string; new: Hit[] }[];
   candidates?: { id: string; hits: Hit[] }[];
 }
@@ -123,7 +126,10 @@ async function gate(
   deps: Deps,
 ) {
   const now = deps.clock.now();
-  const patternsNotLoaded = typeof check?.error === "string";
+  const patternsNotLoaded = check?.loadError === true;
+  // Any other error means the check crashed: nothing was looked at.
+  if (typeof check?.error === "string" && !patternsNotLoaded)
+    throw new Error("pattern-check failed, so no hit was checked");
   const groups = patternsNotLoaded ? [] : introducedHits(check ?? {});
   const decisionOf = checkDecisions(decisions, groups);
 
@@ -149,6 +155,12 @@ async function gate(
       await saveDismissals(repo, dismissals, undefined, now, deps, saved);
     } catch (e) {
       error = `dismissals could not be saved: ${message(e)}`;
+    }
+  if (findings.length > 0)
+    try {
+      await reopenCandidates(repo, findings, undefined, now, deps);
+    } catch (e) {
+      error = `earlier dismissals could not be cleared: ${message(e)}`;
     }
   const dismissed = dismissals.map((d) => ({
     ...d,

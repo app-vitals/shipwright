@@ -177,7 +177,8 @@ describe("review-pattern-gate", () => {
     expect(out.approvable).toBe(false);
     expect(out.undecided).toEqual([]);
     expect(out.findings).toMatchObject([{ file: "src/a.ts", lines: [3] }]);
-    expect(s.rows).toEqual([]);
+    // Stored as open, so no older dismissal of the line settles it.
+    expect(s.rows).toMatchObject([{ status: "open" }]);
   });
 
   it("saves a dismissal that covers every copy, so the patrol does not ask again", async () => {
@@ -283,11 +284,23 @@ describe("review-pattern-gate", () => {
 
   it("does not block on patterns that did not load", async () => {
     const s = setup();
-    s.write("check.json", { error: "invalid patterns", errors: ["x"] });
+    s.write("check.json", {
+      error: "invalid patterns",
+      errors: ["x"],
+      loadError: true,
+    });
     expect((await s.gate()).out).toMatchObject({
       approvable: true,
       patternsNotLoaded: true,
     });
+  });
+
+  it("does not approve when pattern-check crashed", async () => {
+    const s = setup();
+    s.write("check.json", { error: "EISDIR", errors: ["EISDIR"] });
+    const res = await s.gate();
+    expect(res.code).toBe(1);
+    expect(res.text).toContain("no hit was checked");
   });
 
   it("exits 2 on bad usage", async () => {

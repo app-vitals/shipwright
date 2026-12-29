@@ -106,7 +106,11 @@ describe("default patterns", () => {
     // config-format flags config files by path; it reads no code.
     const code = patterns.filter((p) => p.id !== "shipwright/config-format");
     for (const p of code) {
-      expect(p.detector.exclude).toEqual([
+      // privileged-role-names also skips the folders its enforced half reads.
+      const exclude = ((p.detector.exclude ?? []) as string[]).filter(
+        (g) => g !== "**/{k8s,kubernetes,terraform,infra}/**",
+      );
+      expect(exclude).toEqual([
         "**/*.{test,spec}.*",
         "**/*.fixtures.*",
         "**/{test,tests,__tests__,__mocks__,test-helpers,test-support,e2e,fixtures}/**",
@@ -233,7 +237,23 @@ describe("default patterns", () => {
       "least-privilege-tokens",
       "privileged-role-names",
     ].map((id) => patterns.find((p) => p.id === `shipwright/${id}`)?.detector);
-    expect(candidate).toEqual(enforced as NonNullable<typeof enforced>);
+    expect(candidate?.exclude).toEqual([
+      ...((enforced?.exclude ?? []) as string[]),
+      "**/{k8s,kubernetes,terraform,infra}/**",
+    ]);
+    expect({ ...candidate, exclude: [] }).toEqual({
+      ...(enforced as NonNullable<typeof enforced>),
+      exclude: [],
+    });
+  });
+
+  it("enforces grants written as infrastructure code", () => {
+    const lp = patterns.find(
+      (p) => p.id === "shipwright/least-privilege-tokens",
+    );
+    expect(lp?.paths).toContain(
+      "**/{k8s,kubernetes,terraform,infra}/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
+    );
   });
 
   it("keeps applies_when for both least-privilege halves as wide as before", () => {

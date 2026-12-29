@@ -195,6 +195,49 @@ describe("candidate-judgments CLI", () => {
     expect((await s.pending()).out.toJudge).toEqual([]);
   });
 
+  it("a candidate judged real ends the earlier dismissal of that line", async () => {
+    const s = setup();
+    s.setHits([HIT]);
+    await dismissAll(s);
+
+    // An identical copy appears later, is judged real, then one copy goes.
+    s.state.now += DAY;
+    s.setHits([HIT, ["src/a.ts", 9, LINE]]);
+    const pending = JSON.parse(
+      (await s.cli("pending", s.path("check.json"), "--repo", REPO)).text,
+    );
+    s.write("pending.json", pending);
+    s.write("verdicts.json", [
+      {
+        fingerprint: pending.toJudge[0].fingerprint,
+        verdict: "real",
+        reason: "the new copy grants access",
+        risk: "anyone with the role gets in",
+        fix: "unclear",
+        changes: ["access"],
+      },
+    ]);
+    const applied = await s.cli(
+      "apply",
+      s.path("check.json"),
+      "--repo",
+      REPO,
+      "--pending",
+      s.path("pending.json"),
+      "--verdicts",
+      s.path("verdicts.json"),
+    );
+    expect(applied.code).toBe(0);
+    expect(s.rows.map((r) => r.status)).toEqual(["open"]);
+
+    s.setHits([HIT]);
+    const after = JSON.parse(
+      (await s.cli("pending", s.path("check.json"), "--repo", REPO)).text,
+    );
+    expect(after.toJudge).toHaveLength(1);
+    expect(after.stillDismissed).toEqual([]);
+  });
+
   it("asks again when the line changes", async () => {
     const s = setup();
     s.setHits([HIT]);
