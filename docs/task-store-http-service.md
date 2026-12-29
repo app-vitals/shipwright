@@ -76,6 +76,8 @@ The task store can notify a downstream service of task writes via a generic `{ t
 
 `POST /tasks`, `POST /tasks/bulk` and `PATCH /tasks/:id` also type-check the non-string columns that the passthrough body schemas leave untyped (`assertTaskFieldTypes` in `task-store/src/routes/tasks.ts`): integer fields such as `complexity`, `skipCount` and the token counters must be an integer or `null`; `hours`, `coverageDelta` and `costUsd` a finite number or `null`; `hitl` a boolean or `null`; `acceptanceCriteria` and `dependencies` an array of strings. A mistyped value (e.g. `complexity: "S"`) is a `400` naming the field — there is no string-to-number coercion — rather than a Prisma `500`.
 
+`Task.prUrl` is checked by the same routes (`prUrlError` in `task-store/src/validate.ts`, called from `POST /tasks`, `POST /tasks/bulk` and `PATCH /tasks/:id`). It must be an `http://` or `https://` URL, or `null` or `""` to clear it; anything else, such as a `javascript:` URL, is a `400`. Admin pages link a stored PR URL only when it is http(s).
+
 ### Dev-task reporting fields (`specComplianceResult`, `ciGateResult`, `docsSkipReason`)
 
 These three optional fields ride the dev-task hand-off `PATCH`. `specComplianceResult` is an array of `{ criterion: string, result }` with `result` one of `met`, `partial`, `not_met`; `ciGateResult` and `docsSkipReason` are strings (or `null`, which clears).
