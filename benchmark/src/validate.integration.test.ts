@@ -58,7 +58,9 @@ describe("benchmark validate", () => {
       join(setsDir, "fixture", "case-001.json"),
       join(setsDir, "fixture", "case-009.json"),
     );
-    expect(run(["fixture"], setsDir).err).toContain("fixture/case-009.json");
+    expect(run(["fixture"], setsDir).err).toContain(
+      "fixture/case-009.json: (root): unexpected entry in the set directory",
+    );
   });
 
   test.each(["../sets/fixture", "..", "/etc", "a/b", ""])(
