@@ -2245,8 +2245,8 @@ export interface AdherenceReportOptions {
    */
   itemId?: string;
   /**
-   * Build `itemRuns` for every run in the window, not one item's (the metrics
-   * CSV export and the skipped-steps read use it). Ignored when `itemId` is
+   * Build `itemRuns` for every run in the window, not one item's (the
+   * all-runs read and the skipped-steps read use it). Ignored when `itemId` is
    * set.
    */
   allItemRuns?: boolean;
@@ -4038,8 +4038,8 @@ export interface AdherenceSkippedPage {
 
 /**
  * The rows the metrics skipped-steps CSV serves, as one page: each requested
- * command (default all three) read as per-run rows, run through the same
- * builder as the CSV (skippedStepRows), filtered by `repo` (the run's PR
+ * command (default all three) read as per-run rows, run through
+ * skippedStepRows, filtered by `repo` (the run's PR
  * repo) and paged by `limit`/`offset`. Each command is read in bulk from one
  * shared read of the window's task-store facts, so task-store requests do not
  * grow with the run count; a failed facts read sets `truncated`.

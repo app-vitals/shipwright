@@ -616,7 +616,7 @@ const adherenceSkippedRoute = createRoute({
   method: "get",
   path: "/metrics/quality/adherence/skipped",
   summary: "Quality tab: skipped required steps as JSON rows",
-  description: `The rows behind the skipped-steps CSV export as JSON: one per skipped required step of a dev-task, review or patch run (plus unmeasured steps that carry a stated reason), with \`command\`, \`runId\`, \`startedAt\`, \`repo\`, \`prNumber\`, \`stepNumber\`, \`title\`, \`status\`, \`reason\` and \`reasonSource\`. Paged with \`limit\` (default 100, max 1000) and \`offset\`; the payload carries \`total\` and \`nextOffset\`. ${ADHERENCE_READ_DESCRIPTION}`,
+  description: `The rows behind the skipped-steps CSV export as JSON: one per skipped required step of a dev-task, review or patch run (plus unmeasured steps that carry a stated reason), with \`command\`, \`runId\`, \`startedAt\`, \`repo\`, \`prNumber\`, \`stepNumber\`, \`title\`, \`status\`, \`reason\` and \`reasonSource\`. Paged with \`limit\` (default 100, max 1000) and \`offset\`; the payload carries \`total\` and \`nextOffset\`. \`from\` may equal \`to\` to read one day. ${ADHERENCE_READ_DESCRIPTION}`,
   request: { query: AdherenceSkippedQuerySchema },
   responses: adherenceReadResponses(
     "Skipped required steps",
@@ -1621,11 +1621,15 @@ function adherenceFilters(q: {
 }
 
 /** Error text for a half-open or invalid custom range, else null. */
-function rangeProblem(from?: string, to?: string): string | null {
+function rangeProblem(
+  from?: string,
+  to?: string,
+  opts?: { allowOneDay?: boolean },
+): string | null {
   if ((from && !to) || (!from && to)) {
     return "custom range requires both from and to";
   }
-  return from && to ? validateCustomRange(from, to) : null;
+  return from && to ? validateCustomRange(from, to, undefined, opts) : null;
 }
 
 function makeAdherenceTrendHandler(
@@ -1717,7 +1721,7 @@ function makeAdherenceSkippedHandler(
 ): AppHandler<typeof adherenceSkippedRoute> {
   return async (c) => {
     const q = c.req.valid("query");
-    const bad = rangeProblem(q.from, q.to);
+    const bad = rangeProblem(q.from, q.to, { allowOneDay: true });
     if (bad) return c.json({ error: bad }, 400);
     const f = adherenceFilters(q);
     if ("error" in f) return c.json({ error: f.error }, 400);

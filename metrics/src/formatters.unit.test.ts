@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 import {
   resolveDateRangeForMeta,
   resolvePreset,
+  resolveQueryRange,
   validateCustomRange,
   wrapResponse,
 } from "./formatters.ts";
@@ -320,5 +321,49 @@ describe("validateCustomRange — clock injection", () => {
     // 2026-01-15 is today by this clock → valid
     const ok = validateCustomRange("2026-01-01", "2026-01-15", clock);
     expect(ok).toBeNull();
+  });
+});
+
+// ─── One-day ranges (opt-in) ──────────────────────────────────────────────────
+
+describe("validateCustomRange with allowOneDay", () => {
+  const clock = FixedClock("2026-06-20T12:00:00.000Z");
+  const opts = { allowOneDay: true };
+
+  test("accepts from equal to to", () => {
+    expect(
+      validateCustomRange("2026-06-09", "2026-06-09", clock, opts),
+    ).toBeNull();
+  });
+
+  test("still rejects from after to", () => {
+    expect(
+      validateCustomRange("2026-06-10", "2026-06-09", clock, opts),
+    ).toContain("before");
+  });
+
+  test("still rejects a future day", () => {
+    expect(
+      validateCustomRange("2026-06-21", "2026-06-21", clock, opts),
+    ).toContain("future");
+  });
+
+  test("without the option, equal dates stay rejected", () => {
+    expect(validateCustomRange("2026-06-09", "2026-06-09", clock)).toBe(
+      "from must be before to",
+    );
+  });
+
+  test("meta and query ranges cover that LA day, not today", () => {
+    const day = {
+      from: "2026-06-09T07:00:00.000Z",
+      to: "2026-06-10T06:59:59.999Z",
+    };
+    expect(
+      resolveDateRangeForMeta(undefined, "2026-06-09", "2026-06-09"),
+    ).toEqual(day);
+    expect(resolveQueryRange({ from: "2026-06-09", to: "2026-06-09" })).toEqual(
+      day,
+    );
   });
 });

@@ -276,11 +276,14 @@ const DAYS_BACK: Record<Period, number> = {
  * Resolve `period` or `from`/`to` to concrete dates in the reporting time
  * zone, using the metrics routes' semantics: presets are inclusive of today;
  * a custom range needs both ends, `from` before `to`, and `to` not in the
- * future. With neither given the window is `today`, as the metrics routes do.
+ * future. `allowOneDay` also accepts `from` equal to `to`; set it only for a
+ * tool whose route does. With neither given the window is `today`, as the
+ * metrics routes do.
  */
 export function resolvePeriod(
   input: { period?: Period; from?: string; to?: string },
   now: Date,
+  { allowOneDay = false }: { allowOneDay?: boolean } = {},
 ): ResolvedPeriod {
   const { period, from, to } = input;
   const today = reportingDate(now);
@@ -299,7 +302,13 @@ export function resolvePeriod(
   if (!validDate(from) || !validDate(to)) {
     throw new ToolInputError("`from` and `to` must be real YYYY-MM-DD dates.");
   }
-  if (from >= to) throw new ToolInputError("`from` must be before `to`.");
+  if (allowOneDay ? from > to : from >= to) {
+    throw new ToolInputError(
+      allowOneDay
+        ? "`from` must not be after `to`."
+        : "`from` must be before `to`.",
+    );
+  }
   if (to > today) {
     throw new ToolInputError(
       `\`to\` cannot be in the future (today is ${today} in ${REPORTING_TZ}).`,
@@ -310,7 +319,7 @@ export function resolvePeriod(
 
 /**
  * The metrics-route query for a resolved period: `preset` for a preset
- * (including the default `today`, whose from == to the routes would reject as
+ * (including the default `today`, whose from == to most routes would reject as
  * a custom range), `from`/`to` only for a custom range.
  */
 export function periodQuery(
