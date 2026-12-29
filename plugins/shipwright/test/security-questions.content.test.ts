@@ -141,6 +141,13 @@ describe("every question rule can be filed and suppressed", () => {
     for (const r of rules)
       expect(fix).toMatch(new RegExp(`^\\| \`${r}\` \\| true \\|`, "m"));
   });
+  it("hitl maps each one to a contract suppression", () => {
+    const row = read("skills/hitl/SKILL.md")
+      .split("\n")
+      .find((l) => l.startsWith("| `secret-weak-compare`"));
+    expect(row).toContain("| `contract` |");
+    for (const r of [...rules, "question-*"]) expect(row).toContain(`\`${r}\``);
+  });
   it("Step 6 lists each one", () => {
     const shape = between(scan, "## Step 6:", "## Step 7:");
     for (const r of rules) expect(shape).toContain(r);

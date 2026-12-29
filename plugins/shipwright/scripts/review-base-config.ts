@@ -96,8 +96,16 @@ function securityMdSection(src: BaseConfigSource): string {
   return `No \`SECURITY.md\` on ${src.baseRef}.\n`;
 }
 
-/** Build both files' contents. An invalid base config never fails the review. */
+/**
+ * Build both files' contents. An invalid base config never fails the review; a
+ * missing or empty plugin default does, because the reviewer would otherwise get
+ * a principles file with no questions in it.
+ */
 export function buildBaseConfig(src: BaseConfigSource): BaseConfig {
+  if (readDefaultPrinciples(src.principlesDefault).length === 0)
+    throw new Error(
+      `principlesDefault "${src.principlesDefault}" is missing or has no principles; pass the path of the plugin's references/principles.yml`,
+    );
   return {
     principles: basePrinciples(src),
     securityContext: [

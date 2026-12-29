@@ -60,6 +60,27 @@ describe("buildBaseConfig — principles", () => {
   });
 });
 
+describe("buildBaseConfig — plugin default", () => {
+  const withDefault = (principlesDefault: string, base = {}) =>
+    buildBaseConfig({
+      baseRef: "origin/main",
+      changedFiles: [],
+      principlesDefault,
+      readBase: (p) => (base as Record<string, string>)[p] ?? null,
+    });
+  it("throws when the default does not exist, with or without an override", () => {
+    const missing = "/nonexistent/principles.yml";
+    expect(() => withDefault(missing)).toThrow(missing);
+    expect(() =>
+      withDefault(missing, { ".shipwright/principles.yml": "principles: [" }),
+    ).toThrow(missing);
+  });
+  it("throws when the default yields no principles", () => {
+    // Read as markdown, a file with no principle entries parses to none.
+    expect(() => withDefault(import.meta.path)).toThrow("has no principles");
+  });
+});
+
 describe("buildBaseConfig — security context", () => {
   it("carries the base contract and SECURITY.md", () => {
     const c = build({
