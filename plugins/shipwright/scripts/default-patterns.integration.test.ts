@@ -337,6 +337,47 @@ describe("default patterns and a top-level services/ folder of services", () => 
     const { json } = run(fixture(same(WHOLE_SERVICES, OPTIONAL_SCOPE)));
     expect(json.notApplicable).toContain("shipwright/required-scope-argument");
   });
+
+  // The overrides documented in references/patterns-schema.md.
+  const LAYER_GLOBS =
+    '["services/**/*.ts", "*/**/services/**/*.ts", "**/repositories/**/*.ts"]';
+
+  it("reads layer subfolders for required-scope-argument when paths and applies_when are overridden", () => {
+    const found = reportedFiles({
+      "services/users/index.ts": OPTIONAL_SCOPE,
+      ".shipwright/patterns/scope-argument.yml": `id: scope-argument
+extends: shipwright/required-scope-argument
+paths: ${LAYER_GLOBS}
+applies_when: ${LAYER_GLOBS}
+`,
+    });
+    expect(found["scope-argument"]).toEqual(["services/users/index.ts"]);
+  });
+
+  it("stays inert for required-scope-argument when only paths is overridden", () => {
+    const { json } = run(
+      fixture({
+        "services/users/index.ts": OPTIONAL_SCOPE,
+        ".shipwright/patterns/scope-argument.yml": `id: scope-argument
+extends: shipwright/required-scope-argument
+paths: ${LAYER_GLOBS}
+`,
+      }),
+    );
+    expect(json.notApplicable).toContain("scope-argument");
+  });
+
+  it("reads layer subfolders for client-factory when only paths is overridden", () => {
+    const found = reportedFiles({
+      "src/clients/a.ts": "export const x = 1;\n",
+      "services/users/index.ts": CLIENT,
+      ".shipwright/patterns/clients.yml": `id: clients
+extends: shipwright/client-factory
+paths: ["services/**/*.ts"]
+`,
+    });
+    expect(found.clients).toEqual(["services/users/index.ts"]);
+  });
 });
 
 describe("default patterns use generic names", () => {

@@ -19,7 +19,10 @@ repo pattern that `extends` one.
   or `patternExemptions` entry for a skipped file is now stale and fails the run.
 - `client-factory` and `required-scope-argument` no longer read a folder inside a top-level
   `services/` as a service layer. Entries for those files are stale too. If your top-level
-  `services/` holds layer subfolders, restore them with a `paths` override.
+  `services/` holds layer subfolders, restore them with an override that adds `services/**/*.ts`:
+  to `paths` for `client-factory`, and to both `paths` and `applies_when` for
+  `required-scope-argument`, which can otherwise stay not applicable with no error
+  ([example](../plugins/shipwright/references/patterns-schema.md#what-the-defaults-read)).
 - `no-client-side-filtering` no longer matches `.tasks.filter(...)` or `.tasks.slice(...)`. To keep
   it, override `detector.pattern` with a regex that includes `tasks`. A baseline or exemption entry
   for such a line is stale.

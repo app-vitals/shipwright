@@ -26,9 +26,22 @@ the `exclude` list you want (`[]` reads everything).
 layer: files directly in a top-level `services/` (`services/billing.ts`), and any nested `services/`
 folder (`src/services/users/index.ts`). A folder inside a top-level `services/` is taken to be a
 whole deployable service, so `services/<name>/src/index.ts` is not read as layer code; the service's
-own `routes/`, `handlers/`, `tools/` and `services/` folders still are. A repo whose top-level
-`services/` holds layer subfolders (`services/users/index.ts`) adds `services/**/*.ts` in an
-override; `paths` replaces the default's list, so restate the other globs you want.
+own `routes/`, `handlers/`, `tools/` and `services/` folders still are.
+
+A repo whose top-level `services/` holds layer subfolders (`services/users/index.ts`) adds
+`services/**/*.ts` in an override of each default. `paths` and `applies_when` replace the default's
+lists, so restate the other globs you want:
+
+- `required-scope-argument`: set **both** `paths` and `applies_when`. Its guard uses the same globs
+  as its `paths`, so with `paths` alone the pattern can stay under `notApplicable`, with no error.
+- `client-factory`: set `paths` only. Its guard looks for a client folder or file, not `services/`.
+
+```yaml
+id: scope-argument
+extends: shipwright/required-scope-argument
+paths: ["services/**/*.ts", "*/**/services/**/*.ts", "**/repositories/**/*.ts"]
+applies_when: ["services/**/*.ts", "*/**/services/**/*.ts", "**/repositories/**/*.ts"]
+```
 
 ## Security defaults
 
