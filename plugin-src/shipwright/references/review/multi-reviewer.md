@@ -76,6 +76,8 @@ config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unch
 - Drop every merged finding whose verdict is `substantiated: false`, and remove it from the `agreement` side map and from the
   `sources` side map. Count each dropped finding toward the dropped by verifier total of every reviewer in its `sources`
   entry before removing it. Findings with `substantiated: true`, or with no verdict, are kept.
+  A dropped finding does not settle a pattern hit: the main thread still decides it ([pattern-lens.md](pattern-lens.md) "Settle every hit"). A finding it
+  writes itself has empty `sources` and carries no `Reported by` line.
 - The verifier can only drop findings: it never adds findings or alters `severity`, `confidence`, or any other field.
 - **Non-fatal failure.** If the dispatch fails or the output is malformed (no retry), keep the merged findings unverified
   and print `finding verifier failed; using unverified merged findings`. Verifier failure never blocks Step 8.

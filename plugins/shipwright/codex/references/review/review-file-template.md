@@ -93,6 +93,10 @@ included, otherwise. Do not reuse the Critical, Important or Suggestions heading
 
 - {suggestion with file:line reference}
 
+## Dismissed pattern hits
+
+{The pattern gate's `report` lines, one per dismissed hit; omit the whole section, heading included, when there are none.}
+
 ## Strengths
 
 - {What's done well -- keep brief}
@@ -133,6 +137,10 @@ the signal that *this* agent has a prior review.
 ### New Issues ({count})
 
 Each issue carries `- **Reported by**: {types}` the same way (multi-reviewer reviews only).
+
+### Dismissed pattern hits
+
+{the gate's `report` lines for this pass; omitted when there are none}
 
 ### Updated Recommendation
 

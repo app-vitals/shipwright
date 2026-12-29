@@ -119,7 +119,7 @@ To adopt it, run once with `--init-baseline`, commit the baselines, then add the
 |---|---|---|
 | CI step (this repo: `scripts/pattern-check-ci.ts`) | Yes | New or stale violations, stale exemptions, invalid config and load errors fail the job |
 | `entropy-scan` | Yes | Each pattern with entries is one finding, baselined entries included |
-| `review` [pattern lens](../plugins/shipwright/references/review/pattern-lens.md) | Yes | Violations the PR introduces in changed files become advisory `suggestion` findings. Also reads covered patterns, open duplication candidates and the security model from the base branch |
+| `review` [pattern lens](../plugins/shipwright/references/review/pattern-lens.md) | Yes | Every hit the PR introduces, enforced or candidate, becomes a blocking finding or is dismissed with a reason; the review does not approve until all are settled (below). Also reads covered patterns, open duplication candidates and the security model from the base branch |
 | `plan-session` [repo patterns](../plugins/shipwright/skills/plan-session/SKILL.md) | Yes | Writes applicable rules into task acceptance criteria and raises a needed exemption as a decision; never blocks planning |
 | `dev-task` [pre-flight and post-check](../plugins/shipwright/references/dev-task/pattern-enforcement.md) | Yes | Shows matching patterns to the builder; new violations it cannot fix are listed in the PR body and do not block |
 
@@ -133,6 +133,8 @@ CI is the gate to rely on. See [Known gaps](#known-gaps).
 4. [`duplication-fix`](../plugins/shipwright/skills/duplication-fix/SKILL.md) queues the add-pattern task first, then the migration until the baseline is empty. See [duplication](./duplication.md).
 
 **Judging candidates.** The agent reads each hit and decides: real, or dismissed with a reason. [`candidate-judgments.ts`](../plugins/shipwright/scripts/candidate-judgments.ts) saves a dismissal in the task store's [patrol findings](./task-store-telemetry.md#patrol-findings), keyed by a hash of rule, file and line text. The hit is judged again when its line changes, another copy of the line appears in the file, or 90 days pass. A real hit becomes a task: an obvious fix is queued for the loop, an unclear one waits for a review answer, and a change to access, a new feature or anything that may block other work goes to planning. Every run report lists what was dismissed and why. If the store cannot be read or written, the hits are reported as not settled and no earlier task for that pattern is closed.
+
+**Settling hits in review.** The review decides every hit a pull request introduces. A real one is an `important` finding to fix in the pull request; a harmless one is dismissed with a reason. [`review-pattern-gate.ts`](../plugins/shipwright/scripts/review-pattern-gate.ts) checks the list and saves dismissals in the same patrol findings, so the patrol does not ask again. The review cannot approve while a hit is undecided or the check cannot run. If the patterns do not load, the review names the error and carries on. A dismissal is not an exemption: an `enforce` hit still fails CI.
 
 **Resolving a hit.** Fix it, improve or retire the rule, or as a last resort add an exemption that a person approves.
 

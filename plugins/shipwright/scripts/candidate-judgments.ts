@@ -38,6 +38,9 @@
  * The matched line may hold a secret, so its text is never printed or stored,
  * and a reason or risk that quotes a value from it is refused.
  *
+ * review-pattern-gate.ts saves the review's dismissals through this module, so
+ * the two agree on the key, the copy count and the refused reasons.
+ *
  * Exit codes: 0 done (see `error`), 1 invalid input or verdicts (nothing
  * saved), 2 usage error.
  */
@@ -164,7 +167,8 @@ export function groupCandidates(
 }
 
 /** Drops the line text. */
-const publicPart = ({ snippet: _s, ...c }: CandidateGroup): Candidate => c;
+export const publicPart = ({ snippet: _s, ...c }: CandidateGroup): Candidate =>
+  c;
 
 /** Whether a stored row still settles this candidate. Unreadable rows do not. */
 export function isLiveDismissal(
@@ -222,7 +226,7 @@ function valuesIn(line: string): string[] {
 }
 
 /** What is wrong with a verdict's free text, never quoting it. */
-function textProblem(
+export function textProblem(
   value: unknown,
   field: string,
   g: CandidateGroup,
@@ -268,7 +272,7 @@ function checkVerdicts(
   return checked;
 }
 
-const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
+export const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
 
 function routeOf(v: Extract<Verdict, { verdict: "real" }>): Route {
   if (v.changes.length > 0) return "hitl";
@@ -385,6 +389,9 @@ function store(deps: Deps) {
   };
 }
 
+export const reportLine = (d: Dismissal & { saved: boolean }) =>
+  `- ${d.patternId} ${d.file}:${d.lines.join(",")} — ${d.reason}${d.saved ? "" : " (not saved)"}`;
+
 async function readDismissals(
   repo: string,
   accountId: string | undefined,
@@ -410,7 +417,7 @@ async function readDismissals(
 }
 
 /** Adds each fingerprint the store confirms to `saved`, batch by batch. */
-async function saveDismissals(
+export async function saveDismissals(
   repo: string,
   dismissed: Dismissal[],
   accountFlag: string | undefined,
@@ -460,10 +467,11 @@ const USAGE =
   "usage: candidate-judgments.ts pending <pattern-check.json> --repo org/repo\n" +
   "       candidate-judgments.ts apply <pattern-check.json> --repo org/repo --pending <file> --verdicts <file> [--no-save] [--account-id ID]";
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export const message = (e: unknown) =>
+  e instanceof Error ? e.message : String(e);
 
 /** Parser errors quote the input, which may hold a matched line. */
-function readJson(path: string): unknown {
+export function readJson(path: string): unknown {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch {
@@ -570,10 +578,7 @@ async function runApply(
       candidatesStillDismissed: out.stillDismissed.length,
       candidatesUnjudged: out.unjudged.length,
     },
-    report: dismissed.map(
-      (d) =>
-        `- ${d.patternId} ${d.file}:${d.lines.join(",")} — ${d.reason}${d.saved ? "" : " (not saved)"}`,
-    ),
+    report: dismissed.map(reportLine),
     ...(error ? { error } : {}),
   };
 }
@@ -604,14 +609,13 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
   }
 }
 
-if (import.meta.main) {
-  process.exit(
-    await main(process.argv.slice(2), {
-      fetchFn: fetch,
-      clock: SystemClock(),
-      env: process.env,
-      print: (text) => console.log(text),
-      warn: (text) => console.error(text),
-    }),
-  );
-}
+export const productionDeps = (): Deps => ({
+  fetchFn: fetch,
+  clock: SystemClock(),
+  env: process.env,
+  print: (text) => console.log(text),
+  warn: (text) => console.error(text),
+});
+
+if (import.meta.main)
+  process.exit(await main(process.argv.slice(2), productionDeps()));

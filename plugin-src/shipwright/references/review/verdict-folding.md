@@ -38,7 +38,8 @@ When Step 5.8 triggered and `DEPENDENCY_RISK_ANALYSIS` is set, append a short, c
 ## Pattern lens load error
 
 When Step 5.9 set `PATTERN_LENS_ERROR`, append `Pattern lens could not load: {PATTERN_LENS_ERROR}` to the posted `body` after the
-`Verdict:` label, for posted and staged reviews. It never changes the verdict.
+`Verdict:` label, for posted and staged reviews. It never changes the verdict. A pattern gate that could not settle the hits does:
+see [pattern-lens.md](pattern-lens.md) "Settle every hit".
 
 ## Risk line (RSK-2.1)
 

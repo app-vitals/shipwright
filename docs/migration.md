@@ -4,6 +4,21 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Review: every pattern hit must be settled before approval _(patrol-rule-improvements-3.3)_
+
+**Version**: next (patrol-rule-improvements-3.3)
+
+**Who this affects**: a repo that Shipwright reviews and that has `enforce` or `candidate` patterns
+(the shipped defaults count).
+
+- **Hits block approval**: a pattern hit the pull request introduces was an advisory `suggestion`. It is
+  now an `important` finding, or is dismissed with a reason. Candidate hits are included.
+- **Dismissals** are stored with the entropy patrol's own, so it does not judge the same line again.
+- A dismissal does not exempt an `enforce` hit from CI; that still needs an approved `patternExemptions` entry.
+- No migration is needed.
+
+---
+
 ## Entropy patrol: judged candidates, and blocking tooling fixes go to planning _(patrol-rule-improvements-3.2)_
 
 **Version**: next (patrol-rule-improvements-3.2)

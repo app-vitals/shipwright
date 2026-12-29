@@ -36,7 +36,9 @@
  * given: to report what a branch introduced, pass its merge base
  * (`git merge-base <target> HEAD`). Submodule contents are not in the base
  * tree, so violations in them count as new. A candidate's `hits` then hold only
- * the hits in excess of the base tree.
+ * the hits in excess of the base tree. Each `new` entry and hit then also has
+ * `lines`: every line of the file with that violation and text, the copies that
+ * are not new included.
  *
  * Stdout is always one JSON document:
  *   {
@@ -309,6 +311,15 @@ function detectAtCommit(
   }
 }
 
+/** Adds the line of every copy of the same text in the file to each violation. */
+const withCopies = (added: Found[], all: Found[]) =>
+  added.map((v) => ({
+    ...v,
+    lines: all
+      .filter((o) => o.file === v.file && o.snippet === v.snippet)
+      .map((o) => o.line),
+  }));
+
 /** Git-ignored files cannot be part of a change, so nothing in them is new. */
 function ignoredMatcher(repo: string): (file: string) => boolean {
   const args = ["--others", "--ignored", "--exclude-standard", "--directory"];
@@ -411,7 +422,7 @@ export function check(o: Options, clock: Clock = SystemClock()) {
       route: p.route,
       ...(p.principle ? { principle: p.principle } : {}),
       baseline: p.baseline,
-      new: added,
+      new: atBase ? withCopies(added, violations) : added,
       known: c.known,
       stale,
       ...(removed ? { removed } : {}),
@@ -435,7 +446,7 @@ export function check(o: Options, clock: Clock = SystemClock()) {
       severity: p.severity,
       route: p.route,
       ...(p.principle ? { principle: p.principle } : {}),
-      hits,
+      hits: atBase ? withCopies(hits, kept) : hits,
       exempted: exempted.get(p.id) ?? 0,
     };
   });

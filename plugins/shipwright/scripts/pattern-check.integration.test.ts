@@ -489,6 +489,33 @@ describe("pattern-check --base", () => {
     expect(code).toBe(1);
   });
 
+  it("names every copy in the file of an introduced line, only with --base", () => {
+    const repo = gitFixture({
+      ".shipwright/patterns/maybe-eval.yml": CANDIDATE.replace(
+        "Function",
+        "eval",
+      ),
+      "src/a.ts": "eval(1);\n",
+      [BASELINE]: baseline([{ file: "src/a.ts", snippet: "eval(1);" }]),
+    });
+    write(repo, "src/a.ts", "eval(1);\neval(2);\neval(1);\n");
+    const { json } = run(["--repo", repo, "--base", "HEAD"]);
+    for (const hits of [json.patterns[0].new, json.candidates[0].hits])
+      expect(
+        hits
+          .map((h: { snippet: string; lines: number[] }) => [
+            h.snippet,
+            h.lines,
+          ])
+          .sort(),
+      ).toEqual([
+        ["eval(1);", [1, 3]],
+        ["eval(2);", [2]],
+      ]);
+    const full = run(["--repo", repo]).json;
+    expect(full.candidates[0].hits[0]).not.toHaveProperty("lines");
+  });
+
   it("does not report a violation in a git-ignored file", () => {
     const repo = gitFixture({
       "src/a.ts": "x\n",
@@ -678,12 +705,7 @@ describe("pattern-check default patterns", () => {
       ".shipwright/patterns/no-eval.yml": PATTERN,
       "src/a.ts": "eval(1);\n",
     });
-    const { json } = cli([
-      "--repo",
-      repo,
-      "--init-baseline",
-      "--no-defaults",
-    ]);
+    const { json } = cli(["--repo", repo, "--init-baseline", "--no-defaults"]);
     expect(json.init).toEqual({ created: ["no-eval"], skipped: [] });
     expect(readdirSync(join(repo, ".shipwright/patterns/baselines"))).toEqual([
       "no-eval.json",
