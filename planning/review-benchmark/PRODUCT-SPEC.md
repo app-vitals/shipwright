@@ -95,6 +95,17 @@ harness and a report can say exactly which set it was scored on.
   `deploy`, `contract`), and evidence (the fixing commit and, when there is one, the
   issue it closed).
 - A `clean` case has no labels and records why it is believed clean.
+- A case's title and description are what a reviewer is shown as the pull request's
+  title and description, so they must not give the answer away. They never come from
+  the fix: not from the fixing commit or its message, an issue it closed, or a source
+  set's own bug description. Within one set, defect and clean cases get their title and
+  description the same way and in the same form, and neither says or hints which kind
+  the case is. The fix's wording belongs only in a label's description and evidence,
+  which no reviewer is shown.
+- `set.json` names how its cases' titles and descriptions were produced. Phase one
+  knows one value, `generated`: the title is built from the paths of the files the
+  change touches and nothing else, and the description is empty (Feature 2).
+- A case's id and file name do not encode its kind.
 - A set stores pointers and labels only. It never contains source code copied from the
   benchmarked repositories; the harness fetches code at run time.
 - `set.json` carries a content hash over all case files. A set whose files do not match
@@ -107,6 +118,7 @@ harness and a report can say exactly which set it was scored on.
 - [ ] A defect case with no label, a label whose line range is empty, a clean case with a label, or a case missing its base or head each fail validation with a message naming the file and field
 - [ ] Changing one byte of a case file without updating the set hash makes validate and run both refuse the set
 - [ ] The schema rejects a case file that contains a field holding file contents or a diff
+- [ ] In a set marked `generated`, a case with a non-empty description, a title that is not in the generated form, or an id that contains its kind fails validation with a message naming the file and field
 - [ ] A fixture set of at least two defect cases and one clean case, built from a small public test repository, lives under `benchmark/sets/fixture/` and is used by the tests of every later feature
 
 **Technical Considerations**: The repository already keeps JSON Schemas for config files
@@ -150,10 +162,18 @@ these bugs.
   buggy revision, and the base is that revision with the fix's source changes applied.
   The change under review is therefore "the fix's source change, undone". The label is
   the place in the buggy revision that the fix changed, described from the fix's commit
-  message or the source set's own bug description. Where a source publishes a minimized
-  fix, that is the fix used.
+  message or the source set's own bug description. That text stays in the label, which
+  no reviewer is shown. Where a source publishes a minimized fix, that is the fix used.
 - A clean case presents a fix forward: base is the buggy revision, head is the fixed
   revision. Clean cases use different bugs from the defect cases.
+- The importer generates every case's title and description itself, in one neutral form
+  that is the same for defect and clean cases: the title is built from the paths of the
+  files the change touches and nothing else (for example `Change {path}`, or
+  `Change {path} and {n} more files`), and the description is empty. Nothing from the
+  fix commit, its message, an issue it closed or the source set's bug description
+  reaches a title or description, so a reviewer cannot infer from them whether a case
+  holds a known bug. Case ids are neutral in the same way (source, project and a
+  number).
 - The import needs no person to label or confirm a case. It checks each case
   mechanically (the derived change is not empty, applies cleanly, and every label lies
   inside it) and lists every bug it skips with the reason.
@@ -172,6 +192,8 @@ these bugs.
 - [ ] A bug whose fix changes no source file, or whose reversed change does not apply cleanly, appears in the skip list with that reason and produces no case
 - [ ] Every label's line range lies inside a changed region of its case's diff (checked for every imported case)
 - [ ] No bug is used for both a defect case and a clean case
+- [ ] No imported case's title or description contains text from its fix commit's message or from the source's bug description (checked for every imported case against the recorded metadata)
+- [ ] A defect case and a clean case whose changes touch the same files get the same title and the same empty description, and no case's id, title or description contains its kind
 - [ ] Running the import twice on the same recorded metadata produces byte-identical case files
 - [ ] The committed proof-of-concept set contains cases from both languages and both kinds
 - [ ] Every report scored on this set carries the line that the set is a proof of concept and probably in the models' training data
@@ -220,7 +242,12 @@ its cost. Nothing is posted anywhere and no task store is needed.
 - For each case the harness prepares a checkout of the head with no other history, then
   builds the same reviewer inputs the live review builds (diff against the base,
   changed-file list, bundled project guideline files) and passes the case's title and
-  description as the pull request metadata.
+  description, and nothing else from the case file, as the pull request metadata.
+- A reviewer is never given the answer or a hint of it. The case's kind, labels, origin,
+  provenance and id are not passed to it and appear in no path, folder name, branch
+  name or commit message it can read. The harness writes the head and the base into the
+  checkout as new commits with one fixed message and the trees unchanged, so the fix's
+  own commit message is not in the checkout's history either.
 - Each unit (case, reviewer, model, repetition) is one separate headless model run in
   which the reviewer's own definition runs unmodified with the review contract's inputs.
   The harness adds no review guidance of its own. Optional contract inputs that have no
@@ -260,6 +287,8 @@ its cost. Nothing is posted anywhere and no task store is needed.
 - [ ] Killing a run midway and starting it again finishes only the missing units; the final record count equals the matrix size
 - [ ] A double that returns malformed output twice yields a record with status `failed`, and the report's failed-unit count includes it
 - [ ] The prepared checkout for a case holds the head and its base only, with no other commits or remote refs (test asserts on the fixture repository)
+- [ ] Both commits in a prepared checkout carry the harness's one fixed message, for a defect case and for a clean case alike, and their trees equal the case's head and base (test asserts on the fixture repository)
+- [ ] The inputs, command line and environment built for a unit contain none of the case's kind, labels, origin, provenance or id, and the pull request metadata is the case's title and description only (unit test on a defect case and a clean case)
 - [ ] The command line built for a unit disables web tools and does not load project hooks, settings or MCP servers from the checkout (unit test on the built argv)
 - [ ] The command line built for a unit starts in a new temporary folder and loads no user-level instructions, memory files or earlier session (unit test on the built argv and environment)
 - [ ] Editing one character of a reviewer's definition changes the prompt version on the next run's records; an unchanged definition keeps it
@@ -718,6 +747,10 @@ Decided by the maintainer:
   clean cases. — Rationale: it fits phase one's job, which is only to make sure the
   harness works. Caveat kept: a reversed fix is easier to spot than a real pull request, so
   scores on the proof of concept will probably look better than they should.
+- **Case titles and descriptions**: they never come from the fix commit, and known-bug
+  and clean cases use the same neutral form. — Rationale: raised in review of this spec
+  and accepted; otherwise a reviewer could infer the answer from the title instead of
+  finding the bug.
 - **Catch check (judge)**: a model compares each finding with the known bug and says
   match or not, blind to which reviewer and model produced it; a person then checks a
   sample of those calls by hand and the agreement rate is printed. — Rationale:
@@ -739,6 +772,11 @@ Decided by the maintainer:
 Proposed defaults, each waiting for the maintainer's choice. _(All can be revisited
 before plan-session; none was decided by the maintainer.)_
 
+- **The neutral form of a title and description**: a title built from the changed file
+  paths and an empty description, with the head and base written into the checkout
+  under one fixed commit message. — Rationale: it needs no wording from anyone, is the
+  same for every case, and can be checked mechanically. A set labeled in phase two may
+  name another way of producing them, under the same rule.
 - **Tracing fixes back through history**: not in phase one. — Rationale: it is the
   labeling method phase two has to settle.
 - **Hidden slice**: a slice of the cases is marked hidden, left out of ordinary runs,
