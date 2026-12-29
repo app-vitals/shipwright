@@ -14,6 +14,11 @@ detector:
     - "**/repositories/**"
     - "**/repository/**"
   allow_type_imports: true
+  exclude:
+    - "**/*.{test,spec}.*"
+    - "**/*.fixtures.*"
+    - "**/{test,tests,__tests__,__mocks__,test-helpers,test-support,e2e,fixtures}/**"
+    - "**/dist/**"
 paths: ["**/routes/**/*.ts", "**/handlers/**/*.ts"]
 applies_when: ["**/routes/**/*.ts", "**/handlers/**/*.ts"]
 severity: high

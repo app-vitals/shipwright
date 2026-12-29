@@ -51,7 +51,7 @@ Detector types: `import-boundary`, `forbidden-pattern`, `forbidden-path`, `singl
 
 ## Default patterns
 
-The plugin ships these in the `shipwright/` namespace. Each is an opinionated example with an `applies_when` guard, so it stays quiet on a repo without that layout.
+The plugin ships these in the `shipwright/` namespace. Each is an opinionated example with an `applies_when` guard, so it stays quiet on a repo without that layout. The ones that read code skip test files and test folders, and a folder inside a top-level `services/` counts as a whole service, not a service layer ([what the defaults read](../plugins/shipwright/references/patterns-schema.md#what-the-defaults-read)).
 
 | Default | Rule |
 |---|---|

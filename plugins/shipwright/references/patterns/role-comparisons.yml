@@ -13,7 +13,7 @@ detector:
   exclude:
     - "**/*.{test,spec}.*"
     - "**/*.fixtures.*"
-    - "**/{test,tests,__tests__,test-helpers,e2e,fixtures}/**"
+    - "**/{test,tests,__tests__,__mocks__,test-helpers,test-support,e2e,fixtures}/**"
     - "**/dist/**"
 paths: ["**/routes/**/*.ts", "**/handlers/**/*.ts"]
 applies_when: ["**/routes/**/*.ts", "**/handlers/**/*.ts"]
