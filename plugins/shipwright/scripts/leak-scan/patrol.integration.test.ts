@@ -509,6 +509,25 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
     expect(s.posted).toEqual([]);
   });
 
+  it("reports the ignored count alongside a filed specific rule", async () => {
+    const report = (root: string) =>
+      ["github-pat", "generic-api-key"].map((RuleID, i) => ({
+        RuleID,
+        File: join(root, "proj", "s1.jsonl"),
+        StartLine: i + 1,
+      }));
+    const s = fakeServer([], [], []);
+    const r = await run(s.fetchFn, { runCmd: fakeGitleaks(report).runCmd });
+    expect(r.outcome).toBe("ok");
+    expect(r.metrics.ignored).toBe(1);
+    expect(r.metrics.rules).toBe(1);
+    expect(
+      s.posted.map(
+        (p) => (p.metadata as { leakPatrol: { rule?: string } }).leakPatrol.rule,
+      ),
+    ).toEqual(["github-pat"]);
+  });
+
   it("keeps only rule findings on lines newer than since", async () => {
     // s1 line 1 is 2026-02-01T00:00, line 3 is 00:06; since sits between.
     const s = fakeServer();

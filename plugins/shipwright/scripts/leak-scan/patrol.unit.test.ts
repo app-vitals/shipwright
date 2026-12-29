@@ -413,6 +413,19 @@ describe("buildRuleTaskUpdate", () => {
     expect(metaOf(patch).locations).toHaveLength(20);
     expect(JSON.stringify(patch).length).toBeLessThan(5_000);
   });
+
+  it("bounds a huge stored session list and keeps the new session first", () => {
+    const sessions = Array.from({ length: 100_000 }, (_, i) => `old-${i}`);
+    const patch = buildRuleTaskUpdate(
+      ruleTask({ firstSeen: "2026-02-01T00:00:00Z", locations: [], sessions }),
+      groupOf([finding("github-pat", "new.jsonl", 7)]),
+      OPTS,
+    );
+    expect(metaOf(patch).sessionCount).toBe(100_001);
+    expect(metaOf(patch).sessions).toHaveLength(20);
+    expect(metaOf(patch).sessions[0]).toBe("new");
+    expect(JSON.stringify(patch).length).toBeLessThan(5_000);
+  });
 });
 
 describe("buildRuleTaskPayload", () => {
