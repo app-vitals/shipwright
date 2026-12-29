@@ -101,8 +101,8 @@ let all: Awaited<ReturnType<typeof run>>;
 let cases: Case[];
 
 /** Asks for more than there is, so the whole queue is walked. */
-// Seed 2 makes the removal-only bug a defect case.
-const EVERYTHING = ["--seed", "2", "--defect", "9", "--clean", "9"];
+// Seed 3 makes the removal-only bug a defect case.
+const EVERYTHING = ["--seed", "3", "--defect", "9", "--clean", "9"];
 
 beforeAll(async () => {
   source = buildJavaSource(scratch);
@@ -132,6 +132,9 @@ describe("import", () => {
 
   test("lists every skipped bug and project with its reason", () => {
     expect(all.out).toContain("Chart: its history is in Subversion");
+    expect(all.out).toContain(
+      "Gson-3: its title would contain the name of a case kind",
+    );
     expect(all.out).toContain(
       "Cli-2: the fixed commit is not in the public repository",
     );

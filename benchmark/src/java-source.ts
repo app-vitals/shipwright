@@ -12,7 +12,7 @@ import type { Project } from "./import-selection.ts";
 export const JAVA_SOURCE_URL = "https://github.com/rjust/defects4j";
 export const JAVA_SOURCE_COMMIT = "8c16da8230843cdc918eaf4ddb449637f02b83c6";
 
-const PATCHED_PROJECTS: Record<string, string> = {
+const PUBLIC_REPOS: Record<string, string> = {
   Cli: "apache/commons-cli",
   Closure: "google/closure-compiler",
   Codec: "apache/commons-codec",
@@ -37,8 +37,8 @@ const NO_GIT: Record<string, string> = {
 
 /** The project's public git repository; undefined when it has none. */
 export function projectUrl(project: string): string | undefined {
-  return Object.hasOwn(PATCHED_PROJECTS, project)
-    ? `https://github.com/${PATCHED_PROJECTS[project]}.git`
+  return Object.hasOwn(PUBLIC_REPOS, project)
+    ? `https://github.com/${PUBLIC_REPOS[project]}.git`
     : undefined;
 }
 
@@ -74,7 +74,7 @@ export interface Skip {
   reason: string;
 }
 
-export type Loaded = { bug: SourceBug } | { skip: string };
+type Loaded = { bug: SourceBug } | { skip: string };
 
 /** What git says when a repository does not have the commit asked for. */
 const NO_SUCH_COMMIT =
@@ -125,8 +125,8 @@ export async function openJavaSource({
   for (const name of names) {
     const csv = await read(`${name}/active-bugs.csv`);
     if (csv === undefined) continue;
-    const reason = NO_GIT[name] ?? "no public git repository is known for it";
     if (projectUrl(name) === undefined) {
+      const reason = NO_GIT[name] ?? "no public git repository is known for it";
       // The name is the source's own text: print only a plain one.
       skipped.push({ id: name.replace(/[^\w-]/g, "?"), reason });
       continue;
@@ -207,7 +207,7 @@ export async function openJavaSource({
       license: "MIT",
       url: JAVA_SOURCE_URL,
       citation:
-        "Defects4J: a database of existing faults to enable controlled testing studies for Java programs. ISSTA 2014. https://doi.org/10.1145/2610384.2628055",
+        "R. Just, D. Jalali, M. D. Ernst. Defects4J: a database of existing faults to enable controlled testing studies for Java programs. ISSTA 2014. https://doi.org/10.1145/2610384.2628055",
     },
     projects,
     skipped,

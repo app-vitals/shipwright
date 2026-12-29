@@ -20,6 +20,7 @@ import {
   PatchDoesNotApplyError,
   type PreparedCheckout,
   prepareCheckout,
+  SameTreeError,
   UnsafeSymlinkError,
 } from "./checkout.ts";
 import type { Case } from "./format.ts";
@@ -127,8 +128,7 @@ function checkoutProblem(error: unknown): string {
     return "the published patch does not apply cleanly";
   if (error instanceof UnsafeSymlinkError)
     return "a symlink leaves the checkout";
-  if (error instanceof Error && error.message.includes("the same tree"))
-    return "the patch changes nothing";
+  if (error instanceof SameTreeError) return "the patch changes nothing";
   throw error;
 }
 
@@ -184,7 +184,11 @@ async function makeCase(
   const labels = labelRanges(diff);
   if (labels.length === 0)
     return { skip: "no changed line in the head to label" };
-  return { case: build(kind, labels, changedFiles) };
+  const made = build(kind, labels, changedFiles);
+  // The title is all paths, and a path may read as a hint.
+  if (/defect|clean/i.test(made.title))
+    return { skip: "its title would contain the name of a case kind" };
+  return { case: made };
 }
 
 async function selectCases(

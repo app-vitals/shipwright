@@ -33,6 +33,10 @@ export class PatchDoesNotApplyError extends Error {
   override name = "PatchDoesNotApplyError";
 }
 
+export class SameTreeError extends Error {
+  override name = "SameTreeError";
+}
+
 export class UnsafeSymlinkError extends Error {
   override name = "UnsafeSymlinkError";
 }
@@ -278,7 +282,7 @@ async function build(
   }
   const [headTree, baseTree] = trees as [string, string];
   if (headTree === baseTree)
-    throw new Error("the head and the base have the same tree");
+    throw new SameTreeError("the head and the base have the same tree");
 
   const commit = async (tree: string, ...parents: string[]) =>
     decode(

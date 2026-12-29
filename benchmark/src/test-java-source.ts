@@ -42,6 +42,7 @@ export const FIX_MESSAGES = {
   "Cli-4": "Correct the ferret notice",
   "Gson-1": "Close the badger scope",
   "Gson-2": "Count the lemur entries once",
+  "Gson-3": "Release the otter lock",
 } as const;
 
 export interface JavaSource {
@@ -88,6 +89,7 @@ const PROJECTS: Record<string, Bug[]> = {
   Gson: [
     { id: "1", path: "gson/src/main/java/demo/Badger.java" },
     { id: "2", path: "gson/src/main/java/demo/Lemur.java" },
+    { id: "3", path: "gson/src/main/java/demo/CleanRoom.java" },
   ],
 };
 
