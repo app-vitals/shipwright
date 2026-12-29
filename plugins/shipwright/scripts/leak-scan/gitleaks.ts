@@ -149,11 +149,13 @@ export function filterSince(
     readFileSync(f, "utf8").split("\n"),
 ): GitleaksFinding[] {
   const sinceMs = since ? Date.parse(since) : Number.NaN;
-  const cache = new Map<string, (index: number) => string | null>();
   const out: GitleaksFinding[] = [];
-  for (const f of findings) {
-    let timestampAt = cache.get(f.file);
-    if (!timestampAt) {
+  // Ordered by file so only one transcript is held in memory at a time.
+  let file: string | undefined;
+  let timestampAt = timestampLookup([]);
+  for (const f of [...findings].sort((a, b) => a.file.localeCompare(b.file))) {
+    if (f.file !== file) {
+      file = f.file;
       let lines: string[];
       try {
         lines = readLines(f.file);
@@ -161,7 +163,6 @@ export function filterSince(
         lines = [];
       }
       timestampAt = timestampLookup(lines);
-      cache.set(f.file, timestampAt);
     }
     const timestamp = timestampAt(f.line - 1);
     if (timestamp !== null && Date.parse(timestamp) <= sinceMs) continue;
