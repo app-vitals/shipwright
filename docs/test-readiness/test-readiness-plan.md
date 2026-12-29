@@ -10,21 +10,21 @@
 The headline machine-checkable verdict — computed by `plugins/shipwright/scripts/check-coverage-gate.ts`,
 rendered verbatim below.
 
-Coverage read from the latest recorded coverage snapshot for the main CI run [52270983413](https://github.com/app-vitals/shipwright/actions/runs/52270983413) @ `a95ebef3d` (lcov, lines 74595/79558 = 93.76%, functions 91.50% (6010/6568), 4.5% excluded; no branch data). The `coverage-summary.ts` reader itself returned `no_new_artifact` because that artifact was already recorded; the repo is reporting.
+Coverage read from the latest recorded coverage snapshot for the main CI run [52481398876](https://github.com/app-vitals/shipwright/actions/runs/52481398876) @ `a72c2bea4` (lcov, lines 74881/79848 = 93.78%, functions 91.56% (6044/6601), 4.5% excluded; no branch data). The `coverage-summary.ts` reader itself returned `no_new_artifact` because that artifact was already recorded; the repo is reporting.
 
 ```bash
-echo '{"featurePct": 100, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 93.76, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/52270983413 @ a95ebef3d", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
+echo '{"featurePct": 100, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 93.78, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/52481398876 @ a72c2bea4", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
   | bun run plugins/shipwright/scripts/check-coverage-gate.ts
 ```
 
 ```json
-{"feature_coverage_pct":100,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":93.76,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/52270983413 @ a95ebef3d","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
+{"feature_coverage_pct":100,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":93.78,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/52481398876 @ a72c2bea4","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
 ```
 
 | Field | Value |
 |---|---|
-| Feature coverage | 100% (30/30; target 90%) |
-| Line coverage | 93.76% (target 90%) |
+| Feature coverage | 100% (31/31; target 90%) |
+| Line coverage | 93.78% (target 90%) |
 | Branch coverage | not measured (target 80%) |
 | **Verdict** | **READY** |
 
@@ -36,17 +36,17 @@ Stage-3 promotion remains `done` (`test-t-083-shipwright`).
 
 | Layer | Existing tests | Inventory items | Coverage gap |
 |---|---|---|---|
-| Unit | 402 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model, pattern detectors, security contract, suppressions) | None |
-| Integration | 228 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including worktree cleanup (real-git), the pattern-check, access-control, cron-run, patrol-finding, patrol-close, scan-task and readiness services | None |
+| Unit | 404 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model, pattern detectors, security contract, suppressions) | None |
+| Integration | 230 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including worktree cleanup (real-git), the pattern-check, access-control, cron-run, patrol-finding, patrol-close, scan-task and readiness services | None |
 | Smoke | 180 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
 | E2E | 44 Playwright files (`site/tests/*.spec.ts` + `{admin,metrics,preview}/e2e/*.e2e.ts`; incl. 4 opt-in real-stack specs in `admin/e2e/real/`) | 4 of 5 identified journeys are browser-driven or partially so (journey #5, HITL bootstrap, is integration-composed, not E2E) | None |
 | Content | 134 `.content.test.ts` | `plugins/shipwright/{commands,agents,skills,references,test}/*` plus root-level content tests | None |
 | Shell (unofficial 6th layer) | 4 `test-*.sh` bash suites (`test-chart-release.sh`, `test-library-pin.sh`, `test-check-chart-drift.sh`, `test-helm-repos.sh`) + `whisper/test_ci_run.py` | `.github/workflows/lib/*.sh`, `.github/actions/helm-repos/helm-repos.sh`, Whisper CI-run picker | None (`scripts/bump-chart.sh` now has `bump-chart.unit.test.ts`) |
 | Compile-time-only (unformalized) | 1 `*.check.ts` (`task-store/src/blocked-by-type-parity.check.ts`) | Admin/task-store `BlockedByEntry` parity | None — wired into CI's `typecheck` step; only a taxonomy question open (see Open risks) |
 
-**Total (recount via `git ls-files`): 947 `bun test`-scanned files** (402 unit + 228 integration + 180 smoke + 134 content + 1 `*.behavior.test.ts` + 2 unsuffixed `error-patrol/{cluster,cli}.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 44 Playwright files = 997 test files** (the hidden-directory content test is counted in the 134 content total).
+**Total (recount via `git ls-files`): 951 `bun test`-scanned files** (404 unit + 230 integration + 180 smoke + 134 content + 1 `*.behavior.test.ts` + 2 unsuffixed `error-patrol/{cluster,cli}.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 44 Playwright files = 1001 test files** (the hidden-directory content test is counted in the 134 content total).
 
-**`## Features` section in `test-inventory.md`: 30 features, 100% covered (30/30).**
+**`## Features` section in `test-inventory.md`: 31 features, 100% covered (31/31).**
 
 ### Local-runnable status
 
@@ -189,7 +189,7 @@ No open rows: every earlier task is closed and no new gap was found.
 ## 6. Open risks
 
 - **`preview/canary/*.canary.test.ts` is a canary-suffix suite on a `direct` deploy model.** It targets a non-production preview environment, run only by `task preview:canary`; it is not wired as a deploy gate and Milestone 3 stays not applicable. If the team later wants it post-deploy against production, re-run `/test-design` with a declared `staged` model.
-- **Thin coverage margins.** The latest main run is 93.76% lines against the 90% floor and 91.50% functions against the 89% floor (2.50 points of function margin); one large untested module could turn `check-coverage` red. No task filed; a coverage-promotion task is warranted only if a later reading trends lower.
+- **Thin coverage margins.** The latest main run is 93.78% lines against the 90% floor and 91.56% functions against the 89% floor (2.56 points of function margin); one large untested module could turn `check-coverage` red. No task filed; a coverage-promotion task is warranted only if a later reading trends lower.
 - **Non-conventional test suffix:** `plugins/shipwright/test/jq-arg-newline-fix.behavior.test.ts` (JNL-1.1) is scanned by `bun test` but its `*.behavior.test.ts` suffix is not in the documented convention; rename to `*.unit.test.ts` or extend `naming.md`. Too small to mint a task; fold into the next touching PR.
 - **`scripts/audit-extraction.ts` likely vestigial** after the extraction cleanup (its CLI tests need `gitleaks`); needs a human keep/delete call.
 - **Platform packages are tested elsewhere.** The registry packages (`@app-vitals/agent-runtime`, `-admin`, `-lib`) are covered here only at the seams (pins, flags, migrations, composed surface, image contract). A human should confirm that is the intended boundary (also in `test-inventory.md`'s Ambiguous items).
