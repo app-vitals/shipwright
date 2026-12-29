@@ -36,7 +36,11 @@ const overrides = JSON.stringify({
   [PATCH_URL]: `file://${patchRepo}`,
 });
 
-function git(dir: string, args: string[], input = ""): string {
+function git(
+  dir: string,
+  args: string[],
+  input: string | Uint8Array = "",
+): string {
   const result = Bun.spawnSync(["git", "-C", dir, ...args], {
     env: {
       PATH: process.env.PATH,
@@ -47,7 +51,7 @@ function git(dir: string, args: string[], input = ""): string {
       GIT_COMMITTER_NAME: "Source Author",
       GIT_COMMITTER_EMAIL: "source@example.com",
     },
-    stdin: new TextEncoder().encode(input),
+    stdin: typeof input === "string" ? new TextEncoder().encode(input) : input,
   });
   if (result.exitCode !== 0)
     throw new Error(`git ${args[0]}: ${result.stderr.toString()}`);
@@ -69,7 +73,11 @@ function commit(dir: string, files: Files): string {
     const mode = link ? "120000" : "100644";
     git(dir, ["update-index", "--add", "--cacheinfo", mode, blob, path]);
   }
-  const tree = git(dir, ["write-tree"]).trim();
+  return commitTree(dir, git(dir, ["write-tree"]).trim());
+}
+
+/** A commit of `tree`, on top of the repository's main. */
+function commitTree(dir: string, tree: string): string {
   const parent = git(dir, ["for-each-ref", "--format=%(objectname)"]).trim();
   const sha = git(
     dir,
@@ -236,6 +244,52 @@ describe("prepareCheckout", () => {
     expect(inputs.changedFiles).toEqual(["d/a", "d/b", "d/c"]);
   });
 
+  test("keeps the exact bytes of the names pathsFrom replaces", async () => {
+    // One commit per name: a byte order mark first in the listing, and a byte
+    // that is not UTF-8, which only a tree built from bytes can hold.
+    const treeOf = (name: number[], content: string) => {
+      const blob = git(madeRepo, ["hash-object", "-w", "--stdin"], content);
+      const entry = new TextEncoder().encode(`100644 blob ${blob.trim()}\t`);
+      return git(
+        madeRepo,
+        ["mktree", "-z"],
+        new Uint8Array([...entry, ...name, 0]),
+      ).trim();
+    };
+    for (const name of [
+      [0xef, 0xbb, 0xbf, 0x61],
+      [0x61, 0xff],
+    ]) {
+      const before = commitTree(madeRepo, treeOf(name, "1"));
+      const after = commitTree(madeRepo, treeOf(name, "2"));
+      const { dir } = await prepare(
+        madeCase(
+          { commit: before, pathsFrom: { commit: after, paths: ["."] } },
+          { commit: before },
+        ),
+      );
+      expect(git(dir, ["rev-parse", "HEAD^{tree}"])).toBe(
+        git(madeRepo, ["rev-parse", `${after}^{tree}`]),
+      );
+    }
+  });
+
+  test("refuses a head and base with the same tree, leaving nothing", async () => {
+    const before = commit(madeRepo, { same: "1", other: "a" });
+    const after = commit(madeRepo, { same: "1", other: "b" });
+    const parentDir = parent();
+    await expect(
+      prepare(
+        madeCase(
+          { commit: before, pathsFrom: { commit: after, paths: ["same"] } },
+          { commit: before },
+        ),
+        parentDir,
+      ),
+    ).rejects.toThrow("same tree");
+    expect(readdirSync(parentDir)).toEqual([]);
+  });
+
   test("applies a patch published in another repository", async () => {
     const base = commit(madeRepo, { f: "old\n" });
     const published = commit(patchRepo, {
@@ -319,6 +373,17 @@ describe("prepareCheckout", () => {
     ["escaping", { "CLAUDE.md": { link: "../../x" }, f: "1" }],
     ["chained", { "d/up": { link: ".." }, a: { link: "d/up/.." }, f: "1" }],
     ["into .git", { "CLAUDE.md": { link: ".git/config" }, f: "1" }],
+    [
+      "escaping (behind a byte order mark)",
+      {
+        "x/d": { link: "sub/deep" },
+        "x/\ufeffd": { link: "." },
+        "x/L": { link: "\ufeffd/../../.." },
+        f: "1",
+      },
+    ],
+    // git writes a target only up to its first NUL.
+    ["escaping (cut at a NUL)", { "x/L": { link: "../..\0z" }, f: "1" }],
   ])("refuses an %s symlink in head or base", async (_name, files) => {
     const bad = commit(madeRepo, files);
     const good = commit(madeRepo, { f: "2" });

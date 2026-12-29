@@ -56,7 +56,9 @@ export interface CheckoutOptions {
 }
 
 const encode = (text: string) => new TextEncoder().encode(text);
-const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+/** Keeps a leading byte order mark, which is part of a name or a target. */
+const decode = (bytes: Uint8Array) =>
+  new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
 const records = (bytes: Uint8Array) =>
   decode(bytes).split("\0").filter(Boolean);
 
@@ -157,8 +159,12 @@ async function buildTree(
   await git.run(staging, ["read-tree", rev.commit], io);
   if (rev.pathsFrom) {
     const { commit, paths } = rev.pathsFrom;
+    // One character per byte, so a name goes back to git exactly as it came.
     const list = async (args: string[]) =>
-      records(await git.run(staging, [...args, "--", ...paths], io));
+      Buffer.from(await git.run(staging, [...args, "--", ...paths], io))
+        .toString("latin1")
+        .split("\0")
+        .filter(Boolean);
     const present = await list(["ls-files", "-z"]);
     const wanted = await list(["ls-tree", "-r", "-z", "--full-tree", commit]);
     // Mode 0 removes: a path the other commit lacks is deleted.
@@ -166,7 +172,7 @@ async function buildTree(
     const entries = [...present.map((p) => `0 ${none}\t${p}`), ...wanted];
     await git.run(staging, ["update-index", "-z", "--index-info"], {
       ...io,
-      stdin: encode(entries.map((e) => `${e}\0`).join("")),
+      stdin: Buffer.from(entries.map((e) => `${e}\0`).join(""), "latin1"),
     });
   }
   if (rev.patch && patch) {
@@ -198,6 +204,9 @@ async function checkSymlinks(git: Git, staging: string, tree: string) {
     // A name that is not UTF-8 cannot be checked faithfully.
     if (`${path}${target}`.includes("\ufffd"))
       throw new UnsafeSymlinkError("a symlink is not valid UTF-8");
+    // git writes a target only up to its first NUL, not the one checked here.
+    if (target.includes("\0"))
+      throw new UnsafeSymlinkError("a symlink target holds a NUL");
     links.push([path, target]);
   }
   const bad = unsafeSymlink(links);
