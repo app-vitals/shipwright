@@ -249,6 +249,14 @@ describe("verdicts", () => {
     expect(out.skippedRules).toEqual(candidateRuleIds("role-names"));
   });
 
+  it("does not count a still-dismissed candidate as unjudged or skip its rule", () => {
+    const out = run(patterns, [], [row()]);
+    expect(out.unjudged).toEqual([]);
+    expect(out.skippedRules).toEqual([]);
+    expect(out.findings).toEqual([]);
+    expect(out.stillDismissed).toHaveLength(1);
+  });
+
   it("refuses bad verdicts as a whole, naming no text from them", () => {
     const secretish = `hunter${22}hunter`;
     const line = `if (key === "${secretish}") {`;
