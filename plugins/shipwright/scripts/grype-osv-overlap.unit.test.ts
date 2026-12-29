@@ -163,6 +163,20 @@ describe("filterGrypeByOsv — readable osv report", () => {
     ]);
   });
 
+  test("reads entries written without a fix version", () => {
+    const noFix = "CVE-2026-0001 (GHSA-aaaa) left-pad@1.0.0 (no fix available)";
+    const gone = filterGrypeByOsv({ matches: [goMatch] }, osv(), {
+      findings: [record([noFix])],
+    });
+    expect(gone.held).toEqual([]);
+    const reported = filterGrypeByOsv(
+      { matches: [match("left-pad", "1.0.0", "CVE-2026-0001")] },
+      osv(),
+      { findings: [record([noFix])] },
+    );
+    expect(reported.held).toHaveLength(1);
+  });
+
   test("holds an unparseable entry", () => {
     const out = filterGrypeByOsv({ matches: [] }, osv(), {
       findings: [record(["something odd"])],

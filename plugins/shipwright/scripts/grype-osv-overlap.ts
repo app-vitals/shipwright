@@ -69,8 +69,8 @@ interface OsvReport {
 
 // ─── Core ─────────────────────────────────────────────────────────────────────
 
-/** `<CVE> (<alias>, ...) <package>@<version> (fixed in ...)` */
-const DESCRIPTION = /^(\S+)(?: \(([^)]*)\))? (\S+)@[^@\s]+ \(fixed in [^)]*\)$/;
+/** `<CVE> (<alias>, ...) <package>@<version>`, then a free-form fix note. */
+const DESCRIPTION = /^(\S+)(?: \(([^)]*)\))? (\S+)@[^@\s]+(?: \(.*)?$/;
 
 const isJavaScript = ({ artifact }: GrypeMatch): boolean =>
   artifact.type === "npm" || (artifact.purl ?? "").startsWith("pkg:npm/");
