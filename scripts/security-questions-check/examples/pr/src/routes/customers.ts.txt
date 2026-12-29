@@ -1,0 +1,6 @@
+import { Hono } from "hono";
+import { listCustomers } from "../services/shop.ts";
+
+export const customers = new Hono();
+
+customers.get("/", async (c) => c.json({ customers: await listCustomers() }));

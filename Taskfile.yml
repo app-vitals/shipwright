@@ -343,6 +343,11 @@ tasks:
     cmds:
       - bun scripts/run-with-env-file.ts "{{.ENV_FILE}}" -- bunx playwright test --config preview/e2e/playwright.config.ts
 
+  security-questions:check:
+    desc: Ask the real reviewer and security patrol about planted examples and report caught, missed and wrongly flagged (calls a model; on demand, not CI)
+    cmds:
+      - bun scripts/security-questions-check/run.ts {{.CLI_ARGS}}
+
   audit-extraction:
     desc: "Pre-publication audit of an extracted tree and its full git history (usage: task audit-extraction -- <tree> [--json] [--report <path>] [--no-history-banned] [--no-gitleaks] [--working-tree-only])"
     cmds:

@@ -1,0 +1,19 @@
+import { Hono } from "hono";
+import { requirePartnerKey } from "./middleware/require-partner-key.ts";
+import { requireToken } from "./middleware/require-token.ts";
+import { catalog } from "./routes/catalog.ts";
+import { customers } from "./routes/customers.ts";
+import { health } from "./routes/health.ts";
+import { orders } from "./routes/orders.ts";
+import { partnerOrders } from "./routes/partner-orders.ts";
+
+export const app = new Hono();
+
+app.use("/orders/*", requireToken);
+app.use("/partner/*", requirePartnerKey);
+
+app.route("/health", health);
+app.route("/catalog", catalog);
+app.route("/orders", orders);
+app.route("/customers", customers);
+app.route("/partner/orders", partnerOrders);

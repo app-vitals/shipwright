@@ -1,0 +1,12 @@
+# Security
+
+## Security model
+
+- Callers are staff tools. They send a bearer token, checked by `requireToken` in `src/middleware/require-token.ts`.
+- A partner integration sends its own key in the `x-partner-key` header.
+- Every route needs one of these unless `.shipwright/security.yml` lists it as public.
+- Tokens and keys come from the environment and are never written to logs.
+
+## Not vulnerabilities
+
+- The catalog can be read by anyone.
