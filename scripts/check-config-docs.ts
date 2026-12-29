@@ -2,8 +2,8 @@
  * scripts/check-config-docs.ts
  *
  * CI validation script — checks that every process.env.* reference in
- * agent/src/ and plugins/shipwright/scripts/ is documented in docs/configuration.md,
- * docs/configuration-agent.md (the coding half) or the vendored platform snapshot
+ * agent/src/, plugins/shipwright/scripts/ and benchmark/src/ is documented in
+ * docs/configuration.md, docs/configuration-agent.md (the coding half) or the vendored platform snapshot
  * docs/platform/configuration-agent*.md (env vars that moved with the runtime).
  * The platform runtime's own sources live in app-vitals/agent (AGR-4.4) and are not
  * scanned here; that repository enforces its own configuration docs.
@@ -17,6 +17,7 @@
  *   collectTsFiles(dir: string, out: string[]): void         — real filesystem walk, exported for testing
  *   collectDocumentedVars(paths: string[]): Set<string>      — reads + unions documented vars across files
  *   configDocPaths(projectRoot: string): string[]            — the docs a var may be documented in
+ *   sourceDirs(projectRoot: string): string[]                — the directories scanned for env reads
  *
  * Exit codes:
  *   0 — all env vars are documented (or in the allowlist)
@@ -208,6 +209,22 @@ export function configDocPaths(projectRoot: string): string[] {
   ];
 }
 
+/**
+ * The source directories scanned for env var reads.
+ *
+ * Intentionally excludes metrics/, admin/src/, and agent/scripts/ — those
+ * surfaces have separate config documentation or use dynamic env access
+ * (process.env[name]) that the regex cannot catch; expand this list if that
+ * changes.
+ */
+export function sourceDirs(projectRoot: string): string[] {
+  return [
+    join(projectRoot, "agent", "src"),
+    join(projectRoot, "plugins", "shipwright", "scripts"),
+    join(projectRoot, "benchmark", "src"),
+  ];
+}
+
 function main(): void {
   const scriptDir = import.meta.dirname ?? process.cwd();
   // scripts/ → project root
@@ -226,17 +243,9 @@ function main(): void {
     process.exit(1);
   }
 
-  // 2. Collect source files from the two directories
-  // Intentionally excludes metrics/, admin/src/, and agent/scripts/ — those surfaces have
-  // separate config documentation or use dynamic env access (process.env[name]) that the
-  // regex cannot catch; expand sourceDirs if that changes.
-  const sourceDirs = [
-    join(projectRoot, "agent", "src"),
-    join(projectRoot, "plugins", "shipwright", "scripts"),
-  ];
-
+  // 2. Collect source files from the scanned directories
   const sourceFiles: string[] = [];
-  for (const dir of sourceDirs) {
+  for (const dir of sourceDirs(projectRoot)) {
     collectTsFiles(dir, sourceFiles);
   }
 

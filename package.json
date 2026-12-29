@@ -8,7 +8,8 @@
     "agent",
     "admin",
     "task-store",
-    "mcp-server"
+    "mcp-server",
+    "benchmark"
   ],
   "scripts": {
     "test": "bun test",

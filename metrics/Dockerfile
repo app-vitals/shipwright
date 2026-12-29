@@ -33,6 +33,7 @@ COPY task-store/prisma ./task-store/prisma/
 COPY agent/package.json ./agent/
 COPY plugins/shipwright/package.json ./plugins/shipwright/
 COPY mcp-server/package.json ./mcp-server/
+COPY benchmark/package.json ./benchmark/
 COPY patches/ ./patches/
 
 RUN bun install --frozen-lockfile

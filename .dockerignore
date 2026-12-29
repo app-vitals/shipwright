@@ -25,6 +25,9 @@ test-results
 playwright-report
 **/playwright-report
 
+# Local review benchmark results (may score private reviewers)
+benchmark/results
+
 # Local env files — never bake secrets into an image
 .env
 .env.*

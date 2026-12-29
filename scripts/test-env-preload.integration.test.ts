@@ -28,6 +28,7 @@ const REPO_ROOT = join(import.meta.dir, "..");
 const SUBPACKAGES = [
   "admin",
   "agent",
+  "benchmark",
   "mcp-server",
   "metrics",
   "plugins/shipwright",

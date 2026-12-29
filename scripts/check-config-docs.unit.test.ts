@@ -15,6 +15,7 @@ import {
   collectTsFiles,
   extractDocumentedVars,
   extractEnvVarNames,
+  sourceDirs,
 } from "./check-config-docs.ts";
 
 // ---------------------------------------------------------------------------
@@ -443,5 +444,15 @@ describe("configDocPaths", () => {
     for (const p of configDocPaths(repoRoot)) {
       expect(() => collectDocumentedVars([p])).not.toThrow();
     }
+  });
+});
+
+describe("sourceDirs", () => {
+  test("scans the agent, plugin script and benchmark sources", () => {
+    expect(sourceDirs("/repo")).toEqual([
+      join("/repo", "agent", "src"),
+      join("/repo", "plugins", "shipwright", "scripts"),
+      join("/repo", "benchmark", "src"),
+    ]);
   });
 });

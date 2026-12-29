@@ -1,0 +1,15 @@
+{
+  "name": "@shipwright/benchmark",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Review benchmark — a local harness that scores code reviewers on labeled cases",
+  "scripts": {
+    "test": "NODE_ENV=test GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "bun-types": "^1.3.14",
+    "typescript": "*"
+  }
+}
