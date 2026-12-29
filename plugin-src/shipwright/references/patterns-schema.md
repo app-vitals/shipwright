@@ -14,6 +14,22 @@ markdown frontmatter convention.
 - Repo patterns: `.shipwright/patterns/*.yml`, one pattern per file, un-namespaced ids.
 - Baselines: `.shipwright/patterns/baselines/<id>.json`, using the full id, so a default lands at `baselines/shipwright/<id>.json` and never shares a file with a same-named repo pattern.
 
+## What the defaults read
+
+**Test files.** Every shipped default that reads code (all but `config-format`) has the same
+`detector.exclude`: `*.test.*`, `*.spec.*` and `*.fixtures.*` files, anything under a `test`,
+`tests`, `__tests__`, `__mocks__`, `test-helpers`, `test-support`, `e2e` or `fixtures` folder, and
+`dist/`. To check one of these places again, override with `detector.replace: [exclude]` and give
+the `exclude` list you want (`[]` reads everything).
+
+**`services/` folders.** `client-factory` and `required-scope-argument` treat two things as a service
+layer: files directly in a top-level `services/` (`services/billing.ts`), and any nested `services/`
+folder (`src/services/users/index.ts`). A folder inside a top-level `services/` is taken to be a
+whole deployable service, so `services/<name>/src/index.ts` is not read as layer code; the service's
+own `routes/`, `handlers/`, `tools/` and `services/` folders still are. A repo whose top-level
+`services/` holds layer subfolders (`services/users/index.ts`) adds `services/**/*.ts` in an
+override; `paths` replaces the default's list, so restate the other globs you want.
+
 ## Security defaults
 
 Each implements a principle in `principles.yml`, so the entropy scan reports it from the runner's
@@ -120,7 +136,7 @@ paths: ["src/**", "scripts/**"]
 
 Built-in detectors live in `scripts/pattern-detectors.ts`.
 Every detector type also takes `exclude`, a list of file globs that are never read (nothing is
-excluded unless the pattern sets it; the security defaults exclude test files and helpers). A violation carries `file`, `line`,
+excluded unless the pattern sets it; the defaults that read code [exclude test files](#what-the-defaults-read)). A violation carries `file`, `line`,
 `snippet` and the pattern id, ordered by file, line, snippet. Baselines match on file plus snippet,
 never the line number. In JS/TS files (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts`)
 comments are blanked before text matching, so prose cannot trip or hide a violation. Other files are

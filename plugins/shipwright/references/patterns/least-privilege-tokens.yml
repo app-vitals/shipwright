@@ -16,7 +16,7 @@ detector:
   exclude:
     - "**/*.{test,spec}.*"
     - "**/*.fixtures.*"
-    - "**/{test,tests,__tests__,test-helpers,e2e,fixtures}/**"
+    - "**/{test,tests,__tests__,__mocks__,test-helpers,test-support,e2e,fixtures}/**"
     - "**/dist/**"
 paths:
   - ".github/workflows/*.{yml,yaml}"

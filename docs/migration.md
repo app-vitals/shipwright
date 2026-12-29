@@ -4,6 +4,30 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Upgrade: default patterns skip test files and read `services/` differently _(patrol-rule-improvements-1.2)_
+
+**Version**: next (patrol-rule-improvements-1.2)
+
+**Who this affects**: a repo that runs the `shipwright/` default patterns, directly or through a
+repo pattern that `extends` one.
+
+- `authz-in-service`, `client-factory`, `layering`, `no-client-side-filtering` and
+  `required-scope-argument` now skip test files and test folders, and the security defaults also
+  skip `test-support/` and `__mocks__/`
+  ([what the defaults read](../plugins/shipwright/references/patterns-schema.md#what-the-defaults-read)).
+  Overrides that `extends` a default inherit this, even when they set their own `paths`. A baseline
+  or `patternExemptions` entry for a skipped file is now stale and fails the run.
+- `client-factory` and `required-scope-argument` no longer read a folder inside a top-level
+  `services/` as a service layer. Entries for those files are stale too. If your top-level
+  `services/` holds layer subfolders, restore them with a `paths` override.
+- `no-client-side-filtering` no longer matches `.tasks.filter(...)` or `.tasks.slice(...)`. To keep
+  it, override `detector.pattern` with a regex that includes `tasks`. A baseline or exemption entry
+  for such a line is stale.
+- **Upgrade step**: run `pattern-check --update-baseline` to drop stale baseline entries, and delete
+  stale `patternExemptions` entries by hand.
+
+---
+
 ## Breaking: a `detector` list in a pattern override adds to the default's _(patrol-rule-improvements-1.1)_
 
 **Version**: next (patrol-rule-improvements-1.1)

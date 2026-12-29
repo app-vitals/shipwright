@@ -9,7 +9,17 @@ detector:
   type: required-parameter
   function: ["list*", "find*", "get*", "search*"]
   parameter: scope
-paths: ["**/services/**/*.ts", "**/repositories/**/*.ts"]
-applies_when: ["**/services/**/*.ts", "**/repositories/**/*.ts"]
+  exclude:
+    - "**/*.{test,spec}.*"
+    - "**/*.fixtures.*"
+    - "**/{test,tests,__tests__,__mocks__,test-helpers,test-support,e2e,fixtures}/**"
+    - "**/dist/**"
+# A services/ layer: files directly in a top-level services/, or any nested
+# services/ folder. A folder in a top-level services/ is a whole service.
+paths: &layer
+  - "services/*.ts"
+  - "*/**/services/**/*.ts"
+  - "**/repositories/**/*.ts"
+applies_when: *layer
 severity: high
 route: review

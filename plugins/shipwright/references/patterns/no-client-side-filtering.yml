@@ -6,7 +6,12 @@ description: >-
   over a response's rows hides a missing server-side parameter.
 detector:
   type: forbidden-pattern
-  pattern: '\.(?:items|rows|results|records|tasks)\.(?:filter|slice)\s*\('
+  pattern: '\.(?:items|rows|results|records)\.(?:filter|slice)\s*\('
+  exclude:
+    - "**/*.{test,spec}.*"
+    - "**/*.fixtures.*"
+    - "**/{test,tests,__tests__,__mocks__,test-helpers,test-support,e2e,fixtures}/**"
+    - "**/dist/**"
 paths: ["**/tools/**/*.ts", "**/clients/**/*.ts"]
 applies_when: ["**/tools/**/*.ts", "**/clients/**/*.ts"]
 severity: medium
