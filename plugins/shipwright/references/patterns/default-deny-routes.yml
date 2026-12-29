@@ -10,6 +10,9 @@ description: >-
   behind auth. Your entries add to the default's; name a list in
   `detector.replace` to replace it. `detector.guard_names` adds auth
   middleware names; `detector.guard` is the regex naming them.
+  A file covered by a route sweep test listed under `auth.sweep_tests` in
+  .shipwright/security.yml is not reported: the sweep is then what protects it,
+  so it must enumerate the app's routes.
 canonical_home: middleware/
 detector:
   type: route-auth

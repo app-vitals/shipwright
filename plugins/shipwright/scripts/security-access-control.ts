@@ -119,6 +119,7 @@ const SWEEP_OPTION: FixOption = {
 // ─── Route enumeration (best effort, framework neutral) ───────────────────────
 
 const SOURCE_EXT = /\.(ts|tsx|js|jsx|mjs|py|rb|go|java|kt|cs|php)$/;
+const JS_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 const TEST_FILE = /(\.test\.|\.spec\.|_test\.|\/__tests__\/|\/tests?\/)/;
 const SKIP_DIRS = new Set([
   "node_modules",
@@ -267,6 +268,11 @@ function escapeRe(s: string): string {
  * repo-relative path written unquoted, or a dotted module path
  * (`app.handlers.accounts`). Never by basename alone, so
  * same-named modules in different directories stay distinct.
+ *
+ * JS/TS modules are stricter. A one-word name (`app`, or `users` for
+ * `users/index.ts`) turns up in ordinary code and route strings, so only a
+ * relative specifier (`./app`) or the full filename names it. They have no
+ * dotted form either: `app.routes` is property access.
  */
 export function sweepNamesModule(
   sweep: string,
@@ -274,8 +280,13 @@ export function sweepNamesModule(
   mod: string,
 ): boolean {
   const modNoExt = stripSourceExt(mod);
+  const js = JS_EXT.test(mod);
+  const oneWord = (p: string) => js && !p.includes("/");
   const targets = new Set([mod, modNoExt]);
-  if (posix.basename(modNoExt) === "index") targets.add(posix.dirname(mod));
+  const dir = posix.dirname(mod);
+  // A bare "." or ".." is too common to name a root index (`join(dir, "..")`).
+  if (posix.basename(modNoExt) === "index" && !(js && dir === "."))
+    targets.add(dir);
   SPECIFIER.lastIndex = 0;
   for (let m = SPECIFIER.exec(text); m; m = SPECIFIER.exec(text)) {
     const spec = (m[1] as string).trim();
@@ -284,11 +295,16 @@ export function sweepNamesModule(
       ? posix.normalize(posix.join(posix.dirname(sweep), spec))
       : posix.normalize(spec.replace(/^\/+/, ""));
     const clean = resolved.replace(/\/+$/, "");
-    if (targets.has(clean) || targets.has(stripSourceExt(clean))) return true;
+    const named = [clean, stripSourceExt(clean)].some(
+      (c) =>
+        targets.has(c) && (spec.startsWith(".") || c === mod || !oneWord(c)),
+    );
+    if (named) return true;
   }
   // Repo-relative path written unquoted (a comment, a table), path-bounded.
-  if (new RegExp(`(?<![\\w./-])${escapeRe(modNoExt)}(?![\\w/-])`).test(text))
-    return true;
+  const written = escapeRe(oneWord(modNoExt) ? mod : modNoExt);
+  if (new RegExp(`(?<![\\w./-])${written}(?![\\w/-])`).test(text)) return true;
+  if (js) return false;
   const dotted = modNoExt.split("/").join(".");
   return new RegExp(`(?<![\\w.])${escapeRe(dotted)}(?![\\w])`).test(text);
 }
@@ -324,6 +340,25 @@ export function modulesWithoutSweep(
         sweepNamesModule(s, sweepText.get(s) ?? "", mod),
     );
   });
+}
+
+/**
+ * The `modules` a route sweep test declared in the contract covers. Empty when
+ * there is no valid contract or it lists no `sweep_tests`. Also read by
+ * pattern-check, whose route rule does not report a covered file.
+ */
+export function sweepCoveredModules(
+  repoDir: string,
+  modules: string[],
+): Set<string> {
+  const load = loadSecurityContract(repoDir);
+  const globs =
+    load.status === "valid" ? (load.contract?.auth?.sweep_tests ?? []) : [];
+  if (globs.length === 0) return new Set();
+  const uncovered = new Set(
+    modulesWithoutSweep(repoDir, modules, globs, listFiles(repoDir)),
+  );
+  return new Set(modules.filter((m) => !uncovered.has(m)));
 }
 
 const ACCESS_WORDS =
