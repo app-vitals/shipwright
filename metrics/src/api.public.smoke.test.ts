@@ -271,7 +271,7 @@ describe("public dashboard — pinned Chart.js", () => {
     const res = await buildApp().request("/public/dashboard/chart.js");
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400");
-    expect(await res.text()).toContain("Chart.js v4.6.3");
+    expect(await res.text()).toContain("Chart.js v4.6.4");
   });
 });
 

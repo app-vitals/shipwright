@@ -179,6 +179,134 @@ describe("route-auth", () => {
     expect(run(src)).toEqual(['app.get("/b", h);']);
   });
 
+  describe("router name scoping", () => {
+    const guarded = (...rest: string[]) =>
+      run(
+        ["const app = new Hono();", 'app.use("*", requireAuth);', ...rest].join(
+          "\n",
+        ),
+      );
+
+    test.each([
+      [
+        "a property in a response object",
+        'app.get("/s", (c) => c.json({ ok: true, app: "x" }));',
+      ],
+      ["a property in a call argument", "register(1, { id, app: name });"],
+      ["a variable in a handler", 'app.get("/s", (c) => { const app = 1; });'],
+      ["a variable in a sibling block", "if (x) {\n  let app = other();\n}"],
+      ["a destructured variable", "function f() { const { app } = deps(); }"],
+      ["a loop variable", "for (const app of list) {\n  app.start();\n}"],
+      ["a block arrow parameter", "const f = (app: string) => { log(app); };"],
+      ["an expression arrow parameter", "list.map((app: App) => app.name);"],
+      ["an expression arrow, no semi", "const f = (app: A) => app.name"],
+      ["a function parameter", "function f(x: string, app: Hono) {}"],
+      ["an object return type", "function f(app: A): { ok: boolean } {}"],
+      ["a generic return type", "function f(app: A): Map<string, B> {}"],
+      ["a method parameter", "class A {\n  run(app?: Hono): void {}\n}"],
+      ["an interface signature", "interface A {\n  run(app: Hono): void;\n}"],
+      ["a ternary branch", "log(x ? app : y);"],
+    ])("%s does not hide the guard", (_, between) => {
+      expect(guarded(between, 'app.get("/a", h);')).toEqual([]);
+    });
+
+    test("an unguarded router in the same file is still reported", () => {
+      expect(
+        guarded(
+          'app.get("/s", (c) => c.json({ ok: true, app: "x" }));',
+          'app.get("/a", h);',
+          'router.get("/open", h);',
+        ),
+      ).toEqual(['router.get("/open", h);']);
+    });
+
+    test.each([
+      ["a block", '{\n  const app = new Hono();\n  app.get("/in", h);\n}'],
+      [
+        "a handler",
+        'run(() => {\n  const app = new Hono();\n  app.get("/in", h);\n});',
+      ],
+      ["a typed parameter", 'function f(app: Hono) {\n  app.get("/in", h);\n}'],
+      [
+        "an untyped parameter after a sibling variable",
+        'function g() { const app = 1; }\nfunction f(app) {\n  app.get("/in", h);\n}',
+      ],
+      [
+        "a destructured parameter after a property",
+        'x({ a, app: 1 });\nfunction f({ app }: Deps) {\n  app.get("/in", h);\n}',
+      ],
+      [
+        "a destructured variable",
+        'function f() {\n  const { app } = deps();\n  app.get("/in", h);\n}',
+      ],
+      ["a bare arrow parameter", 'list.map(app => app\n  .get("/in", h));'],
+      [
+        "an expression arrow parameter",
+        'const f = (app: Hono) =>\n  app.get("/in", h);',
+      ],
+      [
+        "an arrow with a return type",
+        'const f = (app: Hono): Hono<{ a: B }, C> => {\n  return app.get("/in", h);\n};',
+      ],
+      [
+        "a method returning a function type",
+        'class A {\n  run(app: Hono): () => void {\n    app.get("/in", h);\n  }\n}',
+      ],
+      [
+        "a type argument list in an arrow body",
+        'const f = (app: Hono) => make<A, B>(app.get("/in", h));',
+      ],
+      [
+        "a hoisted var",
+        'function f() {\n  if (x) { var app = new Hono(); }\n  app.get("/in", h);\n}',
+      ],
+      [
+        "a method returning a function that returns an object type",
+        'class A {\n  run(app: Hono): () => { a: B } {\n    app.get("/in", h);\n  }\n}',
+      ],
+      [
+        "a constructor property parameter",
+        'class A {\n  constructor(private app: Hono) {\n    app.get("/in", h);\n  }\n}',
+      ],
+      [
+        "a later declarator, after a property",
+        'x({ a, app: 1 });\nfunction f() {\n  const n = [1, 2], app = new Hono();\n  app.get("/in", h);\n}',
+      ],
+    ])("a router shadowed by %s is reported", (_, inner) => {
+      expect(guarded(inner).join()).toContain('.get("/in", h)');
+    });
+
+    test.each([
+      [
+        "a parameter",
+        'function f(app: Hono) {\n  app.use("*", requireAuth);\n}',
+      ],
+      [
+        "an expression arrow parameter",
+        'const f = (app: Hono) => app.use("*", requireAuth);',
+      ],
+      [
+        "an inner variable",
+        'function f() {\n  const app = new Hono();\n  app.use("*", requireAuth);\n}',
+      ],
+    ])("a use() on %s does not cover the outer router", (_, inner) => {
+      const src = `const app = new Hono();\n${inner}\napp.get("/out", h);`;
+      expect(run(src)).toEqual(['app.get("/out", h);']);
+    });
+
+    test("parameters of two functions do not share a use()", () => {
+      const src = [
+        "function a(app: Hono) {",
+        '  app.use("*", requireAuth);',
+        "}",
+        "const b = (x: string, app: Hono) => {",
+        '  app.get("/b", h);',
+        "};",
+      ].join("\n");
+      expect(run(src)).toEqual(['app.get("/b", h);']);
+    });
+  });
+
   test("chained registrations share the chain's use()", () => {
     const guarded =
       'export const r = new Hono()\n  .use("*", requireAuth)\n  .get("/a", (c) => c.json({}));\nr.get("/b", h);';
