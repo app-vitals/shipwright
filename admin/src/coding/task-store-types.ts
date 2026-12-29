@@ -1517,7 +1517,7 @@ export interface paths {
     put?: never;
     /**
      * Create a new token — raw value returned exactly once
-     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token that can only call GET routes (every POST/PATCH/DELETE returns `403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
+     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token that can only call GET routes (every POST/PATCH/DELETE returns `403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Returns `400` for a body that is not a JSON object, a wrongly typed field, or a blank `agentId`. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
      */
     post: {
       parameters: {
@@ -1539,6 +1539,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["TaskTokenWithRaw"];
+          };
+        };
+        /** @description Bad request — invalid body */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
           };
         };
         /** @description Forbidden — admin token required */
@@ -1616,7 +1625,7 @@ export interface paths {
     head?: never;
     /**
      * Update token label and/or agentId
-     * @description Admin-only. Body: `{ label?, agentId? }`. Returns `400` if the target token has already been revoked.
+     * @description Admin-only. Body: `{ label?, agentId? }`. Only the fields sent are changed; an omitted field keeps its value and an empty body changes nothing. `agentId` cannot be cleared: an admin token is only made by creating one. Returns `400` for an invalid body (not a JSON object, a wrongly typed field, `null` or blank `agentId`) or if the target token has already been revoked.
      */
     patch: {
       parameters: {
@@ -1642,7 +1651,7 @@ export interface paths {
             "application/json": components["schemas"]["TaskToken"];
           };
         };
-        /** @description Bad request — token is revoked */
+        /** @description Bad request — invalid body, or token is revoked */
         400: {
           headers: {
             [name: string]: unknown;
