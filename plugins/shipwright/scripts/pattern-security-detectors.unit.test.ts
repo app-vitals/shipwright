@@ -289,7 +289,43 @@ describe("route-auth", () => {
     expect(run(src, { mounted_behind_auth: ["other/**"] })).toHaveLength(1);
   });
 
+  test("guard_names match whole names, beside the guard regex", () => {
+    const src = [
+      'app.get("/a", gate, h);',
+      'app.get("/b", gate(), h);',
+      'app.get("/c", policy.required, h);',
+      'app.get("/d", policy?.required, h);',
+      'app.get("/e", requireAuth, h);',
+      'app.get("/f", gateway, h);',
+      'app.get("/g", Gate, h);',
+      'app.get("/h", policy.optional, h);',
+      'app.get("/i", (c) => gate(c));',
+      'app.get("/gate", h);',
+    ].join("\n");
+    expect(run(src, { guard_names: ["gate", "policy.required"] })).toEqual([
+      'app.get("/f", gateway, h);',
+      'app.get("/g", Gate, h);',
+      'app.get("/h", policy.optional, h);',
+      'app.get("/i", (c) => gate(c));',
+      'app.get("/gate", h);',
+    ]);
+  });
+
+  test("guard_names count in use() and createRoute middleware", () => {
+    const src = [
+      'app.use("*", gate);',
+      'app.get("/a", h);',
+      'const r = createRoute({ method: "get", path: "/b", middleware: [gate] });',
+      "other.openapi(r, h);",
+      "const otherApp = new Hono();",
+    ].join("\n");
+    expect(run(src, { guard_names: ["gate"] })).toEqual([]);
+  });
+
   test("rejects malformed options", () => {
+    expect(() =>
+      detectRouteAuth(pat("route-auth", { guard_names: "gate" }), []),
+    ).toThrow("detector.guard_names");
     expect(() => detectRouteAuth(pat("route-auth", { public: 3 }), [])).toThrow(
       "detector.public",
     );
@@ -362,6 +398,20 @@ describe("secret-comparison", () => {
     expect(run(src, { names: "pin$" })).toEqual(["a(pin === x);"]);
   });
 
+  test("secret_names add exact names, normalized like the names regex", () => {
+    const src = "a(userPin === x);\nb(pin_count === y);\nc(token === z);";
+    expect(run(src, { secret_names: ["user_pin"] })).toEqual([
+      "a(userPin === x);",
+      "c(token === z);",
+    ]);
+    expect(
+      run(src, { secret_names: ["user-pin"], allow: ["userPin"] }),
+    ).toEqual(["c(token === z);"]);
+    expect(() => run(src, { secret_names: [""] })).toThrow(
+      "detector.secret_names",
+    );
+  });
+
   test("flags a comparison inside a template interpolation", () => {
     expect(run("const s = `${token === other}`;")).toHaveLength(1);
   });
@@ -432,6 +482,35 @@ describe("secret-logging", () => {
     expect(run("console.log(scrub(token));")).toHaveLength(1);
     expect(run("console.log(scrub(token));", { safe: "scrub" })).toEqual([]);
   });
+
+  test("logger_names add exact receivers beside the loggers regex", () => {
+    const opts = { logger_names: ["audit"] };
+    expect(run("audit.write(token);", opts)).toHaveLength(1);
+    expect(run("this.audit.write(token);", opts)).toHaveLength(1);
+    expect(run("console.log(token);", opts)).toHaveLength(1);
+    expect(run("Audit.write(token);", opts)).toEqual([]);
+    expect(run("auditTrail.write(token);", opts)).toEqual([]);
+  });
+
+  test("safe_callees add exact names, ignoring case like the safe regex", () => {
+    const opts = { safe_callees: ["Scrub"] };
+    expect(run("console.log(scrub(token));", opts)).toEqual([]);
+    expect(run("console.log(util.SCRUB(token));", opts)).toEqual([]);
+    expect(run("console.log(redact(token));", opts)).toEqual([]);
+    expect(run("console.log(scrubNot(token));", opts)).toHaveLength(1);
+  });
+
+  test("secret_names add to what is flagged", () => {
+    expect(run("console.log(pin);")).toEqual([]);
+    expect(run("console.log(pin);", { secret_names: ["PIN"] })).toHaveLength(1);
+  });
+
+  test.each(["secret_names", "logger_names", "safe_callees"])(
+    "a malformed %s is rejected",
+    (key) => {
+      expect(() => run("", { [key]: 3 })).toThrow(`detector.${key}`);
+    },
+  );
 });
 
 describe("runSecurityDetector and exclude", () => {

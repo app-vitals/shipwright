@@ -4,6 +4,29 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: a `detector` list in a pattern override adds to the default's _(patrol-rule-improvements-1.1)_
+
+**Version**: next (patrol-rule-improvements-1.1)
+
+**Who this affects**: a repo whose `.shipwright/patterns/*.yml` file `extends` a default and relied
+on its list replacing the default's, in `detector.exclude`, `allow`, `public`,
+`mounted_behind_auth`, `from`, `home` or `function`. A shorter or empty list used to drop default
+entries; now they stay. Regex settings (`guard`, `names`, `loggers`, `safe`, `pattern`) and
+top-level fields such as `paths` and `applies_when` replace as before.
+
+- A default entry that you meant to drop now stays. That can hide violations (`allow`, `public`,
+  `mounted_behind_auth`, `exclude`, `home`) or report new ones (`from`, `function`).
+- **Upgrade step**: name each list that must still replace in `detector.replace`, for example
+  `replace: [public]`. In overrides that only repeated default entries to keep them, you can now
+  delete the repeats.
+- **Mixed versions**: an older plugin ignores `replace` and replaces every list, so deleting repeats
+  changes its results, and it ignores the new `guard_names`, `secret_names`, `logger_names` and
+  `safe_callees` keys. See the
+  [patterns schema](../plugins/shipwright/references/patterns-schema.md#merge-rules) before you
+  rely on them where an older plugin still runs.
+
+---
+
 ## Upgrade: turn on MCP server member sign-in only after every pod runs this version _(mcp-agent-chat-4.6)_
 
 **Version**: next

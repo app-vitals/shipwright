@@ -9,7 +9,20 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadPatterns, PatternError } from "./patterns.ts";
+import {
+  detectForbiddenPattern,
+  detectImportBoundary,
+} from "./pattern-detectors.ts";
+import {
+  detectRouteAuth,
+  detectSecretLogging,
+} from "./pattern-security-detectors.ts";
+import {
+  DETECTOR_LIST_KEYS,
+  loadPatterns,
+  PatternError,
+  PLUGIN_DEFAULTS_DIR,
+} from "./patterns.ts";
 
 const BASE = `
 id: shipwright/no-raw-sql
@@ -292,6 +305,238 @@ describe("loadPatterns", () => {
     });
     expect(listed).toEqual([".shipwright/patterns"]);
     expect(set.patterns.map((p) => p.id)).toEqual(["mine"]);
+  });
+});
+
+describe("extends: detector list settings", () => {
+  const LISTS = `
+id: shipwright/lists
+kind: enforce
+description: A default with list settings
+detector:
+  type: route-auth
+  public: ["GET /health", "GET /livez"]
+  exclude: ["**/*.test.*"]
+  from: ["@prisma/client", "**/db"]
+paths: ["src/**"]
+`;
+
+  /** The detector of one repo pattern extending LISTS with `detector`. */
+  const merged = (detector: string, base = LISTS) =>
+    loadPatterns(
+      setup(
+        { "a.yml": base },
+        {
+          "o.yml": `id: o\nextends: shipwright/lists\ndetector: ${detector}\n`,
+        },
+      ),
+    ).patterns[0].detector;
+
+  const rejected = (detector: string) =>
+    errorsOf(
+      setup(
+        { "a.yml": LISTS },
+        {
+          "o.yml": `id: o\nextends: shipwright/lists\ndetector: ${detector}\n`,
+        },
+      ),
+    ).join("\n");
+
+  test("adds one public route and one excluded file to the default's", () => {
+    const d = merged('{public: ["POST /hooks"], exclude: ["**/gen/**"]}');
+    expect(d.public).toEqual(["GET /health", "GET /livez", "POST /hooks"]);
+    expect(d.exclude).toEqual(["**/*.test.*", "**/gen/**"]);
+    expect(d.from).toEqual(["@prisma/client", "**/db"]);
+  });
+
+  test("an entry the default already has appears once", () => {
+    expect(merged('{public: ["GET /livez", "/x", "/x"]}').public).toEqual([
+      "GET /health",
+      "GET /livez",
+      "/x",
+    ]);
+  });
+
+  test("a string adds as one item where a string or list is accepted", () => {
+    expect(merged('{from: "**/dao"}').from).toEqual([
+      "@prisma/client",
+      "**/db",
+      "**/dao",
+    ]);
+    const base = LISTS.replace('["@prisma/client", "**/db"]', '"**/db"');
+    expect(merged('{from: ["**/dao"]}', base).from).toEqual([
+      "**/db",
+      "**/dao",
+    ]);
+  });
+
+  test("a setting the default does not have is taken as written", () => {
+    const d = merged('{home: "src/a.ts", guard_names: [gate]}');
+    expect(d.home).toBe("src/a.ts");
+    expect(d.guard_names).toEqual(["gate"]);
+  });
+
+  test.each(["guard_names", "secret_names", "logger_names", "safe_callees"])(
+    "%s adds to a default's list",
+    (key) => {
+      const base = LISTS.replace("  type:", `  ${key}: [one]\n  type:`);
+      expect(merged(`{${key}: [two]}`, base)[key]).toEqual(["one", "two"]);
+    },
+  );
+
+  test("replace swaps out only the named lists and is not passed on", () => {
+    const d = merged(
+      '{replace: [public], public: ["/only"], exclude: ["**/gen/**"]}',
+    );
+    expect(d.public).toEqual(["/only"]);
+    expect(d.exclude).toEqual(["**/*.test.*", "**/gen/**"]);
+    expect("replace" in d).toBe(false);
+  });
+
+  test("an empty list adds nothing, and clears the default when replacing", () => {
+    expect(merged("{public: []}").public).toEqual([
+      "GET /health",
+      "GET /livez",
+    ]);
+    expect(merged("{replace: [public], public: []}").public).toEqual([]);
+  });
+
+  test.each([
+    ["{public: /x}", "public", "/x"],
+    ["{public: null}", "public", null],
+    ["{public: 3}", "public", 3],
+    ['{public: [""]}', "public", [""]],
+    ["{from: []}", "from", []],
+    ["{from: 3}", "from", 3],
+    ["{from: null}", "from", null],
+  ])("%s is left for the detector to reject", (detector, key, value) => {
+    const got = merged(detector)[key];
+    if (Array.isArray(value) && value.length > 0)
+      expect(got).toEqual(["GET /health", "GET /livez", ...value]);
+    else expect(got).toEqual(value);
+    const p = { id: "o", detector: merged(detector), paths: ["**"] };
+    p.detector.type = key === "from" ? "import-boundary" : "route-auth";
+    expect(() => runDetectorFor(p)).toThrow(`o: detector.${key}: must be`);
+  });
+
+  test.each([
+    ["{replace: public, public: []}", "detector.replace: must be a list"],
+    [
+      "{replace: [guard], guard: x}",
+      "detector.replace[0]: must be one of exclude, allow, public,",
+    ],
+    [
+      "{replace: [public, allow], public: []}",
+      "detector.replace[1]: detector.allow is not set in this file",
+    ],
+  ])("%s is rejected", (detector, message) => {
+    expect(rejected(detector)).toContain(`o.yml: ${message}`);
+  });
+
+  test("replace without extends is rejected", () => {
+    const repo = `id: m\nkind: enforce\ndescription: d\ndetector: {type: route-auth, public: [/x], replace: [public]}\npaths: ["**"]\n`;
+    expect(errorsOf(setup({}, { "m.yml": repo })).join("\n")).toContain(
+      "m.yml: detector.replace: only allowed with extends",
+    );
+  });
+
+  test("a changed detector type adds only to exclude", () => {
+    const base = LISTS.replace("  type:", "  allow: [pageToken]\n  type:");
+    const d = merged(
+      '{type: forbidden-pattern, pattern: x, allow: ["y"], exclude: ["z"]}',
+      base,
+    );
+    expect(d.allow).toEqual(["y"]);
+    expect(d.exclude).toEqual(["**/*.test.*", "z"]);
+  });
+
+  test("restating the default's type still adds", () => {
+    expect(merged('{type: route-auth, public: ["/x"]}').public).toHaveLength(3);
+  });
+
+  test("top-level lists still replace", () => {
+    const p = loadPatterns(
+      setup(
+        { "a.yml": `${LISTS}applies_when: ["src/**"]\n` },
+        {
+          "o.yml": `id: o\nextends: shipwright/lists\npaths: ["lib/**"]\napplies_when: ["lib/**"]\n`,
+        },
+      ),
+    ).patterns[0];
+    expect(p.paths).toEqual(["lib/**"]);
+    expect(p.applies_when).toEqual(["lib/**"]);
+  });
+});
+
+/** Run the detector for `p` over no files: option errors still surface. */
+function runDetectorFor(p: {
+  id: string;
+  detector: { type: string };
+  paths: string[];
+}) {
+  return p.detector.type === "import-boundary"
+    ? detectImportBoundary(p, [])
+    : detectRouteAuth(p, []);
+}
+
+describe("extends: shipped defaults", () => {
+  /** The named shipped default, extended by `detector`. */
+  const extend = (name: string, detector: string) =>
+    loadPatterns({
+      ...setup(
+        {},
+        {
+          "o.yml": `id: o\nextends: shipwright/${name}\ndetector: ${detector}\n`,
+        },
+      ),
+      defaultsDir: PLUGIN_DEFAULTS_DIR,
+    }).patterns.find((p) => p.id === "o") as never;
+
+  const routes = [
+    'app.get("/health", h);',
+    'app.get("/open", h);',
+    'app.get("/a", gate, h);',
+    'app.get("/b", requireAuth, h);',
+  ].join("\n");
+  const flagged = (detector: string) =>
+    detectRouteAuth(extend("default-deny-routes", detector), [
+      { path: "src/routes/a.ts", content: routes },
+    ]).map((v) => v.line);
+
+  test("one guard name or public route adds to what the default allows", () => {
+    expect(flagged("{}")).toEqual([2, 3]);
+    expect(flagged('{public: ["GET /open"]}')).toEqual([3]);
+    expect(flagged("{guard_names: [gate]}")).toEqual([2]);
+  });
+
+  test("an existing regex key keeps its replace meaning", () => {
+    expect(flagged('{guard: "\\\\bgate\\\\b"}')).toEqual([2, 4]);
+    const logs = (detector: string, content: string) =>
+      detectSecretLogging(extend("no-secrets-in-logs", detector), [
+        { path: "src/services/a.ts", content },
+      ]).length;
+    expect(logs("{names: pin$}", "console.log(token);")).toBe(0);
+    expect(logs("{loggers: ^audit$}", "console.log(token);")).toBe(0);
+    expect(logs("{safe: scrub}", "console.log(redact(token));")).toBe(1);
+    const grants = detectForbiddenPattern(
+      extend("least-privilege-tokens", "{pattern: zzz}"),
+      [{ path: "src/a.ts", content: 'const t = { scope: "*" };' }],
+    );
+    expect(grants).toEqual([]);
+  });
+});
+
+describe("pattern schema", () => {
+  test("detector.replace allows exactly the loader's list settings", () => {
+    const schema = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "../references/schemas/pattern.schema.json"),
+        "utf8",
+      ),
+    );
+    expect(schema.properties.detector.properties.replace.items.enum).toEqual([
+      ...DETECTOR_LIST_KEYS,
+    ]);
   });
 });
 

@@ -340,9 +340,10 @@ interface NameRule {
 
 function nameRule(p: DetectorPattern, fallback: string): NameRule {
   const re = compileRegex(p, "names", p.detector.names ?? fallback, "i");
+  const added = new Set(optionalList(p, "secret_names").map(normalized));
   const allow = new Set(optionalList(p, "allow").map(normalized));
   return {
-    secret: (name) => re.test(normalized(name)),
+    secret: (name) => re.test(normalized(name)) || added.has(normalized(name)),
     allowed: (name) => allow.has(normalized(name)),
   };
 }
@@ -463,7 +464,12 @@ function skipOperand(s: Source, i: number): number {
 }
 
 /** Names whose values the tokens `from`..`to` would write out. */
-function loggedNames(s: Source, from: number, to: number, safe: RegExp): Ref[] {
+function loggedNames(
+  s: Source,
+  from: number,
+  to: number,
+  safe: (callee: string) => boolean,
+): Ref[] {
   const out: Ref[] = [];
   // Names of the current sub-expression; dropped if it turns out to be a condition.
   let segment: Ref[] = [];
@@ -498,7 +504,7 @@ function loggedNames(s: Source, from: number, to: number, safe: RegExp): Ref[] {
         continue;
       }
       i = term.end;
-      if (term.callees.some((c) => c === "Boolean" || safe.test(c))) continue;
+      if (term.callees.some((c) => c === "Boolean" || safe(c))) continue;
       if (term.final !== undefined)
         segment.push({ name: term.final, token: term.finalAt });
       // Only a group the chain starts with, or the final calls, carry values.
@@ -521,29 +527,37 @@ export function detectSecretLogging(
   files: SourceFile[],
 ): Violation[] {
   const rule = nameRule(p, LOG_NAMES);
-  const loggers = compileRegex(
+  const loggerRe = compileRegex(
     p,
     "loggers",
     p.detector.loggers ?? "^(?:console|logger|log|\\w*Logger)$",
   );
-  const safe = compileRegex(
+  const loggerNames = new Set(optionalList(p, "logger_names"));
+  const isLogger = (name: string) =>
+    loggerRe.test(name) || loggerNames.has(name);
+  const safeRe = compileRegex(
     p,
     "safe",
     p.detector.safe ?? "redact|mask|hash|fingerprint",
     "i",
   );
+  const safeNames = new Set(
+    optionalList(p, "safe_callees").map((c) => c.toLowerCase()),
+  );
+  const isSafe = (callee: string) =>
+    safeRe.test(callee) || safeNames.has(callee.toLowerCase());
   const out: Violation[] = [];
   for (const f of files) {
     if (!matchesAny(p.paths, f.path)) continue;
     const s = tokenize(f.content);
     const seen = new Set<number>();
     s.tokens.forEach((t, i) => {
-      if (t.kind !== "id" || !loggers.test(t.v)) return;
+      if (t.kind !== "id" || !isLogger(t.v)) return;
       if (!isDot(at(s, i + 1)) || !isId(s, i + 2)) return;
       const open = at(s, i + 3) === "?." ? i + 4 : i + 3;
       const close = s.match.get(open);
       if (at(s, open) !== "(" || close === undefined) return;
-      const hit = loggedNames(s, open + 1, close, safe).find(
+      const hit = loggedNames(s, open + 1, close, isSafe).find(
         (r) => rule.secret(r.name) && !rule.allowed(r.name),
       );
       if (!hit) return;
@@ -585,6 +599,22 @@ interface Receiver {
 }
 
 const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Whether a middleware argument's code (space-joined tokens) names a guard. */
+type Guard = (code: string) => boolean;
+
+/**
+ * The `guard` regex, or any of `guard_names` as whole identifiers. A dotted
+ * name (`policy.required`) matches that member chain.
+ */
+function guardRule(p: DetectorPattern): Guard {
+  const re = compileRegex(p, "guard", p.detector.guard ?? DEFAULT_GUARD);
+  const names = optionalList(p, "guard_names").map((name) => {
+    const chain = name.split(".").map(escapeRe).join(" \\??\\. ");
+    return new RegExp(`(?<![\\w$#])${chain}(?![\\w$])`);
+  });
+  return (code) => re.test(code) || names.some((n) => n.test(code));
+}
 
 /** Offset of the nearest declaration of `name` before `before`, else -1. */
 function declarationOffset(s: Source, name: string, before: number): number {
@@ -740,10 +770,8 @@ function withoutBodies(s: Source, from: number, to: number): string {
   return out;
 }
 
-const hasGuard = (s: Source, args: [number, number][], guard: RegExp) =>
-  args.some(
-    (a) => !isFunctionLiteral(s, a) && guard.test(withoutBodies(s, ...a)),
-  );
+const hasGuard = (s: Source, args: [number, number][], guard: Guard) =>
+  args.some((a) => !isFunctionLiteral(s, a) && guard(withoutBodies(s, ...a)));
 
 interface Route {
   method: string;
@@ -763,7 +791,7 @@ function properties(s: Source, open: number) {
 function createdRoute(
   s: Source,
   [from, to]: [number, number],
-  guard: RegExp,
+  guard: Guard,
 ): Route {
   let call = at(s, from) === "createRoute" ? from : -1;
   if (call < 0) {
@@ -847,7 +875,7 @@ function guardingUse(
   s: Source,
   key: string,
   open: number,
-  guard: RegExp,
+  guard: Guard,
 ): Cover | undefined {
   const args = splitArgs(s, open);
   const first = args[0];
@@ -870,7 +898,7 @@ export function detectRouteAuth(
   p: DetectorPattern,
   files: SourceFile[],
 ): Violation[] {
-  const guard = compileRegex(p, "guard", p.detector.guard ?? DEFAULT_GUARD);
+  const guard = guardRule(p);
   const publicRoutes = optionalList(p, "public");
   const mounted = optionalList(p, "mounted_behind_auth");
   const out: Violation[] = [];

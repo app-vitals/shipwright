@@ -36,6 +36,24 @@ const DISK: PatternSource = {
   read: (path) => readFileSync(path, "utf8"),
 };
 
+/** `detector` settings that also accept one string in place of a list. */
+const STRING_OR_LIST_KEYS = new Set(["from", "home", "function"]);
+/**
+ * `detector` settings holding a list: an `extends` override adds to the
+ * default's, unless it names the setting in `detector.replace`.
+ */
+export const DETECTOR_LIST_KEYS: readonly string[] = [
+  "exclude",
+  "allow",
+  "public",
+  "mounted_behind_auth",
+  "guard_names",
+  "secret_names",
+  "logger_names",
+  "safe_callees",
+  ...STRING_OR_LIST_KEYS,
+];
+
 export const KINDS = ["enforce", "exemplar"] as const;
 export const SEVERITIES = ["low", "medium", "high", "critical"] as const;
 export const ROUTES = ["auto", "review", "hitl"] as const;
@@ -100,6 +118,28 @@ export const isMapping = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const isNonBlank = (v: unknown): v is string =>
   typeof v === "string" && v.trim() !== "";
+
+/** `detector.replace`: list settings this file sets that replace the default's. */
+function validateReplace(
+  raw: Record<string, unknown>,
+  detector: Record<string, unknown>,
+  err: (field: string, msg: string) => void,
+): void {
+  const replace = detector.replace;
+  if (replace === undefined) return;
+  if (raw.extends === undefined)
+    err("detector.replace", "only allowed with extends");
+  else if (!Array.isArray(replace))
+    err("detector.replace", "must be a list of list setting names");
+  else
+    replace.forEach((key, i) => {
+      const field = `detector.replace[${i}]`;
+      if (!DETECTOR_LIST_KEYS.includes(key))
+        err(field, `must be one of ${DETECTOR_LIST_KEYS.join(", ")}`);
+      else if (detector[key] === undefined)
+        err(field, `detector.${key} is not set in this file`);
+    });
+}
 
 /** Validate a single parsed file. `isDefault` files may use only namespaced ids. */
 function validateFile(
@@ -173,6 +213,7 @@ function validateFile(
       err("detector.type", "required");
     else if (raw.detector.type !== undefined && !isNonBlank(raw.detector.type))
       err("detector.type", "must be a non-empty string");
+    if (isMapping(raw.detector)) validateReplace(raw, raw.detector, err);
   }
   if (raw.paths !== undefined) {
     if (!Array.isArray(raw.paths) || raw.paths.length === 0)
@@ -229,11 +270,43 @@ function finalize(p: PatternFile): Pattern {
   } as Pattern;
 }
 
-/** Merge the repo's `extends` override over a default: top-level replace, detector merged. */
+const asList = (v: unknown): unknown => (typeof v === "string" ? [v] : v);
+
+/**
+ * Merge an override's detector over the default's. A list setting adds to the
+ * default's list unless `replace` names it; every other setting replaces. A
+ * changed `type` gives the other settings a new meaning, so then only `exclude`
+ * (file globs in every type) adds. A value of the wrong shape is left as
+ * written for the detector to reject.
+ */
+function mergeDetector(
+  base: Record<string, unknown>,
+  over: Record<string, unknown>,
+): Record<string, unknown> {
+  const { replace, ...merged } = { ...base, ...over };
+  const replaced = Array.isArray(replace) ? replace : [];
+  const retyped = over.type !== undefined && over.type !== base.type;
+  for (const key of DETECTOR_LIST_KEYS) {
+    if (replaced.includes(key) || (retyped && key !== "exclude")) continue;
+    const orString = STRING_OR_LIST_KEYS.has(key);
+    const kept = orString ? asList(base[key]) : base[key];
+    const added = orString ? asList(over[key]) : over[key];
+    if (!Array.isArray(kept) || !Array.isArray(added)) continue;
+    // An empty string-or-list is invalid; adding nothing would hide that.
+    if (orString && added.length === 0) continue;
+    merged[key] = [...new Set([...kept, ...added])];
+  }
+  return merged;
+}
+
+/**
+ * Merge the repo's `extends` override over a default: top-level fields replace,
+ * `detector` merges per setting (see `mergeDetector`).
+ */
 function extendDefault(base: PatternFile, over: PatternFile): PatternFile {
   const merged: Record<string, unknown> = { ...base, ...over, id: over.id };
   if (isMapping(base.detector) && isMapping(over.detector))
-    merged.detector = { ...base.detector, ...over.detector };
+    merged.detector = mergeDetector(base.detector, over.detector);
   return merged as PatternFile;
 }
 
