@@ -122,7 +122,7 @@ CI is the gate to rely on. See [Known gaps](#known-gaps).
 1. [`entropy-scan`](../plugins/shipwright/skills/entropy-scan/SKILL.md) runs the patterns. A principle named by an applicable pattern's `principle` field is not also scanned from its `detection` text.
 2. [`entropy-fix`](../plugins/shipwright/skills/entropy-fix/SKILL.md) queues one task per pattern, routed by `route` (`auto`, `review`, or `hitl` for a planning task). Its acceptance criteria require the baseline to shrink.
 3. [`duplication-scan`](../plugins/shipwright/skills/duplication-scan/SKILL.md) finds rules implemented more than once and drafts a `proposed_pattern` for each one it promotes.
-4. [`duplication-fix`](../plugins/shipwright/skills/duplication-fix/SKILL.md) queues the add-pattern task first, then the migration until the baseline is empty. See [duplication](./duplication.md).
+4. [`duplication-fix`](../plugins/shipwright/skills/duplication-fix/SKILL.md) queues one task for a small fix, or a migration chain for a large one. A pattern is optional: when the proposal is exact, the final PR adds it with an empty baseline. See [duplication](./duplication.md).
 
 ## The patrol contract
 
@@ -160,5 +160,5 @@ Several crons record counts in their run metrics. Only `patternBaselineTotal` is
 
 ## Known gaps
 
-- `duplication-fix`'s pattern task runs `--init-baseline` with `--no-defaults`, so that no baseline is created for a default. In a repo whose patterns `extends` or disable a default, that run fails to load.
+- `duplication-fix` adds a pattern by running `--init-baseline` with `--no-defaults`, so that no baseline is created for a default. In a repo whose patterns `extends` or disable a default, that run fails to load.
 - `shipwright/layering` names no principle, so `architecture_layering` is still scanned alongside it.

@@ -44,7 +44,6 @@ describe("duplication-tasks CLI", () => {
       expect(r.code).toBe(0);
       const tasks = JSON.parse(r.out) as { id: string; description: string }[];
       expect(tasks.map((t) => t.id)).toEqual([
-        "duplication-a1b2c3d4-widgets-2026-W48-pattern",
         "duplication-a1b2c3d4-widgets-2026-W48-plan",
       ]);
       expect(tasks[0].description).toContain("(+2 more");
@@ -56,7 +55,7 @@ describe("duplication-tasks CLI", () => {
   it("reads stdin and defaults to the current ISO week", () => {
     const r = run(["-"], INPUT);
     expect(r.code).toBe(0);
-    expect(JSON.parse(r.out)[0].id).toMatch(/-\d{4}-W\d{2}-pattern$/);
+    expect(JSON.parse(r.out)[0].id).toMatch(/-\d{4}-W\d{2}-plan$/);
   });
 
   it("continues a partly filed chain from existing, noting it on stderr", () => {
@@ -81,6 +80,21 @@ describe("duplication-tasks CLI", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("prints one fix task for a small candidate", () => {
+    const input = JSON.parse(INPUT);
+    Object.assign(input.candidates[0], {
+      route: "auto",
+      size: "small",
+      helper: "retry in src/lib/retry.ts",
+      coexist: [["src/a.ts:1"], ["src/b.ts:2"]],
+    });
+    const r = run(["-", "--week", "2026-W48"], JSON.stringify(input));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).map((t: { id: string }) => t.id)).toEqual([
+      "duplication-a1b2c3d4-widgets-2026-W48-fix",
+    ]);
   });
 
   it.each([
