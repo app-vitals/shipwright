@@ -29,7 +29,7 @@ export function parseInfo(text: string): Map<string, string> {
   const info = new Map<string, string>();
   for (const line of text.split("\n")) {
     const [, key, value] =
-      /^\s*(\w+)\s*=\s*"([^"]*)"\s*$/.exec(line.trimEnd()) ?? [];
+      /^\s*(\w+)\s*=\s*"([^"]*)"\s*$/.exec(line) ?? [];
     if (key !== undefined) info.set(key, value as string);
   }
   return info;
