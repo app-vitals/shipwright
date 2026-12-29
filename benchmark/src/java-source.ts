@@ -5,9 +5,19 @@
  * it holds is untrusted: ids, revisions and paths are checked before use.
  */
 import { join } from "node:path";
-import { fetchCommits, fetchLocation, type gitIn } from "./checkout.ts";
-import { patchPaths, type SourceBug } from "./import-cases.ts";
+import { fetchLocation } from "./checkout.ts";
+import { patchPaths } from "./import-cases.ts";
 import type { Project } from "./import-selection.ts";
+import {
+  commitDateAndMessage,
+  fetchPublic,
+  type Loaded,
+  type OpenOptions,
+  openMetadata,
+  printable,
+  type Skip,
+  type Source,
+} from "./source.ts";
 
 export const JAVA_SOURCE_URL = "https://github.com/rjust/defects4j";
 export const JAVA_SOURCE_COMMIT = "8c16da8230843cdc918eaf4ddb449637f02b83c6";
@@ -69,56 +79,12 @@ export function parseBugs(
   return [...bugs.values()];
 }
 
-export interface Skip {
-  id: string;
-  reason: string;
-}
+export async function openJavaSource(options: OpenOptions): Promise<Source> {
+  const { git, work, commit, overrides } = options;
+  const metadata = await openMetadata(JAVA_SOURCE_URL, options);
+  const read = (path: string) => metadata.read(`framework/projects/${path}`);
 
-type Loaded = { bug: SourceBug } | { skip: string };
-
-/** What git says when a repository does not have the commit asked for. */
-const NO_SUCH_COMMIT =
-  /not our ref|couldn't find remote ref|unadvertised object/i;
-
-export async function openJavaSource({
-  git,
-  work,
-  commit,
-  overrides,
-}: {
-  git: ReturnType<typeof gitIn>;
-  /** An empty folder for the fetched repositories. */
-  work: string;
-  commit: string;
-  overrides: string | undefined;
-}) {
-  const metadata = join(work, "metadata");
-  await fetchCommits(git, metadata, fetchLocation(JAVA_SOURCE_URL, overrides), [
-    commit,
-  ]);
-  const text = async (dir: string, args: string[]) =>
-    new TextDecoder().decode(await git.run(dir, args));
-  const read = async (path: string) => {
-    const result = await git.try(metadata, [
-      "cat-file",
-      "blob",
-      `${commit}:framework/projects/${path}`,
-    ]);
-    return result.exitCode === 0
-      ? new TextDecoder().decode(result.stdout)
-      : undefined;
-  };
-
-  const names = (
-    await text(metadata, [
-      "ls-tree",
-      "-z",
-      "--name-only",
-      `${commit}:framework/projects`,
-    ])
-  )
-    .split("\0")
-    .filter(Boolean);
+  const names = await metadata.list("framework/projects");
   const projects: Project[] = [];
   const skipped: Skip[] = [];
   const rows = new Map<string, { fixed: string; url: string }>();
@@ -127,8 +93,7 @@ export async function openJavaSource({
     if (csv === undefined) continue;
     if (projectUrl(name) === undefined) {
       const reason = NO_GIT[name] ?? "no public git repository is known for it";
-      // The name is the source's own text: print only a plain one.
-      skipped.push({ id: name.replace(/[^\w-]/g, "?"), reason });
+      skipped.push({ id: printable(name), reason });
       continue;
     }
     const bugs = parseBugs(csv);
@@ -136,8 +101,9 @@ export async function openJavaSource({
     for (const bug of bugs) rows.set(`${name}-${bug.id}`, bug);
   }
 
-  /** Local copies of what the harness will fetch, by the URL a case names. */
-  const locations: Record<string, string> = { [JAVA_SOURCE_URL]: metadata };
+  const locations: Record<string, string> = {
+    [JAVA_SOURCE_URL]: metadata.dir,
+  };
 
   async function load(project: string, bugId: string): Promise<Loaded> {
     const { fixed, url } = rows.get(`${project}-${bugId}`) as {
@@ -157,30 +123,19 @@ export async function openJavaSource({
 
     const repo = projectUrl(project) as string;
     const dir = join(work, `project-${project}`);
-    try {
-      await fetchCommits(git, dir, fetchLocation(repo, overrides), [fixed]);
-    } catch (error) {
-      // Any other failure ends the import: skipping would change the set.
-      if (!NO_SUCH_COMMIT.test((error as Error).message)) throw error;
+    const location = fetchLocation(repo, overrides);
+    if (!(await fetchPublic(git, dir, location, fixed)))
       return { skip: "the fixed commit is not in the public repository" };
-    }
     // A ref, so that the harness can fetch it from this copy.
     await git.run(dir, ["update-ref", `refs/bugs/${bugId}`, fixed]);
     locations[repo] = dir;
 
-    const shown = await text(dir, [
-      "show",
-      "--no-patch",
-      "--no-show-signature",
-      "--format=%cI%x00%B",
-      fixed,
-    ]);
-    const [headDate = "", message = ""] = shown.split("\0");
+    const { date, message } = await commitDateAndMessage(git, dir, fixed);
     return {
       bug: {
         repo,
         fixCommit: fixed,
-        headDate,
+        headDate: date,
         message,
         issue: url,
         buggy: {
