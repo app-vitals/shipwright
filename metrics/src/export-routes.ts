@@ -68,6 +68,8 @@ export function registerExportRoutes(
   }
 
   for (const { group, columns: groupColumns } of groups) {
+    // Only the skipped-steps list answers for a single day (from = to).
+    const allowOneDay = group === "quality/adherence-skipped";
     app.get(`/metrics/export/${group}`, exportSessionGuard, async (c) => {
       const parsed = DateRangeQuerySchema.safeParse(c.req.query());
       if (!parsed.success) {
@@ -85,7 +87,9 @@ export function registerExportRoutes(
         return c.json({ error: "custom range requires both from and to" }, 400);
       }
       if (from && to) {
-        const rangeError = validateCustomRange(from, to);
+        const rangeError = validateCustomRange(from, to, undefined, {
+          allowOneDay,
+        });
         if (rangeError) return c.json({ error: rangeError }, 400);
       }
       if (!provider.exportRows) {

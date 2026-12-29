@@ -151,3 +151,129 @@ describe("TaskStoreProvider adherence export", () => {
     ]);
   });
 });
+
+describe("TaskStoreProvider skipped-steps export", () => {
+  type Params = Parameters<
+    NonNullable<AdminMetricsClient["adherenceSkippedSteps"]>
+  >[0];
+
+  /** An admin double serving `total` dev-task rows, `pageSize` at a time. */
+  function pagedAdmin(total: number, pageSize: number, truncatedAt?: number) {
+    const calls: Params[] = [];
+    const admin: AdminMetricsClient = {
+      cronRunTokenStats: async () => CRON,
+      adherenceSummary: async () => SUMMARY,
+      adherenceSkippedSteps: async (p) => {
+        calls.push(p);
+        const count = p.command === "dev-task" ? total : 0;
+        const offset = p.offset ?? 0;
+        const rows = Array.from(
+          { length: Math.max(0, Math.min(pageSize, count - offset)) },
+          (_, i) => ({
+            command: "dev-task",
+            runId: `run-${offset + i}`,
+            startedAt: "2026-11-17T10:00:00.000Z",
+            repo: "org/repo",
+            prNumber: 7,
+            stepNumber: "6",
+            title: "Simplify",
+            status: "skipped" as const,
+            reason: "not recorded",
+            reasonSource: null,
+          }),
+        );
+        const end = offset + rows.length;
+        return {
+          from: p.from ?? null,
+          to: p.to ?? null,
+          accountId: p.accountId ?? null,
+          command: null,
+          repo: null,
+          agent: null,
+          total: count,
+          limit: p.limit ?? 100,
+          offset,
+          nextOffset: end < count ? end : null,
+          rows,
+          ...(offset === truncatedAt ? { truncated: true as const } : {}),
+        };
+      },
+    };
+    return { admin, calls };
+  }
+
+  const read = async (provider: TaskStoreProvider, account: string) => {
+    const rows = [];
+    for await (const row of provider.exportRows(
+      accountOnly(account),
+      "quality/adherence-skipped",
+      { from: "2026-11-17", to: "2026-11-17" },
+    ))
+      rows.push(row);
+    return rows;
+  };
+
+  test("follows nextOffset and returns every row, in the export columns", async () => {
+    const { admin, calls } = pagedAdmin(5, 2);
+    const rows = await read(make(admin), "acct-1");
+    expect(rows.map((r) => r[1])).toEqual([
+      "run-0",
+      "run-1",
+      "run-2",
+      "run-3",
+      "run-4",
+    ]);
+    expect(rows[0]).toEqual([
+      "dev-task",
+      "run-0",
+      "2026-11-17T10:00:00.000Z",
+      "org/repo",
+      7,
+      "6",
+      "Simplify",
+      "not recorded",
+      "",
+    ]);
+    expect(rows[0]).toHaveLength(
+      QUALITY_EXPORT_COLUMNS["quality/adherence-skipped"].length,
+    );
+    expect(calls.map((c) => [c.command, c.offset])).toEqual([
+      ["dev-task", 0],
+      ["dev-task", 2],
+      ["dev-task", 4],
+      ["review", 0],
+      ["patch", 0],
+    ]);
+    for (const c of calls) {
+      expect(c).toMatchObject({
+        accountId: "acct-1",
+        limit: 1000,
+        from: "2026-11-17T08:00:00.000Z",
+        to: "2026-11-18T07:59:59.999Z",
+      });
+    }
+  });
+
+  test("reads fresh on every export", async () => {
+    const { admin, calls } = pagedAdmin(1, 2);
+    const provider = make(admin);
+    await read(provider, "acct-1");
+    await read(provider, "acct-1");
+    expect(calls).toHaveLength(6);
+  });
+
+  test("a truncated page fails the export rather than emitting partial rows", async () => {
+    const { admin } = pagedAdmin(5, 2, 2);
+    const seen: unknown[] = [];
+    const run = async () => {
+      for await (const row of make(admin).exportRows(
+        accountOnly("acct-1"),
+        "quality/adherence-skipped",
+        "7d",
+      ))
+        seen.push(row);
+    };
+    await expect(run()).rejects.toThrow("truncated");
+    expect(seen).toHaveLength(2);
+  });
+});

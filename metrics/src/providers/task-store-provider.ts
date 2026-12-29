@@ -14,10 +14,7 @@
  * (null/0) rather than dropped: every kind must return a valid table (AC#1).
  */
 
-import {
-  skippedStepCsvCells,
-  skippedStepRows,
-} from "../../../admin/src/coding/adherence-skipped-rows.ts";
+import { skippedStepCsvCells } from "../../../admin/src/coding/adherence-skipped-rows.ts";
 import { resolveQueryRange } from "../formatters.ts";
 import {
   type AdherenceCompare,
@@ -112,6 +109,8 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A repo's latest coverage snapshot older than this is flagged `stale`. */
 const COVERAGE_STALE_DAYS = 14;
+/** Page size of the skipped-steps export: the admin read's maximum. */
+const SKIPPED_EXPORT_PAGE_SIZE = 1000;
 
 // Completed / terminal statuses (treated as "completed").
 const COMPLETED_STATUSES = new Set(["merged", "done", "deployed", "released"]);
@@ -627,20 +626,38 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   /**
-   * One line per run and skipped step (and per unmeasured step with a stated reason), from the admin service's per-run rows
-   * for each command. Read fresh through the admin client, like
-   * exportAdherence; a failed call rejects and the stream errors.
+   * One line per run and skipped step (and per unmeasured step with a stated
+   * reason), from the admin service's paged skipped-steps read, for each
+   * command in turn until `nextOffset` is null. Read fresh through the admin
+   * client, like exportAdherence. A failed call, or a page the admin service
+   * marks `truncated`, rejects and the stream errors, so the file lacks its
+   * `# end` line.
    */
   private async *exportSkippedSteps(
     range: QueryDateRange,
   ): AsyncGenerator<CsvCell[]> {
     const win = resolveQueryRange(range, this.clock);
-    const adherenceRuns = this.admin.adherenceRuns?.bind(this.admin);
-    if (!adherenceRuns) throw new Error("per-run adherence not available");
+    const read = this.admin.adherenceSkippedSteps?.bind(this.admin);
+    if (!read) throw new Error("skipped steps not available");
+    // One command per read keeps each request small, and a run arriving
+    // mid-export cannot shift the offsets of another command's rows.
     for (const command of ["dev-task", "review", "patch"]) {
-      const runs = await adherenceRuns({ command, ...win, ...this.scope() });
-      for (const row of skippedStepRows(runs)) {
-        yield skippedStepCsvCells(row);
+      let offset: number | null = 0;
+      while (offset !== null) {
+        const page: AdherenceSkipped = await read({
+          command,
+          ...win,
+          ...this.scope(),
+          limit: SKIPPED_EXPORT_PAGE_SIZE,
+          offset,
+        });
+        if (page.truncated) {
+          throw new Error("skipped steps truncated: facts not fully read");
+        }
+        for (const row of page.rows) {
+          yield skippedStepCsvCells(row);
+        }
+        offset = page.nextOffset;
       }
     }
   }

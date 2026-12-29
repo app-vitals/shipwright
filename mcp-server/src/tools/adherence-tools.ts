@@ -228,7 +228,7 @@ export const adherenceExplainTool = defineTool({
 export const adherenceSkippedTool = defineTool({
   name: "adherence_skipped",
   description:
-    "The skipped required steps behind the adherence numbers: one row per skipped step (plus unmeasured steps that carry a stated reason) with command, run id, start time, repo, PR number, step, status, the stated reason (null when none was recorded) and where the reason came from. Paged with limit and offset; `total` and `nextOffset` say what remains. Filter by repo (one), command or agent.",
+    "The skipped required steps behind the adherence numbers: one row per skipped step (plus unmeasured steps that carry a stated reason) with command, run id, start time, repo, PR number, step, status, the stated reason (null when none was recorded) and where the reason came from. Paged with limit and offset; `total` and `nextOffset` say what remains. For a single day, set `from` and `to` to the same date. Filter by repo (one), command or agent.",
   inputSchema: z.object({
     ...accountInput,
     ...repoInput,
@@ -270,7 +270,7 @@ export const adherenceSkippedTool = defineTool({
       ctx,
       args,
     );
-    const period = resolvePeriod(args, ctx.now());
+    const period = resolvePeriod(args, ctx.now(), { allowOneDay: true });
     Object.assign(query, periodQuery(period));
     if (args.limit !== undefined) query.limit = args.limit;
     if (args.offset !== undefined) query.offset = args.offset;

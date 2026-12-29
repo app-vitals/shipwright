@@ -90,15 +90,17 @@ export function resolvePreset(
  * even if UTC has rolled over.
  *
  * Rules:
- *   - from must be strictly before to
+ *   - from must be strictly before to; with `allowOneDay`, from may equal to
+ *     (the range is that one LA day)
  *   - to cannot be a future LA calendar date (tomorrow LA or later)
  */
 export function validateCustomRange(
   from: string,
   to: string,
   clock: Clock = SystemClock(),
+  { allowOneDay = false }: { allowOneDay?: boolean } = {},
 ): string | null {
-  // Compare start-of-day for both so same-day ranges are rejected
+  // Compare start-of-day for both, so equal dates compare as the same instant.
   const fromDayMs = new Date(`${from}T00:00:00.000Z`).getTime();
   const toDayMs = new Date(`${to}T00:00:00.000Z`).getTime();
 
@@ -106,8 +108,10 @@ export function validateCustomRange(
     return "invalid date format";
   }
 
-  if (fromDayMs >= toDayMs) {
-    return "from must be before to";
+  if (allowOneDay ? fromDayMs > toDayMs : fromDayMs >= toDayMs) {
+    return allowOneDay
+      ? "from must be on or before to"
+      : "from must be before to";
   }
 
   const todayLA = laDateString(clock.now());

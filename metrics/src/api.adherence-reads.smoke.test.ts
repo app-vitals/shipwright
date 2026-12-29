@@ -324,6 +324,44 @@ describe("GET /metrics/quality/adherence/skipped", () => {
     });
   });
 
+  test("from equal to to reads that one day, and meta names it", async () => {
+    const { app, calls } = makeApp();
+    const res = await app.request(
+      `${BASE}/skipped?from=2026-06-09&to=2026-06-09`,
+      AUTH,
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.rows).toEqual(SKIPPED.rows);
+    const day = {
+      from: "2026-06-09T07:00:00.000Z",
+      to: "2026-06-10T06:59:59.999Z",
+    };
+    expect(body.meta.dateRange).toEqual(day);
+    expect(calls.skipped[0]).toMatchObject(day);
+  });
+
+  test("from after to is a 400", async () => {
+    const { app, calls } = makeApp();
+    const res = await app.request(
+      `${BASE}/skipped?from=2026-06-10&to=2026-06-09`,
+      AUTH,
+    );
+    expect(res.status).toBe(400);
+    expect(calls.skipped).toHaveLength(0);
+  });
+
+  test("the other adherence routes still reject equal dates", async () => {
+    const { app } = makeApp();
+    for (const path of ["trend?", "compare?", "runs?itemId=T-1&"]) {
+      const res = await app.request(
+        `${BASE}/${path}from=2026-06-09&to=2026-06-09`,
+        AUTH,
+      );
+      expect([path, res.status]).toEqual([path, 400]);
+    }
+  });
+
   test("a limit above 1000 is a 400", async () => {
     const { app } = makeApp();
     expect((await app.request(`${BASE}/skipped?limit=1001`, AUTH)).status).toBe(

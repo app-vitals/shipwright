@@ -8,19 +8,22 @@
 
 import { describe, expect, test } from "bun:test";
 import { sign } from "hono/jwt";
+import {
+  type SkippedRunLike,
+  type SkippedRunStepLike,
+  skippedStepRows,
+} from "../../admin/src/coding/adherence-skipped-rows.ts";
 import { createMetricsApp, createPublicMetricsApp } from "./api.ts";
 import {
   ACC_A,
   ACC_B,
   twoAccountDataset,
 } from "./fixtures/two-account-fixtures.ts";
-import type {
-  AdherenceRunStep,
-  AdminMetricsClient,
-} from "./lib/admin-metrics-client.ts";
+import type { AdminMetricsClient } from "./lib/admin-metrics-client.ts";
 import { CSV_END_MARKER } from "./lib/csv.ts";
 import type { ReviewPassVersionRecord } from "./lib/task-store-client.ts";
 import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
+import { QUALITY_EXPORT_GROUPS } from "./metrics-provider.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 import { RecordedTaskStoreClient } from "./providers/task-store-recorded.ts";
 
@@ -57,7 +60,7 @@ function buildApp(
     prs?: unknown[];
     findings?: unknown[];
     adherence?: AdminMetricsClient["adherenceSummary"];
-    adherenceRuns?: AdminMetricsClient["adherenceRuns"];
+    adherenceSkippedSteps?: AdminMetricsClient["adherenceSkippedSteps"];
     passVersions?: Record<string, ReviewPassVersionRecord[]>;
   } = {},
 ) {
@@ -95,8 +98,8 @@ function buildApp(
     {
       ...admin,
       ...(quality.adherence ? { adherenceSummary: quality.adherence } : {}),
-      ...(quality.adherenceRuns
-        ? { adherenceRuns: quality.adherenceRuns }
+      ...(quality.adherenceSkippedSteps
+        ? { adherenceSkippedSteps: quality.adherenceSkippedSteps }
         : {}),
     },
     FixedClock(ANCHOR),
@@ -747,10 +750,43 @@ const SKIPPED_PATH = "/metrics/export/quality/adherence-skipped?preset=7d";
 const SKIPPED_HEADER =
   "command,run_id,started_at,repo,pr_number,step,step_title,reason,reason_source";
 
-function skippedApp(enabled = true, calls: unknown[] = []) {
+type SkippedParams = Parameters<
+  NonNullable<AdminMetricsClient["adherenceSkippedSteps"]>
+>[0];
+
+/**
+ * The admin paged read over per-run rows: the real row builder, sliced into
+ * pages of at most `pageSize`.
+ */
+function pagedSkipped(
+  runsFor: (params: SkippedParams) => SkippedRunLike[],
+  pageSize = 1000,
+): NonNullable<AdminMetricsClient["adherenceSkippedSteps"]> {
+  return async (params) => {
+    const all = skippedStepRows(runsFor(params));
+    const offset = params.offset ?? 0;
+    const rows = all.slice(offset, offset + pageSize);
+    const end = offset + rows.length;
+    return {
+      from: params.from ?? null,
+      to: params.to ?? null,
+      accountId: params.accountId ?? null,
+      command: null,
+      repo: null,
+      agent: null,
+      total: all.length,
+      limit: params.limit ?? 100,
+      offset,
+      nextOffset: end < all.length ? end : null,
+      rows,
+    };
+  };
+}
+
+function skippedApp(enabled = true, calls: unknown[] = [], pageSize?: number) {
   return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
     enabled,
-    adherenceRuns: async (params) => {
+    adherenceSkippedSteps: pagedSkipped((params) => {
       calls.push(params);
       if (params.command !== "dev-task") return [];
       return [
@@ -787,7 +823,7 @@ function skippedApp(enabled = true, calls: unknown[] = []) {
           reason: "nothing ready",
         },
       ];
-    },
+    }, pageSize),
   });
 }
 
@@ -813,7 +849,7 @@ describe("quality adherence-skipped export group", () => {
     });
     const app = buildApp(DATA.tasks, DATA.cronTasks, undefined, {
       enabled: true,
-      adherenceRuns: async (params) =>
+      adherenceSkippedSteps: pagedSkipped((params) =>
         params.command === "review"
           ? [
               run("rv-1", "2026-06-09T10:00:00.000Z", "ran"),
@@ -821,6 +857,7 @@ describe("quality adherence-skipped export group", () => {
               run("rv-3", "2026-06-09T13:00:00.000Z", "skipped"),
             ]
           : [],
+      ),
     });
     const res = await app.request(SKIPPED_PATH, { headers: await session() });
     expect(dataLines(await res.text())).toEqual([
@@ -832,7 +869,7 @@ describe("quality adherence-skipped export group", () => {
   test("a cut-off run's unmeasured steps carry their reason; plain unmeasured steps are left out", async () => {
     const app = buildApp(DATA.tasks, DATA.cronTasks, undefined, {
       enabled: true,
-      adherenceRuns: async (params) =>
+      adherenceSkippedSteps: pagedSkipped((params) =>
         params.command !== "dev-task"
           ? []
           : [
@@ -857,6 +894,7 @@ describe("quality adherence-skipped export group", () => {
                 ],
               },
             ],
+      ),
     });
     const res = await app.request(SKIPPED_PATH, { headers: await session() });
     expect(dataLines(await res.text())).toEqual([
@@ -881,7 +919,7 @@ describe("quality adherence-skipped export group", () => {
   test("carries docs-skip and patch self-reported reasons through", async () => {
     const app = buildApp(DATA.tasks, DATA.cronTasks, undefined, {
       enabled: true,
-      adherenceRuns: async (params) => {
+      adherenceSkippedSteps: pagedSkipped((params) => {
         const skipped = (stepNumber: string, reason: string, src: string) => ({
           stepNumber,
           title: "Step",
@@ -889,7 +927,7 @@ describe("quality adherence-skipped export group", () => {
           reason,
           reasonSource: src,
         });
-        const run = (command: string, steps: AdherenceRunStep[]) => ({
+        const run = (command: string, steps: SkippedRunStepLike[]) => ({
           runId: `${command}-1`,
           command,
           startedAt: "2026-06-09T10:00:00.000Z",
@@ -908,7 +946,7 @@ describe("quality adherence-skipped export group", () => {
             ]),
           ];
         return [];
-      },
+      }),
     });
     const res = await app.request(SKIPPED_PATH, { headers: await session() });
     expect(res.status).toBe(200);
@@ -953,6 +991,76 @@ describe("quality adherence-skipped export group", () => {
       expect(c.from).toBe("2026-06-03T07:00:00.000Z");
       expect(c.to).toBe("2026-06-11T06:59:59.999Z");
     }
+  });
+
+  test("follows nextOffset and returns every row", async () => {
+    const calls: { command?: string; offset?: number }[] = [];
+    const res = await skippedApp(true, calls, 1).request(SKIPPED_PATH, {
+      headers: await session(),
+    });
+    const text = await res.text();
+    expect(dataLines(text)).toEqual([
+      'dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,8.5,"Docs, refresh",not recorded,',
+      "dev-task,run-1,2026-06-09T10:00:00.000Z,org/repo,7,6.5,Spec check,spec was trivial,self-reported",
+    ]);
+    expect(text).toContain("# end,2");
+    expect(calls.map((c) => [c.command, c.offset])).toEqual([
+      ["dev-task", 0],
+      ["dev-task", 1],
+      ["review", 0],
+      ["patch", 0],
+    ]);
+  });
+
+  test("from equal to to exports that one day", async () => {
+    const calls: { from?: string; to?: string }[] = [];
+    const res = await skippedApp(true, calls).request(
+      "/metrics/export/quality/adherence-skipped?from=2026-06-09&to=2026-06-09",
+      { headers: await session() },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toContain(
+      "2026-06-09_to_2026-06-09.csv",
+    );
+    expect(dataLines(await res.text())).toHaveLength(2);
+    for (const c of calls) {
+      expect(c.from).toBe("2026-06-09T07:00:00.000Z");
+      expect(c.to).toBe("2026-06-10T06:59:59.999Z");
+    }
+  });
+
+  test("from after to is a 400", async () => {
+    const res = await skippedApp().request(
+      "/metrics/export/quality/adherence-skipped?from=2026-06-10&to=2026-06-09",
+      { headers: await session() },
+    );
+    expect(res.status).toBe(400);
+  });
+
+  test("every other export group still rejects equal dates", async () => {
+    const app = skippedApp();
+    const headers = await session();
+    for (const group of [...GROUPS, ...QUALITY_EXPORT_GROUPS]) {
+      if (group === "quality/adherence-skipped") continue;
+      const res = await app.request(
+        `/metrics/export/${group}?from=2026-06-09&to=2026-06-09`,
+        { headers },
+      );
+      expect([group, res.status]).toEqual([group, 400]);
+    }
+  });
+
+  test("a truncated read fails the file: no end line", async () => {
+    const page = pagedSkipped(() => []);
+    const app = buildApp(DATA.tasks, DATA.cronTasks, undefined, {
+      enabled: true,
+      adherenceSkippedSteps: async (params) => ({
+        ...(await page(params)),
+        truncated: true,
+      }),
+    });
+    const res = await app.request(SKIPPED_PATH, { headers: await session() });
+    await expect(res.text()).rejects.toThrow("truncated");
   });
 
   test("another account is 403 for a member", async () => {

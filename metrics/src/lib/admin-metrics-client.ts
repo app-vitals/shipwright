@@ -147,28 +147,6 @@ export interface RunsSummary {
   truncated?: true;
 }
 
-// ─── Per-run adherence rows (mirrors ItemRunRow in the admin service) ────────
-
-export interface AdherenceRunStep {
-  stepNumber: string;
-  title: string;
-  status: "ran" | "skipped" | "unmeasured";
-  /** Skipped steps only: the stored reason, or "not recorded". */
-  reason?: string;
-  /** Where `reason` came from (e.g. "self-reported"); absent when unattributed. */
-  reasonSource?: string;
-}
-
-export interface AdherenceRunRow {
-  runId: string;
-  command: string;
-  startedAt: string | null;
-  pr: { repo: string | null; number: number } | null;
-  state: "counted" | "did nothing" | "exempt";
-  steps: AdherenceRunStep[];
-  reason?: string;
-}
-
 // ─── Adherence trend / compare / skipped / item runs (admin JSON reads) ──────
 
 type AdminSchemas = components["schemas"];
@@ -242,16 +220,6 @@ export interface AdminMetricsClient {
     to?: string;
     accountId?: string;
   }): Promise<RunsSummary>;
-  /**
-   * Per-run rows (with each run's steps) for one command, from the detailed
-   * report's `itemRuns=all`. Optional: only the HTTP client implements it.
-   */
-  adherenceRuns?(params: {
-    command: string;
-    from?: string;
-    to?: string;
-    accountId?: string;
-  }): Promise<AdherenceRunRow[]>;
   /** Adherence bucketed by day or week. Optional: only the HTTP client implements it. */
   adherenceTrend?(
     params: AdherenceReadFilters & {
@@ -410,18 +378,6 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
     return this.fetch<RunsSummary>(
       `/agents/all/cron-runs/summary${HttpAdminMetricsClient.query(params)}`,
     );
-  }
-
-  async adherenceRuns(params: {
-    command: string;
-    from?: string;
-    to?: string;
-    accountId?: string;
-  }): Promise<AdherenceRunRow[]> {
-    const report = await this.fetch<{ itemRuns?: AdherenceRunRow[] }>(
-      `/agents/all/cron-runs/adherence${HttpAdminMetricsClient.query({ ...params, itemRuns: "all" })}`,
-    );
-    return report.itemRuns ?? [];
   }
 
   async adherenceTrend(

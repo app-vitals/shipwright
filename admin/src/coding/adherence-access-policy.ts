@@ -8,8 +8,8 @@
  *   - anyone else is held to their own account, resolved from their session
  *     email, and a request naming another account is refused;
  *   - the dev-task report itself stays admin-only, with one explicit
- *     carve-out: the all-runs read (`itemRuns=all` without `itemId`, which the
- *     metrics CSV export makes) also accepts a platform key.
+ *     carve-out: the all-runs read (`itemRuns=all` without `itemId`) also
+ *     accepts a platform key.
  */
 
 import { ForbiddenError } from "@app-vitals/agent-admin/auth";
