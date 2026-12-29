@@ -573,3 +573,64 @@ describe("pattern-check default patterns", () => {
     }
   });
 });
+
+const SWEEP_CONTRACT = `version: 1
+auth:
+  sweep_tests:
+    - "test/**/auth-sweep.test.ts"
+`;
+
+describe("pattern-check route rule and route sweep tests", () => {
+  const RULE = "shipwright/default-deny-routes";
+  const route = (path: string) =>
+    `const router = new Hono();\nrouter.post("${path}", handler);\n`;
+  const SOURCES = {
+    "src/routes/items.ts": route("/items"),
+    // Deliberately unprotected, and no sweep names it.
+    "src/routes/admin.ts": route("/admin/reset"),
+    // At the root: the sweep's `app` variable must not name it.
+    "app.ts": route("/debug"),
+    "test/auth-sweep.test.ts":
+      'import "../src/routes/items";\nconst app = buildApp();\n',
+  };
+  const ALL = ["app.ts", "src/routes/admin.ts", "src/routes/items.ts"];
+  const hits = (json: {
+    patterns: { id: string; new: { file: string }[] }[];
+  }) => json.patterns.find((p) => p.id === RULE)?.new.map((v) => v.file);
+
+  it("does not report a covered file and still reports uncovered ones", () => {
+    const repo = fixture({
+      ...SOURCES,
+      ".shipwright/security.yml": SWEEP_CONTRACT,
+    });
+    const { code, json } = cli(["--repo", repo]);
+    expect(hits(json)).toEqual(["app.ts", "src/routes/admin.ts"]);
+    expect(code).toBe(1);
+  });
+
+  it("reports every file when the repo has no contract", () => {
+    expect(hits(cli(["--repo", fixture(SOURCES)]).json)).toEqual(ALL);
+  });
+
+  it("reports every file when the contract is invalid", () => {
+    const repo = fixture({
+      ...SOURCES,
+      ".shipwright/security.yml": SWEEP_CONTRACT.replace("version: 1\n", ""),
+    });
+    const { code, json } = cli(["--repo", repo]);
+    expect(hits(json)).toEqual(ALL);
+    expect(json.configErrors.length).toBeGreaterThan(0);
+    expect(code).toBe(1);
+  });
+
+  it("--base reports a file as new once the change removes its sweep", () => {
+    const repo = gitFixture({
+      ...SOURCES,
+      ".shipwright/security.yml": SWEEP_CONTRACT,
+    });
+    const args = ["--repo", repo, "--base", "HEAD"];
+    expect(hits(cli(args).json)).toEqual([]);
+    rmSync(join(repo, "test/auth-sweep.test.ts"));
+    expect(hits(cli(args).json)).toEqual(["src/routes/items.ts"]);
+  });
+});

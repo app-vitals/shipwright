@@ -180,9 +180,21 @@ path and middleware; otherwise the route is named by its identifier. A route is 
    variable visible at the route under lexical scope, so a same-named router in another block or
    function does not count): no path, `*`, a
    `/x/*` prefix or the exact path, with `:id` and `{id}` equivalent;
-3. it is listed in `public` (a path may end in `/*`); or
+3. it is listed in `public` (a path may end in `/*`);
 4. its file matches `mounted_behind_auth`, the routers a parent app mounts behind auth. List only
-   files whose mount you have checked: the detector cannot see across files.
+   files whose mount you have checked: the detector cannot see across files; or
+5. its file is covered by a route sweep test listed under `auth.sweep_tests` in
+   `.shipwright/security.yml` ([what counts as covered](security-contract-schema.md#route-sweep-tests)).
+
+**For a covered file, the sweep test is what protects it, so it must enumerate the app's routes**
+and assert that each one not declared public rejects an unauthenticated call. `pattern-check` does
+not run the sweep or check what it asserts, and no route in a covered file is reported. A sweep over
+a hand-written list of routes leaves the others in that file unchecked.
+
+A missing or invalid contract, or one with no `sweep_tests`, covers nothing. With `--base`, the base
+tree is judged by its own contract and sweeps, so a change that removes coverage reports the file's
+routes as new. A baseline entry or exemption for a file that becomes covered is stale and fails the
+run until removed.
 
 A guard installed conditionally still counts, and routes registered through a project's own wrapper
 function are not seen.
