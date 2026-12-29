@@ -12,7 +12,7 @@ type Principal = PrincipalRecord | null | undefined;
  * Whether the dashboard viewer gets the admin audience: a platform admin
  * (session isAdmin claim) or an owner.
  */
-export function isAdminViewer(
+export function isAdminAudience(
   isPlatformAdmin: boolean,
   principal: Principal,
 ): boolean {

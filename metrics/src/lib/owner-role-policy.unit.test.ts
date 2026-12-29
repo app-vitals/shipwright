@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PrincipalRecord } from "./accounts-client.ts";
 import {
-  isAdminViewer,
+  isAdminAudience,
   isDeniedOwnerGatedPage,
   mayUseOwnerGatedApi,
 } from "./owner-role-policy.ts";
@@ -16,17 +16,17 @@ const member: PrincipalRecord = { id: "u", accountId: "a", role: "member" };
 const nullRole: PrincipalRecord = { id: "u", role: null };
 const noRole: PrincipalRecord = { id: "u" };
 
-describe("isAdminViewer", () => {
+describe("isAdminAudience", () => {
   test("a platform admin is an admin viewer whatever the principal", () => {
     for (const p of [owner, member, nullRole, noRole, null, undefined]) {
-      expect(isAdminViewer(true, p)).toBe(true);
+      expect(isAdminAudience(true, p)).toBe(true);
     }
   });
 
   test("otherwise only an owner is", () => {
-    expect(isAdminViewer(false, owner)).toBe(true);
+    expect(isAdminAudience(false, owner)).toBe(true);
     for (const p of [member, nullRole, noRole, null, undefined]) {
-      expect(isAdminViewer(false, p)).toBe(false);
+      expect(isAdminAudience(false, p)).toBe(false);
     }
   });
 });

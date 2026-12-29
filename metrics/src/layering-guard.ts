@@ -236,9 +236,7 @@ export function unallowedViolations(
 ): HandlerViolation[] {
   const left = allowlist.map((a) => a.count ?? 1);
   return violations.filter((v) => {
-    const i = allowlist.findIndex(
-      (a, j) => (left[j] as number) > 0 && matches(file, a, v),
-    );
+    const i = allowlist.findIndex((a, j) => (left[j] as number) > 0 && matches(file, a, v));
     if (i < 0) return true;
     left[i] = (left[i] as number) - 1;
     return false;

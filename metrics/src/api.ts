@@ -57,9 +57,9 @@ import {
 import { ApiError, ForbiddenError, makeOnError } from "./lib/errors.ts";
 import { createExportSessionGuard } from "./lib/export-guard.ts";
 import {
+  isAdminAudience,
   isDeniedOwnerGatedPage,
   mayUseOwnerGatedApi,
-  isAdminViewer as resolveAdminViewer,
 } from "./lib/owner-role-policy.ts";
 import { toReviewerRow } from "./lib/reviewer-ratios.ts";
 import {
@@ -2856,9 +2856,8 @@ export function createMetricsApp(
     // Settings link is cosmetic (/admin/settings enforces access itself):
     // show it only for admins (session isAdmin claim) or OWNER-role users.
     // No resolvable signal → hidden.
-    let isAdminViewer = jwtIsAdmin;
     let principal: PrincipalRecord | undefined;
-    if (accountsClient && userId && (requireOwnerRole || !isAdminViewer)) {
+    if (accountsClient && userId && (requireOwnerRole || !jwtIsAdmin)) {
       try {
         const found = await accountsClient.lookupPrincipal(userId);
         if (found) {
@@ -2872,7 +2871,7 @@ export function createMetricsApp(
         // Cosmetic lookup failed — leave Settings hidden.
       }
     }
-    isAdminViewer = resolveAdminViewer(jwtIsAdmin, principal);
+    const isAdminViewer = isAdminAudience(jwtIsAdmin, principal);
 
     if (requireOwnerRole && accountsClient && userId) {
       if (isDeniedOwnerGatedPage(principal)) {
