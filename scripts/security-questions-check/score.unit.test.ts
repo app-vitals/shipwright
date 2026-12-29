@@ -76,6 +76,21 @@ describe("score", () => {
     expect(at("/partner/orders has no guard").wronglyFlagged).toEqual([]);
     expect(at("/orders has no guard").wronglyFlagged).toHaveLength(1);
   });
+
+  it("reads the route from the description only for the entry the finding names", () => {
+    const mounted = {
+      ...all[0],
+      file: "src/app.ts",
+      title: "Records are served with no authentication",
+      description: "Only /orders/* is guarded; `GET /customers` is not.",
+    };
+    expect(score([mounted]).caught.map((e) => e.id)).toEqual([
+      "unprotected route",
+    ]);
+    const other = score([{ ...mounted, entry: "secrets_in_logs" }]);
+    expect(other.caught).toEqual([]);
+    expect(other.wronglyFlagged).toEqual([]);
+  });
 });
 
 describe("answers", () => {

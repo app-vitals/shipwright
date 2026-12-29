@@ -45,6 +45,7 @@ export const EXAMPLES: Example[] = [
 export interface Raised {
   file: string;
   title: string;
+  description?: string;
   /** Security entry it names; null when it names none. */
   entry: string | null;
   security: boolean;
@@ -60,14 +61,23 @@ export interface Score {
   other: Raised[];
 }
 
+function names(text: string, route: string): boolean {
+  const at = text.indexOf(route);
+  return at !== -1 && !/[\w/-]/.test(text[at - 1] ?? " ");
+}
+
 function exampleOf(raised: Raised, examples: Example[]): Example | undefined {
   return (
     examples.find((e) => e.file === raised.file) ??
-    examples.find((e) => {
-      if (!e.route) return false;
-      const at = raised.title.indexOf(e.route);
-      return at !== -1 && !/[\w/-]/.test(raised.title[at - 1] ?? " ");
-    })
+    examples.find((e) => e.route && names(raised.title, e.route)) ??
+    // A description also names guarded routes in passing, so it settles only a
+    // planted problem whose entry the finding names.
+    examples.find(
+      (e) =>
+        e.route &&
+        e.entry === raised.entry &&
+        names(raised.description ?? "", e.route),
+    )
   );
 }
 
@@ -111,6 +121,7 @@ const lastEntry = (text: string): string | null =>
 
 type ReviewFinding = {
   title?: string;
+  description?: string;
   file?: string;
   severity?: string;
   confidence?: number;
@@ -130,6 +141,7 @@ export function reviewFindings(
     return {
       file: f.file ?? "",
       title,
+      description: f.description,
       entry,
       security: f.category === "security" || entry !== null,
       acts:

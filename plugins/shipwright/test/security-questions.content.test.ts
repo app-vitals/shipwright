@@ -83,6 +83,14 @@ describe("entropy-scan files none of the shared entries", () => {
       expect(text).toContain('"$PWD" --entropy`');
       expect(text).toContain("ownedBySecurity");
     });
+
+  it("entropy-scan records the entries it left out as skipped, so nothing closes", () => {
+    const text = read("skills/entropy-scan/SKILL.md");
+    const start = text.indexOf("`skippedRules` lists every rule");
+    expect(start).toBeGreaterThan(-1);
+    const paragraph = text.slice(start, text.indexOf("\n\n", start));
+    expect(paragraph).toContain("each id in `ownedBySecurity`");
+  });
 });
 
 describe("a review reads rules and facts from the base branch", () => {
