@@ -81,6 +81,14 @@ cd site && npm test      # marketing site
 
 **Secret scan.** `task secret-scan` (part of `task ci`) runs `gitleaks`. The agent image provides it; elsewhere, install it or the task prints a warning and skips, and CI enforces the gate.
 
+**SAST (Semgrep).** The CI `secret-scan` job also runs Semgrep Community Edition, pinned by `SEMGREP_VERSION` in `.github/workflows/ci.yml`, with the public `p/default` ruleset and no custom rules. The registry ruleset content is not version-pinned, so results can change without a repo change. It is CI-only, not part of `task ci`.
+
+- The full scan runs on every PR and push to `main`, uploads all findings as the `semgrep-sarif` artifact, and fails only on a scanner error.
+- On pull requests, the gate (`scripts/semgrep-gate.ts`) fails on findings the PR adds against the merge base at severity `ERROR`, `HIGH` or `CRITICAL`. Other new findings are printed. Findings already on the base never fail it.
+- To ignore a finding, put `nosemgrep: <rule-id> -- <reason>` in a comment on the flagged line or the line above (several ids are comma-separated). `scripts/check-nosemgrep.ts` rejects any other form in tracked non-Markdown files. Semgrep also reads words in the reason as rule ids, so do not name other rules there.
+
+To reproduce locally with the pinned version: `uvx semgrep@<version> scan --config p/default --metrics=off --baseline-commit="$(git merge-base origin/main HEAD)"` (needs a clean working tree).
+
 ### Per-component layers
 
 | Component | Layers in use | Run command |
@@ -131,7 +139,7 @@ A unit test over 200 ms is a suspected hidden integration test (audit its import
 
 ## CI gates
 
-GitHub CI gates run: **lint → check-strings → check-private-terms → pattern-check → typecheck → check-config-docs → check-admin-spec-and-types → test:coverage → secret-scan**. `check-private-terms` (`scripts/check-private-terms.ts`, `task check-private-terms`) reads its term list only from the `PRIVATE_TERMS` CI secret; with no list (fork PRs) it reports a skip and passes, and it is not part of the local `task ci`. `pattern-check` (`scripts/pattern-check-ci.ts`, run in the `ci` job with the default patterns in `plugins/shipwright/references/patterns` and the committed baselines in `.shipwright/patterns/baselines/`) fails on new or stale pattern violations, on stale `patternExemptions` entries in `.shipwright/suppressions.yml`, and on any present `.shipwright/` config file that fails its JSON Schema, and reports each one as a GitHub error annotation; it reads only the checkout, so it needs no secrets. Layer order unit → integration → smoke → e2e (a lower-layer failure fails fast and skips higher layers). Unit and integration run in parallel across packages; smoke (metrics + agent) runs after all integration jobs pass; e2e (Playwright — metrics dashboard + admin UI) runs last and only in Phase B+. (Note: the local `task ci` command includes `check-version-sync` in place of `check-admin-spec-and-types`, so running `task ci` locally does not fully replicate the CI gate.)
+GitHub CI gates run: **lint → check-strings → check-private-terms → pattern-check → typecheck → check-config-docs → check-admin-spec-and-types → test:coverage → secret-scan**. The `secret-scan` job also runs the Semgrep steps (see SAST above). `check-private-terms` (`scripts/check-private-terms.ts`, `task check-private-terms`) reads its term list only from the `PRIVATE_TERMS` CI secret; with no list (fork PRs) it reports a skip and passes, and it is not part of the local `task ci`. `pattern-check` (`scripts/pattern-check-ci.ts`, run in the `ci` job with the default patterns in `plugins/shipwright/references/patterns` and the committed baselines in `.shipwright/patterns/baselines/`) fails on new or stale pattern violations, on stale `patternExemptions` entries in `.shipwright/suppressions.yml`, and on any present `.shipwright/` config file that fails its JSON Schema, and reports each one as a GitHub error annotation; it reads only the checkout, so it needs no secrets. Layer order unit → integration → smoke → e2e (a lower-layer failure fails fast and skips higher layers). Unit and integration run in parallel across packages; smoke (metrics + agent) runs after all integration jobs pass; e2e (Playwright — metrics dashboard + admin UI) runs last and only in Phase B+. (Note: the local `task ci` command includes `check-version-sync` in place of `check-admin-spec-and-types`, so running `task ci` locally does not fully replicate the CI gate.)
 
 The coverage gate is an absolute threshold:
 
