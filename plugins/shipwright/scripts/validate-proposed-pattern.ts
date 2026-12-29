@@ -22,10 +22,6 @@ import {
   runDetector,
 } from "./pattern-detectors.ts";
 import {
-  runSecurityDetector,
-  SECURITY_DETECTOR_TYPES,
-} from "./pattern-security-detectors.ts";
-import {
   runStructuralDetector,
   STRUCTURAL_DETECTOR_TYPES,
 } from "./pattern-structural-detectors.ts";
@@ -69,8 +65,6 @@ export function validateProposedPattern(
           (STRUCTURAL_DETECTOR_TYPES as readonly string[]).includes(type)
         )
           runStructuralDetector(p, []);
-        else if ((SECURITY_DETECTOR_TYPES as readonly string[]).includes(type))
-          runSecurityDetector(p, []);
         else throw new Error(`unknown detector type ${type}`);
       } catch (e) {
         errors.push(`${p.id}: detector: ${(e as Error).message}`);

@@ -288,7 +288,7 @@ describe("reader-accepted shapes", () => {
     ["pattern", "id: mine\nextends: shipwright/layering\ndetector: {}\n"],
     [
       "pattern",
-      "id: mine\nextends: shipwright/layering\ndetector: {replace: [from], from: [a], guard_names: [b]}\n",
+      "id: mine\nextends: shipwright/layering\ndetector: {replace: [from], from: [a], allow: [b]}\n",
     ],
     ["pattern-baseline", `{"entries": []}`],
     ["ci-escalations", "[]"],
@@ -307,13 +307,8 @@ describe("reader-accepted shapes", () => {
     ["pattern", "id: a/b\nextends: shipwright/layering\n", "id"],
     [
       "pattern",
-      "id: mine\nextends: shipwright/layering\ndetector: {replace: [guard]}\n",
+      "id: mine\nextends: shipwright/layering\ndetector: {replace: [pattern]}\n",
       "detector.replace[0]",
-    ],
-    [
-      "pattern",
-      "id: mine\nextends: shipwright/layering\ndetector: {safe_callees: scrub}\n",
-      "detector.safe_callees",
     ],
     ["pattern", "id: mine\ndisabled: why\n", "id"],
     ["pattern", "id: shipwright/layering\ndisabled: w\nroute: auto\n", "route"],

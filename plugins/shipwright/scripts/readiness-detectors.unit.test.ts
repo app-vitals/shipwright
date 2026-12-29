@@ -1115,14 +1115,15 @@ describe("patterns-declared", () => {
 
 describe("pattern default adoption", () => {
   test("counts applicable defaults on, extended and disabled", () => {
-    // layering, authz-in-service and the four security defaults apply to
-    // routes/; config-format to .shipwright/.
+    // layering applies to routes/, no-client-side-filtering to tools/ and
+    // config-format to .shipwright/.
     const tree: Tree = {
       "src/routes/a.ts": "",
+      "src/tools/a.ts": "",
       ".shipwright/patterns/a.yml": "id: a\nextends: shipwright/layering\n",
     };
     expect(patternAdoption(reader(tree))).toEqual({
-      on: 6,
+      on: 2,
       extended: 1,
       disabled: 0,
     });
@@ -1131,10 +1132,10 @@ describe("pattern default adoption", () => {
         reader({
           ...tree,
           ".shipwright/patterns/b.yml":
-            "id: shipwright/authz-in-service\ndisabled: handled by the gateway\n",
+            "id: shipwright/no-client-side-filtering\ndisabled: the API has no filters\n",
         }),
       ),
-    ).toEqual({ on: 5, extended: 1, disabled: 1 });
+    ).toEqual({ on: 1, extended: 1, disabled: 1 });
   });
 
   test("a default that is disabled and also extended counts once, as extended", () => {

@@ -51,8 +51,7 @@ notes: Free-text context for reviewers.
 ### Route sweep tests
 
 `auth.sweep_tests` is read by `security-scan` (a route module with no sweep is
-`access-control-sweep-missing`) and by `pattern-check`, whose route rule (`route-auth`) does not
-report a covered file ([patterns schema](patterns-schema.md#security-detectors)).
+`access-control-sweep-missing`).
 
 A file is covered when a file matching a `sweep_tests` glob is in the same directory, or names it:
 a quoted import path that resolves to it (a directory names its `index`), its repo-relative path
@@ -62,8 +61,8 @@ root `app.ts`, or `users/index.ts` named as its directory) is named only by a re
 code.
 
 **The sweep test is what protects a covered file, so it must enumerate the app's routes** and assert
-that each one not declared public rejects an unauthenticated call. Neither reader runs the sweep or
-checks what it asserts.
+that each one not declared public rejects an unauthenticated call. `security-scan` does not run the
+sweep or check what it asserts.
 
 ### Reserved sections
 

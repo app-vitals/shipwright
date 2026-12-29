@@ -4,6 +4,54 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: six default patterns and three detector types are retired _(patrol-rule-improvements-5.1)_
+
+**Version**: next (patrol-rule-improvements-5.1)
+
+**Who this affects**: a repo that runs `pattern-check` and has a `.shipwright/patterns/*.yml` file
+that extends or disables a retired default or uses a retired detector type, or has a baseline or
+exemption for one. A repo with none of these only stops getting the findings.
+
+These rules needed judgment that a text match cannot make, so most of their hits were false alarms.
+
+| Retired default | Its detector type |
+|---|---|
+| `shipwright/authz-in-service` | `forbidden-pattern` (kept) |
+| `shipwright/client-factory` | `forbidden-pattern` (kept) |
+| `shipwright/least-privilege-tokens` | `forbidden-pattern` (kept) |
+| `shipwright/default-deny-routes` | `route-auth` (retired) |
+| `shipwright/constant-time-secrets` | `secret-comparison` (retired) |
+| `shipwright/no-secrets-in-logs` | `secret-logging` (retired) |
+
+`shipwright/layering`, `config-format`, `no-client-side-filtering` and `required-scope-argument`
+are unchanged. The settings `public`, `mounted_behind_auth`, `guard_names`, `secret_names`,
+`logger_names` and `safe_callees` went with the detectors and are no longer valid in
+`detector.replace`.
+
+**What fails**: `pattern-check` exits 2 with `<file>: extends: shipwright/<id> is retired; ...` (or
+`detector.type: <type> is retired; ...`), and runs no pattern until it is fixed.
+
+**Upgrade steps**:
+
+1. Delete each pattern file the error names. To keep a rule that used `forbidden-pattern`, replace
+   `extends` with the full definition instead (`kind`, `description`, `detector`, `paths`), copied
+   from the default file in the plugin version you are leaving. The three retired detector types
+   have no replacement: a route sweep test checks authentication better than `route-auth` did.
+2. Delete the baselines of the patterns you removed: `.shipwright/patterns/baselines/<id>.json`, and
+   `.shipwright/patterns/baselines/shipwright/<id>.json` for a default you ran unchanged. A leftover
+   baseline is not reported, and `--update-baseline` does not remove it.
+3. Delete their `patternExemptions` entries in `.shipwright/suppressions.yml`. A leftover entry matches
+   nothing, so it is a stale exemption and fails the run (exit 1). `--update-baseline` does not touch it.
+4. Run `pattern-check` again; it should exit 0.
+
+**Open tasks**: the next `entropy-scan` no longer reports a retired rule, so `entropy-fix` cancels
+that rule's tasks nobody has started and files no new ones. While `pattern-check` still exits 2, no
+pattern task is closed. A task that is already claimed or has a PR stays open: finish or cancel it by hand.
+
+This replaces the `client-factory` advice and the name-list keys in the two entries below.
+
+---
+
 ## Upgrade: default patterns skip test files and read `services/` differently _(patrol-rule-improvements-1.2)_
 
 **Version**: next (patrol-rule-improvements-1.2)

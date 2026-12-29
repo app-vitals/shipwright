@@ -47,7 +47,7 @@ route: review         # fix route: auto | review (default) | hitl
 
 Other fields: `applies_when` (the pattern is inert unless some file matches), `principle` (the principle it implements) and `baseline` (path override).
 
-Detector types: `import-boundary`, `forbidden-pattern`, `forbidden-path`, `single-home`, `required-parameter`, `route-auth`, `secret-comparison`, `secret-logging`. All are built in and need no new dependency.
+Detector types: `import-boundary`, `forbidden-pattern`, `forbidden-path`, `single-home`, `required-parameter`. All are built in and need no new dependency.
 
 ## Default patterns
 
@@ -56,23 +56,19 @@ The plugin ships these in the `shipwright/` namespace. Each is an opinionated ex
 | Default | Rule |
 |---|---|
 | [`shipwright/layering`](../plugins/shipwright/references/patterns/layering.yml) | Routes and handlers do not import the data layer |
-| [`shipwright/authz-in-service`](../plugins/shipwright/references/patterns/authz-in-service.yml) | Access checks live in services |
-| [`shipwright/client-factory`](../plugins/shipwright/references/patterns/client-factory.yml) | No inline client or auth-header construction |
 | [`shipwright/no-client-side-filtering`](../plugins/shipwright/references/patterns/no-client-side-filtering.yml) | Tools and clients do not re-filter API rows |
 | [`shipwright/required-scope-argument`](../plugins/shipwright/references/patterns/required-scope-argument.yml) | Read methods require a `scope` argument |
 | [`shipwright/config-format`](../plugins/shipwright/references/patterns/config-format.yml) | No markdown under `.shipwright/`, no Shipwright config under `docs/patrols/` (the standard above) |
-| [`shipwright/default-deny-routes`](../plugins/shipwright/references/patterns/default-deny-routes.yml) | Every route is guarded, declared public, or in a file a [route sweep test](../plugins/shipwright/references/security-contract-schema.md#route-sweep-tests) covers. The sweep is then what protects that file, so it must enumerate the app's routes |
-| [`shipwright/constant-time-secrets`](../plugins/shipwright/references/patterns/constant-time-secrets.yml) | Secrets are compared in constant time |
-| [`shipwright/no-secrets-in-logs`](../plugins/shipwright/references/patterns/no-secrets-in-logs.yml) | Log calls never receive secrets |
-| [`shipwright/least-privilege-tokens`](../plugins/shipwright/references/patterns/least-privilege-tokens.yml) | No wildcard or owner-level grants |
+
+A default is a rule a text match can settle. Six that needed judgment were retired; a repo file that still extends one fails to load ([migration](./migration.md#breaking-six-default-patterns-and-three-detector-types-are-retired-patrol-rule-improvements-51)).
 
 To change a default, add a repo pattern that `extends` it. It takes the default's fields, changes only what you set, and replaces the default. A `detector` list you set adds to the default's list; name it in `detector.replace` to replace it instead ([merge rules](../plugins/shipwright/references/patterns-schema.md#merge-rules)).
 
 ```yaml
-id: route-default-deny
-extends: shipwright/default-deny-routes
+id: thin-handlers
+extends: shipwright/layering
 detector:
-  public: ["POST /webhooks/*"]
+  from: ["**/dao/**"]
 ```
 
 To turn one off, give its id and a reason, and nothing else:
@@ -162,9 +158,7 @@ Several crons record counts in their run metrics. Only `patternBaselineTotal` is
 
 `pattern-baselines-shrinking` fails when the newest total is above the lowest of the last five recorded runs. Adding a pattern with existing violations raises the total, so the check can fail for a few runs after adoption.
 
-The security default patterns run in `entropy-patrol`, not `security-patrol`.
-
 ## Known gaps
 
 - `duplication-fix`'s pattern task runs `--init-baseline` with `--no-defaults`, so that no baseline is created for a default. In a repo whose patterns `extends` or disable a default, that run fails to load.
-- The principles the security defaults name have no `detection` text, so linking them skips nothing today. `shipwright/layering` names no principle, so `architecture_layering` is still scanned alongside it.
+- `shipwright/layering` names no principle, so `architecture_layering` is still scanned alongside it.

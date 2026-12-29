@@ -79,8 +79,8 @@ structural sibling for overlap:
 - `readiness-summary-service.integration.test.ts` vs `routes/readiness-summary.smoke.test.ts`: the
   service test owns roll-up rules (staleness, level distribution, trend); the route test owns the
   wire contract and token scoping.
-- `pattern-detectors` / `pattern-structural-detectors` / `pattern-security-detectors` unit tests own
-  each detector's verdicts; `pattern-check.integration.test.ts` owns the run-and-classify path over a
+- `pattern-detectors` / `pattern-structural-detectors` unit tests own each detector's verdicts;
+  `pattern-check.integration.test.ts` owns the run-and-classify path over a
   real repo tree, and `shipwright-patterns.integration.test.ts` checks this repo's own pattern files
   (that each applies and flags a planted violation), with no re-asserted detector rules.
 - `patrol-close.unit.test.ts` vs `patrol-close.integration.test.ts`: the unit test owns the

@@ -1,10 +1,9 @@
 /**
  * metrics/src/api.route-auth.smoke.test.ts
  *
- * Default-deny, proven on the live route tables. The source scan cannot see
- * routes added through `registerWithAuthz` or with a path held in a variable
- * (see .shipwright/patterns/route-default-deny.yml), so this walks what is
- * actually registered.
+ * Default-deny, proven on the live route tables: this walks what is actually
+ * registered, including routes added through `registerWithAuthz` or with a path
+ * held in a variable.
  */
 
 import { describe, expect, it } from "bun:test";
