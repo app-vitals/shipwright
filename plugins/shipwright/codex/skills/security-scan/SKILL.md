@@ -420,6 +420,34 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
 > **non-independent subset** of osv-scanner's results — it does **not** corroborate or add
 > confidence beyond what osv-cve already reports; absence of a matching grype-cve finding
 > means nothing about a real CVE's presence, since grype is undercounting, not disagreeing.
+> So when an osv report is readable, Step 3.7a drops those grype matches.
+
+### 3.7a Skip npm/bun packages in grype when osv covers them
+
+Run this when grype ran, so one lockfile CVE does not become two tasks. It touches `grype-cve`
+only, never `image-cve`.
+
+```bash
+bun "../../../scripts/cron-run-recorder.ts" prior --cron "$CRON_ID" --repo "$REPO" \
+  --legacy-shape security-patrol-ledger > "$TOOLS_DIR/prior.json"
+bun "../../../scripts/grype-osv-overlap.ts" "$TOOLS_DIR/grype-report.json" \
+  "$TOOLS_DIR/dependency-scan-report/osv-report.json" "$TOOLS_DIR/prior.json" \
+  "$TOOLS_DIR/grype-filtered.json"
+```
+
+Record `grype-cve` only from `grype-filtered.json`. With no readable osv report (no workflow,
+failed download, unreadable file) it keeps every match and holds nothing. If either command
+fails, use `grype-report.json` as is and note it in the summary.
+
+It prints `{dropped, held}`. Each `held` item `{fingerprint, entries}` is an open `grype-cve`
+record with entries grype still reports but osv does not list. Held entries are Step 5.5
+candidates like any grype finding. Then, for the entries left:
+
+- If this run has a `grype-cve` record, append them to it, even when they come from an older
+  week's fingerprint, and include them in its `count`. Add each CVE + package + version once.
+  `/security-fix` files only the newest week's record, so entries left in an older one get no
+  task. An older record whose held entries moved here is no longer held: Step 7 resolves it.
+- Otherwise the older record stays held: do not send it at all. **Never mark it resolved.**
 
 ### 3.8 SAST artifact — static-analysis results (`sast-finding`)
 
@@ -776,7 +804,7 @@ cron. Classify each Step 6 record by its `fingerprint`:
   the current `detail.count` is greater than the stored `detail.count`.
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
-  lands here too; so does an `image-cve` record whose CVEs have all vanished from a later
+  lands here too, but never a `grype-cve` record Step 3.7a holds; so does an `image-cve` record whose CVEs have all vanished from a later
   `image-scan-report`, but not when Step 3.6 was skipped; a `sast-finding` record is likewise kept when Step 3.8 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`). Re-send it with `status: "resolved"` so the next run can detect a regression.
 
 ### One-time legacy import (the only place the legacy state files are touched)
@@ -839,7 +867,8 @@ outside the repo:
   completion this run, so their tasks stay open. A Tier 1 tool in `tools_skipped`: gitleaks → `gitleaks-secret`, grype → `grype-cve`,
   zizmor → `zizmor-lint`, syft → `posture-sbom-missing`; a skipped or unreadable artifact: Step
   3.6 → `image-cve`, `posture-image-scan-*`; Step 3.7 (including no `dependency-scan.yml`) →
-  `osv-cve`, `posture-cve-scan-*`; Step 3.8 → `sast-finding`, `posture-sast-scan-*`. A Tier 2
+  `osv-cve`, `posture-cve-scan-*`; Step 3.8 → `sast-finding`, `posture-sast-scan-*`. Any entry
+  held by Step 3.7a → `grype-cve`. A Tier 2
   check switched off by a principle or skipped by the contract assessor → its rules
   (`hardcoded-credential`, `authz-*`, `access-control-*`, or the entry's rule in the Step 4 item 3 table). Any posture
   check left **inconclusive** → its rule. When unsure whether a check ran fully, list its rule;
@@ -880,7 +909,7 @@ Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped
 - **No code changes.** This skill reads, runs read-only scanners, and records to the task
   store only. It writes **no finding to any repo path** — no report file, nothing under the
   project tree. The only local files are transient tool artifacts staged under `$TOOLS_DIR` /
-  a temp dir (`gitleaks-report.json`, `grype-report.json`,
+  a temp dir (`gitleaks-report.json`, `grype-report.json`, `grype-filtered.json`, `prior.json`,
   `sbom.cyclonedx.json`, `zizmor-report.json`, the downloaded `image-scan-report` artifact
   (`$TOOLS_DIR/image-scan-report/`) and `dependency-scan-report` artifact (`$TOOLS_DIR/dependency-scan-report/`), never in the repo, the Step 8 result file), never committed.
 - **Findings live in the store.** All finding detail is held in `PatrolFinding`; the
