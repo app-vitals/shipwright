@@ -102,11 +102,13 @@
  * takes AdherenceReportOptions. `scope` keeps only runs whose
  * cron belongs to that account's agents and passes the account to every
  * task-store read. `bulk` reads the window's task-store facts once
- * (getAdherenceFacts: tasks and PRs updated since `from`, checks recorded
- * since it, paged and capped) instead of per run, so requests do not grow
+ * (getAdherenceFacts: tasks and PRs updated since `from`, with their checks
+ * and events, paged to the end) instead of per run, so requests do not grow
  * with the run count; step scoring is the same, and the per-run gate and
- * posted-review reads are skipped (no `gate`/`postedComments`). With no
- * options the detailed report is unchanged.
+ * posted-review reads are skipped (no `gate`/`postedComments`). Per-item rows
+ * (`itemRuns`) come from the same facts, without did-nothing runs; the
+ * skipped-steps read is built that way. With no options the detailed report is
+ * unchanged.
  *
  * Stated skip reasons come from the run's gate record first (task events for
  * dev-task, PR events for review) and, when it has no line for the step, from
@@ -2217,13 +2219,15 @@ export interface AdherenceReportOptions {
    * Read the task-store facts once for the window (getAdherenceFacts) instead
    * of per run, so requests stay bounded. Step scoring is unchanged; the
    * per-run gate and posted-review reads are skipped, so the report carries
-   * no `gate` or `postedComments`.
+   * no `gate` or `postedComments`. `itemRuns` (`allItemRuns` / `itemId`) is
+   * built from the facts too, with no per-item read and no did-nothing runs.
    */
   bulk?: boolean;
   /**
    * With `bulk`: the window's facts, already read (AdherenceService
-   * .readFacts), instead of reading them again. The summary reads them once
-   * and shares them across its commands. `null` = the read failed.
+   * .readFacts), instead of reading them again. The summary and the
+   * skipped-steps read read them once and share them across their commands.
+   * `null` = the read failed.
    */
   facts?: BulkFacts | null;
   /**
@@ -2235,13 +2239,15 @@ export interface AdherenceReportOptions {
   /**
    * Detailed report only: an item id (task id or PR record id). The report is
    * limited to that item's runs and gains `itemRuns`, oldest first, which also
-   * lists did-nothing runs (never counted in a rate). Exempt runs are scored
-   * runs, counted in the rates as before, labelled `exempt` on their row.
+   * lists did-nothing runs (never counted in a rate; left out with `bulk`).
+   * Exempt runs are scored runs, counted in the rates as before, labelled
+   * `exempt` on their row.
    */
   itemId?: string;
   /**
-   * Detailed report only: build `itemRuns` for every run in the window, not
-   * one item's (the metrics CSV export reads it). Ignored when `itemId` is set.
+   * Build `itemRuns` for every run in the window, not one item's (the metrics
+   * CSV export and the skipped-steps read use it). Ignored when `itemId` is
+   * set.
    */
   allItemRuns?: boolean;
 }
@@ -2606,7 +2612,10 @@ export class AdherenceService {
 
   /**
    * Proof stored outside skill usage for one run (see StoredProof). The scan
-   * status is read from every pass of the PR record, for review runs only.
+   * status is read from every pass of the PR record, for review runs only, and
+   * never in bulk mode (a per-run read): review step 10.4 then reads
+   * unmeasured. It is not dispatch-proven, so it can only read ran or
+   * unmeasured with no reason, and never makes a skipped-step row.
    */
   private async storedProof(
     command: AdherenceCommand,
@@ -2615,16 +2624,14 @@ export class AdherenceService {
     enrichment: RunEnrichment | undefined,
     scope: AccountScope,
     cache: Map<string, Promise<ReviewPassRecord[]>>,
+    bulk: boolean,
   ): Promise<StoredProof> {
+    const stepsRan = storedStepsRan(command, keys, events);
+    if (bulk || command !== "review") return { stepsRan };
+    const passes = await this.reviewPasses(enrichment, scope, cache);
     return {
-      stepsRan: storedStepsRan(command, keys, events),
-      ...(command === "review"
-        ? {
-            privateScanStatuses: (
-              await this.reviewPasses(enrichment, scope, cache)
-            ).map((p) => p.privateScanStatus),
-          }
-        : {}),
+      stepsRan,
+      privateScanStatuses: passes.map((p) => p.privateScanStatus),
     };
   }
 
@@ -2779,7 +2786,10 @@ export class AdherenceService {
    * record as a whole cannot be tied to one run, so on an item with several
    * rows it reads "unmeasured" rather than "skipped". A scored run whose gate
    * record is exempt is labelled "exempt" but keeps its steps; nothing here
-   * feeds a rate.
+   * feeds a rate. The caller supplies the enrichments, the scorer, the event
+   * reader and the did-nothing runs. The one read made here is the enrichment
+   * of a dev-task did-nothing run's item, so a bulk caller, which passes
+   * facts-backed readers and no did-nothing runs, makes no per-item read.
    */
   private async buildItemRuns(input: {
     command: AdherenceCommand;
@@ -2794,6 +2804,11 @@ export class AdherenceService {
       /** The item's gate events (review scoring). */
       events: GateEventRow[],
     ) => Promise<RunAdherence>;
+    /** A row's gate and closing-message events; memoised per item here. */
+    readEvents: (
+      row: CronRunRow,
+      enrichment: RunEnrichment | undefined,
+    ) => Promise<GateEventRow[]>;
     skippedRows: {
       id: string;
       itemId: string | null;
@@ -2836,11 +2851,11 @@ export class AdherenceService {
         const itemId = rows[i].itemId;
         const enrichment = itemId ? enrichments.get(itemId) : undefined;
         if (!itemId) {
-          events[i] = await this.gateEvents(command, itemId, enrichment, scope);
+          events[i] = await input.readEvents(rows[i], enrichment);
         } else {
           let pending = eventCache.get(itemId);
           if (!pending) {
-            pending = this.gateEvents(command, itemId, enrichment, scope);
+            pending = input.readEvents(rows[i], enrichment);
             eventCache.set(itemId, pending);
           }
           events[i] = await pending;
@@ -3197,24 +3212,21 @@ export class AdherenceService {
         const rc = await reviewContext(row, enrichment);
         // Stored proof (selfReported steps, review 10.4). Review is scored per
         // pass against its PR events; the other commands read the merged run
-        // against the events that carry its stated lines. Bulk reads take only
-        // the stated steps, from the window's events: the scan status behind
-        // 10.4 is a per-run read, so that step stays unmeasured there.
+        // against the events that carry its stated lines.
         const group = row.itemId ? (passRows.get(row.itemId) ?? [row]) : [row];
         let proof: StoredProof | undefined;
         if (rc || row.itemId) {
           const keys = rc?.passes ?? [mergedRunKey(group)];
           const events = rc?.events ?? (await skipEvents(row, enrichment));
-          proof = bulk
-            ? { stepsRan: storedStepsRan(command, keys, events) }
-            : await this.storedProof(
-                command,
-                keys,
-                events,
-                enrichment,
-                scope,
-                passCache,
-              );
+          proof = await this.storedProof(
+            command,
+            keys,
+            events,
+            enrichment,
+            scope,
+            passCache,
+            bulk,
+          );
         }
         runs[i] = buildRunAdherence(
           steps,
@@ -3305,19 +3317,28 @@ export class AdherenceService {
               enrichment,
               scope,
               passCache,
+              bulk,
             ),
           ),
-        // Did-nothing runs: a separate, uncounted read; never reaches buildReport.
-        skippedRows: await this.prisma.agentCronRun.findMany({
-          where: where(true),
-          select: {
-            id: true,
-            itemId: true,
-            startedAt: true,
-            skipReason: true,
-          },
-          orderBy: { startedAt: "asc" },
-        }),
+        readEvents: bulk
+          ? skipEvents
+          : (row, enrichment) =>
+              this.gateEvents(command, row.itemId, enrichment, scope),
+        // Did-nothing runs: a separate, uncounted read; never reaches
+        // buildReport. Bulk mode leaves them out: they have no steps, and
+        // their reason takes a per-item task read.
+        skippedRows: bulk
+          ? []
+          : await this.prisma.agentCronRun.findMany({
+              where: where(true),
+              select: {
+                id: true,
+                itemId: true,
+                startedAt: true,
+                skipReason: true,
+              },
+              orderBy: { startedAt: "asc" },
+            }),
         scope,
       });
     }
@@ -4008,16 +4029,24 @@ export interface AdherenceSkippedPage {
   /** Offset of the next page; null on the last page. */
   nextOffset: number | null;
   rows: SkippedStepRow[];
+  /**
+   * Set when the window's task-store facts could not be read in full, so rows
+   * may be missing or lack repo, PR and reason.
+   */
+  truncated?: true;
 }
 
 /**
  * The rows the metrics skipped-steps CSV serves, as one page: each requested
  * command (default all three) read as per-run rows, run through the same
  * builder as the CSV (skippedStepRows), filtered by `repo` (the run's PR
- * repo) and paged by `limit`/`offset`.
+ * repo) and paged by `limit`/`offset`. Each command is read in bulk from one
+ * shared read of the window's task-store facts, so task-store requests do not
+ * grow with the run count; a failed facts read sets `truncated`.
  */
 export async function adherenceSkippedSteps(
-  service: Pick<AdherenceService, "report">,
+  service: Pick<AdherenceService, "report"> &
+    Partial<Pick<AdherenceService, "readFacts">>,
   window: {
     from?: string;
     to?: string;
@@ -4035,11 +4064,18 @@ export async function adherenceSkippedSteps(
     SKIPPED_STEPS_MAX_LIMIT,
   );
   const offset = Math.max(0, window.offset ?? 0);
+  // The commands read the same window of task-store facts: read once.
+  const facts = service.readFacts
+    ? await service.readFacts(from, scope)
+    : undefined;
   const all: SkippedStepRow[] = [];
   for (const c of command ? [command] : SUMMARY_COMMANDS) {
     const report = await service.report(from, to, agent, c, {
-      allItemRuns: true,
       scope,
+      bulk: true,
+      allItemRuns: true,
+      skipCost: true,
+      ...(facts !== undefined ? { facts } : {}),
     });
     const rows = skippedStepRows(report.itemRuns ?? []);
     all.push(...(repo ? rows.filter((r) => r.repo === repo) : rows));
@@ -4057,6 +4093,7 @@ export async function adherenceSkippedSteps(
     offset,
     nextOffset: offset + rows.length < all.length ? offset + rows.length : null,
     rows,
+    ...(facts === null ? { truncated: true as const } : {}),
   };
 }
 
