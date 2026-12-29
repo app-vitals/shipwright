@@ -325,6 +325,15 @@ describe("moved defaults: a candidate passes, an enforced hit still fails", () =
     expect(only(helper.json)).toEqual({
       "shipwright/authz-in-service": ["src/routes/a.ts"],
     });
+    const strict = run(
+      fixture({
+        "src/routes/a.ts": 'if (msg.role === "user") {}\n',
+        ".shipwright/patterns/roles.yml":
+          "id: roles\nextends: shipwright/role-comparisons\nkind: enforce\n",
+      }),
+    );
+    expect(strict.code).toBe(1);
+    expect(only(strict.json)).toEqual({ roles: ["src/routes/a.ts"] });
   });
 
   it("role names in app code are candidates; infrastructure grants still fail", () => {
@@ -364,5 +373,14 @@ describe("moved defaults: a candidate passes, an enforced hit still fails", () =
       "permissions: write-all",
       'resource "x" { role = "roles/owner" }',
     ]);
+    const strict = run(
+      fixture({
+        "src/services/caller.ts": 'export const c = { scope: "*" };\n',
+        ".shipwright/patterns/names.yml":
+          "id: names\nextends: shipwright/privileged-role-names\nkind: enforce\n",
+      }),
+    );
+    expect(strict.code).toBe(1);
+    expect(only(strict.json)).toEqual({ names: ["src/services/caller.ts"] });
   });
 });
