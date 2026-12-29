@@ -3385,6 +3385,13 @@
               "API_KEY": "***"
             }
           },
+          "secretHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/McpSecretHeaderRef"
+            },
+            "description": "Secret references by header name (names only); absent when there are none."
+          },
           "authorizedBy": {
             "type": [
               "string",
@@ -3525,6 +3532,24 @@
           "updatedAt"
         ]
       },
+      "McpSecretHeaderRef": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "Name of one of the agent's secrets.",
+            "example": "WIDGET_TOKEN"
+          },
+          "scheme": {
+            "type": "string",
+            "description": "Auth scheme sent before the value.",
+            "example": "Bearer"
+          }
+        },
+        "required": [
+          "secret"
+        ]
+      },
       "McpServerBackendState": {
         "type": "string",
         "enum": [
@@ -3595,6 +3620,13 @@
               "type": "string"
             },
             "description": "Credential name to value (env for stdio, headers for http). Write-only: encrypted at rest, never returned."
+          },
+          "secretHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/McpSecretHeaderRef"
+            },
+            "description": "http only: header name to the secret sent under it, resolved on the server with the current value. A header that cannot be resolved is not sent. Only the account owner or an admin can point a server at a shared account secret (403 otherwise)."
           },
           "identityLabel": {
             "type": [
@@ -3878,6 +3910,13 @@
             },
             "description": "Replaces the whole stored credential set; `{}` clears it. Write-only."
           },
+          "secretHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/McpSecretHeaderRef"
+            },
+            "description": "Replaces the whole set of references; `{}` clears it. http only: header name to the secret sent under it, resolved on the server with the current value. A header that cannot be resolved is not sent. Only the account owner or an admin can point a server at a shared account secret (403 otherwise)."
+          },
           "identityLabel": {
             "type": [
               "string",
@@ -3941,7 +3980,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`).",
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http and git routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`).",
             "example": "literal"
           },
           "credentialValue": {
@@ -4079,7 +4118,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http and git routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`)."
           },
           "credentialValue": {
             "type": "string",
@@ -4192,7 +4231,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http and git routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`)."
           },
           "credentialValue": {
             "type": "string",
