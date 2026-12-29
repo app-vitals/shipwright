@@ -33,6 +33,10 @@ export class PatchDoesNotApplyError extends Error {
   override name = "PatchDoesNotApplyError";
 }
 
+export class SameTreeError extends Error {
+  override name = "SameTreeError";
+}
+
 export class UnsafeSymlinkError extends Error {
   override name = "UnsafeSymlinkError";
 }
@@ -71,7 +75,7 @@ function assertObjectId(value: string): string {
 const formatOf = (commit: string) => (commit.length === 64 ? "sha256" : "sha1");
 
 /** An https or file URL, or an absolute path: never an option or a helper. */
-function fetchLocation(url: string, overrides?: string): string {
+export function fetchLocation(url: string, overrides?: string): string {
   const location = repoLocation(url, overrides);
   if (!/^(https:\/\/|file:\/\/|\/)/.test(location))
     throw new Error(
@@ -81,7 +85,7 @@ function fetchLocation(url: string, overrides?: string): string {
 }
 
 /** git in one case's scratch folder. */
-function gitIn(root: string, run: GitRunner) {
+export function gitIn(root: string, run: GitRunner) {
   const call = (
     cwd: string,
     args: string[],
@@ -122,7 +126,7 @@ function gitIn(root: string, run: GitRunner) {
 type Git = ReturnType<typeof gitIn>;
 
 /** Fetch single commits, without their history, into a staging repository. */
-async function fetchCommits(
+export async function fetchCommits(
   git: Git,
   dir: string,
   location: string,
@@ -278,7 +282,7 @@ async function build(
   }
   const [headTree, baseTree] = trees as [string, string];
   if (headTree === baseTree)
-    throw new Error("the head and the base have the same tree");
+    throw new SameTreeError("the head and the base have the same tree");
 
   const commit = async (tree: string, ...parents: string[]) =>
     decode(

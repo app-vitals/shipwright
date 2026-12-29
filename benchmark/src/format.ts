@@ -90,6 +90,9 @@ export function generatedTitle(paths: string[]): string {
 const GENERATED_TITLE =
   /^Change \S+( and (1 more file|([2-9]|[1-9]\d+) more files))?$/;
 
+/** Where one sentence of a label description ends and the next begins. */
+export const SENTENCE_BREAK = /(?<=[.!?])\s+(?=[A-Z])/;
+
 type Loose = Record<string, unknown>;
 const asObject = (v: unknown): Loose =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Loose) : {};
@@ -133,10 +136,9 @@ function caseRules(value: unknown, stem: string): [string, string][] {
     const { start, end } = asObject(label.lines);
     if (typeof start === "number" && typeof end === "number" && end < start)
       fail(`labels[${i}].lines.end`, "must not be before start");
-    const sentences = /(?<=[.!?])\s+(?=[A-Z])/;
     if (
       typeof label.description === "string" &&
-      label.description.split(sentences).length > 3
+      label.description.split(SENTENCE_BREAK).length > 3
     )
       fail(`labels[${i}].description`, "must be at most three sentences");
   });
