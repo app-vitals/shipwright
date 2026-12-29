@@ -56,6 +56,8 @@ export const PhaseParamSchema = z.object({
 
 // ─── AgentWorkQueueSnapshot ───────────────────────────────────────────────────
 
+const WorkQueuePrioritySchema = z.enum(["low", "medium", "high"]);
+
 /**
  * A single ranked work item, mirroring the RankedWorkItem interface in
  * agent/src/coding/work-selector.ts (type/phase are string enums there — validated
@@ -86,6 +88,15 @@ const RankedWorkItemSchema = z
       example: "org/repo",
       description:
         "The task's `org/repo`, present on task items whose candidate carried one (PR items encode their repo in the id). Used to annotate eligible agents for task rows.",
+    }),
+    priority: WorkQueuePrioritySchema.optional().openapi({
+      example: "low",
+      description: "Declared priority. Absent from older agents.",
+    }),
+    effectivePriority: WorkQueuePrioritySchema.optional().openapi({
+      example: "medium",
+      description:
+        "Priority the agent ranked the item by, after low-priority aging. Absent from older agents.",
     }),
   })
   .openapi("RankedWorkItem");

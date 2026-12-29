@@ -16,7 +16,13 @@ import {
   renderAdminToolbar,
 } from "@app-vitals/agent-admin/ui";
 import { ACCOUNT_PARAM, withAccountParam } from "./account-selector.ts";
-import { agentLink, taskLink } from "./admin-ui-work-item-pages.ts";
+import {
+  agentLink,
+  effectivePriority,
+  renderPriorityBadge,
+  TASK_PRIORITIES,
+  taskLink,
+} from "./admin-ui-work-item-pages.ts";
 import {
   buildEligibilityIndex,
   lookupEligibleAgents,
@@ -225,6 +231,10 @@ export interface WorkQueueItem {
   age: string;
   /** `org/repo`; reported by the agent for task items (PR ids encode it). */
   repo?: string;
+  /** Declared priority; absent from older agents' snapshots. */
+  priority?: "low" | "medium" | "high";
+  /** Priority the agent ranked by, after low aging; absent from older agents. */
+  effectivePriority?: "low" | "medium" | "high";
 }
 
 export interface WorkQueueSnapshotItem {
@@ -235,7 +245,7 @@ export interface WorkQueueSnapshotItem {
 // ─── Work-queue row cell helpers ────────────────────────────────────────────
 // Shared by renderQueueActivityPage's single-agent Upcoming table and
 // renderMergedQueueActivityPage's merged Upcoming table (AAV-2.1) so both
-// render the type/phase/item/age columns identically.
+// render the type/phase/item/priority/age columns identically.
 
 function workQueueTypeCell(type: WorkQueueItem["type"]): string {
   return `<span class="badge" style="${ITEM_TYPE_BADGE_STYLE[type] ?? ITEM_TYPE_BADGE_STYLE_DEFAULT}">${escapeHtml(ITEM_TYPE_LABEL[type] ?? type)}</span>`;
@@ -569,6 +579,7 @@ export function renderQueueActivityPage(opts: {
       <td>${workQueueTypeCell(item.type)}</td>
       <td>${workQueuePhaseCell(item.phase)}</td>
       <td style="font-size:12px">${workQueueIdTitleCell(item)}</td>
+      <td>${renderPriorityBadge(item.priority)}</td>
       <td style="font-size:12px">${workQueueAgeCell(item.age, now)}</td>
     </tr>`;
   }
@@ -588,13 +599,14 @@ export function renderQueueActivityPage(opts: {
               <th>Type ${renderHelpTip("queue-col-type", "Type")}</th>
               <th>Phase ${renderHelpTip("queue-col-phase", "Phase")}</th>
               <th>Item</th>
+              <th>Priority ${renderHelpTip("queue-col-priority", "Priority")}</th>
               <th>Age ${renderHelpTip("queue-col-age", "Age")}</th>
             </tr>
           </thead>
           <tbody>
             ${
               snapshot.items.length === 0
-                ? `<tr><td colspan="5" class="empty-state">Queue is empty — nothing pending.</td></tr>`
+                ? `<tr><td colspan="6" class="empty-state">Queue is empty — nothing pending.</td></tr>`
                 : snapshot.items.map(queueRow).join("\n")
             }
           </tbody>
@@ -805,15 +817,26 @@ function deriveWorkItemRepo(item: WorkQueueItem): string {
 }
 
 /**
+ * Sort rank of a row, higher first. Uses the effective priority the agent
+ * reported (the aging rule lives in the agent only), else the declared one;
+ * a row with neither counts as medium.
+ */
+function workQueuePriorityRank(item: WorkQueueItem): number {
+  return TASK_PRIORITIES.indexOf(
+    effectivePriority(item.effectivePriority ?? item.priority),
+  );
+}
+
+/**
  * Pure, no-I/O composition of AAV-1.3's merge/eligibility helpers: dedupes
  * every accessible agent's latest work-queue snapshot by (type, id) via
  * mergeWorkQueueSnapshots(), then annotates each surviving row with the
  * agents eligible to work it (via buildEligibilityIndex()/
  * lookupEligibleAgents(), keyed on each agent's repos[] and gated on
  * loopEnabled). Result is sorted
- * oldest-first by age, mirroring rankWorkItems()'s ordering convention
- * (agent/src/coding/work-selector.ts) so the merged Upcoming table reads the same
- * way a single agent's own queue does.
+ * by effective priority, then oldest-first by age, mirroring rankWorkItems()'s
+ * ordering convention (agent/src/coding/work-selector.ts) so the merged Upcoming
+ * table reads the same way a single agent's own queue does.
  */
 export function buildMergedWorkQueueRows(
   snapshots: { agentId: string; items: WorkQueueItem[] }[],
@@ -828,7 +851,11 @@ export function buildMergedWorkQueueRows(
       ...item,
       eligibleAgentIds: lookupEligibleAgents(index, deriveWorkItemRepo(item)),
     }))
-    .sort((a, b) => (a.age < b.age ? -1 : a.age > b.age ? 1 : 0));
+    .sort(
+      (a, b) =>
+        workQueuePriorityRank(b) - workQueuePriorityRank(a) ||
+        (a.age < b.age ? -1 : a.age > b.age ? 1 : 0),
+    );
 }
 
 /**
@@ -920,6 +947,7 @@ export function renderMergedQueueActivityPage(opts: {
       <td>${workQueueTypeCell(item.type)}</td>
       <td>${workQueuePhaseCell(item.phase)}</td>
       <td style="font-size:12px">${workQueueIdTitleCell(item)}</td>
+      <td>${renderPriorityBadge(item.priority)}</td>
       <td style="font-size:12px">${workQueueAgeCell(item.age, now)}</td>
       <td style="font-size:12px">${agentIdListCell(item.eligibleAgentIds, agentNames)}</td>
       <td style="font-size:12px">${agentIdListCell(item.queuedByAgentIds, agentNames)}</td>
@@ -947,6 +975,7 @@ export function renderMergedQueueActivityPage(opts: {
               <th>Type ${renderHelpTip("queue-col-type", "Type")}</th>
               <th>Phase ${renderHelpTip("queue-col-phase", "Phase")}</th>
               <th>Item</th>
+              <th>Priority ${renderHelpTip("queue-col-priority", "Priority")}</th>
               <th>Age ${renderHelpTip("queue-col-age", "Age")}</th>
               <th>Eligible agents ${renderHelpTip("queue-col-eligible-agents", "Eligible agents")}</th>
               <th>Queued by ${renderHelpTip("queue-col-queued-by", "Queued by")}</th>

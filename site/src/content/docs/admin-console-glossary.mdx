@@ -27,7 +27,7 @@ shipwright-loop is switched on.
 
 **What it shows:** From the top: the page title, with the agent selector beside it (platform admins
 also get an account selector). Then **Upcoming**: on one agent's page, a *Last computed* line and a
-table of up to 50 ranked items with the columns #, Type, Phase, Item and Age. Then **Past**: a filter
+table of up to 50 ranked items with the columns #, Type, Phase, Item, Priority and Age. Then **Past**: a filter
 card with Cron and Outcome, and the run table with the columns Outcome, Cron, Started, Duration, Last
 Heartbeat, Tokens, Model, Phase, Item, Session and Detail, 20 runs to a page. On one agent's page the
 main table holds the runs of `shipwright-loop`; the runs of every other scheduled job on that page sit
@@ -45,7 +45,7 @@ agents they have been added to (see [Agent members](#agent-members)).
 
 **How to read it:** Read [Upcoming](#queue-upcoming) from row 1 down: it is the order the loop takes
 work in, highest priority first and oldest first within a priority, and each row says what kind of item it is ([Type](#queue-col-type)), which
-step it is waiting for ([Phase](#queue-col-phase)) and how long it has waited ([Age](#queue-col-age)).
+step it is waiting for ([Phase](#queue-col-phase)), its [Priority](#queue-col-priority) and how long it has waited ([Age](#queue-col-age)).
 Check [Last computed](#queue-last-computed) first, because the list is only as fresh as that time;
 while a run is in progress the list is not recomputed, so that time can be as old as the current run,
 and on an idle agent it can be a few minutes old because the loop pauses between checks. In
@@ -105,6 +105,10 @@ Whether a queued item is a task from the task store or a pull request.
 <h3 id="queue-col-phase">Phase</h3>
 
 The step of the delivery loop the item is waiting for: dev-task (build the task), plan (plan a session), review (review a pull request), patch (fix review findings or failing checks), or merge (merge an approved pull request).
+
+<h3 id="queue-col-priority">Priority</h3>
+
+The priority set on the task, or on a pull request's linked task; medium when none is set. A low-priority item that has waited long enough still shows low here but is ranked as medium.
 
 <h3 id="queue-col-age">Age</h3>
 

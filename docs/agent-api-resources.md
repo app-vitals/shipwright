@@ -61,7 +61,7 @@ Body:
 | Field | Required | Description |
 |-------|----------|-------------|
 | `computedAt` | yes | ISO timestamp when the agent computed this ranking |
-| `items` | yes | Array of ranked work items. Each entry: `{ type: "task" \| "pr", id: string, title?: string, phase: "dev-task" \| "plan" \| "command" \| "review" \| "patch" \| "merge", age: string, repo?: string }` (`age` is an ISO timestamp; `repo` is the task's `org/repo`, sent for task items that have one — PR items encode their repo in the id) |
+| `items` | yes | Array of ranked work items. Each entry: `{ type: "task" \| "pr", id: string, title?: string, phase: "dev-task" \| "plan" \| "command" \| "review" \| "patch" \| "merge", age: string, repo?: string, priority?: "low" \| "medium" \| "high", effectivePriority?: "low" \| "medium" \| "high" }` (`age` is an ISO timestamp; `repo` is the task's `org/repo`, sent for task items that have one — PR items encode their repo in the id; `priority` is the declared priority and `effectivePriority` the one the agent ranked by, after low-priority aging — older agents send neither or only `priority`) |
 
 Upserts the single row for this `agentId`, overwriting any prior snapshot. Returns `200` with:
 
@@ -71,7 +71,7 @@ Upserts the single row for this `agentId`, overwriting any prior snapshot. Retur
     "id": "string",
     "agentId": "string",
     "computedAt": "ISO timestamp",
-    "items": [{ "type": "task|pr", "id": "string", "title": "string (optional)", "phase": "dev-task|plan|command|review|patch|merge", "age": "ISO timestamp", "repo": "org/repo (optional, task items)" }],
+    "items": [{ "type": "task|pr", "id": "string", "title": "string (optional)", "phase": "dev-task|plan|command|review|patch|merge", "age": "ISO timestamp", "repo": "org/repo (optional, task items)", "priority": "low|medium|high (optional)", "effectivePriority": "low|medium|high (optional)" }],
     "createdAt": "ISO timestamp"
   }
 }
@@ -84,6 +84,8 @@ GET /agents/:id/work-queue
 ```
 
 Returns `200` with the latest pushed snapshot in the same `{ snapshot: { id, agentId, computedAt, items, createdAt } }` format, or `404` if the agent has never pushed one.
+
+Both Upcoming tables show each item's `priority` (`medium` when absent). The merged fleet-wide view orders rows by `effectivePriority` (falling back to `priority`, then `medium`), then oldest first; it does not apply the aging rule itself.
 
 The merged fleet-wide Queue & Activity view uses an item's `repo` (or, for PRs, the repo in its id) to annotate each row with the loop-enabled agents whose `repos[]` include it. A task row from a snapshot that reported no `repo` (an older agent) shows no eligible agents.
 
