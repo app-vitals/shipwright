@@ -28,8 +28,7 @@ export const PYTHON_SOURCE_COMMIT = "11c5f1eea954a42132cfd06bf257766a7963e0fd";
 export function parseInfo(text: string): Map<string, string> {
   const info = new Map<string, string>();
   for (const line of text.split("\n")) {
-    const [, key, value] =
-      /^\s*(\w+)\s*=\s*"([^"]*)"\s*$/.exec(line) ?? [];
+    const [, key, value] = /^\s*(\w+)\s*=\s*"([^"]*)"\s*$/.exec(line) ?? [];
     if (key !== undefined) info.set(key, value as string);
   }
   return info;
