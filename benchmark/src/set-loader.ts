@@ -4,6 +4,7 @@
  */
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import setSchema from "../schemas/set.schema.json" with { type: "json" };
 import {
   type Case,
   checkSet,
@@ -13,6 +14,7 @@ import {
 } from "./format.ts";
 
 export const SETS_DIR = join(import.meta.dir, "../sets");
+const SET_ID = new RegExp(setSchema.properties.id.pattern);
 
 export type LoadedSet =
   | { ok: true; set: SetInfo; cases: Case[] }
@@ -25,7 +27,7 @@ const refuse = (file: string, message: string): LoadedSet => ({
 
 export function loadSet(setId: string, setsDir = SETS_DIR): LoadedSet {
   // The id becomes a directory name, so it must not be able to leave setsDir.
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(setId))
+  if (!SET_ID.test(setId))
     return refuse("set id", "must be lowercase letters, digits and hyphens");
   const dir = join(setsDir, setId);
   if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())
