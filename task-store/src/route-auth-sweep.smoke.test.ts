@@ -4,6 +4,32 @@
  * Every route of the task-store app must reject an unauthenticated request, or
  * be on the explicit public list with a reason. Mounted in-process with fakes
  * that throw if an unauthenticated request reaches them.
+ *
+ * Route modules swept (all mounted by createTaskStoreApp):
+ *   task-store/src/routes/adherence-facts.ts
+ *   task-store/src/routes/advisory-sibling-findings.ts
+ *   task-store/src/routes/block-episodes.ts
+ *   task-store/src/routes/blocked-summary.ts
+ *   task-store/src/routes/ci-result-reads.ts
+ *   task-store/src/routes/coverage-snapshots.ts
+ *   task-store/src/routes/cron-runs.ts
+ *   task-store/src/routes/documents.ts
+ *   task-store/src/routes/gate-events.ts
+ *   task-store/src/routes/patrol-findings.ts
+ *   task-store/src/routes/prs.ts
+ *   task-store/src/routes/readiness-catalogue.ts
+ *   task-store/src/routes/readiness-snapshots.ts
+ *   task-store/src/routes/readiness-summary.ts
+ *   task-store/src/routes/review-findings.ts
+ *   task-store/src/routes/review-pass-sibling-usage.ts
+ *   task-store/src/routes/review-pass-summary.ts
+ *   task-store/src/routes/sessions.ts
+ *   task-store/src/routes/system-crons.ts
+ *   task-store/src/routes/task-summaries.ts
+ *   task-store/src/routes/tasks.ts
+ *   task-store/src/routes/tokens.ts
+ *   task-store/src/routes/verification-checks.ts
+ *   task-store/src/routes/whoami.ts
  */
 
 import { describe, expect, it } from "bun:test";

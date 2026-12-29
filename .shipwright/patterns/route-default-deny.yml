@@ -9,8 +9,9 @@ description: >-
   mcp-server/src/index.ts after the MCP auth middleware. The route-auth smoke
   tests in task-store, mcp-server and metrics check the live route tables.
   Routes registered through registerWithAuthz (metrics) carry a policy argument
-  and are not seen by this detector. Files covered by a sweep test listed in
-  .shipwright/security.yml (metrics/src) are not reported either.
+  and are not seen by this detector. The metrics files covered by a sweep test
+  listed in .shipwright/security.yml, metrics/src/api.ts and
+  metrics/src/lib/api-utils.ts, are not reported either.
 detector:
   public:
     # Public task board (admin) and public-mode dashboard (metrics).
