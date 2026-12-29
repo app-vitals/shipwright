@@ -56,6 +56,11 @@ import {
 } from "./lib/compare.ts";
 import { ApiError, ForbiddenError, makeOnError } from "./lib/errors.ts";
 import { createExportSessionGuard } from "./lib/export-guard.ts";
+import {
+  isDeniedOwnerGatedPage,
+  mayUseOwnerGatedApi,
+  isAdminViewer as resolveAdminViewer,
+} from "./lib/owner-role-policy.ts";
 import { toReviewerRow } from "./lib/reviewer-ratios.ts";
 import {
   createSessionMiddleware,
@@ -2867,10 +2872,10 @@ export function createMetricsApp(
         // Cosmetic lookup failed — leave Settings hidden.
       }
     }
-    if (principal?.role === "owner") isAdminViewer = true;
+    isAdminViewer = resolveAdminViewer(jwtIsAdmin, principal);
 
-    if (requireOwnerRole && accountsClient && userId && principal) {
-      if (principal.role !== "owner") {
+    if (requireOwnerRole && accountsClient && userId) {
+      if (isDeniedOwnerGatedPage(principal)) {
         const body = renderDashboardPage({
           userName,
           isOwner: false,
@@ -3000,7 +3005,7 @@ function createCombinedAuthMiddleware(
           ) {
             if (requireOwnerRole && accountsClient) {
               const principal = await accountsClient.lookupPrincipal(userId);
-              if (principal?.role !== "owner") {
+              if (!mayUseOwnerGatedApi(principal)) {
                 return c.json({ error: "Forbidden" }, 401);
               }
             }

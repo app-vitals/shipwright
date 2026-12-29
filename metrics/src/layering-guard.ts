@@ -91,7 +91,7 @@ export const HANDLER_ALLOWLIST: readonly HandlerAllowance[] = [
     kind: "forbidden-response",
     snippet: "status: 403,",
     reason:
-      "Dashboard page: with METRICS_REQUIRE_OWNER_ROLE on, a non-owner session gets the member dashboard rendered with a 403 status. It is the page-level role gate for the HTML dashboard, not a data-access rule; moving it out of the page handler is follow-up work.",
+      "Dashboard page: with METRICS_REQUIRE_OWNER_ROLE on, a non-owner session gets the member dashboard rendered with a 403 status. The role rule itself is isDeniedOwnerGatedPage (lib/owner-role-policy.ts); the handler only renders its answer.",
   },
 ];
 
@@ -236,7 +236,9 @@ export function unallowedViolations(
 ): HandlerViolation[] {
   const left = allowlist.map((a) => a.count ?? 1);
   return violations.filter((v) => {
-    const i = allowlist.findIndex((a, j) => (left[j] as number) > 0 && matches(file, a, v));
+    const i = allowlist.findIndex(
+      (a, j) => (left[j] as number) > 0 && matches(file, a, v),
+    );
     if (i < 0) return true;
     left[i] = (left[i] as number) - 1;
     return false;

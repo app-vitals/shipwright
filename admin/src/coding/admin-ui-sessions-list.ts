@@ -55,6 +55,7 @@ import {
 import { type OwnerView, resolveOwnerView } from "./session-documents.ts";
 import {
   accountIdFromCallerScope,
+  accountWideSessionAccountId,
   agentIdScopeFromCallerScope,
   isSessionVisible,
   type VisibilityScope,
@@ -196,13 +197,12 @@ export async function resolveVisibilityScope(
   // sessions — account membership, not agent/repo overlap, decides — so
   // they keep access even before their account has any agents.
   const accountId = accountIdFromCallerScope(callerScope);
-  const isMember =
-    callerScope.kind === "scoped" && callerScope.role === "member";
-  if (accountId !== null && !isMember) {
+  const accountWideId = accountWideSessionAccountId(callerScope);
+  if (accountWideId !== null) {
     return {
       agentIds: agentIdScope === "all" ? [] : agentIdScope,
       repos: [],
-      accountId,
+      accountId: accountWideId,
     };
   }
   if (agentIdScope === "all" || agentIdScope.length === 0) {

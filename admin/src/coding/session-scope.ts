@@ -136,6 +136,21 @@ export function accountIdFromCallerScope(scope: {
   return scope.kind === "scoped" ? (scope.accountId ?? null) : null;
 }
 
+/**
+ * The account whose sessions a caller sees whole (SSP-6.8), or null when the
+ * agent/repo rules decide instead. An account caller sees their whole account
+ * unless they are a member; an unknown role (a resolver without the membership
+ * dep) stays account-wide.
+ */
+export function accountWideSessionAccountId(scope: {
+  kind: "all" | "scoped";
+  accountId?: string | null;
+  role?: string | null;
+}): string | null {
+  if (scope.kind === "scoped" && scope.role === "member") return null;
+  return accountIdFromCallerScope(scope);
+}
+
 /** Map a resolved CallerScope (caller-scope.ts) onto the AgentIdScope shape. */
 export function agentIdScopeFromCallerScope(scope: {
   kind: "all" | "scoped";

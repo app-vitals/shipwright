@@ -296,6 +296,46 @@ describe("owner gate — on when requireOwnerRole: true", () => {
   });
 });
 
+describe("owner gate — principals without the owner role", () => {
+  async function request(
+    path: string,
+    accounts: AccountsClient,
+  ): Promise<Response> {
+    const cookie = await makeSessionCookie();
+    const app = createMetricsApp(apiKeys, accounts, {
+      provider: makeMockProvider(),
+      sessionSecret: TEST_SESSION_SECRET,
+      requireOwnerRole: true,
+    });
+    return app.request(path, {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+  }
+
+  const roleless: AccountsClient = {
+    ...makeAccountsClientStub("MEMBER"),
+    lookupPrincipal: async (id: string) => ({ id, role: null }),
+  };
+
+  test("unknown user → 401 on /metrics/summary", async () => {
+    const res = await request("/metrics/summary", noopAccountsClient);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Forbidden" });
+  });
+
+  test("principal with no role → 401 on /metrics/summary", async () => {
+    const res = await request("/metrics/summary", roleless);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Forbidden" });
+  });
+
+  test("principal with no role → 403 on /dashboard", async () => {
+    const res = await request("/dashboard", roleless);
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain("/admin/settings");
+  });
+});
+
 // ─── bearer auth ─────────────────────────────────────────────────────────────
 
 describe("bearer auth on /metrics/summary", () => {
