@@ -267,6 +267,10 @@ function escapeRe(s: string): string {
  * repo-relative path written unquoted, or a dotted module path
  * (`app.handlers.accounts`). Never by basename alone, so
  * same-named modules in different directories stay distinct.
+ *
+ * A module at the repo root has a bare word for a path (`app`, `users`), which
+ * ordinary code and route strings contain. Only a relative specifier (`./app`)
+ * or the full filename (`app.ts`) names it.
  */
 export function sweepNamesModule(
   sweep: string,
@@ -274,6 +278,7 @@ export function sweepNamesModule(
   mod: string,
 ): boolean {
   const modNoExt = stripSourceExt(mod);
+  const atRoot = !mod.includes("/");
   const targets = new Set([mod, modNoExt]);
   if (posix.basename(modNoExt) === "index") targets.add(posix.dirname(mod));
   SPECIFIER.lastIndex = 0;
@@ -284,11 +289,16 @@ export function sweepNamesModule(
       ? posix.normalize(posix.join(posix.dirname(sweep), spec))
       : posix.normalize(spec.replace(/^\/+/, ""));
     const clean = resolved.replace(/\/+$/, "");
-    if (targets.has(clean) || targets.has(stripSourceExt(clean))) return true;
+    const named =
+      atRoot && !spec.startsWith(".")
+        ? clean === mod
+        : targets.has(clean) || targets.has(stripSourceExt(clean));
+    if (named) return true;
   }
   // Repo-relative path written unquoted (a comment, a table), path-bounded.
-  if (new RegExp(`(?<![\\w./-])${escapeRe(modNoExt)}(?![\\w/-])`).test(text))
-    return true;
+  const written = escapeRe(atRoot ? mod : modNoExt);
+  if (new RegExp(`(?<![\\w./-])${written}(?![\\w/-])`).test(text)) return true;
+  if (atRoot) return false;
   const dotted = modNoExt.split("/").join(".");
   return new RegExp(`(?<![\\w.])${escapeRe(dotted)}(?![\\w])`).test(text);
 }
@@ -324,6 +334,25 @@ export function modulesWithoutSweep(
         sweepNamesModule(s, sweepText.get(s) ?? "", mod),
     );
   });
+}
+
+/**
+ * The `modules` a route sweep test declared in the contract covers. Empty when
+ * there is no valid contract or it lists no `sweep_tests`. Also read by
+ * pattern-check, whose route rule does not report a covered file.
+ */
+export function sweepCoveredModules(
+  repoDir: string,
+  modules: string[],
+): Set<string> {
+  const load = loadSecurityContract(repoDir);
+  const globs =
+    load.status === "valid" ? (load.contract?.auth?.sweep_tests ?? []) : [];
+  if (globs.length === 0) return new Set();
+  const uncovered = new Set(
+    modulesWithoutSweep(repoDir, modules, globs, listFiles(repoDir)),
+  );
+  return new Set(modules.filter((m) => !uncovered.has(m)));
 }
 
 const ACCESS_WORDS =

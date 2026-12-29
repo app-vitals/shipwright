@@ -48,6 +48,21 @@ notes: Free-text context for reviewers.
 | `sast_class_overrides` | no | mapping | SAST rule id (the tool's own) to a catalog class id; wins over CWE/OWASP tag mapping when `sast-ingest` classifies results. |
 | `notes` | no | string | Free text. |
 
+### Route sweep tests
+
+`auth.sweep_tests` is read by `security-scan` (a route module with no sweep is
+`access-control-sweep-missing`) and by `pattern-check`, whose route rule (`route-auth`) does not
+report a covered file ([patterns schema](patterns-schema.md#security-detectors)).
+
+A file is covered when a file matching a `sweep_tests` glob is in the same directory, or names it:
+a quoted import path that resolves to it (a directory names its `index`), its repo-relative path
+written out, or its dotted module path. A file at the repo root is named only by a relative import
+path (`./app`, `../app.ts`) or its full filename (`app.ts`), since a bare `app` is ordinary code.
+
+**The sweep test is what protects a covered file, so it must enumerate the app's routes** and assert
+that each one not declared public rejects an unauthenticated call. Neither reader runs the sweep or
+checks what it asserts.
+
 ### Reserved sections
 
 `trust_boundaries`, `secret_handling` and `audit_trail` are reserved for later versions.

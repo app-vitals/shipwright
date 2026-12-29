@@ -63,6 +63,10 @@
  *   }
  * baselineSize = entries in the baseline file (known + stale) at read time.
  *
+ * The `route-auth` detector does not report a file covered by a route sweep test
+ * listed in <repo>/.shipwright/security.yml (`auth.sweep_tests`, coverage as in
+ * security-access-control.ts). The sweep is not run here.
+ *
  * Reviewed exemptions are read from `patternExemptions` in
  * <repo>/.shipwright/suppressions.yml (schema: references/patterns-schema.md).
  * One entry covers one occurrence with the same pattern id, file and snippet; it
@@ -115,6 +119,7 @@ import {
   PatternError,
   PLUGIN_DEFAULTS_DIR,
 } from "./patterns.ts";
+import { sweepCoveredModules } from "./security-access-control.ts";
 import {
   evaluateExpiry,
   type PatternExemption,
@@ -173,9 +178,23 @@ function detect(root: string, p: Pattern): Found[] {
     return runDetector(p, files);
   if ((STRUCTURAL_DETECTOR_TYPES as readonly string[]).includes(type))
     return runStructuralDetector(p, files);
-  if ((SECURITY_DETECTOR_TYPES as readonly string[]).includes(type))
-    return runSecurityDetector(p, files);
+  if ((SECURITY_DETECTOR_TYPES as readonly string[]).includes(type)) {
+    const found = runSecurityDetector(p, files);
+    return type === "route-auth" ? withoutSweepCovered(root, found) : found;
+  }
   throw new Error(`${p.id}: unknown detector type ${type}`);
+}
+
+/**
+ * The route rule reads one file at a time, so auth installed elsewhere is
+ * invisible to it. A file a declared route sweep test covers is left to the
+ * sweep. `root` is the tree being checked, so --base uses that tree's sweeps.
+ */
+function withoutSweepCovered(root: string, found: Found[]): Found[] {
+  if (found.length === 0) return found;
+  const files = [...new Set(found.map((v) => v.file))];
+  const covered = sweepCoveredModules(root, files);
+  return found.filter((v) => !covered.has(v.file));
 }
 
 const SUPPRESSIONS_FILE = ".shipwright/suppressions.yml";
