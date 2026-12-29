@@ -8,10 +8,12 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { makeSessionCookie } from "@app-vitals/agent-admin/testing";
 import {
   createCodingTestApp,
   makeCodingMockDeps,
 } from "./admin-ui-coding.fixtures.ts";
+import type { TaskItem } from "./admin-ui-work-item-pages.ts";
 
 // ─── Public task board ────────────────────────────────────────────────────────
 
@@ -233,9 +235,85 @@ describe("admin UI — public task board", () => {
     const html = await res.text();
     expect(html).toContain("Public task gamma");
     expect(html).toContain("Blocked:");
-    expect(html).toContain("agent-pub");
+    expect(html).not.toContain("agent-pub");
     // Static layout assets (/admin/icons/) are allowed; navigation links are not.
     expect(html).not.toMatch(/\/admin\/(?!icons\/)/);
+  });
+
+  const PRIVATE_FIELDS_TASK: TaskItem = {
+    id: "pub-task-5",
+    title: "Public task epsilon",
+    status: "blocked",
+    session: "sess-pub",
+    repo: PUBLIC_REPO,
+    assignee: "agent-assignee-zz",
+    claimedBy: "agent-claimer-zz",
+    agentHint: "agent-hint-zz",
+    owner: "legacy-owner-zz@example.test",
+    ownerId: "owner-id-zz",
+    originKind: "human",
+    originRef: "person-ref-zz",
+    blockedReason: "task-reason-zz",
+    note: "note-zz",
+    blockedBy: [
+      { type: "blocked", reason: "entry-reason-zz" },
+      { type: "dependency", id: "pub-task-1", status: "pending" },
+    ],
+  };
+  const PRIVATE_VALUES = [
+    "agent-assignee-zz",
+    "agent-claimer-zz",
+    "agent-hint-zz",
+    "legacy-owner-zz",
+    "owner-id-zz",
+    "person-ref-zz",
+    "task-reason-zz",
+    "note-zz",
+    "entry-reason-zz",
+    "unknown owner",
+  ];
+
+  const privateFieldsApp = (assignee: string | null | undefined) =>
+    createCodingTestApp(
+      makeCodingMockDeps({
+        publicRepo: PUBLIC_REPO,
+        fetchTaskStoreTasks: async () => ({
+          tasks: [
+            {
+              ...PRIVATE_FIELDS_TASK,
+              claimedBy: assignee,
+              ownerId: assignee ? PRIVATE_FIELDS_TASK.ownerId : null,
+            },
+          ],
+          total: 1,
+          limit: 50,
+        }),
+      }),
+    );
+
+  it("GET /public/tasks renders no agent, claimer, owner or blocked-reason text", async () => {
+    // Both shapes: claimed with an owner id, and assignee/legacy owner only.
+    for (const claimer of [PRIVATE_FIELDS_TASK.claimedBy, null]) {
+      const res = await privateFieldsApp(claimer).request("/public/tasks");
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain("Public task epsilon");
+      expect(html).toContain("Blocked</span>");
+      expect(html).toContain("pub-task-1");
+      for (const value of PRIVATE_VALUES) expect(html).not.toContain(value);
+    }
+  });
+
+  it("GET /admin/tasks keeps showing the claimer, owner and blocked reason", async () => {
+    const app = privateFieldsApp(PRIVATE_FIELDS_TASK.claimedBy);
+    const res = await app.request("/admin/tasks?view=table", {
+      headers: { Cookie: `admin_session=${await makeSessionCookie()}` },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("agent-claimer-zz");
+    expect(html).toContain("unknown owner");
+    expect(html).toContain("entry-reason-zz");
   });
 
   it("GET /public/tasks never includes the joined PR fields, even for a task with repo+pr set and fetchTaskStorePrs wired (AXR-1.2)", async () => {

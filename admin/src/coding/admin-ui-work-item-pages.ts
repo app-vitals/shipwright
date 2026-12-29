@@ -409,7 +409,10 @@ export function renderTasksPage(
           return `<span class="badge badge-hitl" style="font-size:10px;margin-left:6px">Waiting: HITL</span>`;
         }
         if (b.type === "blocked") {
-          return `<span class="badge badge-dep" style="font-size:10px;margin-left:6px">Blocked: ${escapeHtml(b.reason ?? "Blocked")}</span>`;
+          const label = readOnly
+            ? "Blocked"
+            : `Blocked: ${escapeHtml(b.reason ?? "Blocked")}`;
+          return `<span class="badge badge-dep" style="font-size:10px;margin-left:6px">${label}</span>`;
         }
         return `<span class="badge badge-dep" style="font-size:10px;margin-left:6px">Blocked: ${readOnly ? escapeHtml(b.id) : taskLink(b.id)}</span>`;
       })

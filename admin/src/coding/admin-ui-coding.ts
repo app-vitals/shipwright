@@ -107,6 +107,7 @@ import {
   resolveOwnerEmails,
   resolveUserId,
 } from "./owner-display.ts";
+import { toPublicTask } from "./public-task-view.ts";
 import {
   resolveOwnerView,
   type SessionOwnership,
@@ -2087,7 +2088,7 @@ export function createCodingAdminUIApp(
       params.set("sort", "desc");
       try {
         const result = await fetchTaskStoreTasks(params);
-        tasks = result.tasks;
+        tasks = result.tasks.map(toPublicTask);
         total = result.total;
       } catch {
         degraded = true;
