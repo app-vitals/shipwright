@@ -440,11 +440,13 @@ fails, use `grype-report.json` as is and note it in the summary.
 
 It prints `{dropped, held}`. Each `held` item `{fingerprint, entries}` is an open `grype-cve`
 record with entries grype still reports but osv does not list. Held entries are Step 5.5
-candidates like any grype finding. For each record with entries left:
+candidates like any grype finding. Then, for the entries left:
 
-- If this run's `grype-cve` record has the same fingerprint, append the held entries to it and
-  include them in its `count`.
-- Otherwise do not send that older record at all. **Never mark it resolved.**
+- If this run has a `grype-cve` record, append them to it, even when they come from an older
+  week's fingerprint, and include them in its `count`. Add each CVE + package + version once.
+  `/security-fix` files only the newest week's record, so entries left in an older one get no
+  task. An older record whose held entries moved here is no longer held: Step 7 resolves it.
+- Otherwise the older record stays held: do not send it at all. **Never mark it resolved.**
 
 ### 3.8 SAST artifact — static-analysis results (`sast-finding`)
 
