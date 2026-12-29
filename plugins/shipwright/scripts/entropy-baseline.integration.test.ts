@@ -37,24 +37,38 @@ describe("entropy baseline — repo with no repo-specific principles", () => {
     expect(ids).toContain("tooling_ci_lint_typecheck");
   });
 
-  it("routes formatter and pre-commit as auto, via the task-store task shape", () => {
+  it("queues config files as auto dev tasks", () => {
     const findings = scanBaseline(fixture(bare));
     const tasks = planBaselineTasks(findings, "acme/widgets", week, []);
-    for (const rule of ["tooling_formatter", "tooling_pre_commit"]) {
+    for (const rule of ["tooling_formatter", "tooling_linter"]) {
       const t = tasks.find((x) => x.id.startsWith(`entropy-${rule}-`));
       expect(findings.find((f) => f.ruleId === rule)?.route).toBe("auto");
-      expect(t?.status).toBe("pending");
-      expect(t?.hitl).toBe(false);
-      expect(t?.originRef).toBe("entropy-patrol");
+      expect(t).toMatchObject({
+        kind: "dev",
+        status: "pending",
+        hitl: false,
+        originRef: "entropy-patrol",
+        branch: t?.id && `fix/${t.id.toLowerCase()}`,
+      });
     }
   });
 
-  it("prescribes the Lefthook standard in the pre-commit fix task, still auto", () => {
+  it("routes what may add a blocking check (hooks, CI steps) to planning", () => {
+    const findings = scanBaseline(fixture(bare));
+    const tasks = planBaselineTasks(findings, "acme/widgets", week, []);
+    for (const rule of ["tooling_pre_commit", "tooling_ci_lint_typecheck"]) {
+      const t = tasks.find((x) => x.id.startsWith(`entropy-${rule}-`));
+      expect(findings.find((f) => f.ruleId === rule)?.route).toBe("plan");
+      expect(t).toMatchObject({ kind: "prd", status: "pending", hitl: true });
+      expect(t?.title).toStartWith("Entropy plan:");
+      expect(t && "branch" in t).toBe(false);
+    }
+  });
+
+  it("prescribes the Lefthook standard in the pre-commit planning task", () => {
     const findings = scanBaseline(fixture(bare));
     const tasks = planBaselineTasks(findings, "acme/widgets", week, []);
     const t = tasks.find((x) => x.id.startsWith("entropy-tooling_pre_commit-"));
-    expect(t?.hitl).toBe(false);
-    expect(t?.status).toBe("pending");
     expect(t?.title).not.toContain("Lefthook");
     expect(t?.title.length ?? 0).toBeLessThan(120);
     const text = `${t?.description}`;
@@ -97,7 +111,7 @@ describe("entropy baseline — repo with no repo-specific principles", () => {
   });
 });
 
-describe("entropy baseline — stricter mode routes to review", () => {
+describe("entropy baseline — stricter mode routes to planning", () => {
   const ts = {
     "package.json": JSON.stringify({ name: "x" }),
     "tsconfig.json": '{ // comment\n "compilerOptions": { "target": "es2022" }, }',
@@ -106,14 +120,13 @@ describe("entropy baseline — stricter mode routes to review", () => {
     ".github/workflows/ci.yml": "run: biome check && tsc --noEmit\n",
   };
 
-  it("flags strict-off as review, blocked with needs-review, never auto", () => {
+  it("flags strict-off as plan, never auto", () => {
     const findings = scanBaseline(fixture(ts));
     expect(findings.map((f) => f.ruleId)).toEqual(["tooling_stricter_mode"]);
-    expect(findings[0].route).toBe("review");
+    expect(findings[0].route).toBe("plan");
     const [task] = planBaselineTasks(findings, "acme/widgets", week, []);
-    expect(task.status).toBe("blocked");
-    expect(task.blockedReason?.startsWith("needs-review:")).toBe(true);
-    expect(task.hitl).toBe(false);
+    expect(task.kind).toBe("prd");
+    expect(task.hitl).toBe(true);
   });
 
   it("does not flag when strict is on", () => {

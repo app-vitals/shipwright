@@ -265,7 +265,7 @@ runs every enabled `enforce` and `candidate` pattern (exemplars are skipped) and
 `totals.candidates`; `patterns`, `patternsDeclared`, `new` / `known` / `stale` and `--metrics` cover
 enforced patterns only. Candidates never change the exit code and never read or write a baseline;
 `patternExemptions` still apply to them, and a stale one still fails. With `--base`, a candidate's
-`hits` hold only what the change introduced. `--metrics` adds a `metrics` key with
+`hits` hold only what the change introduced. `entropy-scan` judges the hits; `scripts/candidate-judgments.ts` remembers the dismissals in the task store. `--metrics` adds a `metrics` key with
 per-pattern baseline sizes (known + stale entries in the baseline file) and totals.
 Exit codes: `0` no new or stale violations, no stale exemption and no invalid config, `1` otherwise, `2` usage error,
 pattern load error, invalid `patternExemptions` or unresolvable `--base` (stdout is `{error, errors}`). Header of

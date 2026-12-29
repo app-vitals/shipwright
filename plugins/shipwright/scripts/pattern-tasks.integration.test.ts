@@ -199,6 +199,22 @@ describe("pattern tasks — task shape per route", () => {
   });
 });
 
+describe("pattern tasks — how to resolve a hit", () => {
+  it("says fix, improve the rule, or an exemption a person approves, on every route", () => {
+    for (const route of ["auto", "review", "hitl"]) {
+      const [task] = plan(fixture(violating(`route: ${route}\n`)));
+      expect(task.description).toMatch(
+        /How to resolve each hit: fix it;.*improve or retire the rule.*last resort.*exemption.*a person must approve/,
+      );
+      expect(task.acceptanceCriteria[0]).toMatch(
+        /fixed.*rule improved.*exemption a person approved/,
+      );
+      if (route !== "hitl")
+        expect(task.description).toMatch(/blocking check.*needs planning/);
+    }
+  });
+});
+
 describe("pattern tasks — dedup", () => {
   it("skips a pattern with an active task from any week", () => {
     const repo = fixture(violating("route: auto\n"));

@@ -13,7 +13,8 @@
  *                    and `symbol` is the pattern id (the suppression match key);
  *                    `baseline` is the pattern's baseline file and `locations` lists
  *                    every entry as {file, line?, state} with no matched content
- *   linkedPrinciples principle ids named by a declared pattern's `principle` field; the scan
+ *   linkedPrinciples principle ids named by a declared pattern's `principle` field, candidate
+ *                    patterns included (candidate-judgments.ts makes their findings); the scan
  *                    skips natural-language Detection for these so nothing is reported twice
  *   metrics          flat numeric run-record metrics: `patternBaseline.<id>` (baseline size
  *                    per pattern) and `patternBaselineTotal`; run-record metrics must all be
@@ -41,6 +42,7 @@ interface PatternResult {
 }
 interface CheckOutput {
   patterns?: PatternResult[];
+  candidates?: { id: string; principle?: string }[];
   totals?: { exempted?: number };
   staleExemptions?: { pattern: string; file: string; snippet?: string }[];
   metrics?: {
@@ -71,12 +73,24 @@ export interface PatternFinding {
   locations?: PatternLocation[];
 }
 
+/** A `kind: candidate` pattern's hits judged real; see candidate-judgments.ts. */
+export type CandidateFinding = Omit<
+  PatternFinding,
+  "counts" | "baseline" | "locations" | "route"
+> & {
+  route: "auto" | "review" | "hitl";
+  candidates: { file: string; lines: number[]; reason: string; risk: string }[];
+};
+
 const SEVERITY = {
   critical: "high",
   high: "high",
   medium: "medium",
   low: "low",
 } as const;
+
+export const reportSeverity = (severity = "medium") =>
+  SEVERITY[severity as keyof typeof SEVERITY] ?? "medium";
 
 /** Flat numeric metrics: one `patternBaseline.<id>` key per pattern plus the total. */
 export function patternMetrics(out: CheckOutput): Record<string, number> {
@@ -95,6 +109,8 @@ export function patternMetrics(out: CheckOutput): Record<string, number> {
 export function mapPatternFindings(out: CheckOutput) {
   const findings: PatternFinding[] = [];
   const linked = new Set<string>();
+  for (const c of out.candidates ?? [])
+    if (c.principle) linked.add(c.principle);
   for (const p of out.patterns ?? []) {
     if (p.principle) linked.add(p.principle);
     const counts = {
@@ -106,8 +122,7 @@ export function mapPatternFindings(out: CheckOutput) {
     if (!first) continue;
     findings.push({
       ruleId: `pattern:${p.id}`,
-      severity:
-        SEVERITY[(p.severity ?? "medium") as keyof typeof SEVERITY] ?? "medium",
+      severity: reportSeverity(p.severity),
       category: "inconsistent_patterns",
       file: first.file,
       line: (first as Hit).line ?? 0,

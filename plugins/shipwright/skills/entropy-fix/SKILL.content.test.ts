@@ -195,16 +195,18 @@ describe("PCR-3.1 — three-way routing (auto / review / plan)", () => {
 });
 
 describe("RDY-3.1 — built-in tooling baseline routing", () => {
-  it("routes config / pre-commit / CI wiring as auto and stricter mode as review", () => {
+  it("routes config as auto, and hooks, CI wiring and stricter mode as plan", () => {
     const c = readSkill();
     expect(c).toContain("Built-in tooling baseline findings");
     expect(c).toMatch(/\*\*auto\*\* — adding a config that matches the detected toolchain/);
-    expect(c).toMatch(/\*\*review\*\* — turning on a stricter mode that may break the build/);
+    expect(c).toMatch(
+      /\*\*plan\*\* — anything that may add a blocking check: adding the pre-commit standard below, wiring\s+lint\/type-check commands into CI, or turning on a stricter mode/,
+    );
   });
 
   it("describes the Lefthook pre-commit standard", () => {
     const c = readSkill();
-    expect(c).toContain("`tooling_pre_commit` fix task prescribes one pre-commit standard");
+    expect(c).toContain("`tooling_pre_commit` planning task prescribes one pre-commit standard");
     expect(c).toMatch(/\*\*Tool:\*\* Lefthook/);
     expect(c).toMatch(/format and lint on staged files/);
     expect(c).toMatch(/secret scan on staged changes/);
@@ -217,10 +219,9 @@ describe("RDY-3.1 — built-in tooling baseline routing", () => {
     expect(c).not.toMatch(/adding pre-commit hooks,/);
   });
 
-  it("keeps tooling findings out of the principles lookup and never hitl", () => {
+  it("keeps tooling findings out of the principles lookup", () => {
     const c = readSkill();
     expect(c).toContain("skip the `**PR-worthy:**`");
-    expect(c).toContain("never human-gated beyond the review route");
   });
 
   it("dedups so a re-run queues no duplicates", () => {
@@ -323,5 +324,55 @@ describe("entropy-fix SKILL.md — pattern fix tasks shrink the baseline", () =>
     const step4 = section("## Step 4: Dry-Run Output", "## Step 5: Cap Check");
     expect(step4).toContain("pattern-tasks.ts");
     expect(step4).toMatch(/without\s+`--active`/);
+  });
+});
+
+describe("entropy-fix SKILL.md — judged candidates", () => {
+  const skill = readSkill();
+  const section = (from: string, to: string) =>
+    skill.slice(skill.indexOf(from), skill.indexOf(to));
+  const step61 = section(
+    "### 6.1 Route each finding group",
+    "### 6.2 Dedup Check",
+  );
+
+  it("queues only candidates with a verdict, one task per route", () => {
+    expect(step61).toContain("**candidate pattern's**");
+    expect(step61).toContain("`pattern:{id}.plan`");
+    expect(step61).toContain("Never queue a candidate that has no verdict");
+  });
+
+  it("routes access, feature and blocking changes to planning, over any other rule", () => {
+    const rule = step61.slice(
+      step61.indexOf("**Planning-only changes.**"),
+      step61.indexOf("- **auto** —"),
+    );
+    expect(rule).toMatch(/Whatever the criteria below say/);
+    expect(rule).toMatch(/who can access what/);
+    expect(rule).toMatch(/new feature/);
+    expect(rule).toMatch(/blocking check or block pull requests\s+or other work/);
+  });
+
+  it("says how to resolve a finding in hand-built task text", () => {
+    expect(
+      section("### 6.4 Build Task JSON", "### 6.5 Write and Append"),
+    ).toMatch(
+      /fixing it, improving the rule or, as a last resort, an exemption a person approves/,
+    );
+  });
+
+  it("lists the dismissed candidates in every report and in the run record", () => {
+    expect(section("### 6.6 Print Summary", "## Step 7")).toContain(
+      "{each line of `candidates.report`, unchanged}",
+    );
+    expect(section("## Step 3: Filter", "## Step 3.5")).toMatch(
+      /Print the dismissed candidates too/,
+    );
+    expect(section("## Step 4: Dry-Run", "## Step 5")).toMatch(
+      /print the dismissed candidates/,
+    );
+    expect(skill.slice(skill.indexOf("## Step 7"))).toContain(
+      '"machineState": {"dismissedCandidates": <candidates.report>}',
+    );
   });
 });

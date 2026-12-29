@@ -28,7 +28,7 @@ chains the two for you).
 - **Fix:** `entropy-fix` queues routed tasks.
 - **Ratchet metric:** `patternBaselineTotal` (may only shrink).
 - **Readiness check:** e.g. `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings`.
-- **Pattern flow:** one task per violated `.shipwright/patterns/` or default pattern, routed by its `route`; acceptance criteria require the baseline to shrink.
+- **Pattern flow:** one task per violated `.shipwright/patterns/` or default pattern, routed by its `route`; acceptance criteria require the baseline to shrink. A `candidate` pattern gives one task per route, holding only the hits the scan judged real.
 - **Suppressions:** Step 3.5 re-checks `.shipwright/suppressions.yml` before queueing.
 
 ---
@@ -122,7 +122,7 @@ Load the same principles file that the scan used, filtered the same way:
    - In entries marked PR-worthy: false (fix manually)
    Run /entropy-scan --repo {org/repo} to refresh the handoff.
    ```
-   Then stop.
+   Print the dismissed candidates too (Step 6.6), record the run (Step 7) unless `--dry-run`, then stop.
 7. Run each surviving finding through the pre-filing verification checklist —
    `references/pre-filing-verification.md` (relative to the plugin root) — before it proceeds
    any further. This re-verifies the finding against the current repo state (the scan report
@@ -215,6 +215,8 @@ No tasks written to task store. No run recorded.
 Re-run without --dry-run to queue tasks.
 ```
 
+Then print the dismissed candidates (Step 6.6).
+
 The open-task cap is applied only on a real run, so a preview lists every candidate.
 
 For `pattern:*` groups, take each task's id and route from `pattern-tasks.ts` (6.4), run without
@@ -248,6 +250,10 @@ the principles map loaded in Step 2 (the single source of truth — do not keep 
 table here) plus, for `per-finding` rules, a judgment on the specific group. There is no
 numeric backstop: no file-count or line-count threshold ever forces a route.
 
+**Planning-only changes.** Whatever the criteria below say, a fix is routed to **plan** when it would
+or may change who can access what, add a new feature, or add a blocking check or block pull requests
+or other work (a new required CI step, a git hook, a stricter mode or rule). When unsure, plan.
+
 - **auto** — the fix is obvious: `kind: "dev"`, `status: "pending"`, `hitl: false`. Agents
   scoped to the repo execute it through the normal loop. Criteria:
   - `**HITL:** never` rules — `dead_exports`, `unreferenced_files`, `commented_out_blocks`
@@ -278,14 +284,15 @@ numeric backstop: no file-count or line-count threshold ever forces a route.
 **Built-in tooling baseline findings** (`category: "tooling"`, rule ids `tooling_*`, produced
 by `/entropy-scan` Step 3.2) are not in principles.yml, so they skip the `**PR-worthy:**` /
 `**HITL:**` lookup and the Step 6.3 cross-check, and use the `route` the scan stamped on each
-finding. They are always one task per rule and never human-gated beyond the review route:
+finding. They are always one task per rule:
 
 - **auto** — adding a config that matches the detected toolchain (linter, formatter, type
-  checker), adding the pre-commit standard below, or wiring existing lint/type-check commands into CI.
-- **review** — turning on a stricter mode that may break the build (e.g. TypeScript `strict`):
-  created blocked with `needs-review:` asking whether to enable it now and fix the fallout.
+  checker), without a CI step or hook that runs it.
+- **plan** — anything that may add a blocking check: adding the pre-commit standard below, wiring
+  lint/type-check commands into CI, or turning on a stricter mode that may break the build (e.g.
+  TypeScript `strict`).
 
-The `tooling_pre_commit` fix task prescribes one pre-commit standard, and stays routed `auto`:
+The `tooling_pre_commit` planning task prescribes one pre-commit standard:
 
 - **Tool:** Lefthook.
 - **Required pre-commit hooks:** format and lint on staged files using the repo's existing
@@ -303,7 +310,15 @@ patterns in `.shipwright/patterns/` and the plugin defaults) are not in principl
 they skip the `**PR-worthy:**` / `**HITL:**` lookup and the Step 6.3 cross-check, and use the
 `route` the scan stamped on each finding: `auto` → **auto**, `review` (the default) →
 **review** (ask whether to fix the listed violations now), `hitl` → **plan**. One task per
-pattern. In task ids and branches write the rule id as `pattern-{id}` with every `/` in the id
+pattern. When a fix is a planning-only change, set that finding's `route` to `hitl` before running
+the 6.4 script.
+
+A **candidate pattern's** finding has a `candidates` list: the hits `/entropy-scan` Step 2.6 judged
+real, each with its reason and risk. Its route comes from the verdicts, and one pattern may have up to
+three findings, `pattern:{id}` (auto), `pattern:{id}.review` and `pattern:{id}.plan`. Each is its own
+group and task. Never queue a candidate that has no verdict.
+
+In task ids and branches write the rule id as `pattern-{id}` with every `/` in the id
 also replaced by `-` (git branch names cannot contain `:`, and the task store's
 `/tasks/:id/claim` route cannot match an id containing `/`), so `pattern:shipwright/layering`
 becomes `pattern-shipwright-layering`. In the 6.2 dedup set, map each rule group's id the same
@@ -312,7 +327,9 @@ item (the gate fails on it), so pre-filing verification does not drop it as alre
 
 Pattern task objects are built by `"{% plugin_root %}/scripts/pattern-tasks.ts"`, not by hand
 (6.4). It applies the route, the ids and dedup above, and sets `acceptanceCriteria` that require
-removing the fixed entries from the baseline in the same PR: a stale entry fails the gate.
+removing the fixed entries from the baseline in the same PR: a stale entry fails the gate. It also
+writes how to resolve a hit: fix it, improve the rule, or as a last resort an exemption a person
+approves.
 
 Use judgment for `per-finding` groups (you are the {% include claude-name %} agent running this skill), grounded
 in the principle's prose; no default lean — judge each group on its own facts, at runtime.
@@ -453,6 +470,7 @@ Findings ({count} total):
 {Include ALL findings that survived the 6.3 cross-check. If there are more than 20, include the first 20 and append: "(+N more — re-run /entropy-fix to see all)"}
 
 Fix guidance: {entry's **Detection:** field, or remediation guidance from the principles file}
+Resolve each finding by fixing it, improving the rule or, as a last resort, an exemption a person approves.
 {dead_exports / unreferenced_files only: "Never remove anything from a published package's surface (a breaking change)."}
 
 Rule: {rule.id} | Severity: {rule.severity} | Domain: {rule.domain} | Route: {auto|review|plan}
@@ -526,6 +544,13 @@ Skipped (suppressed in .shipwright/suppressions.yml):
 Deferred (referenced by existing task):
   {file}:{symbol} — referenced by task {task-id}
 
+{If the handoff's `candidates.report` is not empty (every run report lists what was dismissed and why):}
+Dismissed candidates:
+{each line of `candidates.report`, unchanged}
+
+{If `candidates.unjudged` is not empty or `candidates.error` is set:}
+Candidates not settled: {N} unjudged. {error}
+
 Auto tasks run via the normal dev loop. Review tasks wait for a human to answer and unblock.
 Plan tasks wait for {% cmd shipwright:prd %} or {% cmd shipwright:plan-session %}.
 ```
@@ -556,6 +581,9 @@ in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per
 When the handoff has `patternMetrics`, copy every key into `metrics` unchanged (each
 `patternBaseline.{id}` baseline size and `patternBaselineTotal`, all plain numbers) so readiness
 can trend them. Never nest an object in `metrics`: the run-record API rejects non-numbers.
+When the handoff has `candidates`, copy every key of `candidates.metrics` into `metrics` too, and add
+`"machineState": {"dismissedCandidates": <candidates.report>}` beside `metrics`, so the run record
+lists what was dismissed and why.
 Then:
 
 ```bash
@@ -591,7 +619,9 @@ never read, write or delete it directly.
 ## Constraints (Do Not Violate)
 
 - **`--repo` is required.** Missing it is a usage error.
-- **One task per rule** — never bundle multiple rule violations into one task.
+- **One task per rule** — never bundle multiple rule violations into one task. A candidate pattern's rule ids differ per route, so it may have one task per route.
+- **Planning-only changes** — a change to who can access what, a new feature, or anything that may add a blocking check or block pull requests or other work is always routed to plan (Step 6.1).
+- **Never write out a matched line** — task text, the summary and the run record use the scan's reason and risk, never the line's text: it may hold a secret.
 - **Three routes only** — every task is auto, review or plan per Step 6.1. Never `hitl: true` on a dev task; `hitl: true` only on a plan route `kind: "prd"` task.
 - **Stamp provenance** — every follow-on task carries `originKind: "cron"`, `originRef: "entropy-patrol"` and `repo`.
 - **Queue only** — this skill never opens PRs and never edits code. It only writes tasks to the task store; the actual fix lands later via the dev loop or a human plan. The only task it changes is an unstarted task whose rule no longer fires, through `scripts/patrol-close.ts` (Step 1.5).

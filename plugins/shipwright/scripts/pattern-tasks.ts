@@ -5,8 +5,10 @@
  * Build the task-store tasks /entropy-fix queues for pattern findings, one per
  * pattern, routed by the pattern's fix route per docs/task-store.md ("Finding
  * routing"): auto → pending dev task, review (the default) → blocked
- * `needs-review:` dev task, hitl → plan (`kind: prd`, `hitl: true`). Every task's
- * acceptance criteria require the fixed baseline entries to be removed.
+ * `needs-review:` dev task, hitl → plan (`kind: prd`, `hitl: true`). An enforced
+ * pattern's acceptance criteria require the fixed baseline entries to be removed.
+ * A candidate pattern's finding (candidate-judgments.ts) has a judged reason and
+ * risk per hit and no baseline, and gives one task per route.
  *
  *   bun pattern-tasks.ts <findings.json> --repo org/repo
  *                        [--week YYYY-Www] [--active ids.json]
@@ -28,19 +30,19 @@ import {
   isoWeek,
   type PlannedTask,
 } from "./entropy-baseline.ts";
-import type { PatternFinding } from "./pattern-findings.ts";
+import type { CandidateFinding, PatternFinding } from "./pattern-findings.ts";
 
-/** The handoff fields the planner reads; `baseline` and `locations` may be absent. */
+/** The handoff fields the planner reads; the optional ones may be absent. */
 export type PatternTaskFinding = Pick<
   PatternFinding,
   "ruleId" | "severity" | "category" | "file" | "description" | "route"
 > &
-  Partial<Pick<PatternFinding, "line" | "baseline" | "locations">>;
+  Partial<
+    Pick<PatternFinding, "line" | "baseline" | "locations" | "patternId">
+  > &
+  Partial<Pick<CandidateFinding, "candidates">>;
 
-export type PatternTask = Omit<PlannedTask, "kind" | "branch" | "hitl"> & {
-  kind: "dev" | "prd";
-  branch?: string;
-  hitl: boolean;
+export type PatternTask = PlannedTask & {
   priority: "low";
   acceptanceCriteria: string[];
 };
@@ -48,20 +50,28 @@ export type PatternTask = Omit<PlannedTask, "kind" | "branch" | "hitl"> & {
 const RULE_PREFIX = "pattern:";
 const MAX_LOCATIONS = 20;
 
+const RESOLUTION =
+  "How to resolve each hit: fix it; or, if the rule is wrong, improve or retire the rule (its pattern file); " +
+  "or, as a last resort, add an exemption (`patternExemptions` in .shipwright/suppressions.yml), " +
+  "which a person must approve.";
+const PLANNING_ONLY =
+  "Unless a person already approved it here, a resolution that changes who can access what, adds a feature, " +
+  "or may add a blocking check or block pull requests or other work needs planning first: stop and say so.";
+
 function acceptanceCriteria(
   id: string,
-  baseline: string,
+  f: PatternTaskFinding,
   plan: boolean,
 ): string[] {
-  const check =
-    "<plugin-root>/scripts/pattern-check.ts --repo . --defaults <plugin-root>/references/patterns";
-  const criteria = [
-    `The violations of pattern \`${id}\` listed in the description are fixed.`,
-    `The fixed entries are removed from the baseline file \`${baseline}\` in the same PR ` +
-      "(`pattern-check.ts --update-baseline` removes stale entries and never adds; never add entries).",
-    `\`${check}\` (<plugin-root> is the shipwright plugin directory) reports zero new and zero stale ` +
-      `violations for pattern \`${id}\`; a stale entry left behind fails the gate.`,
-  ];
+  const criteria = f.candidates
+    ? [
+        `Every candidate of pattern \`${id}\` listed in the description is resolved: fixed, or no longer ` +
+          "reported because the rule improved, or covered by an exemption a person approved.",
+      ]
+    : enforcedCriteria(
+        id,
+        f.baseline ?? `.shipwright/patterns/baselines/${id}.json`,
+      );
   return plan
     ? criteria.map(
         (c) => `Every follow-on fix task planned from this requires: ${c}`,
@@ -69,33 +79,58 @@ function acceptanceCriteria(
     : criteria;
 }
 
-function description(f: PatternTaskFinding, id: string, route: string): string {
+function enforcedCriteria(id: string, baseline: string): string[] {
+  const check =
+    "<plugin-root>/scripts/pattern-check.ts --repo . --defaults <plugin-root>/references/patterns";
+  return [
+    `Every violation of pattern \`${id}\` listed in the description is resolved: fixed, or no longer ` +
+      "reported because the rule improved, or covered by an exemption a person approved.",
+    `The resolved entries are removed from the baseline file \`${baseline}\` in the same PR ` +
+      "(`pattern-check.ts --update-baseline` removes stale entries and never adds; never add entries).",
+    `\`${check}\` (<plugin-root> is the shipwright plugin directory) reports zero new and zero stale ` +
+      `violations for pattern \`${id}\`; a stale entry left behind fails the gate.`,
+  ];
+}
+
+/** One line per finding location, before the cap. */
+function findingLines(f: PatternTaskFinding): string[] {
+  if (f.candidates)
+    return f.candidates.map(
+      (c) => `- ${c.file}:${c.lines.join(",")} — ${c.reason} Risk: ${c.risk}`,
+    );
   const locations = f.locations ?? [
     { file: f.file, line: f.line, state: undefined },
   ];
-  const lines = locations
-    .slice(0, MAX_LOCATIONS)
-    .map(
-      (l) =>
-        `- ${l.file}${l.line ? `:${l.line}` : ""}${l.state ? ` — ${l.state}` : ""}`,
-    );
-  const more = locations.length - lines.length;
+  return locations.map(
+    (l) =>
+      `- ${l.file}${l.line ? `:${l.line}` : ""}${l.state ? ` — ${l.state}` : ""}`,
+  );
+}
+
+function description(f: PatternTaskFinding, id: string, route: string): string {
+  const all = findingLines(f);
+  const lines = all.slice(0, MAX_LOCATIONS);
+  const more = all.length - lines.length;
   if (more > 0) lines.push(`(+${more} more — re-run /entropy-fix to see all)`);
   return [
     `Entropy patrol finding: ${f.ruleId} — ${f.description} (${f.severity})`,
     "",
-    `Findings (${locations.length} total):`,
+    `Findings (${all.length} total):`,
     ...lines,
     "",
-    `Fix guidance: fix new and known violations the way pattern \`${id}\` describes ` +
-      "(.shipwright/patterns/ or the plugin's references/patterns/); a stale entry has " +
-      "no violation left and only needs removing from the baseline.",
+    `Fix guidance: fix ${f.candidates ? "each candidate" : "new and known violations"} the way pattern \`${id}\` describes ` +
+      "(.shipwright/patterns/ or the plugin's references/patterns/)" +
+      (f.candidates
+        ? "."
+        : "; a stale entry has no violation left and only needs removing from the baseline."),
+    "",
+    route === "plan" ? RESOLUTION : `${RESOLUTION} ${PLANNING_ONLY}`,
     "",
     `Rule: ${f.ruleId} | Severity: ${f.severity} | Domain: ${f.category} | Route: ${route}`,
   ].join("\n");
 }
 
-/** One task per pattern finding, skipping patterns that already have an active task. */
+/** One task per pattern finding, skipping rule ids that already have an active task. */
 export function planPatternTasks(
   findings: PatternTaskFinding[],
   repo: string,
@@ -106,9 +141,10 @@ export function planPatternTasks(
   const tasks: PatternTask[] = [];
   for (const f of findings) {
     if (!f.ruleId.startsWith(RULE_PREFIX)) continue;
-    const patternId = f.ruleId.slice(RULE_PREFIX.length);
+    const ruleKey = f.ruleId.slice(RULE_PREFIX.length);
+    const patternId = f.patternId ?? ruleKey;
     // no ":" (git branch) and no "/" (the /tasks/:id/claim route)
-    const prefix = `entropy-pattern-${patternId.replaceAll("/", "-")}-${slug}-`;
+    const prefix = `entropy-pattern-${ruleKey.replaceAll("/", "-")}-${slug}-`;
     if (hasActiveWeeklyTask(prefix, activeTaskIds)) continue;
 
     const id = `${prefix}${week}`;
@@ -124,11 +160,7 @@ export function planPatternTasks(
       repo,
       layer: "Shared" as const,
       priority: "low" as const,
-      acceptanceCriteria: acceptanceCriteria(
-        patternId,
-        f.baseline ?? `.shipwright/patterns/baselines/${patternId}.json`,
-        plan,
-      ),
+      acceptanceCriteria: acceptanceCriteria(patternId, f, plan),
       description: description(f, patternId, route),
     };
     if (plan) {
@@ -147,7 +179,7 @@ export function planPatternTasks(
         : {
             ...dev,
             status: "blocked",
-            blockedReason: `needs-review: ${f.description}. Fix the listed violations now, or defer?`,
+            blockedReason: `needs-review: ${f.description}. Fix the listed ${f.candidates ? "candidates" : "violations"} now, or defer?`,
           },
     );
   }

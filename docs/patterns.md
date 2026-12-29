@@ -127,10 +127,14 @@ CI is the gate to rely on. See [Known gaps](#known-gaps).
 
 ## Scan and fix flow
 
-1. [`entropy-scan`](../plugins/shipwright/skills/entropy-scan/SKILL.md) runs the patterns. A principle named by an applicable pattern's `principle` field is not also scanned from its `detection` text.
+1. [`entropy-scan`](../plugins/shipwright/skills/entropy-scan/SKILL.md) runs the patterns and judges each `candidate` hit before anything is filed (below). A principle named by an applicable pattern's `principle` field is not also scanned from its `detection` text.
 2. [`entropy-fix`](../plugins/shipwright/skills/entropy-fix/SKILL.md) queues one task per pattern, routed by `route` (`auto`, `review`, or `hitl` for a planning task). Its acceptance criteria require the baseline to shrink.
 3. [`duplication-scan`](../plugins/shipwright/skills/duplication-scan/SKILL.md) finds rules implemented more than once and drafts a `proposed_pattern` for each one it promotes.
 4. [`duplication-fix`](../plugins/shipwright/skills/duplication-fix/SKILL.md) queues the add-pattern task first, then the migration until the baseline is empty. See [duplication](./duplication.md).
+
+**Judging candidates.** The agent reads each hit and decides: real, or dismissed with a reason. [`candidate-judgments.ts`](../plugins/shipwright/scripts/candidate-judgments.ts) saves a dismissal in the task store's [patrol findings](./task-store-telemetry.md#patrol-findings), keyed by a hash of rule, file and line text. The hit is judged again when its line changes, another copy of the line appears in the file, or 90 days pass. A real hit becomes a task: an obvious fix is queued for the loop, an unclear one waits for a review answer, and a change to access, a new feature or anything that may block other work goes to planning. Every run report lists what was dismissed and why. If the store cannot be read or written, the hits are reported as not settled and no earlier task for that pattern is closed.
+
+**Resolving a hit.** Fix it, improve or retire the rule, or as a last resort add an exemption that a person approves.
 
 ## The patrol contract
 

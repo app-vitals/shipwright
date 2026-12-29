@@ -4,6 +4,19 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Entropy patrol: judged candidates, and blocking tooling fixes go to planning _(patrol-rule-improvements-3.2)_
+
+**Version**: next (patrol-rule-improvements-3.2)
+
+**Who this affects**: a repo the entropy patrol runs on.
+
+- **Candidates are judged**: dismissals are stored as `suppressed` patrol findings for `entropy-patrol`. No migration is needed.
+- **Route change**: missing pre-commit hooks, missing CI lint or type check (both `auto` before) and
+  TypeScript `strict` off (`review` before) now create a planning task (`kind: prd`, `hitl: true`),
+  because each may add a blocking check. Tasks already queued are not changed.
+
+---
+
 ## Breaking: judgment-call default patterns become candidates _(patrol-rule-improvements-3.1)_
 
 **Version**: next (patrol-rule-improvements-3.1)

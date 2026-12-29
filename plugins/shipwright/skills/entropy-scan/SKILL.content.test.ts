@@ -316,3 +316,54 @@ describe("SKILL.md — patterns run, linked principles skip LLM detection", () =
     }
   });
 });
+
+describe("SKILL.md — candidates are judged before anything is filed", () => {
+  const between = (from: string, to: string) =>
+    content.slice(content.indexOf(from), content.indexOf(to));
+  const judge = () =>
+    between("## Step 2.6: Judge Candidates", "## Step 3: Run the Scan");
+
+  it("judges after pattern-check and before the principle scan", () => {
+    expect(content.indexOf("## Step 2.6")).toBeGreaterThan(
+      content.indexOf("## Step 2.5"),
+    );
+    expect(judge()).toMatch(/candidate-judgments\.ts" pending/);
+    expect(judge()).toMatch(/candidate-judgments\.ts" apply/);
+    expect(judge()).toMatch(/are not findings until\s+you have judged/);
+  });
+
+  it("keeps dismissals for 90 days or until the line changes", () => {
+    expect(judge()).toMatch(/dismissed less than 90 days ago/);
+    expect(judge()).toMatch(/line has not changed/);
+    expect(content).toContain("never edit the scanned repo to record one");
+  });
+
+  it("asks whether the fix changes access, adds a feature or may block", () => {
+    for (const change of ["`access`", "`feature`", "`blocking`"])
+      expect(judge()).toContain(change);
+    expect(judge()).toMatch(/sends the fix to planning, even when it is obvious/);
+  });
+
+  it("forbids quoting the matched line", () => {
+    expect(judge()).toMatch(/never quote\s+the matched line/);
+    expect(content).toContain("**Never write out a matched line.**");
+  });
+
+  it("saves nothing under --dry-run and --summary", () => {
+    expect(judge()).toMatch(/`--no-save` under `--dry-run` or `--summary`/);
+  });
+
+  it("drops an all-dismissed pattern but keeps unsettled ones from closing", () => {
+    expect(judge()).toMatch(/all dismissed has no entry here and is \*\*not\*\* a\s+finding/);
+    expect(judge()).toMatch(/add all of them to the handoff's `skippedRules`/);
+    expect(judge()).toMatch(/add `pattern:\*` to `skippedRules`/);
+    expect(content).toContain("every entry of Step 2.6's `skippedRules`");
+  });
+
+  it("lists what was dismissed and why in every report", () => {
+    const summary = between("## Step 5: Print Summary", "## Step 6.5");
+    expect(summary).toMatch(/Every run report says what was dismissed and why/);
+    expect(summary).toMatch(/also under `--summary` and `--dry-run`/);
+    expect(summary).toContain("Dismissed candidates (");
+  });
+});

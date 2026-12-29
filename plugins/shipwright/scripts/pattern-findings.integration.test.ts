@@ -88,6 +88,19 @@ describe("pattern-findings mapping", () => {
     expect(out.findings).toEqual([]);
   });
 
+  it("links a candidate pattern's principle too, but makes no finding of its hits", () => {
+    const repo = fixture({
+      ".shipwright/patterns/no-eval.yml": pattern(
+        "no-eval",
+        "principle: dead_code\n",
+      ).replace("kind: enforce", "kind: candidate"),
+      "src/a.ts": "eval(a);\n",
+    });
+    const out = mapPatternFindings(check(repo));
+    expect(out.linkedPrinciples).toEqual(["dead_code"]);
+    expect(out.findings).toEqual([]);
+  });
+
   it("records per-pattern baseline size in metrics", () => {
     const repo = fixture({
       ".shipwright/patterns/no-eval.yml": pattern("no-eval"),

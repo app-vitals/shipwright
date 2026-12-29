@@ -32,7 +32,7 @@ export const PRE_COMMIT_STANDARD =
   "so add any missing CI step when you add a hook.";
 
 export type Ecosystem = "node" | "python" | "go" | "rust";
-export type BaselineRoute = "auto" | "review";
+export type BaselineRoute = "auto" | "plan";
 
 export interface BaselineFinding {
   ruleId: string;
@@ -43,7 +43,7 @@ export interface BaselineFinding {
   symbol: string;
   description: string;
   effort: "trivial" | "small" | "medium";
-  /** auto: add config / wire into CI. review: stricter mode that may break the build. */
+  /** auto: add a config file. plan: may add a blocking check (hook, CI step, stricter mode). */
   route: BaselineRoute;
   ecosystem: Ecosystem;
 }
@@ -284,7 +284,7 @@ export function scanBaseline(dir: string): BaselineFinding[] {
       symbol: "pre-commit",
       description: preCommitFailReason(reader),
       effort: "trivial",
-      route: "auto",
+      route: "plan",
     });
 
   const missing: string[] = [];
@@ -298,7 +298,7 @@ export function scanBaseline(dir: string): BaselineFinding[] {
       symbol: "ci-lint-typecheck",
       description: `CI does not run ${missing.join(" and ")}`,
       effort: "small",
-      route: "auto",
+      route: "plan",
     });
 
   if (t.typescript && typer !== false && tsStrictOff(dir))
@@ -310,7 +310,7 @@ export function scanBaseline(dir: string): BaselineFinding[] {
       description:
         'TypeScript "strict" mode is off; enabling it may break the build',
       effort: "medium",
-      route: "review",
+      route: "plan",
     });
 
   return out;
@@ -333,11 +333,11 @@ export interface PlannedTask {
   originKind: "cron";
   originRef: "entropy-patrol";
   repo: string;
-  kind: "dev";
-  branch: string;
+  kind: "dev" | "prd";
+  branch?: string;
   layer: "Shared";
   status: "pending" | "blocked";
-  hitl: false;
+  hitl: boolean;
   blockedReason?: string;
   description: string;
 }
@@ -374,17 +374,16 @@ export function planBaselineTasks(
     const id = `entropy-${f.ruleId}-${slug}-${week}`;
     if (hasActiveWeeklyTask(`entropy-${f.ruleId}-${slug}-`, activeTaskIds))
       continue;
+    const plan = f.route === "plan";
     const base = {
       id,
-      title: `Entropy fix: ${f.description}`,
+      title: `Entropy ${plan ? "plan" : "fix"}: ${f.description}`,
       source: "entropy-fix" as const,
       originKind: "cron" as const,
       originRef: "entropy-patrol" as const,
       repo,
-      kind: "dev" as const,
-      branch: `fix/${id.toLowerCase()}`,
       layer: "Shared" as const,
-      hitl: false as const,
+      status: "pending" as const,
       description:
         `Entropy patrol finding: ${f.ruleId} — ${f.description} (${f.severity})\n\n` +
         `Fix guidance: add the ${f.symbol} setup that matches the detected ${f.ecosystem} toolchain; ` +
@@ -394,13 +393,14 @@ export function planBaselineTasks(
         `Rule: ${f.ruleId} | Severity: ${f.severity} | Domain: tooling | Route: ${f.route}`,
     };
     tasks.push(
-      f.route === "review"
-        ? {
+      plan
+        ? { ...base, kind: "prd", hitl: true }
+        : {
             ...base,
-            status: "blocked",
-            blockedReason: `needs-review: ${f.description}. Enable it now and fix the resulting errors, or defer?`,
-          }
-        : { ...base, status: "pending" },
+            kind: "dev",
+            hitl: false,
+            branch: `fix/${id.toLowerCase()}`,
+          },
     );
   }
   return tasks;
