@@ -34,6 +34,14 @@
       "matchStrings": [
         "CODEX_VERSION: \"(?<currentValue>[^\"]+)\" # renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)"
       ]
+    },
+    {
+      "description": "Bump the pinned Semgrep CE version (SEMGREP_VERSION) in the secret-scan CI job, marked with a trailing '# renovate:' comment",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": [
+        "SEMGREP_VERSION: \"(?<currentValue>[^\"]+)\" # renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)"
+      ]
     }
   ],
   "packageRules": [
