@@ -44,6 +44,16 @@ Configuration for the Shipwright Claude Code plugin (`plugins/shipwright/`). The
 
 ---
 
+## Review Benchmark Config
+
+Configuration for the review benchmark workspace (`benchmark/`).
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `SHIPWRIGHT_BENCHMARK_REPO_OVERRIDES` | `string` | — | JSON object of repository URL to the location to fetch it from instead, such as a local copy so a run stays offline. `bun benchmark/src/fixture.ts <repo-dir>` builds the fixture set's test repository and prints the value for it. |
+
+---
+
 ## Self-Serve Provisioning
 
 Admin-service env vars (read once at startup by the `@app-vitals/agent-admin` package) controlling open signup and the tenant pod restrictions. Accounts, their pages, invites, owner settings and agent creation work the same whether the setting is on or off. Set via the Helm chart's `selfServe` values block. See [self-serve.md](./platform/self-serve.md) for the full model.

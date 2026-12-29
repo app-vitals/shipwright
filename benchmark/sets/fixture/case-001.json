@@ -1,0 +1,39 @@
+{
+  "id": "case-001",
+  "repo": "https://example.com/benchmark/parcel-shop.git",
+  "headDate": "2026-01-02T12:00:00Z",
+  "title": "Change src/price.ts",
+  "description": "",
+  "origin": {
+    "set": "parcel-shop",
+    "bugId": "1"
+  },
+  "provenance": {
+    "derivation": "written by the fixture script",
+    "toolVersion": "1"
+  },
+  "head": {
+    "commit": "ed48829e2aefee46e23681edffd1b31b8669c1b6"
+  },
+  "base": {
+    "commit": "255535fbd85a1f98cd04b5b359a2b1e4dbd36994"
+  },
+  "kind": "defect",
+  "labels": [
+    {
+      "file": "src/price.ts",
+      "lines": {
+        "start": 8,
+        "end": 8
+      },
+      "description": "The loop runs one index past the last item, so the total is not a number.",
+      "category": "bug",
+      "areas": [
+        "logic"
+      ],
+      "evidence": {
+        "fixCommit": "d40d44729628b443786b1fb88cc703a6fb042cdd"
+      }
+    }
+  ]
+}

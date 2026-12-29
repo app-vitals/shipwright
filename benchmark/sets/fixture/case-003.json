@@ -1,0 +1,29 @@
+{
+  "id": "case-003",
+  "repo": "https://example.com/benchmark/parcel-shop.git",
+  "headDate": "2026-01-04T12:00:00Z",
+  "title": "Change src/slug.ts",
+  "description": "",
+  "origin": {
+    "set": "parcel-shop",
+    "bugId": "3"
+  },
+  "provenance": {
+    "derivation": "written by the fixture script",
+    "toolVersion": "1"
+  },
+  "head": {
+    "commit": "b3c71dcebb956e0908845baf965bcd707eda17e7",
+    "patch": {
+      "repo": "https://example.com/benchmark/parcel-shop.git",
+      "commit": "1217365baf763120be561ab4267fda26dc6a24ed",
+      "path": "patches/slug.patch",
+      "direction": "forward"
+    }
+  },
+  "base": {
+    "commit": "b3c71dcebb956e0908845baf965bcd707eda17e7"
+  },
+  "kind": "clean",
+  "cleanReason": "The change is the published fix for a known bug."
+}

@@ -1,0 +1,14 @@
+{
+  "id": "fixture",
+  "version": "1",
+  "description": "A made-up set for testing the harness.",
+  "purpose": "proof-of-concept",
+  "titles": "generated",
+  "sources": [
+    {
+      "name": "parcel-shop",
+      "license": "MIT"
+    }
+  ],
+  "contentHash": "sha256:d8b7b0a384cc4b032c0648329502c8ba23e5f4595b3b25c36569a1f4c1c3bfe2"
+}
