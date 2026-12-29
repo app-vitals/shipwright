@@ -144,6 +144,7 @@ import {
   isOrgRepo,
   normalizeHandoffFields,
   normalizePr,
+  prUrlError,
   specComplianceResultError,
 } from "../validate.ts";
 import { moveReasonCode } from "./reason-code-field.ts";
@@ -348,6 +349,8 @@ export function assertTaskFieldTypes(body: Record<string, unknown>): void {
       `invalid originKind: '${String(body.originKind)}' (accepted: ${ORIGIN_KINDS.join(", ")})`,
     );
   }
+  const badPrUrl = prUrlError(body.prUrl);
+  if (badPrUrl) throw new BadRequestError(badPrUrl);
   // quality-recording 7.1: the defect-source PR, `org/repo#number` (or null).
   if (body.causedByPr != null) {
     const err = causedByPrError(body.causedByPr);

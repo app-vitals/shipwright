@@ -36,6 +36,22 @@ export function normalizePr(
   return { ok: true, value: n };
 }
 
+/**
+ * Task.prUrl is rendered as a link, so a write may only set an http(s) URL.
+ * null and "" clear it. Returns an error message or null.
+ */
+export function prUrlError(value: unknown): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (
+    typeof value === "string" &&
+    /^https?:\/\//i.test(value) &&
+    URL.canParse(value)
+  ) {
+    return null;
+  }
+  return "prUrl must be an http or https URL, or null";
+}
+
 const CAUSED_BY_PR_RE = /^[^/\s#]+\/[^/\s#]+#[1-9]\d*$/;
 
 /**

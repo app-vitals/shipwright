@@ -26,6 +26,7 @@ import {
   renderCursorPager,
 } from "./cursor-paging.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
+import { httpUrl } from "./http-url.ts";
 import { ownerCellText, UNKNOWN_OWNER } from "./owner-display.ts";
 import { parseDependency } from "./parse-dependency.ts";
 import {
@@ -512,11 +513,12 @@ export function renderTasksPage(
               : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>';
             const blockerBadges = renderBlockerBadges(t.blockedBy);
             const kindBadge = renderKindBadge(t.kind);
+            const storedPrUrl = httpUrl(t.prUrl);
             const prCell =
               t.pr && t.repo
                 ? `<a href="https://github.com/${escapeHtml(t.repo)}/pull/${t.pr}" style="color:var(--vos-brand, #6366f1);text-decoration:none" title="View PR">#${t.pr}</a>`
-                : t.prUrl
-                  ? `<a href="${escapeHtml(t.prUrl)}" style="color:var(--vos-brand, #6366f1);text-decoration:none" title="View PR">#${t.pr ?? "PR"}</a>`
+                : storedPrUrl
+                  ? `<a href="${escapeHtml(storedPrUrl)}" style="color:var(--vos-brand, #6366f1);text-decoration:none" title="View PR">#${t.pr ?? "PR"}</a>`
                   : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>';
             const createdCell = t.createdAt
               ? escapeHtml(
@@ -952,11 +954,12 @@ function renderTasksBoard(args: {
       joinedPr?.blocked === true
         ? `<span class="badge badge-hitl" style="font-size:10px;margin-left:6px">PR Blocked${joinedPr.blockedReason ? `: ${escapeHtml(joinedPr.blockedReason)}` : ""}</span>`
         : "";
+    const storedPrUrl = httpUrl(t.prUrl);
     const prLink =
       t.pr && t.repo
         ? `<a href="https://github.com/${escapeHtml(t.repo)}/pull/${t.pr}" style="color:var(--vos-brand, #6366f1);text-decoration:none" title="View PR">#${t.pr}</a>`
-        : t.prUrl
-          ? `<a href="${escapeHtml(t.prUrl)}" style="color:var(--vos-brand, #6366f1);text-decoration:none" title="View PR">#${t.pr ?? "PR"}</a>`
+        : storedPrUrl
+          ? `<a href="${escapeHtml(storedPrUrl)}" style="color:var(--vos-brand, #6366f1);text-decoration:none" title="View PR">#${t.pr ?? "PR"}</a>`
           : "";
     const sessionLink = t.session
       ? readOnly
@@ -1228,7 +1231,7 @@ export function renderTaskDetailPage(
     url: string | null | undefined,
     text?: string,
   ): string {
-    if (!url) return "";
+    if (!url || !httpUrl(url)) return "";
     return `<tr>
       <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">${escapeHtml(label)}</td>
       <td style="padding:8px 12px;font-size:13px"><a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:var(--vos-brand, #6366f1)">${escapeHtml(text ?? url)}</a></td>
@@ -1403,7 +1406,8 @@ export function renderTaskDetailPage(
     task.pr
       ? linkField(
           "PR",
-          task.prUrl ?? `https://github.com/${task.repo}/pull/${task.pr}`,
+          httpUrl(task.prUrl) ??
+            `https://github.com/${task.repo}/pull/${task.pr}`,
           `#${task.pr}`,
         )
       : "",
@@ -1624,9 +1628,10 @@ function renderNeedsYouPanel(
       const reason = waitingTaskReason(entry, prsByTaskId);
       const since = task.updatedAt ?? null;
       const hint = waitingTaskHint(entry);
+      const storedPrUrl = httpUrl(task.prUrl);
       const prLink =
-        task.prUrl != null
-          ? `<a href="${escapeHtml(task.prUrl)}" target="_blank" rel="noopener" style="color:var(--vos-brand, #6366f1);text-decoration:none">PR</a>`
+        storedPrUrl !== null
+          ? `<a href="${escapeHtml(storedPrUrl)}" target="_blank" rel="noopener" style="color:var(--vos-brand, #6366f1);text-decoration:none">PR</a>`
           : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>';
       return `<tr>
         <td><span class="badge ${WAITING_KIND_BADGE_CLASS[kind]}">${escapeHtml(WAITING_KIND_LABEL[kind])}</span></td>
@@ -2766,7 +2771,7 @@ export function renderPrDetailPage(
     url: string | null | undefined,
     text?: string,
   ): string {
-    if (!url) return "";
+    if (!url || !httpUrl(url)) return "";
     return `<tr>
       <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">${escapeHtml(label)}</td>
       <td style="padding:8px 12px;font-size:13px"><a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:var(--vos-brand, #6366f1)">${escapeHtml(text ?? url)}</a></td>

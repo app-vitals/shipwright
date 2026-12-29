@@ -7238,3 +7238,77 @@ describe("task priority UI", () => {
     expect(list(null)).toContain('data-priority="medium"');
   });
 });
+
+// ─── stored prUrl values that are not http(s) ────────────────────────────────
+
+describe("a stored prUrl that is not http(s) is never a link", () => {
+  const BAD_URL = "javascript:alert(1)";
+  const GOOD_URL = "https://git.example.test/pr/5";
+  const task = (prUrl: string): TaskItem => ({
+    ...TASK_ITEM,
+    status: "blocked",
+    prUrl,
+  });
+
+  const pages: [string, (t: TaskItem) => string][] = [
+    ["task table", (t) => renderTasksPage([t], {}, false, USER_NAME)],
+    [
+      "task board",
+      (t) =>
+        renderTasksPage(
+          [t],
+          {},
+          false,
+          USER_NAME,
+          {},
+          undefined,
+          undefined,
+          undefined,
+          false,
+          "UTC",
+          {},
+          "board",
+        ),
+    ],
+    [
+      "task detail",
+      (t) => renderTaskDetailPage({ ...t, pr: 5 }, USER_NAME, {}, "UTC"),
+    ],
+    [
+      "session needs-you panel",
+      (t) =>
+        renderSessionDetailPage(
+          "session-abc",
+          [t],
+          USER_NAME,
+          false,
+          "/admin/tasks",
+          {},
+          undefined,
+          "",
+          {
+            state: "waiting",
+            waitingSince: "2026-05-09T00:00:00.000Z",
+            waitingTasks: [{ id: t.id, kind: "blocked", title: t.title }],
+          },
+        ),
+    ],
+  ];
+
+  for (const [name, render] of pages) {
+    test(`${name} renders no link for it and keeps http(s) links`, () => {
+      expect(render(task(BAD_URL))).not.toContain(`href="${BAD_URL}"`);
+      expect(render(task(GOOD_URL))).toContain(`href="${GOOD_URL}"`);
+    });
+  }
+
+  test("task detail falls back to the GitHub link from repo and pr", () => {
+    const html = renderTaskDetailPage(
+      { ...task(BAD_URL), pr: 5 },
+      USER_NAME,
+      {},
+      "UTC",
+    );
+    expect(html).toContain('href="https://github.com/org/repo/pull/5"');
+  });
+});
