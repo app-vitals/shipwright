@@ -158,7 +158,8 @@ lowercased with `-` and `_` removed, ends with `token`, `secret`, `password`, `a
 | `secret-comparison` | `names`, `secret_names`, `allow` (operand names that skip the comparison) | `==`, `===`, `!=`, `!==` with a secret-named operand, including a template literal with interpolation. Spared: a plain literal, `null`, `undefined` or boolean on the other side, `typeof`, and `.length` |
 | `secret-logging` | `names` (also matches `headers` and `cookie`), `secret_names`, `allow`, `loggers` (regex for the receiver; default `console`, `logger`, `log`, `*Logger`), `logger_names`, `safe` (regex for redacting callees; default `redact\|mask\|hash\|fingerprint`), `safe_callees` | A log call whose arguments, including `${}` interpolations, write a secret-named value. Spared: string contents, object keys, other properties such as `.length`, `!x`, `typeof x`, `Boolean(x)`, comparisons, ternary conditions and redacted arguments |
 
-The name lists hold exact names, not regexes, compared the way the matching regex compares:
+The name lists hold exact names, not regexes, compared the way the matching regex compares. A
+`logger_names` or `safe_callees` entry that is not a single identifier (`app.audit`) is an error:
 
 | List | A name matches |
 |---|---|

@@ -343,7 +343,10 @@ function nameRule(p: DetectorPattern, fallback: string): NameRule {
   const added = new Set(optionalList(p, "secret_names").map(normalized));
   const allow = new Set(optionalList(p, "allow").map(normalized));
   return {
-    secret: (name) => re.test(normalized(name)) || added.has(normalized(name)),
+    secret: (name) => {
+      const n = normalized(name);
+      return re.test(n) || added.has(n);
+    },
     allowed: (name) => allow.has(normalized(name)),
   };
 }
@@ -463,6 +466,20 @@ function skipOperand(s: Source, i: number): number {
   return primary(s, i)?.end ?? i;
 }
 
+/**
+ * A name list matched against one identifier. A dotted or called entry could
+ * never match, so it is an error rather than a rule that silently does nothing.
+ */
+function identifierList(p: DetectorPattern, key: string): string[] {
+  const names = optionalList(p, key);
+  const bad = names.find((name) => !/^[\w$#]+$/.test(name));
+  if (bad !== undefined)
+    throw new Error(
+      `${p.id}: detector.${key}: "${bad}" must be a single identifier`,
+    );
+  return names;
+}
+
 /** Names whose values the tokens `from`..`to` would write out. */
 function loggedNames(
   s: Source,
@@ -532,7 +549,7 @@ export function detectSecretLogging(
     "loggers",
     p.detector.loggers ?? "^(?:console|logger|log|\\w*Logger)$",
   );
-  const loggerNames = new Set(optionalList(p, "logger_names"));
+  const loggerNames = new Set(identifierList(p, "logger_names"));
   const isLogger = (name: string) =>
     loggerRe.test(name) || loggerNames.has(name);
   const safeRe = compileRegex(
@@ -542,7 +559,7 @@ export function detectSecretLogging(
     "i",
   );
   const safeNames = new Set(
-    optionalList(p, "safe_callees").map((c) => c.toLowerCase()),
+    identifierList(p, "safe_callees").map((c) => c.toLowerCase()),
   );
   const isSafe = (callee: string) =>
     safeRe.test(callee) || safeNames.has(callee.toLowerCase());

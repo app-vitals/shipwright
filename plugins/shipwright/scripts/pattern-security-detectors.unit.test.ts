@@ -505,6 +505,15 @@ describe("secret-logging", () => {
     expect(run("console.log(pin);", { secret_names: ["PIN"] })).toHaveLength(1);
   });
 
+  test.each(["logger_names", "safe_callees"])(
+    "a %s entry that is not one identifier is rejected",
+    (key) => {
+      expect(() => run("", { [key]: ["app.audit"] })).toThrow(
+        `detector.${key}: "app.audit" must be a single identifier`,
+      );
+    },
+  );
+
   test.each(["secret_names", "logger_names", "safe_callees"])(
     "a malformed %s is rejected",
     (key) => {
