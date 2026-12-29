@@ -31,7 +31,7 @@ independently-written retry-with-backoff implementations).
 
 - **Goal:** `duplication-patrol`: each rule has one home.
 - **Scan:** `duplication-scan`. Changes no code.
-- **Fix:** `duplication-fix` queues routed task chains.
+- **Fix:** `duplication-fix` queues routed tasks.
 - **Ratchet metric:** None.
 - **Readiness check:** e.g. `patrol-coverage`, `no-stale-duplication-pattern`.
 - **Pattern flow:** Step 7b drafts a `proposed_pattern` for `.shipwright/patterns/` (not written here); `duplication-fix` may add it in the final PR, with an empty baseline, when it is exact.
