@@ -7,19 +7,15 @@
  * does NOT verify that production `main.ts` exposes /doc (it does not today;
  * wiring /doc in the factory is a planned follow-up).
  *
- * Also guards the committed generated artifact `admin/openapi.json` against
- * drift: its path+method set must match the live spec plus the composed admin
- * extensions' contributions, so a route removed from (or added to) the Hono
- * registrations can't be left behind in the checked-in spec (and therefore in
- * the generated admin types).
+ * Drift between the committed `admin/openapi.json` and the platform is guarded
+ * by scripts/generate-admin-spec.unit.test.ts, which compares it byte for byte
+ * with the generator's output. It is deliberately not compared with
+ * `buildSpecApp()`: these hand-wired deps omit any route group the platform
+ * mounts only when given its deps.
  */
 
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import {
-  applyOpenApiContributions,
-  collectOpenApiContributions,
   mountPlatformApis,
   mountRouteContributions,
   NoopAgentProvisioner,
@@ -486,37 +482,5 @@ describe("GET /doc — OpenAPI spec endpoint", () => {
     // route — can both call.
     expect(body.paths["/agents"].post).toBeDefined();
     expect(body.components?.schemas?.CreateAgentBody).toBeDefined();
-  });
-
-  it("committed admin/openapi.json matches the live spec's routes", async () => {
-    const app = buildSpecApp();
-    const res = await app.request("/doc");
-    // The committed artifact is Shipwright's composed spec: the platform's
-    // live routes plus the admin extensions' contributions (AEP-3.2), folded
-    // in exactly as generate-admin-spec.ts does.
-    const live = applyOpenApiContributions(
-      (await res.json()) as {
-        paths: Record<string, Record<string, unknown>>;
-      },
-      collectOpenApiContributions(adminExtensions),
-    );
-    const committed = JSON.parse(
-      readFileSync(resolve(import.meta.dir, "../openapi.json"), "utf8"),
-    ) as { paths: Record<string, Record<string, unknown>> };
-
-    // The live /doc keeps Hono colon params (`:id`); generate-admin-spec.ts
-    // rewrites them to OpenAPI braces before writing the artifact.
-    const operations = (paths: Record<string, Record<string, unknown>>) =>
-      Object.entries(paths)
-        .flatMap(([path, def]) =>
-          Object.keys(def).map(
-            (method) =>
-              `${method.toUpperCase()} ${path.replace(/:(\w+)/g, "{$1}")}`,
-          ),
-        )
-        .sort();
-
-    // If this fails, run `bun run generate:admin-spec && bun run generate:admin-types`.
-    expect(operations(committed.paths)).toEqual(operations(live.paths));
   });
 });
