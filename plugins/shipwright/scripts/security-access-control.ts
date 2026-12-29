@@ -119,6 +119,7 @@ const SWEEP_OPTION: FixOption = {
 // ─── Route enumeration (best effort, framework neutral) ───────────────────────
 
 const SOURCE_EXT = /\.(ts|tsx|js|jsx|mjs|py|rb|go|java|kt|cs|php)$/;
+const JS_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 const TEST_FILE = /(\.test\.|\.spec\.|_test\.|\/__tests__\/|\/tests?\/)/;
 const SKIP_DIRS = new Set([
   "node_modules",
@@ -268,9 +269,10 @@ function escapeRe(s: string): string {
  * (`app.handlers.accounts`). Never by basename alone, so
  * same-named modules in different directories stay distinct.
  *
- * A module at the repo root has a bare word for a path (`app`, `users`), which
- * ordinary code and route strings contain. Only a relative specifier (`./app`)
- * or the full filename (`app.ts`) names it.
+ * JS/TS modules are stricter. A one-word name (`app`, or `users` for
+ * `users/index.ts`) turns up in ordinary code and route strings, so only a
+ * relative specifier (`./app`) or the full filename names it. They have no
+ * dotted form either: `app.routes` is property access.
  */
 export function sweepNamesModule(
   sweep: string,
@@ -278,9 +280,13 @@ export function sweepNamesModule(
   mod: string,
 ): boolean {
   const modNoExt = stripSourceExt(mod);
-  const atRoot = !mod.includes("/");
+  const js = JS_EXT.test(mod);
+  const oneWord = (p: string) => js && !p.includes("/");
   const targets = new Set([mod, modNoExt]);
-  if (posix.basename(modNoExt) === "index") targets.add(posix.dirname(mod));
+  const dir = posix.dirname(mod);
+  // A bare "." or ".." is too common to name a root index (`join(dir, "..")`).
+  if (posix.basename(modNoExt) === "index" && !(js && dir === "."))
+    targets.add(dir);
   SPECIFIER.lastIndex = 0;
   for (let m = SPECIFIER.exec(text); m; m = SPECIFIER.exec(text)) {
     const spec = (m[1] as string).trim();
@@ -289,16 +295,16 @@ export function sweepNamesModule(
       ? posix.normalize(posix.join(posix.dirname(sweep), spec))
       : posix.normalize(spec.replace(/^\/+/, ""));
     const clean = resolved.replace(/\/+$/, "");
-    const named =
-      atRoot && !spec.startsWith(".")
-        ? clean === mod
-        : targets.has(clean) || targets.has(stripSourceExt(clean));
+    const named = [clean, stripSourceExt(clean)].some(
+      (c) =>
+        targets.has(c) && (spec.startsWith(".") || c === mod || !oneWord(c)),
+    );
     if (named) return true;
   }
   // Repo-relative path written unquoted (a comment, a table), path-bounded.
-  const written = escapeRe(atRoot ? mod : modNoExt);
+  const written = escapeRe(oneWord(modNoExt) ? mod : modNoExt);
   if (new RegExp(`(?<![\\w./-])${written}(?![\\w/-])`).test(text)) return true;
-  if (atRoot) return false;
+  if (js) return false;
   const dotted = modNoExt.split("/").join(".");
   return new RegExp(`(?<![\\w.])${escapeRe(dotted)}(?![\\w])`).test(text);
 }

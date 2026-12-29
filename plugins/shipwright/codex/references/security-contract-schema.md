@@ -56,8 +56,10 @@ report a covered file ([patterns schema](patterns-schema.md#security-detectors))
 
 A file is covered when a file matching a `sweep_tests` glob is in the same directory, or names it:
 a quoted import path that resolves to it (a directory names its `index`), its repo-relative path
-written out, or its dotted module path. A file at the repo root is named only by a relative import
-path (`./app`, `../app.ts`) or its full filename (`app.ts`), since a bare `app` is ordinary code.
+written out, or, outside JS/TS, its dotted module path. A JS/TS module whose name is one word (a
+root `app.ts`, or `users/index.ts` named as its directory) is named only by a relative import path
+(`./app`, `../users`) or its full filename (`app.ts`), since a bare `app` or `"/users"` is ordinary
+code.
 
 **The sweep test is what protects a covered file, so it must enumerate the app's routes** and assert
 that each one not declared public rejects an unauthenticated call. Neither reader runs the sweep or

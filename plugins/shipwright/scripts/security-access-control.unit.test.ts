@@ -27,7 +27,15 @@ describe("sweepNamesModule: module at the repo root", () => {
     expect(sweepNamesModule("sweep.test.ts", "import './app';", "app.ts")).toBe(
       true,
     );
-    expect(sweepNamesModule(SWEEP, 'import "..";', "index.ts")).toBe(true);
+    expect(sweepNamesModule(SWEEP, 'import "../index";', "index.ts")).toBe(
+      true,
+    );
+  });
+
+  it("does not take a bare dot segment as naming the root index", () => {
+    for (const text of ['join(here, "..")', 'import ".";'])
+      expect(sweepNamesModule("sweep.test.ts", text, "index.ts")).toBe(false);
+    expect(sweepNamesModule(SWEEP, 'join(here, "..")', "index.ts")).toBe(false);
   });
 
   it("is named by its full filename", () => {
@@ -41,18 +49,36 @@ describe("sweepNamesModule: module at the repo root", () => {
 });
 
 describe("sweepNamesModule: module in a directory", () => {
-  it("is named by a specifier, an unquoted path or a dotted path", () => {
+  it("is named by a specifier or an unquoted path", () => {
     const mod = "src/routes/items.ts";
     for (const text of [
       'import "../src/routes/items";',
       'load("src/routes/items");',
       "// sweeps src/routes/items",
-      "import src.routes.items",
     ])
       expect({ text, named: sweepNamesModule(SWEEP, text, mod) }).toEqual({
         text,
         named: true,
       });
+  });
+
+  it("takes a dotted path only outside JS/TS", () => {
+    const py = "app/handlers/items.py";
+    expect(sweepNamesModule(SWEEP, "import app.handlers.items", py)).toBe(true);
+    expect(sweepNamesModule(SWEEP, "from app import x", "app.py")).toBe(true);
+    expect(
+      sweepNamesModule(
+        SWEEP,
+        "for (const r of app.routes) {}",
+        "app/routes.ts",
+      ),
+    ).toBe(false);
+  });
+
+  it("does not let a route string name a top-level folder index", () => {
+    const mod = "users/index.ts";
+    expect(sweepNamesModule(SWEEP, 'app.request("/users");', mod)).toBe(false);
+    expect(sweepNamesModule(SWEEP, 'import "../users";', mod)).toBe(true);
   });
 
   it("is not named by its basename alone", () => {

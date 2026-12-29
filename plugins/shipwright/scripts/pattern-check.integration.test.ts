@@ -544,7 +544,12 @@ describe("pattern-check default patterns", () => {
       ".shipwright/patterns/no-eval.yml": PATTERN,
       "src/a.ts": "eval(1);\n",
     });
-    const { json } = cli(["--repo", repo, "--init-baseline", "--no-defaults"]);
+    const { json } = cli([
+      "--repo",
+      repo,
+      "--init-baseline",
+      "--no-defaults",
+    ]);
     expect(json.init).toEqual({ created: ["no-eval"], skipped: [] });
     expect(readdirSync(join(repo, ".shipwright/patterns/baselines"))).toEqual([
       "no-eval.json",
