@@ -65,8 +65,9 @@ the reverse. A finding without `aliases` matches on its single id. Aliases never
 `package`, which stays exact.
 
 `contract` entries record an accepted risk or false positive for a contract-driven finding
-(`access-control-*` and `sast-finding` records). `match.class` is the catalog class id
-(for example `access-control-gap`) and `match.path` is the route-source file or scanned path the
+(`access-control-*` and `sast-finding` records) or for a problem found by a security question.
+`match.class` is the catalog class id (for example `access-control-gap`), or the security entry id
+from `references/principles.yml` (for example `secrets_in_logs`), and `match.path` is the route-source file or scanned path the
 finding names, never a line number. One entry covers every finding of that class in that file,
 including later, different findings (every `access-control-*` subtype shares `access-control-gap`,
 and `sast-unmapped` covers every unmapped SAST result). So `contract` entries **must** be

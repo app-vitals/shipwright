@@ -76,6 +76,15 @@ exception.
 | `grype-cve` | true | never | auto | false | Mechanical base-image/dependency bump to the patched version. |
 | `zizmor-lint` | true | never | auto | false | Mostly mechanical — SHA-pin unpinned GitHub Actions; for other zizmor findings in the group that aren't simple pinning fixes, fix if straightforward, else note as a follow-up in the PR body. |
 | `secret-weak-compare` | true | never | auto | false | Mechanical — swap a non-constant-time comparison for `crypto.timingSafeEqual` or equivalent. |
+| `secret-in-log` | true | per-finding | review or plan | false | A secret reaches a log call. Fix: log an id, a length or a redacted form. Ask in `blockedReason` whether the logged value has to be rotated: logs may already hold it. |
+| `authorization-gap` | true | per-finding | review or plan | false | An action reachable without the access rule another caller applies, or two copies of the rule that disagree. Fix: move the rule into the service or one shared guard, so every caller gets it. `plan` when several callers move. |
+| `credential-outside-client` | true | per-finding | review or plan | false | Code attaches a credential itself although a client for that service exists. Fix: call the existing client. |
+| `over-broad-grant` | true | per-finding | review or plan | false | A token, role or workflow permission covers more than its use needs. Fix: narrow it to the calls that use it; a person confirms nothing else depends on it. |
+| `webhook-unverified` | true | always | review or plan | false | A webhook handler acts on a payload before checking its signature. Fix: verify over the raw body first. A person has to supply the shared secret's name and header. |
+| `injection-risk` | true | per-finding | review or plan | false | Outside input reaches a query, command or evaluator unescaped. Fix: parameterize, or avoid the shell or evaluator. |
+| `untrusted-text-in-prompt` | true | per-finding | review or plan | false | Outside text enters a prompt without being marked as data. Fix: delimit it as data. |
+| `workflow-job-timeout` | true | never | auto | false | Mechanical — add a job-level `timeout-minutes`; the `workflow_job_timeout` entry in `references/principles.yml` (relative to the plugin root) gives the values. |
+| `question-*` | true | per-finding | review or plan | false | A confirmed problem from a security entry the project added in `.shipwright/security-principles.yml`. The entry says what is wrong; ask how to fix it. |
 | `authz-missing-check` | true | per-finding | auto, review or plan | false | Security-sensitive judgment call, not a credential issue — some routes are intentionally public. Per Step 4. |
 | `access-control-undeclared-route` | true | per-finding | review or plan | false | Contract-driven access-control review (catalog class `access-control-gap`): a route neither covered by the declared auth model nor listed in `auth.public_routes`. Model-judged, so never `auto`. Fix options come from the catalog: `add-missing-check` (review), `declare-public` with a reason in the contract (review — intent must be confirmed), or `central-middleware` (plan, when the fix spans many routes). |
 | `access-control-sweep-missing` | true | per-finding | review or plan | false | A route module not covered by any of the contract's `auth.sweep_tests`. Fix by adding the module to the sweep test (review), or by adopting a sweep test where none exists (plan). |
@@ -127,11 +136,11 @@ suppression landed can still list them. Before dedup, re-check every surviving
 finding against `.shipwright/suppressions.yml` in the **repo being fixed** (schema:
 `references/suppressions-schema.md`) so a stale finding cannot refile it.
 
-1. **Build candidates** for `osv-cve`, `grype-cve`, `posture-*`, `access-control-*` and `sast-finding` findings only, parsing the
+1. **Build candidates** for `osv-cve`, `grype-cve`, `posture-*`, `access-control-*`, `sast-finding` and security-question findings (`secret-weak-compare` to `workflow-job-timeout` and `question-*` in the Step 2 table) only, parsing the
    match key from the finding description (never a line number): `{rule: "osv"|"grype", cve,
    package, aliases}` (description shape `<id> (<alias>, ...) <package>@<version> (fixed in ...)`:
    the first id is `cve`, the parenthesised ids are `aliases`; a description without the
-   parentheses has no `aliases` and matches on its single id) `{rule: "posture", path}`, or `{rule: "contract", class, path}` (`class` is the bracketed `[<class id>]` suffix of a `sast-finding` description, or `access-control-gap` for `access-control-*`; `path` is the finding's `file`; never the line). Other rules have no suppression schema and pass
+   parentheses has no `aliases` and matches on its single id) `{rule: "posture", path}`, or `{rule: "contract", class, path}` (`class` is the bracketed suffix of a `sast-finding` description (class id) or of a security-question description (entry id), or `access-control-gap` for `access-control-*`; `path` is the finding's `file`; never the line). Other rules have no suppression schema and pass
    through unchanged.
 2. **Filter** with the shared script, from the repo being fixed:
    ```bash
@@ -164,7 +173,8 @@ Decide the route per group using the Step 2 table:
   `posture-sast-scan-missing` always (their Route is `review` even though HITL was `never`); a
   `sast-finding` whose class has any non-auto fix option or no catalog options; and
   `authz-missing-check`, `access-control-undeclared-route`,
-  `access-control-sweep-missing`, `access-control-custom-rule` (or any group failing pre-filing verification) where
+  `access-control-sweep-missing`, `access-control-custom-rule`, every security-question rule the Step 2
+  table routes `review or plan` (or any group failing pre-filing verification) where
   multiple plausible fixes exist, intent is unclear (public vs authenticated), there is no
   precedent, or you are unsure. State the specific question in `blockedReason`
   (`needs-review: <question>`).
@@ -310,7 +320,9 @@ Rule: {rule} | Severity: {severity} | Tier: {tier} | Route: {auto|review|plan}
 For contract-driven findings (`access-control-*`, `sast-finding`, `posture-security-contract-*`,
 `posture-sast-scan-missing`), the task description must also carry, per finding: the **evidence**
 (file and route or rule id), and every catalog **fix option** with its route and a **Recommended**
-marker on the one to take. For `access-control-*` and `sast-finding` only, also carry the catalog
+marker on the one to take. For security-question findings, carry the evidence (file, line and
+the path read), the entry id as the **class**, and the same `contract` suppression hint.
+For `access-control-*` and `sast-finding` only, also carry the catalog
 **class** id and add a `contract` suppression hint (`rule: contract`, `match: {class, path}`,
 `status: accepted_risk` with `expires`; `false_positive` is rejected for this file-wide key) for
 findings a human may accept as risk. `posture-security-contract-*` and `posture-sast-scan-missing`
