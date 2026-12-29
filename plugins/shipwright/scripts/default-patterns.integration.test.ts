@@ -219,3 +219,186 @@ detector:
     ).toContain("shipwright/constant-time-secrets");
   });
 });
+
+/** Run the defaults and map each pattern id to the files it reports, sorted. */
+function reportedFiles(files: Record<string, string>) {
+  const { json } = run(fixture(files));
+  return Object.fromEntries(
+    (json.patterns as { id: string; new: Hit[] }[]).map((p) => [
+      p.id,
+      [...new Set(p.new.map((v) => v.file))].sort(),
+    ]),
+  );
+}
+
+const same = (paths: string[], body: string) =>
+  Object.fromEntries(paths.map((path) => [path, body]));
+
+/** The test-file and test-folder shapes under `dir`. */
+const testShapes = (dir: string, ext: string) => [
+  `${dir}/a.test.${ext}`,
+  `${dir}/a.spec.${ext}`,
+  `${dir}/a.fixtures.${ext}`,
+  `${dir}/__tests__/a.${ext}`,
+  `${dir}/__mocks__/a.${ext}`,
+  `${dir}/test/a.${ext}`,
+  `${dir}/tests/a.${ext}`,
+  `${dir}/test-helpers/a.${ext}`,
+  `${dir}/test-support/a.${ext}`,
+  `${dir}/e2e/a.${ext}`,
+  `${dir}/fixtures/a.${ext}`,
+  `test-support/${dir}/a.${ext}`,
+];
+
+const CLIENT = "export const db = new PrismaClient();\n";
+const OPTIONAL_SCOPE = "export function listUsers(scope?: Scope) {}\n";
+
+describe("default production-code patterns skip test files", () => {
+  it.each([
+    ["authz-in-service", "src/routes", "if (user.isAdmin()) {}\n"],
+    ["layering", "src/routes", 'import { db } from "../db";\n'],
+    ["client-factory", "src/tools", CLIENT],
+    ["no-client-side-filtering", "src/tools", "res.items.filter(Boolean);\n"],
+    ["required-scope-argument", "src/repositories", OPTIONAL_SCOPE],
+  ])("%s reports the source file only", (id, dir, body) => {
+    const found = reportedFiles({
+      // Makes client-factory applicable.
+      "src/clients/a.ts": "export const x = 1;\n",
+      ...same([`${dir}/real.ts`, ...testShapes(dir, "ts")], body),
+    });
+    expect(found[`shipwright/${id}`]).toEqual([`${dir}/real.ts`]);
+  });
+});
+
+describe("default security patterns skip test files and test support", () => {
+  it.each([
+    ["default-deny-routes", 'app.get("/open", (c) => c.json({}));\n'],
+    ["constant-time-secrets", "export const a = token === expected;\n"],
+    ["no-secrets-in-logs", 'console.log("auth failed", token);\n'],
+    ["least-privilege-tokens", 'export const t = { scope: "*" };\n'],
+  ])("%s reports the source file only", (id, body) => {
+    const found = reportedFiles(
+      same(
+        [
+          "src/routes/real.ts",
+          "src/routes/test-support.ts",
+          ...["ts", "tsx", "js"].flatMap((e) => testShapes("src/routes", e)),
+        ],
+        body,
+      ),
+    );
+    expect(found[`shipwright/${id}`]).toEqual([
+      "src/routes/real.ts",
+      "src/routes/test-support.ts",
+    ]);
+  });
+});
+
+/** Entry code of deployable services held in a top-level services/ folder. */
+const WHOLE_SERVICES = [
+  "services/billing-api/src/index.ts",
+  "services/billing-api/src/db.ts",
+  "services/mailer/index.ts",
+  "services/reports/main.ts",
+  "services/web/src/server.ts",
+];
+/** Layer code: a services/ folder inside the source, or files directly in one. */
+const SERVICE_LAYER = [
+  "apps/api/services/billing.ts",
+  "services/billing-api/src/services/charge.ts",
+  "services/billing.ts",
+  "src/services/billing.ts",
+  "src/services/users/index.ts",
+];
+
+describe("default patterns and a top-level services/ folder of services", () => {
+  it.each([
+    ["client-factory", CLIENT],
+    ["required-scope-argument", OPTIONAL_SCOPE],
+  ])("%s reports service-layer files, not whole services", (id, body) => {
+    const found = reportedFiles({
+      "src/clients/a.ts": "export const x = 1;\n",
+      ...same([...WHOLE_SERVICES, ...SERVICE_LAYER], body),
+    });
+    expect(found[`shipwright/${id}`]).toEqual(SERVICE_LAYER);
+  });
+
+  it("still reads the other layer folders inside a whole service", () => {
+    const found = reportedFiles({
+      "services/api/src/client.ts": "export const x = 1;\n",
+      "services/api/src/routes/users.ts": CLIENT,
+    });
+    expect(found["shipwright/client-factory"]).toEqual([
+      "services/api/src/routes/users.ts",
+    ]);
+  });
+
+  it("is inert for required-scope-argument when services/ holds only services", () => {
+    const { json } = run(fixture(same(WHOLE_SERVICES, OPTIONAL_SCOPE)));
+    expect(json.notApplicable).toContain("shipwright/required-scope-argument");
+  });
+
+  // The overrides documented in references/patterns-schema.md.
+  const LAYER_GLOBS =
+    '["services/**/*.ts", "*/**/services/**/*.ts", "**/repositories/**/*.ts"]';
+
+  it("reads layer subfolders for required-scope-argument when paths and applies_when are overridden", () => {
+    const found = reportedFiles({
+      "services/users/index.ts": OPTIONAL_SCOPE,
+      ".shipwright/patterns/scope-argument.yml": `id: scope-argument
+extends: shipwright/required-scope-argument
+paths: ${LAYER_GLOBS}
+applies_when: ${LAYER_GLOBS}
+`,
+    });
+    expect(found["scope-argument"]).toEqual(["services/users/index.ts"]);
+  });
+
+  it("stays inert for required-scope-argument when only paths is overridden", () => {
+    const { json } = run(
+      fixture({
+        "services/users/index.ts": OPTIONAL_SCOPE,
+        ".shipwright/patterns/scope-argument.yml": `id: scope-argument
+extends: shipwright/required-scope-argument
+paths: ${LAYER_GLOBS}
+`,
+      }),
+    );
+    expect(json.notApplicable).toContain("scope-argument");
+  });
+
+  it("reads layer subfolders for client-factory when only paths is overridden", () => {
+    const found = reportedFiles({
+      "src/clients/a.ts": "export const x = 1;\n",
+      "services/users/index.ts": CLIENT,
+      ".shipwright/patterns/clients.yml": `id: clients
+extends: shipwright/client-factory
+paths: ["services/**/*.ts"]
+`,
+    });
+    expect(found.clients).toEqual(["services/users/index.ts"]);
+  });
+});
+
+describe("default patterns use generic names", () => {
+  it("no-client-side-filtering reads response row names, not domain nouns", () => {
+    const { json } = run(
+      fixture({
+        "src/tools/a.ts": `
+res.items.filter(Boolean);
+res.rows.slice(0, 5);
+res.results.filter(Boolean);
+res.records.filter(Boolean);
+board.tasks.filter(Boolean);
+`,
+      }),
+    );
+    const found = securityHits(json)["shipwright/no-client-side-filtering"];
+    expect(found).toEqual([
+      "res.items.filter(Boolean);",
+      "res.records.filter(Boolean);",
+      "res.results.filter(Boolean);",
+      "res.rows.slice(0, 5);",
+    ]);
+  });
+});

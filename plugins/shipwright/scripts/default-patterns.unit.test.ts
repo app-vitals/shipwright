@@ -85,7 +85,19 @@ describe("default patterns", () => {
       expect(p?.principle).toBe(want.principle);
       expect(p?.detector.type).toBe(want.type);
       expect(p?.route).toBe("review");
-      expect(p?.detector.exclude).toContain("**/*.{test,spec}.*");
+    }
+  });
+
+  it("gives every code rule the same test-file excludes", () => {
+    // config-format flags config files by path; it reads no code.
+    const code = patterns.filter((p) => p.id !== "shipwright/config-format");
+    for (const p of code) {
+      expect(p.detector.exclude).toEqual([
+        "**/*.{test,spec}.*",
+        "**/*.fixtures.*",
+        "**/{test,tests,__tests__,__mocks__,test-helpers,test-support,e2e,fixtures}/**",
+        "**/dist/**",
+      ]);
     }
   });
 
