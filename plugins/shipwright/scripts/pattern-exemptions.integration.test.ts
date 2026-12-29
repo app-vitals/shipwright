@@ -96,6 +96,7 @@ const counts = (over: Record<string, number> = {}) => ({
   stale: 0,
   exempted: 0,
   staleExemptions: 0,
+  candidates: 0,
   ...over,
 });
 
@@ -238,6 +239,41 @@ describe("pattern-check exemptions: stale and expired", () => {
     const { json, failed } = run(repo);
     expect(failed).toBe(false);
     expect(json.totals).toEqual(counts());
+  });
+});
+
+describe("pattern-check exemptions: candidates", () => {
+  const candidate = {
+    ".shipwright/patterns/no-eval.yml": PATTERN.replace(
+      "kind: enforce",
+      "kind: candidate",
+    ),
+  };
+
+  it("takes an exempted occurrence out of a candidate's hits", () => {
+    const repo = fixture({
+      ...candidate,
+      "src/a.ts": "eval(1);\neval(2);\n",
+      [SUPPRESSIONS]: exemptions({}),
+    });
+    const { json, failed } = run(repo);
+    expect(failed).toBe(false);
+    expect(lines(json.candidates[0].hits)).toEqual(["src/a.ts:2"]);
+    expect(json.candidates[0].exempted).toBe(1);
+    expect(json.totals).toEqual(counts({ exempted: 1, candidates: 1 }));
+  });
+
+  it("fails on a stale exemption for a candidate", () => {
+    const repo = fixture({
+      ...candidate,
+      "src/a.ts": "x\n",
+      [SUPPRESSIONS]: exemptions({}),
+    });
+    const { json, failed } = run(repo);
+    expect(failed).toBe(true);
+    expect(json.staleExemptions).toEqual([
+      { pattern: "no-eval", file: "src/a.ts", snippet: "eval(1);" },
+    ]);
   });
 });
 

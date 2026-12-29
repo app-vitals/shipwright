@@ -40,6 +40,21 @@ describe("pattern-check-ci CLI", () => {
     expect(out).not.toContain("::error");
   });
 
+  it("exits 0 and does not annotate a candidate hit, but counts it", () => {
+    const { code, out } = run({
+      ".shipwright/patterns/maybe-seed.yml": PATTERN.replace(
+        "id: no-seed",
+        "id: maybe-seed",
+      )
+        .replace("kind: enforce", "kind: candidate")
+        .replace("'seeded", "'planted"),
+      "src/a.ts": "planted();\n",
+    });
+    expect(code).toBe(0);
+    expect(out).not.toContain("::error");
+    expect(out).toContain("1 candidate(s)");
+  });
+
   it("exits 1 and annotates a seeded new violation", () => {
     const { code, out } = run({ "src/a.ts": "seeded();\n" });
     expect(code).toBe(1);

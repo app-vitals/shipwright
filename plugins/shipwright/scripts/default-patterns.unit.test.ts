@@ -25,7 +25,18 @@ const SECURITY: Record<string, { principle: string; type: string }> = {
     principle: "least_privilege_tokens",
     type: "forbidden-pattern",
   },
+  "shipwright/privileged-role-names": {
+    principle: "least_privilege_tokens",
+    type: "forbidden-pattern",
+  },
 };
+/** Defaults whose hits are candidates for the agent to judge. */
+const CANDIDATES = [
+  "client-factory",
+  "constant-time-secrets",
+  "privileged-role-names",
+  "role-comparisons",
+].map((i) => `shipwright/${i}`);
 const IDS = [
   "authz-in-service",
   "client-factory",
@@ -36,7 +47,9 @@ const IDS = [
   "least-privilege-tokens",
   "no-client-side-filtering",
   "no-secrets-in-logs",
+  "privileged-role-names",
   "required-scope-argument",
+  "role-comparisons",
 ].map((i) => `shipwright/${i}`);
 
 describe("default patterns", () => {
@@ -53,7 +66,7 @@ describe("default patterns", () => {
 
   it("gives each default a description, canonical home or detector, route and guard", () => {
     for (const p of patterns) {
-      expect(p.kind).toBe("enforce");
+      expect(p.kind).toBe(CANDIDATES.includes(p.id) ? "candidate" : "enforce");
       expect(p.description.length).toBeGreaterThan(20);
       expect(p.detector.type).toBeTruthy();
       expect(p.route).toBeTruthy();
@@ -66,6 +79,7 @@ describe("default patterns", () => {
       "constant-time-secrets",
       "no-secrets-in-logs",
       "least-privilege-tokens",
+      "privileged-role-names",
     ].map((i) => `shipwright/${i}`);
     for (const id of IDS.filter((i) => !i.endsWith("config-format")))
       if (!homeless.includes(id))
@@ -116,27 +130,42 @@ describe("default patterns", () => {
       );
   });
 
-  const overGrants = (path: string, content: string) => {
-    const p = patterns.find(
-      (x) => x.id === "shipwright/least-privilege-tokens",
-    );
-    if (!p) throw new Error("missing least-privilege-tokens");
+  const hits = (id: string, path: string, content: string) => {
+    const p = patterns.find((x) => x.id === `shipwright/${id}`);
+    if (!p) throw new Error(`missing ${id}`);
     return detectForbiddenPattern(p, [{ path, content }]).length;
   };
+  const overGrants = (path: string, content: string) =>
+    hits("least-privilege-tokens", path, content);
+  const roleNames = (path: string, content: string) =>
+    hits("privileged-role-names", path, content);
 
   it.each([
     [".github/workflows/a.yml", "permissions: write-all"],
-    ["src/a.ts", 'const t = { scope: "*" };'],
-    ["src/a.ts", 'const t = { scopes: ["*"] };'],
     ["infra/iam/a.tf", 'role = "roles/owner"'],
     ["infra/iam/a.tf", 'role = "roles/editor"'],
     ["infra/iam/a.tf", 'actions = ["*"]'],
     ["k8s/role.yml", '  verbs: ["*"]'],
     ["k8s/role.yml", '  verbs:\n    - "*"'],
     ["infra/iam/a.json", '{ "Action": "*" }'],
-    ["src/a.ts", 'const scopes = "repo admin:org";'],
+    ["main.tf", 'scopes = ["*"]'],
+    // A grant next to a description in one object is still a grant.
+    ["infra/iam/a.tf", '{ description = "ci", role = "roles/owner" }'],
+    ["k8s/role.yml", '{description: ci, verbs: ["*"]}'],
   ])("least-privilege flags %s: %s", (path, content) => {
     expect(overGrants(path, content)).toBe(1);
+    expect(roleNames(path, content)).toBe(0);
+  });
+
+  it.each([
+    ["src/a.ts", 'const t = { scope: "*" };'],
+    ["src/a.ts", 'const t = { scopes: ["*"] };'],
+    ["scripts/gen.ts", 'const role = "roles/owner";'],
+    ["src/a.ts", 'const scopes = "repo admin:org";'],
+    ["src/a.ts", 'const g = { description: "ci", role: "roles/owner" };'],
+  ])("app code is a privileged-role-names candidate %s: %s", (path, content) => {
+    expect(roleNames(path, content)).toBe(1);
+    expect(overGrants(path, content)).toBe(0);
   });
 
   it.each([
@@ -144,11 +173,53 @@ describe("default patterns", () => {
     [".github/workflows/a.yml", "permissions:\n  contents: read"],
     ["infra/iam/a.tf", '# role = "roles/owner"'],
     ["infra/iam/a.tf", 'role = "roles/viewer"'],
+    ["k8s/role.yml", '  verbs: ["get", "list"]'],
+    // A role named only in descriptive text.
+    ["infra/iam/a.tf", '  description = "Never grant roles/owner here"'],
+    ["infra/iam/a.tf", '  error_message = "roles/owner is not allowed."'],
+    ["k8s/role.yml", "  description: Don't grant roles/owner"],
+    ["infra/iam/a.json", '  "description": "No roles/editor",'],
+    ["charts/a/values.yaml", "- description: 'no roles/owner'"],
+  ])("least-privilege spares %s: %s", (path, content) => {
+    expect(overGrants(path, content)).toBe(0);
+  });
+
+  it.each([
     ["src/a.ts", '// scope: "*"'],
     ["src/a.ts", 'type Caller = { scope: "*" | string };'],
     ["src/a.ts", 'if (caller.scope !== "*") throw new Error();'],
-    ["k8s/role.yml", '  verbs: ["get", "list"]'],
-  ])("least-privilege spares %s: %s", (path, content) => {
-    expect(overGrants(path, content)).toBe(0);
+    ["src/a.ts", '  description: "Never grant roles/owner",'],
+  ])("privileged-role-names spares %s: %s", (path, content) => {
+    expect(roleNames(path, content)).toBe(0);
+  });
+
+  const roleCompare = (id: string, content: string) =>
+    hits(id, "src/routes/a.ts", content);
+
+  it("moves role comparisons out of authz-in-service into role-comparisons", () => {
+    const compare = 'if (user.role === "admin") {}';
+    const helper = "if (isAdmin(user)) {}";
+    expect(roleCompare("role-comparisons", compare)).toBe(1);
+    expect(roleCompare("authz-in-service", compare)).toBe(0);
+    expect(roleCompare("authz-in-service", helper)).toBe(1);
+    expect(roleCompare("role-comparisons", helper)).toBe(0);
+    const rc = patterns.find((p) => p.id === "shipwright/role-comparisons");
+    const az = patterns.find((p) => p.id === "shipwright/authz-in-service");
+    expect(rc?.paths).toEqual(az?.paths as string[]);
+    expect(rc?.applies_when).toEqual(az?.applies_when as string[]);
+    expect(rc?.detector.exclude).toContain("**/*.{test,spec}.*");
+  });
+
+  it("keeps applies_when for both least-privilege halves as wide as before", () => {
+    const before = [
+      ".github/workflows/*.{yml,yaml}",
+      "**/{routes,handlers,middleware,services}/**/*.{ts,js,mjs}",
+      "**/{k8s,kubernetes,terraform}/**",
+      "**/*.tf",
+    ];
+    for (const id of ["least-privilege-tokens", "privileged-role-names"])
+      expect(
+        patterns.find((p) => p.id === `shipwright/${id}`)?.applies_when,
+      ).toEqual(before);
   });
 });

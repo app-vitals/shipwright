@@ -39,7 +39,16 @@ const ALL = [
   "shipwright/least-privilege-tokens",
   "shipwright/no-client-side-filtering",
   "shipwright/no-secrets-in-logs",
+  "shipwright/privileged-role-names",
   "shipwright/required-scope-argument",
+  "shipwright/role-comparisons",
+];
+/** Defaults whose hits are candidates for the agent to judge. */
+const CANDIDATES = [
+  "shipwright/client-factory",
+  "shipwright/constant-time-secrets",
+  "shipwright/privileged-role-names",
+  "shipwright/role-comparisons",
 ];
 
 describe("default patterns on fixtures", () => {
@@ -48,15 +57,17 @@ describe("default patterns on fixtures", () => {
       fixture({ "src/index.ts": 'import { db } from "./db";\neval(1);\n' }),
     );
     expect(code).toBe(0);
-    expect(json.patternsDeclared).toBe(10);
+    expect(json.patternsDeclared).toBe(ALL.length - CANDIDATES.length);
     expect([...json.notApplicable].sort()).toEqual(ALL);
     expect(json.patterns).toEqual([]);
+    expect(json.candidates).toEqual([]);
     expect(json.totals).toEqual({
       new: 0,
       known: 0,
       stale: 0,
       exempted: 0,
       staleExemptions: 0,
+      candidates: 0,
     });
   });
 
@@ -64,7 +75,7 @@ describe("default patterns on fixtures", () => {
     const { code, json } = run(
       fixture({
         "src/routes/users.ts":
-          'import { prisma } from "../db/client";\nif (user.isAdmin()) {}\n',
+          'import { prisma } from "../db/client";\nif (user.isAdmin()) {}\nif (user.role === "admin") {}\n',
         "src/services/users.ts":
           "export function listUsers(scope?: Scope) {}\n",
         "src/tools/search.ts": "return res.items.filter((i) => i.ok);\n",
@@ -85,10 +96,18 @@ describe("default patterns on fixtures", () => {
     expect(by["shipwright/authz-in-service"]).toBe(1);
     expect(by["shipwright/required-scope-argument"]).toBe(1);
     expect(by["shipwright/no-client-side-filtering"]).toBe(1);
-    expect(by["shipwright/client-factory"]).toBe(2);
     expect(by["shipwright/config-format"]).toBe(1);
+    const hits = Object.fromEntries(
+      json.candidates.map((p: { id: string; hits: unknown[] }) => [
+        p.id,
+        p.hits.length,
+      ]),
+    );
+    expect(hits["shipwright/client-factory"]).toBe(2);
+    expect(hits["shipwright/role-comparisons"]).toBe(1);
     // Every other default applies; this fixture plants none of their violations.
-    for (const id of ALL) expect(by[id]).toBeDefined();
+    for (const id of ALL)
+      expect(CANDIDATES.includes(id) ? hits[id] : by[id]).toBeDefined();
     expect(json.notApplicable).toEqual([]);
   });
 });
@@ -125,6 +144,10 @@ jobs:
     permissions:
       contents: read
 `,
+  "src/services/grant.ts": `
+export const caller = { name: "ci", scope: "*" };
+export const reader = { name: "ci", scope: "tasks:read" };
+`,
   "src/routes/api.test.ts": `
 app.get("/in-a-test", (c) => c.json({}));
 console.log(token === expected, token);
@@ -133,11 +156,17 @@ console.log(token === expected, token);
 
 type Hit = { file: string; snippet: string };
 type PatternResult = { id: string; principle?: string; new: Hit[] };
+type CandidateResult = { id: string; hits: Hit[] };
 
-const securityHits = (json: { patterns: PatternResult[] }) =>
-  Object.fromEntries(
-    json.patterns.map((p) => [p.id, p.new.map((v) => v.snippet)]),
-  );
+/** New enforced hits and candidate hits, by pattern id. */
+const securityHits = (json: {
+  patterns: PatternResult[];
+  candidates: CandidateResult[];
+}) =>
+  Object.fromEntries([
+    ...json.patterns.map((p) => [p.id, p.new.map((v) => v.snippet)]),
+    ...json.candidates.map((p) => [p.id, p.hits.map((v) => v.snippet)]),
+  ]);
 
 describe("default security patterns on a fixture repo", () => {
   it("each flags its violation and spares the compliant case", () => {
@@ -159,6 +188,12 @@ describe("default security patterns on a fixture repo", () => {
     expect(found["shipwright/least-privilege-tokens"]).toEqual([
       "permissions: write-all",
     ]);
+    expect(found["shipwright/privileged-role-names"]).toEqual([
+      'export const caller = { name: "ci", scope: "*" };',
+    ]);
+    const candidateIds = json.candidates.map((p: { id: string }) => p.id);
+    expect(candidateIds).toContain("shipwright/constant-time-secrets");
+    expect(candidateIds).toContain("shipwright/privileged-role-names");
   });
 
   it("takes the allowlists from a repo override that extends the default", () => {
@@ -214,8 +249,120 @@ detector:
       "least_privilege_tokens",
       "secrets_in_logs",
     ]);
-    expect(
-      out.findings.map((f) => f.patternId).filter((id) => ALL.includes(id)),
-    ).toContain("shipwright/constant-time-secrets");
+    const ids = out.findings.map((f) => f.patternId);
+    expect(ids).toContain("shipwright/default-deny-routes");
+    // Candidates are not findings.
+    expect(ids).not.toContain("shipwright/constant-time-secrets");
+  });
+});
+
+const only = (json: { patterns: PatternResult[] }) =>
+  Object.fromEntries(
+    json.patterns
+      .filter((p) => p.new.length > 0)
+      .map((p) => [p.id, p.new.map((v) => v.file)]),
+  );
+const candidateFiles = (json: { candidates: CandidateResult[] }) =>
+  Object.fromEntries(
+    json.candidates.map((p) => [p.id, p.hits.map((v) => v.file)]),
+  );
+
+describe("moved defaults: a candidate passes, an enforced hit still fails", () => {
+  it("constant-time-secrets: a candidate, enforced again by kind: enforce", () => {
+    const files = {
+      "src/middleware/token.ts":
+        "export const f = (token: string, x: string) => token === x;\n",
+    };
+    const plain = run(fixture(files));
+    expect(plain.code).toBe(0);
+    expect(candidateFiles(plain.json)["shipwright/constant-time-secrets"]).toEqual(
+      ["src/middleware/token.ts"],
+    );
+    const strict = run(
+      fixture({
+        ...files,
+        ".shipwright/patterns/compare.yml":
+          "id: compare\nextends: shipwright/constant-time-secrets\nkind: enforce\n",
+      }),
+    );
+    expect(strict.code).toBe(1);
+    expect(only(strict.json)).toEqual({ compare: ["src/middleware/token.ts"] });
+  });
+
+  it("client-factory: a candidate, enforced again by kind: enforce", () => {
+    const files = {
+      "src/clients/github.ts": "export const x = 1;\n",
+      "src/services/s.ts": "const c = new Octokit({});\n",
+    };
+    const plain = run(fixture(files));
+    expect(plain.code).toBe(0);
+    expect(candidateFiles(plain.json)["shipwright/client-factory"]).toEqual([
+      "src/services/s.ts",
+    ]);
+    const strict = run(
+      fixture({
+        ...files,
+        ".shipwright/patterns/clients.yml":
+          "id: clients\nextends: shipwright/client-factory\nkind: enforce\n",
+      }),
+    );
+    expect(strict.code).toBe(1);
+    expect(only(strict.json)).toEqual({ clients: ["src/services/s.ts"] });
+  });
+
+  it("role comparisons are candidates; a permission helper still fails authz-in-service", () => {
+    const compare = run(
+      fixture({ "src/routes/a.ts": 'if (msg.role === "user") {}\n' }),
+    );
+    expect(compare.code).toBe(0);
+    expect(candidateFiles(compare.json)["shipwright/role-comparisons"]).toEqual([
+      "src/routes/a.ts",
+    ]);
+    const helper = run(
+      fixture({ "src/routes/a.ts": "if (hasRole(user, 'admin')) {}\n" }),
+    );
+    expect(helper.code).toBe(1);
+    expect(only(helper.json)).toEqual({
+      "shipwright/authz-in-service": ["src/routes/a.ts"],
+    });
+  });
+
+  it("role names in app code are candidates; infrastructure grants still fail", () => {
+    const app = run(
+      fixture({
+        "src/services/caller.ts": 'export const c = { scope: "*" };\n',
+        "scripts/gen-roles.ts": 'export const r = "roles/owner";\n',
+      }),
+    );
+    expect(app.code).toBe(0);
+    expect(candidateFiles(app.json)["shipwright/privileged-role-names"]).toEqual(
+      ["scripts/gen-roles.ts", "src/services/caller.ts"],
+    );
+    const infra = run(
+      fixture({
+        "infra/iam.tf": [
+          'variable "role" {',
+          '  description = "Never roles/owner; use roles/viewer"',
+          "}",
+          'resource "x" { role = "roles/owner" }',
+          "",
+        ].join("\n"),
+        ".github/workflows/ci.yml": "permissions: write-all\n",
+      }),
+    );
+    expect(infra.code).toBe(1);
+    expect(only(infra.json)).toEqual({
+      "shipwright/least-privilege-tokens": [
+        ".github/workflows/ci.yml",
+        "infra/iam.tf",
+      ],
+    });
+    const lp = infra.json.patterns.find(
+      (p: PatternResult) => p.id === "shipwright/least-privilege-tokens",
+    );
+    expect(lp.new.map((v: Hit) => v.snippet)).toEqual([
+      "permissions: write-all",
+      'resource "x" { role = "roles/owner" }',
+    ]);
   });
 });

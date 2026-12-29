@@ -231,6 +231,7 @@ describe("pattern tasks — a stale baseline entry fails the gate", () => {
       stale: 1,
       exempted: 0,
       staleExemptions: 0,
+      candidates: 0,
     });
     // still queued work: the task names the stale entry
     expect(plan(repo)[0].description).toContain("- src/b.ts — stale");
@@ -253,6 +254,7 @@ describe("pattern tasks — a stale baseline entry fails the gate", () => {
       stale: 0,
       exempted: 0,
       staleExemptions: 0,
+      candidates: 0,
     });
   });
 });

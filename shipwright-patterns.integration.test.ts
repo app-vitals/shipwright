@@ -16,11 +16,15 @@ const PATTERNS = join(ROOT, ".shipwright/patterns");
 /** The integration layer's hard cap; the real-tree scan outgrows bun's 5 s. */
 const SCAN_TIMEOUT_MS = 10_000;
 
+/** An inline role comparison: a candidate in a handler file. */
+const ROLE_COMPARISON = 'export const m = (p) => p.role === "owner";\n';
+
 /** A Prisma value import plus an inline role check: breaks both handler rules. */
 const HANDLER_VIOLATION =
   'import { PrismaClient } from "@prisma/client";\nexport const g = (u) => isAdmin(u);\n';
 
 type Result = { id: string; new: unknown[]; stale: unknown[] };
+type Candidate = { id: string; hits: { file: string }[] };
 
 /** Ids of the patterns this repo declares in .shipwright/patterns. */
 const REPO_IDS = readdirSync(PATTERNS)
@@ -80,7 +84,10 @@ describe("shipwright's own patterns", () => {
 
     it("every repo pattern applies to this repo (none is inert)", () => {
       const { out } = scan;
-      const ran = (out.patterns as Result[]).map((p) => p.id);
+      const ran = [
+        ...(out.patterns as Result[]),
+        ...(out.candidates as Candidate[]),
+      ].map((p) => p.id);
       expect(REPO_IDS.length).toBeGreaterThan(0);
       expect(
         out.notApplicable.filter((id: string) => REPO_IDS.includes(id)),
@@ -109,7 +116,9 @@ describe("shipwright's own patterns", () => {
       // reach them; a non-handler file in the same directory is spared.
       "admin/src/coding/admin-ui-coding.ts": HANDLER_VIOLATION,
       "metrics/src/api.ts": HANDLER_VIOLATION,
-      "admin/src/coding/adherence.ts": HANDLER_VIOLATION,
+      "admin/src/coding/adherence.ts": `${HANDLER_VIOLATION}${ROLE_COMPARISON}`,
+      // A role comparison in a handler is a candidate for the agent to judge.
+      "metrics/src/export-routes.ts": ROLE_COMPARISON,
       // An undeclared route is flagged; a declared public one and a router
       // listed as mounted behind auth are spared.
       "admin/src/planted-route.ts":
@@ -125,14 +134,32 @@ describe("shipwright's own patterns", () => {
     });
     const { code, out } = run(repo);
     expect(code).toBe(1);
+    const hits = [
+      ...(out.patterns as Result[]).map((p) => ({
+        id: p.id,
+        files: p.new as { file: string }[],
+      })),
+      ...(out.candidates as Candidate[]).map((p) => ({
+        id: p.id,
+        files: p.hits,
+      })),
+    ];
     const found = Object.fromEntries(
-      (out.patterns as Result[])
+      hits
         .filter((p) => REPO_IDS.includes(p.id))
-        .map((p) => [
-          p.id,
-          (p.new as { file: string }[]).map((v) => v.file).sort(),
-        ]),
+        .map((p) => [p.id, p.files.map((v) => v.file).sort()]),
     );
+    // Candidates never fail the check; these are the ones judged by the agent.
+    expect(
+      (out.candidates as Candidate[])
+        .map((p) => p.id)
+        .filter((id) => REPO_IDS.includes(id))
+        .sort(),
+    ).toEqual([
+      "handler-role-comparisons",
+      "privileged-role-names",
+      "secret-compare-constant-time",
+    ]);
     expect(found).toEqual({
       "handler-authz-in-service": [
         "admin/src/coding/admin-ui-coding.ts",
@@ -142,8 +169,9 @@ describe("shipwright's own patterns", () => {
         "admin/src/coding/admin-ui-coding.ts",
         "metrics/src/api.ts",
       ],
-      "least-privilege-tokens": ["agent/src/grant.ts"],
+      "handler-role-comparisons": ["metrics/src/export-routes.ts"],
       "mcp-tools-no-filter-or-page": ["mcp-server/src/tools/list.ts"],
+      "privileged-role-names": ["agent/src/grant.ts"],
       "read-service-scope-required": ["task-store/src/widget-read-service.ts"],
       "route-default-deny": ["admin/src/planted-route.ts"],
       "secret-compare-constant-time": ["agent/src/compare.ts"],

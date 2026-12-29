@@ -169,6 +169,29 @@ describe("totalsLine", () => {
   });
 });
 
+describe("candidates", () => {
+  const withCandidates: CheckOutput = {
+    ...clean,
+    totals: { new: 0, known: 1, stale: 0, exempted: 0, candidates: 2 },
+    candidates: [
+      {
+        id: "maybe",
+        hits: [
+          { file: "a.ts", line: 1, snippet: "x" },
+          { file: "b.ts", line: 2, snippet: "y" },
+        ],
+      },
+    ],
+  };
+
+  it("adds their count to the totals line without annotating them", () => {
+    expect(reportLines(withCandidates)).toEqual([]);
+    expect(totalsLine(withCandidates)).toBe(
+      "pattern-check: 2 pattern(s), 0 new, 1 known, 0 stale, 0 exempted, 2 candidate(s)",
+    );
+  });
+});
+
 describe("stale pattern exemptions", () => {
   const stale: CheckOutput = {
     ...clean,

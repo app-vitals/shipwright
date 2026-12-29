@@ -19,6 +19,7 @@ import {
 } from "./pattern-security-detectors.ts";
 import {
   DETECTOR_LIST_KEYS,
+  KINDS,
   loadPatterns,
   PatternError,
   PLUGIN_DEFAULTS_DIR,
@@ -109,6 +110,25 @@ describe("loadPatterns", () => {
       "mine",
       "shipwright/no-raw-sql",
     ]);
+  });
+
+  test("accepts kind candidate", () => {
+    const repo = `id: mine\nkind: candidate\ndescription: d\ndetector: {type: forbidden-pattern}\npaths: ["**"]\n`;
+    const set = loadPatterns(setup({}, { "mine.yml": repo }));
+    expect(set.patterns[0].kind).toBe("candidate");
+  });
+
+  test("extends inherits a candidate kind, and kind: enforce overrides it", () => {
+    const base = BASE.replace("kind: enforce", "kind: candidate");
+    const kindOf = (extra: string) =>
+      loadPatterns(
+        setup(
+          { "a.yml": base },
+          { "s.yml": `id: s\nextends: shipwright/no-raw-sql\n${extra}` },
+        ),
+      ).patterns[0].kind;
+    expect(kindOf("")).toBe("candidate");
+    expect(kindOf("kind: enforce\n")).toBe("enforce");
   });
 
   test("extends tightens a default and replaces it", () => {
@@ -519,7 +539,7 @@ describe("extends: shipped defaults", () => {
     expect(logs("{loggers: ^audit$}", "console.log(token);")).toBe(0);
     expect(logs("{safe: scrub}", "console.log(redact(token));")).toBe(1);
     const grants = detectForbiddenPattern(
-      extend("least-privilege-tokens", "{pattern: zzz}"),
+      extend("privileged-role-names", "{pattern: zzz}"),
       [{ path: "src/a.ts", content: 'const t = { scope: "*" };' }],
     );
     expect(grants).toEqual([]);
@@ -537,6 +557,16 @@ describe("pattern schema", () => {
     expect(schema.properties.detector.properties.replace.items.enum).toEqual([
       ...DETECTOR_LIST_KEYS,
     ]);
+  });
+
+  test("kind allows exactly the loader's kinds", () => {
+    const schema = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "../references/schemas/pattern.schema.json"),
+        "utf8",
+      ),
+    );
+    expect(schema.properties.kind.enum).toEqual([...KINDS]);
   });
 });
 
@@ -560,5 +590,9 @@ describe("schema reference", () => {
     "disabled",
   ])("documents %s", (field) => {
     expect(doc).toContain(`\`${field}\``);
+  });
+
+  test.each(["enforce", "exemplar", "candidate"])("documents kind %s", (k) => {
+    expect(doc).toContain(`\`${k}\``);
   });
 });

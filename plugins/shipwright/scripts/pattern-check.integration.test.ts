@@ -83,6 +83,7 @@ describe("pattern-check CLI", () => {
       stale: 1,
       exempted: 0,
       staleExemptions: 0,
+      candidates: 0,
     });
     expect(json.metrics).toBeUndefined();
   });
@@ -101,6 +102,7 @@ describe("pattern-check CLI", () => {
       stale: 0,
       exempted: 0,
       staleExemptions: 0,
+      candidates: 0,
     });
   });
 
@@ -218,6 +220,7 @@ paths: ["src/**/*.ts"]
       stale: 0,
       exempted: 0,
       staleExemptions: 0,
+      candidates: 0,
     });
   });
 
@@ -234,6 +237,7 @@ paths: ["src/**/*.ts"]
       stale: 0,
       exempted: 0,
       staleExemptions: 0,
+      candidates: 0,
     });
     expect(first.json.init).toEqual({ created: ["no-eval"], skipped: [] });
     const second = run(["--repo", repo, "--init-baseline"]);
@@ -264,6 +268,125 @@ paths: ["src/**/*.ts"]
     );
     expect(fn.entries).toHaveLength(1);
     expect(code).toBe(1); // no-eval's eval(1) is still new
+  });
+});
+
+const CANDIDATE = PATTERN.replace("id: no-eval", "id: maybe-eval")
+  .replace("kind: enforce", "kind: candidate")
+  .replace('pattern: "eval', 'pattern: "Function');
+const CANDIDATE_BASELINE = ".shipwright/patterns/baselines/maybe-eval.json";
+
+describe("pattern-check candidate patterns", () => {
+  it("lists candidate hits apart and exits 0 on them alone", () => {
+    const repo = fixture({
+      ".shipwright/patterns/maybe-eval.yml": CANDIDATE,
+      "src/a.ts": "Function(1);\nFunction(2);\n",
+    });
+    const { code, json } = run(["--repo", repo, "--metrics"]);
+    expect(code).toBe(0);
+    expect(json.patternsDeclared).toBe(0);
+    expect(json.patterns).toEqual([]);
+    expect(json.candidates).toEqual([
+      {
+        id: "maybe-eval",
+        severity: "high",
+        route: "auto",
+        hits: [
+          {
+            patternId: "maybe-eval",
+            file: "src/a.ts",
+            line: 1,
+            snippet: "Function(1);",
+          },
+          {
+            patternId: "maybe-eval",
+            file: "src/a.ts",
+            line: 2,
+            snippet: "Function(2);",
+          },
+        ],
+        exempted: 0,
+      },
+    ]);
+    expect(json.totals).toEqual({
+      new: 0,
+      known: 0,
+      stale: 0,
+      exempted: 0,
+      staleExemptions: 0,
+      candidates: 2,
+    });
+    expect(json.metrics.patterns).toEqual([]);
+  });
+
+  it("does not change the exit status of an enforced violation", () => {
+    const repo = fixture({
+      ".shipwright/patterns/no-eval.yml": PATTERN,
+      ".shipwright/patterns/maybe-eval.yml": CANDIDATE,
+      "src/a.ts": "eval(1);\nFunction(2);\n",
+    });
+    const { code, json } = run(["--repo", repo]);
+    expect(code).toBe(1);
+    expect(json.patternsDeclared).toBe(1);
+    expect(json.totals.new).toBe(1);
+    expect(json.totals.candidates).toBe(1);
+  });
+
+  it("never reads, creates or updates a baseline for a candidate", () => {
+    const old = baseline([{ file: "src/gone.ts", snippet: "Function(9);" }]);
+    const repo = fixture({
+      ".shipwright/patterns/maybe-eval.yml": CANDIDATE,
+      "src/a.ts": "Function(1);\n",
+      // A leftover baseline from when the pattern was enforced is inert.
+      [CANDIDATE_BASELINE]: old,
+    });
+    const plain = run(["--repo", repo]);
+    expect(plain.code).toBe(0);
+    expect(plain.json.totals.stale).toBe(0);
+    expect(plain.json.candidates[0].hits).toHaveLength(1);
+    for (const flag of ["--update-baseline", "--init-baseline"]) {
+      const r = run(["--repo", repo, flag]);
+      expect(r.code).toBe(0);
+      expect(readFileSync(join(repo, CANDIDATE_BASELINE), "utf8")).toBe(old);
+    }
+    const fresh = fixture({
+      ".shipwright/patterns/maybe-eval.yml": CANDIDATE,
+      "src/a.ts": "Function(1);\n",
+    });
+    expect(run(["--repo", fresh, "--init-baseline"]).json.init).toEqual({
+      created: [],
+      skipped: [],
+    });
+    expect(
+      readdirSync(join(fresh, ".shipwright/patterns")).includes("baselines"),
+    ).toBe(false);
+  });
+
+  it("lists an inapplicable candidate under notApplicable", () => {
+    const repo = fixture({
+      ".shipwright/patterns/maybe-eval.yml": `${CANDIDATE}applies_when: ["lib/**"]\n`,
+      "src/a.ts": "Function(1);\n",
+    });
+    const { code, json } = run(["--repo", repo]);
+    expect(code).toBe(0);
+    expect(json.notApplicable).toEqual(["maybe-eval"]);
+    expect(json.candidates).toEqual([]);
+  });
+
+  it("with --base, lists only the hits the change introduced", () => {
+    const repo = gitFixture({
+      ".shipwright/patterns/maybe-eval.yml": CANDIDATE,
+      "src/a.ts": "Function(1);\n",
+    });
+    write(repo, "src/a.ts", "Function(1);\nFunction(1);\n");
+    write(repo, "src/b.ts", "Function(2);\n");
+    const { code, json } = run(["--repo", repo, "--base", "HEAD"]);
+    expect(code).toBe(0);
+    expect(places(json.candidates[0].hits)).toEqual([
+      "src/a.ts:2",
+      "src/b.ts:1",
+    ]);
+    expect(json.totals.candidates).toBe(2);
   });
 });
 
@@ -323,6 +446,7 @@ describe("pattern-check --base", () => {
       stale: 0,
       exempted: 0,
       staleExemptions: 0,
+      candidates: 0,
     });
     expect(code).toBe(0);
   });
@@ -395,6 +519,7 @@ describe("pattern-check --base", () => {
       stale: 1,
       exempted: 0,
       staleExemptions: 0,
+      candidates: 0,
     });
     expect(before.code).toBe(1);
     const updated = run([...args, "--update-baseline"]);
@@ -513,9 +638,10 @@ describe("pattern-check default patterns", () => {
   it("loads a pattern that extends a default with no flags", () => {
     const { code, json } = cli(["--repo", extending()]);
     expect(json.errors).toBeUndefined();
-    expect(code).toBe(1);
-    const p = json.patterns.find((x: { id: string }) => x.id === "compare");
-    expect(p.counts.new).toBe(1);
+    // constant-time-secrets is a candidate default; the override inherits that.
+    expect(code).toBe(0);
+    const p = json.candidates.find((x: { id: string }) => x.id === "compare");
+    expect(p.hits).toHaveLength(1);
   });
 
   it("--no-defaults on it exits 2 with the unknown-default error", () => {
@@ -530,9 +656,17 @@ describe("pattern-check default patterns", () => {
     const repo = fixture({ "src/a.ts": "x\n" });
     const withDefaults = cli(["--repo", repo]);
     expect(withDefaults.code).toBe(0);
+    const kinds = readdirSync(PLUGIN_DEFAULTS_DIR)
+      .filter((f) => f.endsWith(".yml"))
+      .map((f) => readFileSync(join(PLUGIN_DEFAULTS_DIR, f), "utf8"));
     expect(withDefaults.json.patternsDeclared).toBe(
-      readdirSync(PLUGIN_DEFAULTS_DIR).filter((f) => f.endsWith(".yml")).length,
+      kinds.filter((y) => y.includes("\nkind: enforce\n")).length,
     );
+    expect(
+      withDefaults.json.notApplicable.length +
+        withDefaults.json.patterns.length +
+        withDefaults.json.candidates.length,
+    ).toBe(kinds.length);
     const none = cli(["--repo", repo, "--no-defaults"]);
     expect(none.code).toBe(0);
     expect(none.json.patternsDeclared).toBe(0);
