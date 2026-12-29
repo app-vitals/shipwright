@@ -402,11 +402,14 @@ has its own branch, because a dependency on the same branch is already satisfied
   tests, moves every caller and removes the old copies.
 - **Pattern (when `proposedPattern` is passed):** the final PR (Fix or Eliminate; on
   the plan route, the last task the plan produces) writes
-  `.shipwright/patterns/{pattern-id}.yml` after all violations are gone and runs
+  `.shipwright/patterns/{pattern-id}.yml` after all violations are gone. It first runs
+  the detector on the code from before any call site moved (for a chain, before the
+  first Coexist PR) and confirms it flags every moved call site: a detector that matches
+  nothing also gives an empty baseline. Then it runs
   `pattern-check.ts --repo . --init-baseline --no-defaults`, so no baseline is created
-  for a plugin default. The baseline is empty (`"entries": []`). If the baseline is
-  not, or the detector also matches unrelated code, the PR leaves the pattern out and
-  says why in its body.
+  for a plugin default. The baseline is empty (`"entries": []`). If the detector misses
+  a call site, the baseline is not empty or the detector also matches unrelated code,
+  the PR leaves the pattern out and says why in its body.
 
 Common fields on every task:
 

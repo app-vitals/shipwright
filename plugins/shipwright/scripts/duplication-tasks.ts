@@ -288,12 +288,13 @@ function steps(
     ? [
         "Last, once every violation is gone, add the pattern that keeps it that way:",
         `1. Write ${file} from the proposed pattern below. Keep the id "${pattern.id}".\n${JSON.stringify(pattern, null, 2)}`,
-        `2. Run the shipwright plugin's \`pattern-check.ts --repo . --init-baseline --no-defaults\`. Commit no baseline it creates for another pattern.`,
-        `3. ${baseline} must have "entries": [] and the detector must match no unrelated code. Otherwise leave the pattern out (commit neither file) and say why in the PR body.`,
+        `2. Prove the detector works on the old code, since one that matches nothing also gives an empty baseline. Check out the commit from before any call site moved (one PR: \`git merge-base origin/main HEAD\`; a chain: the parent of the first Coexist PR's merge commit) with \`git worktree add --detach <tmp> <commit>\`, copy ${file} into it and run \`pattern-check.ts --repo <tmp> --no-defaults\` there. Exit code 1 is expected: \`new\` for ${pattern.id} must list every call site this fix moves (lines may have shifted). Then remove the worktree.`,
+        `3. Run the shipwright plugin's \`pattern-check.ts --repo . --init-baseline --no-defaults\`. Commit no baseline it creates for another pattern.`,
+        `4. Keep the pattern only if step 2 listed every call site, ${baseline} has "entries": [] and the detector matches no unrelated code. Otherwise leave the pattern out (commit neither file) and say why in the PR body.`,
       ]
     : [];
   const patternCriterion = pattern
-    ? `Either ${file} is committed with ${baseline} having "entries": [] and matches only this duplication, or the pattern is left out and the PR body says why`
+    ? `Either ${file} is committed with ${baseline} having "entries": [], matches only this duplication and was shown to flag every moved call site in the code from before the first one moved, or the pattern is left out and the PR body says why`
     : null;
   const final = (instructions: string[], criteria: string[]) => ({
     instructions: [...instructions, ...patternSteps].join("\n"),

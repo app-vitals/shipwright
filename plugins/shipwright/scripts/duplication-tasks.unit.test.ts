@@ -185,6 +185,23 @@ describe("optional pattern, last", () => {
     }
   });
 
+  it.each([
+    ["one task", small()],
+    ["chain", cand()],
+    ["plan", cand({ route: "plan" })],
+  ])("%s: the detector must flag the old code before it is kept", (_n, c) => {
+    const last = build(c).at(-1) as ReturnType<typeof build>[number];
+    const [instructions] = last.description.split("Duplication patrol finding");
+    const proof = instructions.indexOf("git worktree add --detach");
+    expect(proof).toBeGreaterThan(-1);
+    expect(proof).toBeLessThan(instructions.indexOf("--init-baseline"));
+    expect(instructions).toContain("git merge-base origin/main HEAD");
+    expect(instructions).toContain("parent of the first Coexist PR");
+    expect(instructions).toContain("must list every call site");
+    expect(instructions).toContain("only if step 2 listed every call site");
+    expect(ac(last)).toContain("flag every moved call site");
+  });
+
   it("drops a custom baseline path so the default one is used", () => {
     const [t] = build(
       small({

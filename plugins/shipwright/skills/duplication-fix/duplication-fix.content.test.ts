@@ -283,6 +283,9 @@ describe("duplication-fix — one task for a small fix, a chain for a large one"
     expect(s).toContain('"entries": []');
     expect(s).toContain("baseline is empty");
     expect(s).toContain("after all violations are gone");
+    expect(s).toMatch(
+      /before any call site moved.*flags every moved call site/s,
+    );
   });
 
   it("does not make a missing pattern force review", () => {
