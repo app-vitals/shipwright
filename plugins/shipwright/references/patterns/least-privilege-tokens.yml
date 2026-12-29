@@ -21,7 +21,7 @@ detector:
     # `description` / `error_message`, YAML or JSON `description`) names a
     # role without granting it. A grant beside a description in one object
     # still reports.
-    - '^-?[ \t]*["'']?(?:description|error_message)["'']?[ \t]*[:=][ \t]*(?:"[^"]*"|''[^'']*''|[^\s"''{}\[\],][^{}\[\],]*)[ \t]*,?$'
+    - '^-?[ \t]*["'']?(?:description|error_message)["'']?[ \t]*(?:[:=][ \t]*(?:"[^"]*"|''[^'']*'')|:[ \t]+[^\s"''`{}\[\](),][^"`{}\[\](),]*)[ \t]*,?$'
   exclude:
     - "**/*.{test,spec}.*"
     - "**/*.fixtures.*"

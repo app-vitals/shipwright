@@ -163,6 +163,9 @@ describe("default patterns", () => {
     ["scripts/gen.ts", 'const role = "roles/owner";'],
     ["src/a.ts", 'const scopes = "repo admin:org";'],
     ["src/a.ts", 'const g = { description: "ci", role: "roles/owner" };'],
+    // Code assigned to a description key is not descriptive text.
+    ["src/a.ts", "  description: grant('roles/owner'),"],
+    ["scripts/gen.ts", "description = `${prefix} roles/editor`"],
   ])(
     "app code is a privileged-role-names candidate %s: %s",
     (path, content) => {
@@ -211,6 +214,14 @@ describe("default patterns", () => {
     expect(rc?.paths).toEqual(az?.paths as string[]);
     expect(rc?.applies_when).toEqual(az?.applies_when as string[]);
     expect(rc?.detector.exclude).toContain("**/*.{test,spec}.*");
+  });
+
+  it("keeps the two least-privilege halves matching the same text", () => {
+    const [enforced, candidate] = [
+      "least-privilege-tokens",
+      "privileged-role-names",
+    ].map((id) => patterns.find((p) => p.id === `shipwright/${id}`)?.detector);
+    expect(candidate).toEqual(enforced as NonNullable<typeof enforced>);
   });
 
   it("keeps applies_when for both least-privilege halves as wide as before", () => {

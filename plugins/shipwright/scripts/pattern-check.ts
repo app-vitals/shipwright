@@ -310,18 +310,16 @@ export function check(o: Options, clock: Clock = SystemClock()) {
     defaultsDir: o.defaults,
   });
   const declared = patterns.filter((p) => p.kind === "enforce");
-  const declaredCandidates = patterns.filter((p) => p.kind === "candidate");
-  const repoFiles = [...declared, ...declaredCandidates].some(
-    (p) => p.applies_when,
-  )
+  const checked = patterns.filter((p) => p.kind !== "exemplar");
+  const repoFiles = checked.some((p) => p.applies_when)
     ? listFiles(o.repo)
     : [];
-  const enforced = declared.filter((p) => applicable(repoFiles, p));
-  const judged = declaredCandidates.filter((p) => applicable(repoFiles, p));
-  const notApplicable = [
-    ...declared.filter((p) => !enforced.includes(p)),
-    ...declaredCandidates.filter((p) => !judged.includes(p)),
-  ].map((p) => p.id);
+  const ran = checked.filter((p) => applicable(repoFiles, p));
+  const enforced = ran.filter((p) => p.kind === "enforce");
+  const judged = ran.filter((p) => p.kind === "candidate");
+  const notApplicable = checked
+    .filter((p) => !ran.includes(p))
+    .map((p) => p.id);
   const basePath = (p: Pattern) =>
     isAbsolute(p.baseline) ? p.baseline : join(o.repo, p.baseline);
 
@@ -330,25 +328,23 @@ export function check(o: Options, clock: Clock = SystemClock()) {
   // With --no-defaults no default ran, so its entries cannot be judged stale.
   const unjudged = (id: string) =>
     o.defaults === undefined && id.startsWith(`${DEFAULT_NAMESPACE}/`);
-  const enforcedIds = new Set([...enforced, ...judged].map((p) => p.id));
+  const ranIds = new Set(ran.map((p) => p.id));
   // Entries for an unknown, disabled or inapplicable pattern match nothing.
   const staleExemptions = exemptions
-    .filter((e) => !enforcedIds.has(e.pattern) && !unjudged(e.pattern))
+    .filter((e) => !ranIds.has(e.pattern) && !unjudged(e.pattern))
     .map(({ pattern, file, snippet }) => ({ pattern, file, snippet }));
 
   // `found` holds what is left after exemptions; everything below, the baseline
   // flags included, sees only that.
   const found = new Map<string, Found[]>();
   const exempted = new Map<string, number>();
-  for (const p of [...enforced, ...judged]) {
+  for (const p of ran) {
     const r = exempt(detect(o.repo, p), entriesFor(p.id), clock);
     found.set(p.id, r.kept);
     exempted.set(p.id, r.exempted);
     staleExemptions.push(...r.stale.map((s) => ({ pattern: p.id, ...s })));
   }
-  const atBase = commit
-    ? detectAtCommit(o.repo, commit, [...enforced, ...judged])
-    : undefined;
+  const atBase = commit ? detectAtCommit(o.repo, commit, ran) : undefined;
   const ignored = commit ? ignoredMatcher(o.repo) : undefined;
 
   const init: { created: string[]; skipped: string[] } = {
