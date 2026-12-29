@@ -100,7 +100,7 @@ the summary and carry on; it never fails the run.
 
 Load the same principles file that the scan used, filtered the same way:
 
-1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `.claude/shipwright/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.yml`. Run the loader from the repo worktree: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --default "${CLAUDE_PLUGIN_ROOT}/references/principles.yml" --legacy-dir ".claude/shipwright" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
+1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `.claude/shipwright/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.yml`. Run the loader from the repo worktree: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --default "${CLAUDE_PLUGIN_ROOT}/references/principles.yml" --legacy-dir ".claude/shipwright" "$PWD" --entropy` (JSON: `source`, `notices`, `principles`, `disabled`, `ownedBySecurity`). A finding for an id in `ownedBySecurity` belongs to the security patrol: drop it. Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
 2. Disabled principles are not routed.
 3. Read each entry's `pr_worthy` and `hitl` fields; do not
    hardcode a duplicate classification table here; principles.yml is the single source of truth.

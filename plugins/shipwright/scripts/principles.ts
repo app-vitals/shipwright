@@ -14,11 +14,13 @@
  * Self-contained (js-yaml + node:fs/path only).
  *
  * CLI (prints JSON; exit 1 with the errors on invalid config):
- *   bun principles.ts [--name <name>] [--default <path>] [--legacy-dir <dir>] [root]
+ *   bun principles.ts [--name <name>] [--default <path>] [--legacy-dir <dir>] [root] [--entropy]
  *     -> { source, path, notices, principles, disabled }
  *     `--name` defaults to `principles`; `--default` to the plugin's
  *     `references/principles.yml`; `--legacy-dir` (repo-relative) to
- *     `.claude/shipwright`.
+ *     `.claude/shipwright`. `--entropy` leaves out the default security entries
+ *     (review and security-scan own them) and lists their ids in
+ *     `ownedBySecurity`.
  *   bun principles.ts --decisions [--legacy-dir <dir>] [root]
  *     -> { source, path, notices, decisions, skipped }
  */
@@ -244,11 +246,26 @@ export function resolveConfig(
   defaultPath?: string,
   legacyDir: string = LEGACY_DIR,
 ): Resolved {
+  return resolveConfigWith(
+    (rel) => existsSync(join(root, rel)),
+    name,
+    defaultPath,
+    legacyDir,
+  );
+}
+
+/** `resolveConfig` over any repo-relative existence check (e.g. a git ref). */
+function resolveConfigWith(
+  exists: (relPath: string) => boolean,
+  name: string,
+  defaultPath?: string,
+  legacyDir: string = LEGACY_DIR,
+): Resolved {
   const next = join(CONFIG_DIR, `${name}.yml`);
   const legacy = join(legacyDir, `${name}.md`);
   const notices: string[] = [];
-  const hasLegacy = existsSync(join(root, legacy));
-  if (existsSync(join(root, next))) {
+  const hasLegacy = exists(legacy);
+  if (exists(next)) {
     if (hasLegacy)
       notices.push(
         `Deprecated: ${legacy} is ignored because ${next} exists. Delete ${legacy}.`,
@@ -289,13 +306,39 @@ export function readDefaultPrinciples(path: string): Principle[] {
   return mergeById([], entries, path).principles;
 }
 
+export interface LoadOptions {
+  name?: string;
+  defaultPath: string;
+  legacyDir?: string;
+}
+
 /** Load the effective principles for a repo, applying precedence and merge by id. */
 export function loadPrinciples(
   root: string,
-  opts: { name?: string; defaultPath: string; legacyDir?: string },
+  opts: LoadOptions,
+): PrincipleSet & Resolved {
+  return loadPrinciplesWith((rel) => {
+    const path = join(root, rel);
+    return existsSync(path) ? readFileSync(path, "utf8") : null;
+  }, opts);
+}
+
+/**
+ * The loader behind `loadPrinciples`, over any read-by-relative-path source
+ * (null when absent), so a review can resolve a repo's overrides from the base
+ * branch instead of the checkout.
+ */
+export function loadPrinciplesWith(
+  read: (relPath: string) => string | null,
+  opts: LoadOptions,
 ): PrincipleSet & Resolved {
   const name = opts.name ?? "principles";
-  const r = resolveConfig(root, name, opts.defaultPath, opts.legacyDir);
+  const r = resolveConfigWith(
+    (rel) => read(rel) !== null,
+    name,
+    opts.defaultPath,
+    opts.legacyDir,
+  );
   const readDefault = () => readDefaultPrinciples(opts.defaultPath);
   if (r.source === "none") return { ...r, principles: [], disabled: [] };
   if (r.source === "default")
@@ -303,15 +346,13 @@ export function loadPrinciples(
   if (r.source === "legacy")
     return {
       ...r,
-      principles: parseMarkdownPrinciples(
-        readFileSync(join(root, r.path as string), "utf8"),
-      ),
+      principles: parseMarkdownPrinciples(read(r.path as string) ?? ""),
       disabled: [],
     };
   const file = r.path as string;
   let raw: unknown;
   try {
-    raw = yaml.load(readFileSync(join(root, file), "utf8"));
+    raw = yaml.load(read(file) ?? "");
   } catch (e) {
     throw new PrinciplesError([
       `${file}: (root): malformed YAML: ${(e as Error).message}`,
@@ -320,6 +361,24 @@ export function loadPrinciples(
   const { entries, errors } = validateYaml(raw, file);
   if (errors.length) throw new PrinciplesError(errors);
   return { ...r, ...mergeById(readDefault(), entries, file) };
+}
+
+/**
+ * Split off the entries entropy-scan must not file: the plugin's own security
+ * entries, which review and security-scan ask as questions. A security entry a
+ * repo added itself is not in their default list, so entropy-scan keeps it.
+ */
+export function splitSecurityOwned(
+  principles: Principle[],
+  defaults: Principle[],
+): { principles: Principle[]; ownedBySecurity: string[] } {
+  const owned = new Set(
+    defaults.filter((p) => p.domain === "security").map((p) => p.id),
+  );
+  return {
+    principles: principles.filter((p) => !owned.has(p.id)),
+    ownedBySecurity: principles.filter((p) => owned.has(p.id)).map((p) => p.id),
+  };
 }
 
 export interface Decision {
@@ -462,6 +521,8 @@ export function main(
   };
   const decisions = args.includes("--decisions");
   if (decisions) args.splice(args.indexOf("--decisions"), 1);
+  const entropy = args.includes("--entropy");
+  if (entropy) args.splice(args.indexOf("--entropy"), 1);
   const name = take("--name") ?? "principles";
   const defaultPath = take("--default") ?? PLUGIN_DEFAULT;
   const legacyDir = take("--legacy-dir") ?? LEGACY_DIR;
@@ -470,7 +531,19 @@ export function main(
     const result = decisions
       ? loadDecisions(root, legacyDir)
       : loadPrinciples(root, { name, defaultPath, legacyDir });
-    out(JSON.stringify(result));
+    out(
+      JSON.stringify(
+        entropy && "principles" in result
+          ? {
+              ...result,
+              ...splitSecurityOwned(
+                result.principles,
+                readDefaultPrinciples(defaultPath),
+              ),
+            }
+          : result,
+      ),
+    );
     return 0;
   } catch (e) {
     errOut((e as Error).message);

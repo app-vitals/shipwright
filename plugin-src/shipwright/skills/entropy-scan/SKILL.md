@@ -170,7 +170,7 @@ If the recorder errors, log it and continue with no prior state.
 
 ## Step 2: Load Principles
 
-1. Resolve per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` first, merged by id over the plugin default (a principle with `disabled:` is not scanned); else the deprecated `{% config_dir %}/principles.md`, used in full; else the plugin default `references/principles.yml`. Run the loader from the repo worktree: `bun "{% plugin_root %}/scripts/principles.ts" --default "{% plugin_root %}/references/principles.yml" --legacy-dir "{% config_dir %}" "$PWD"`. It prints JSON (`source`, `path`, `notices`, `principles`, `disabled`); if it exits non-zero, print its stderr (each error names the file and field) and stop.
+1. Resolve per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` first, merged by id over the plugin default (a principle with `disabled:` is not scanned); else the deprecated `{% config_dir %}/principles.md`, used in full; else the plugin default `references/principles.yml`. Run the loader from the repo worktree: `bun "{% plugin_root %}/scripts/principles.ts" --default "{% plugin_root %}/references/principles.yml" --legacy-dir "{% config_dir %}" "$PWD" --entropy`. It prints JSON (`source`, `path`, `notices`, `principles`, `disabled`, `ownedBySecurity`). `--entropy` leaves out the plugin's own `security` entries (listed in `ownedBySecurity`), which `review` and `security-scan` ask as questions, so this scan never checks or files one, even one with a `detection`. A security entry the repo added itself stays. If the loader exits non-zero, print its stderr (each error names the file and field) and stop.
 2. Print the source used: "Using project config: `.shipwright/principles.yml` (merged over defaults)", or for the legacy file "Deprecated: `{% config_dir %}/principles.md` is read as a fallback. Move it to `.shipwright/principles.yml`.", or "No project config found. Using default principles. Run `/entropy-scan --init` to customize."
 3. If no source exists, print: "No principles found. Run `/entropy-scan --init` to get started." and skip to Step 3.2 — the built-in baseline still runs with no principles.
 4. Print each disabled principle with its reason.
@@ -372,7 +372,7 @@ output into the handoff unchanged, because `/entropy-fix` builds the fix task fr
 its absence as "fixed" (`[]` when every rule ran fully): each rule of a category whose scan was
 capped ("Scan capped — partial results"), `pattern:*` when `pattern-check` exited 2,
 `dead_exports` and `unreferenced_files` when `publishedSurfaceError` is set, each principle linked
-to a pattern in Step 2.5 (its rule id), and any rule whose detection could not run. When unsure,
+to a pattern in Step 2.5 (its rule id), each id in `ownedBySecurity` (this scan did not check it), and any rule whose detection could not run. When unsure,
 list the rule; `["*"]` means nothing may close.
 
 **4.2 The docs file.** The run writes **exactly one file under `docs/patrols/`**:

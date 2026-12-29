@@ -5,7 +5,8 @@
  * (plugins/shipwright/references/principles.yml) carries every required rule ID,
  * the correct per-entry fields, the entropy-scannable entries, and none of the
  * removed rule IDs, and that it covers every entry of the pre-conversion
- * markdown (test/fixtures/principles-legacy.md) with identical fields.
+ * markdown (test/fixtures/principles-legacy.md) with identical fields. A
+ * deliberate change to an entry is made in that copy too.
  */
 import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -61,7 +62,7 @@ describe("principles.yml — parity with the legacy markdown", () => {
   );
 
   it("the legacy fixture still parses to the full entry set", () => {
-    expect(legacy.length).toBe(29);
+    expect(legacy.length).toBe(32);
   });
 
   it("covers exactly the same ids in the same order", () => {
@@ -105,6 +106,9 @@ describe("principles.yml — required rule IDs present", () => {
     "least_privilege_tokens",
     "secrets_in_logs",
     "workflow_job_timeout",
+    "authorization_single_home",
+    "constant_time_secret_comparison",
+    "credentialed_client_single_home",
     // inconsistent patterns
     "duplicated_utility",
     // architecture
@@ -212,6 +216,9 @@ describe("principles.yml — judgment-only entries omit detection", () => {
     "external_text_is_data",
     "least_privilege_tokens",
     "secrets_in_logs",
+    "authorization_single_home",
+    "constant_time_secret_comparison",
+    "credentialed_client_single_home",
   ];
 
   for (const id of judgmentOnly) {

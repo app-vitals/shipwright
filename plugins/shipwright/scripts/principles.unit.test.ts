@@ -1,17 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   DOMAINS,
   loadDecisions,
   loadPrinciples,
+  loadPrinciplesWith,
   main,
   mergeById,
   PLUGIN_DEFAULT,
@@ -21,6 +16,7 @@ import {
   parseYamlDecisions,
   readDefaultPrinciples,
   resolveConfig,
+  splitSecurityOwned,
 } from "./principles";
 
 const DEFAULT_MD = `# Principles
@@ -531,5 +527,71 @@ describe("CLI main", () => {
     ]);
     expect(p.exitCode).toBe(0);
     expect(JSON.parse(p.stdout.toString()).source).toBe("default");
+  });
+});
+
+describe("loadPrinciplesWith", () => {
+  test("resolves overrides through the reader, not the filesystem", () => {
+    const files: Record<string, string> = {
+      ".shipwright/principles.yml":
+        "principles:\n  - id: missing_tests\n    severity: low\n",
+    };
+    const set = loadPrinciplesWith((p) => files[p] ?? null, {
+      defaultPath: def(),
+    });
+    expect(set.source).toBe("shipwright");
+    expect(set.principles.find((p) => p.id === "missing_tests")?.severity).toBe(
+      "low",
+    );
+  });
+  test("falls back to the deprecated markdown location, then the default", () => {
+    const legacy: Record<string, string> = {
+      ".codex/shipwright/principles.md": DEFAULT_MD,
+    };
+    expect(
+      loadPrinciplesWith((p) => legacy[p] ?? null, {
+        defaultPath: def(),
+        legacyDir: ".codex/shipwright",
+      }).source,
+    ).toBe("legacy");
+    expect(loadPrinciplesWith(() => null, { defaultPath: def() }).source).toBe(
+      "default",
+    );
+  });
+});
+
+describe("splitSecurityOwned (entropy does not file what review and the security patrol own)", () => {
+  const defaults = readDefaultPrinciples(PLUGIN_DEFAULT);
+  test("removes every default security entry, with or without detection", () => {
+    const { principles, ownedBySecurity } = splitSecurityOwned(
+      defaults,
+      defaults,
+    );
+    expect(principles.some((p) => p.domain === "security")).toBe(false);
+    expect(ownedBySecurity).toEqual(
+      defaults.filter((p) => p.domain === "security").map((p) => p.id),
+    );
+    expect(principles.some((p) => p.id === "dead_exports")).toBe(true);
+  });
+  test("keeps a security entry the repo added itself", () => {
+    const mine = {
+      id: "no_debug_routes",
+      domain: "security",
+      severity: "low",
+      statement: "s",
+      detection: "d",
+    } as const;
+    const r = splitSecurityOwned([...defaults, mine], defaults);
+    expect(r.principles).toContainEqual(mine);
+    expect(r.ownedBySecurity).not.toContain("no_debug_routes");
+  });
+  test("--entropy applies it on the CLI after the root argument", () => {
+    const out: string[] = [];
+    expect(main([repo({}), "--entropy"], (s) => out.push(s))).toBe(0);
+    const j = JSON.parse(out[0]);
+    expect(j.ownedBySecurity).toContain("hardcoded_secrets");
+    expect(j.principles.map((p: { id: string }) => p.id)).not.toContain(
+      "hardcoded_secrets",
+    );
   });
 });
