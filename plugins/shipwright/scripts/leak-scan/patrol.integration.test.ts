@@ -61,6 +61,7 @@ function fakeServer(
   const taskQueries: URLSearchParams[] = [];
   const posted: Record<string, unknown>[] = [];
   const calls: string[] = [];
+  const patched: { path: string; body: Record<string, unknown> }[] = [];
   const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = new URL(String(url));
     calls.push(`${init?.method ?? "GET"} ${u.pathname}`);
@@ -91,9 +92,13 @@ function fakeServer(
       );
       return json({}, 201);
     }
+    if (u.pathname.startsWith("/tasks/") && init?.method === "PATCH") {
+      patched.push({ path: u.pathname, body: JSON.parse(String(init.body)) });
+      return json({});
+    }
     return json({}, 404);
   }) as typeof fetch;
-  return { fetchFn, posted, calls, taskQueries };
+  return { fetchFn, posted, patched, calls, taskQueries };
 }
 
 /** gitleaks absent: keeps these tests independent of the host PATH. */
@@ -145,7 +150,7 @@ describe("runPatrol", () => {
     expect(a.hitl).toBe(true);
     expect(s.posted.every((p) => p.repo === null)).toBe(true);
     expect(s.posted.every((p) => p.assignee === "agent-1")).toBe(true);
-    expect(a.metadata.leakPatrol.sessions).toEqual(["s1", "s2"]);
+    expect(a.metadata.leakPatrol.sessions).toEqual(["s2", "s1"]);
     expect(a.metadata.leakPatrol.firstSeen).toBe("2026-02-01T00:00:00Z");
     const blob = JSON.stringify([s.posted, r]);
     for (const v of [
@@ -413,36 +418,95 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
     expect(s.posted).toEqual([]);
   });
 
-  it("files a new location of an already-active rule with only that location", async () => {
-    const active = [
+  const openPat = (status = "pending") => ({
+    id: "leak-open",
+    status,
+    metadata: {
+      leakPatrol: {
+        agentId: "agent-1",
+        rule: "github-pat",
+        firstSeen: "2026-01-01T00:00:00Z",
+        locations: [{ file: join(dir, "proj", "s1.jsonl"), line: 1 }],
+        sessions: ["s1"],
+      },
+    },
+  });
+  const twoPats = (root: string) => [
+    { RuleID: "github-pat", File: join(root, "proj", "s1.jsonl"), StartLine: 1 },
+    { RuleID: "github-pat", File: join(root, "proj", "s2.jsonl"), StartLine: 1 },
+  ];
+
+  it("updates the open rule task rather than filing a second one", async () => {
+    const s = fakeServer([openPat()], [], []);
+    const r = await run(s.fetchFn, { runCmd: fakeGitleaks(twoPats).runCmd });
+    expect(s.posted).toEqual([]);
+    expect(s.patched.map((p) => p.path)).toEqual(["/tasks/leak-open"]);
+    const body = s.patched[0]?.body as {
+      description: string;
+      metadata: { leakPatrol: Record<string, unknown> };
+    };
+    expect(Object.keys(body).sort()).toEqual(["description", "metadata"]);
+    expect(body.metadata.leakPatrol.locationCount).toBe(2);
+    expect(body.metadata.leakPatrol.sessionCount).toBe(2);
+    expect(body.metadata.leakPatrol.lastSeen).toBe("2026-03-01T00:00:00.000Z");
+    expect(r.updated).toEqual(["leak-open"]);
+    expect(r.metrics.updated).toBe(1);
+    expect(r.metrics.filed).toBe(0);
+  });
+
+  it("files a new rule task once the previous one is closed", async () => {
+    const s = fakeServer([openPat("done")], [], []);
+    await run(s.fetchFn, { runCmd: fakeGitleaks(twoPats).runCmd });
+    expect(s.patched).toEqual([]);
+    expect(s.posted).toHaveLength(1);
+  });
+
+  it("does not patch on dry-run", async () => {
+    const s = fakeServer([openPat()], [], []);
+    const r = await run(s.fetchFn, {
+      runCmd: fakeGitleaks(twoPats).runCmd,
+      dryRun: true,
+    });
+    expect(s.patched).toEqual([]);
+    expect(r.updated).toEqual(["leak-open"]);
+  });
+
+  it("writes nothing when a patch body contains a secret value", async () => {
+    const task = openPat();
+    task.metadata.leakPatrol.sessions = [SECRET_C];
+    const s = fakeServer([task]);
+    await expect(
+      run(s.fetchFn, { runCmd: fakeGitleaks(twoPats).runCmd }),
+    ).rejects.toThrow("refusing to post: payload contains a secret value");
+    expect(s.posted).toEqual([]);
+    expect(s.patched).toEqual([]);
+  });
+
+  it("reports a failed patch by method, path and status only", async () => {
+    const s = fakeServer([openPat()], [], []);
+    const f = ((url: string | URL | Request, init?: RequestInit) =>
+      init?.method === "PATCH"
+        ? Promise.resolve(new Response("body text", { status: 500 }))
+        : s.fetchFn(url, init)) as typeof fetch;
+    await expect(
+      run(f, { runCmd: fakeGitleaks(twoPats).runCmd }),
+    ).rejects.toThrow(/^PATCH \/tasks\/leak-open -> 500$/);
+  });
+
+  it("does not file generic-api-key matches but counts them", async () => {
+    const report = (root: string) => [
       {
-        status: "pending",
-        metadata: {
-          leakPatrol: {
-            agentId: "agent-1",
-            rule: "github-pat",
-            locations: [{ file: join(dir, "proj", "s1.jsonl"), line: 1 }],
-          },
-        },
+        RuleID: "generic-api-key",
+        File: join(root, "proj", "s1.jsonl"),
+        StartLine: 1,
       },
     ];
-    const report = (root: string) => [
-      { RuleID: "github-pat", File: join(root, "proj", "s1.jsonl"), StartLine: 1 },
-      { RuleID: "github-pat", File: join(root, "proj", "s2.jsonl"), StartLine: 1 },
-    ];
-    const s = fakeServer(active);
+    const s = fakeServer([], [], []);
     const r = await run(s.fetchFn, { runCmd: fakeGitleaks(report).runCmd });
-    const rulePosts = s.posted.filter(
-      (p) =>
-        (p.metadata as { leakPatrol: { rule?: string } }).leakPatrol.rule ===
-        "github-pat",
-    ) as { metadata: { leakPatrol: { locations: unknown[]; sessions: string[] } } }[];
-    expect(rulePosts).toHaveLength(1);
-    expect(rulePosts[0]?.metadata.leakPatrol.locations).toEqual([
-      { file: join(dir, "proj", "s2.jsonl"), line: 1 },
-    ]);
-    expect(rulePosts[0]?.metadata.leakPatrol.sessions).toEqual(["s2"]);
-    expect(r.skipped).not.toContain("github-pat");
+    expect(r.outcome).toBe("no_op");
+    expect(r.metrics.ignored).toBe(1);
+    expect(r.metrics.rules).toBe(0);
+    expect(s.posted).toEqual([]);
   });
 
   it("keeps only rule findings on lines newer than since", async () => {

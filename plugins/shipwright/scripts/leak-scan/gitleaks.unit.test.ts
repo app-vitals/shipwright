@@ -48,6 +48,23 @@ describe("groupByRule", () => {
     expect(g[1]?.sessions).toEqual(["sess-1", "sess-2"]);
     expect(g[1]?.locations).toHaveLength(2);
   });
+  it("lists each file:line once, newest first", () => {
+    const f = (file: string, line: number, timestamp: string | null) => ({
+      rule: "r",
+      file,
+      line,
+      sessionId: file,
+      timestamp,
+    });
+    const [g] = groupByRule([
+      f("a", 1, "2026-01-01T00:00:00Z"),
+      f("b", 2, null),
+      f("c", 3, "2026-02-01T00:00:00Z"),
+      f("a", 1, "2026-01-01T00:00:00Z"),
+    ]);
+    expect(g?.locations.map((l) => l.file)).toEqual(["c", "a", "b"]);
+    expect(g?.sessions).toEqual(["c", "a", "b"]);
+  });
 });
 
 describe("sweepTranscripts", () => {
@@ -92,6 +109,29 @@ describe("filterSince", () => {
   it("drops findings on lines not newer than since, per line not per file", () => {
     const out = filterSince([1, 2, 3, 4].map(at), "2026-01-15T00:00:00Z", read);
     expect(out.map((f) => f.line)).toEqual([2, 3, 4]);
+  });
+  it("gives an untimestamped line the next timestamped line's time", () => {
+    const rows = [
+      "not json",
+      JSON.stringify({ timestamp: "2026-01-01T00:00:00Z" }),
+      JSON.stringify({ message: "no timestamp" }),
+      JSON.stringify({ timestamp: "2026-02-01T00:00:00Z" }),
+      "trailing",
+    ];
+    const all = filterSince([1, 2, 3, 4, 5].map(at), undefined, () => rows);
+    expect(all.map((f) => f.timestamp)).toEqual([
+      "2026-01-01T00:00:00Z",
+      "2026-01-01T00:00:00Z",
+      "2026-02-01T00:00:00Z",
+      "2026-02-01T00:00:00Z",
+      null,
+    ]);
+    const recent = filterSince(
+      [1, 2, 3, 4, 5].map(at),
+      "2026-01-15T00:00:00Z",
+      () => rows,
+    );
+    expect(recent.map((f) => f.line)).toEqual([3, 4, 5]);
   });
   it("keeps everything without a since", () => {
     expect(filterSince([at(1)], undefined, read)).toHaveLength(1);

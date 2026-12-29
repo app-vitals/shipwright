@@ -1,10 +1,13 @@
 import { describe, expect, it } from "bun:test";
+import { type GitleaksFinding, groupByRule } from "./gitleaks.ts";
 import {
   buildRuleTaskPayload,
+  buildRuleTaskUpdate,
   buildSecretMap,
   buildTaskPayload,
   dedup,
   dedupRuleFindings,
+  dropIgnoredRules,
   groupFindings,
   isActiveRuleTask,
   type LeakGroup,
@@ -30,7 +33,7 @@ describe("buildSecretMap", () => {
 });
 
 describe("groupFindings", () => {
-  it("groups per var with earliest timestamp and unique sorted sessions", () => {
+  it("groups per var with earliest timestamp and unique sessions, newest first", () => {
     const f = (
       envVar: string,
       sessionId: string,
@@ -50,7 +53,7 @@ describe("groupFindings", () => {
       {
         envVar: "B",
         firstSeen: "2026-02-01T00:00:00Z",
-        sessions: ["s1", "s2"],
+        sessions: ["s2", "s1"],
       },
     ]);
   });
@@ -120,9 +123,34 @@ describe("buildTaskPayload", () => {
         agentId: "Agent-1",
         envVar: "KEY_A",
         firstSeen: "2026-02-01T00:00:00Z",
+        sessionCount: 2,
         sessions: ["s1", "s2"],
       },
     });
+  });
+
+  it("stores the session total and only the 20 most recent sessions", () => {
+    const [group] = groupFindings(
+      Array.from({ length: 100_000 }, (_, i) => ({
+        envVar: "KEY_A",
+        sessionId: `sess-${i}`,
+        file: "x",
+        line: 1,
+        timestamp: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+      })),
+      "2026-03-01T00:00:00Z",
+    );
+    const big = buildTaskPayload(group as LeakGroup, {
+      agentId: "agent-1",
+      cronId: "leak-patrol",
+      now: "2026-03-01T00:00:00Z",
+    });
+    const meta = (big.metadata as { leakPatrol: LeakMetadata }).leakPatrol;
+    expect(meta.sessionCount).toBe(100_000);
+    expect(meta.sessions).toHaveLength(20);
+    expect(meta.sessions[0]).toBe("sess-99999");
+    expect(big.description as string).toContain("100000");
+    expect(JSON.stringify(big).length).toBeLessThan(5_000);
   });
 
   it("has a Human steps section pointing at the rotate command", () => {
@@ -192,85 +220,226 @@ describe("isActiveRuleTask", () => {
   });
 });
 
-describe("dedupRuleFindings", () => {
-  const f = (rule: string, file: string, line: number) => ({
-    rule,
-    file,
-    line,
-    sessionId: file.replace(/\.jsonl$/, ""),
-  });
-  const task = (
-    rule: string,
-    locations: { file: string; line: number }[],
-    status = "pending",
-    agentId = "agent-1",
-  ) => ({ status, metadata: { leakPatrol: { agentId, rule, locations } } });
+const OPTS = {
+  agentId: "agent-1",
+  cronId: "leak-patrol",
+  now: "2026-03-01T00:00:00.000Z",
+};
+const finding = (
+  rule: string,
+  file: string,
+  line: number,
+  timestamp: string | null = null,
+): GitleaksFinding => ({
+  rule,
+  file,
+  line,
+  timestamp,
+  sessionId: file.replace(/\.jsonl$/, ""),
+});
+const ruleTask = (
+  leakPatrol: Partial<LeakMetadata>,
+  { id = "t1", status = "pending", createdAt = "2026-02-01T00:00:00Z" } = {},
+) => ({
+  id,
+  status,
+  createdAt,
+  metadata: {
+    leakPatrol: { agentId: "agent-1", rule: "github-pat", ...leakPatrol },
+  },
+});
+const metaOf = (p: Record<string, unknown>) =>
+  (p.metadata as { leakPatrol: LeakMetadata }).leakPatrol;
 
-  it("skips a location already listed by an active task of the same rule", () => {
+describe("dropIgnoredRules", () => {
+  it("drops generic-api-key matches, counts them and keeps specific rules", () => {
+    const r = dropIgnoredRules([
+      finding("generic-api-key", "s1.jsonl", 1),
+      finding("github-pat", "s1.jsonl", 2),
+      finding("generic-api-key", "s2.jsonl", 3),
+    ]);
+    expect(r.ignored).toBe(2);
+    expect(r.kept.map((f) => f.rule)).toEqual(["github-pat"]);
+  });
+});
+
+describe("dedupRuleFindings", () => {
+  const lastSeen = "2026-02-10T00:00:00Z";
+  const stored = {
+    lastSeen,
+    locations: [{ file: "s1.jsonl", line: 3 }],
+  };
+
+  it("updates the open task instead of filing a second one", () => {
     const r = dedupRuleFindings(
-      [f("github-pat", "s1.jsonl", 3)],
-      [task("github-pat", [{ file: "s1.jsonl", line: 3 }])],
+      [finding("github-pat", "s2.jsonl", 7, "2026-02-20T00:00:00Z")],
+      [ruleTask(stored)],
       "agent-1",
     );
     expect(r.toFile).toEqual([]);
+    expect(r.skipped).toEqual([]);
+    expect(r.toUpdate.map((u) => [u.task.id, u.group.locations])).toEqual([
+      ["t1", [{ file: "s2.jsonl", line: 7 }]],
+    ]);
+  });
+
+  it("skips stored locations and lines not newer than lastSeen", () => {
+    const r = dedupRuleFindings(
+      [
+        finding("github-pat", "s1.jsonl", 3, "2026-02-20T00:00:00Z"),
+        finding("github-pat", "s9.jsonl", 1, "2026-02-09T00:00:00Z"),
+      ],
+      [ruleTask(stored)],
+      "agent-1",
+    );
+    expect(r.toFile).toEqual([]);
+    expect(r.toUpdate).toEqual([]);
     expect(r.skipped).toEqual(["github-pat"]);
   });
 
-  it("files a new location of an active rule, carrying only the new location", () => {
+  it("counts an unstored match with no timestamp as new", () => {
     const r = dedupRuleFindings(
-      [f("github-pat", "s1.jsonl", 3), f("github-pat", "s2.jsonl", 7)],
-      [task("github-pat", [{ file: "s1.jsonl", line: 3 }])],
+      [finding("github-pat", "s2.jsonl", 7)],
+      [ruleTask(stored)],
       "agent-1",
     );
-    expect(r.toFile).toEqual([
-      {
-        rule: "github-pat",
-        sessions: ["s2"],
-        locations: [{ file: "s2.jsonl", line: 7 }],
-      },
-    ]);
-    expect(r.skipped).toEqual([]);
+    expect(r.toUpdate).toHaveLength(1);
   });
 
-  it("ignores closed tasks, other agents and other rules at the same location", () => {
-    const loc = [{ file: "s1.jsonl", line: 3 }];
+  it("falls back to firstSeen for a legacy task with no lastSeen", () => {
     const r = dedupRuleFindings(
-      [f("github-pat", "s1.jsonl", 3)],
+      [finding("github-pat", "s2.jsonl", 7, "2026-02-01T00:00:00Z")],
+      [ruleTask({ firstSeen: lastSeen, locations: [] })],
+      "agent-1",
+    );
+    expect(r.skipped).toEqual(["github-pat"]);
+  });
+
+  it("updates only the newest of several open tasks", () => {
+    const r = dedupRuleFindings(
+      [finding("github-pat", "s2.jsonl", 7)],
       [
-        task("github-pat", loc, "done"),
-        task("github-pat", loc, "pending", "agent-2"),
-        task("aws-access-token", loc),
+        ruleTask(stored, { id: "old", createdAt: "2026-01-01T00:00:00Z" }),
+        ruleTask(stored, { id: "new", createdAt: "2026-02-05T00:00:00Z" }),
+        ruleTask(stored, { id: "mid", createdAt: "2026-02-01T00:00:00Z" }),
+      ],
+      "agent-1",
+    );
+    expect(r.toUpdate.map((u) => u.task.id)).toEqual(["new"]);
+  });
+
+  it("files a new task once the previous one is closed", () => {
+    for (const status of ["done", "closed", "cancelled"]) {
+      const r = dedupRuleFindings(
+        [finding("github-pat", "s2.jsonl", 7)],
+        [ruleTask(stored, { status })],
+        "agent-1",
+      );
+      expect(r.toFile.map((g) => g.rule)).toEqual(["github-pat"]);
+      expect(r.toUpdate).toEqual([]);
+    }
+  });
+
+  it("ignores other agents' and other rules' tasks", () => {
+    const r = dedupRuleFindings(
+      [finding("github-pat", "s1.jsonl", 3)],
+      [
+        ruleTask({ ...stored, agentId: "agent-2" }),
+        ruleTask({ ...stored, rule: "aws-access-token" }),
       ],
       "agent-1",
     );
     expect(r.toFile.map((g) => g.rule)).toEqual(["github-pat"]);
-    expect(r.skipped).toEqual([]);
+  });
+});
+
+describe("buildRuleTaskUpdate", () => {
+  const groupOf = (findings: GitleaksFinding[]) => {
+    const [g] = groupByRule(findings);
+    if (!g) throw new Error("no group");
+    return g;
+  };
+
+  it("adds to the totals and puts new examples first", () => {
+    const patch = buildRuleTaskUpdate(
+      ruleTask({
+        firstSeen: "2026-02-01T00:00:00Z",
+        lastSeen: "2026-02-10T00:00:00Z",
+        locationCount: 50,
+        sessionCount: 30,
+        locations: [{ file: "s1.jsonl", line: 3 }],
+        sessions: ["s1"],
+      }),
+      groupOf([
+        finding("github-pat", "s1.jsonl", 9, "2026-02-20T00:00:00Z"),
+        finding("github-pat", "s2.jsonl", 7, "2026-02-21T00:00:00Z"),
+      ]),
+      OPTS,
+    );
+    expect(metaOf(patch)).toEqual({
+      agentId: "agent-1",
+      rule: "github-pat",
+      firstSeen: "2026-02-01T00:00:00Z",
+      lastSeen: OPTS.now,
+      sessionCount: 31,
+      sessions: ["s2", "s1"],
+      locationCount: 52,
+      locations: [
+        { file: "s2.jsonl", line: 7 },
+        { file: "s1.jsonl", line: 9 },
+        { file: "s1.jsonl", line: 3 },
+      ],
+    });
+    expect(patch.description as string).toContain("52");
+    expect(patch.description as string).toContain("- s2.jsonl:7");
+  });
+
+  it("derives totals for a legacy task and bounds its huge location list", () => {
+    const locations = Array.from({ length: 100_000 }, (_, i) => ({
+      file: "old.jsonl",
+      line: i + 1,
+    }));
+    const patch = buildRuleTaskUpdate(
+      ruleTask({
+        firstSeen: "2026-02-01T00:00:00Z",
+        locations,
+        sessions: ["old"],
+      }),
+      groupOf([finding("github-pat", "s2.jsonl", 7)]),
+      OPTS,
+    );
+    expect(metaOf(patch).locationCount).toBe(100_001);
+    expect(metaOf(patch).sessionCount).toBe(2);
+    expect(metaOf(patch).locations).toHaveLength(20);
+    expect(JSON.stringify(patch).length).toBeLessThan(5_000);
   });
 });
 
 describe("buildRuleTaskPayload", () => {
-  it("keeps every location past 20 so dedup covers them all next run", () => {
-    const findings = Array.from({ length: 30 }, (_, i) => ({
-      rule: "github-pat",
-      file: "s1.jsonl",
-      line: i + 1,
-      sessionId: "s1",
-    }));
-    const [group] = dedupRuleFindings(findings, [], "agent-1").toFile;
-    const payload = buildRuleTaskPayload(group as never, {
-      agentId: "agent-1",
-      cronId: "leak-patrol",
-      now: "2026-03-01T00:00:00Z",
-    });
-    const meta = (payload.metadata as { leakPatrol: LeakMetadata }).leakPatrol;
-    expect(meta.locations).toHaveLength(30);
-    expect(payload.description as string).toContain("- s1.jsonl:30");
-    const next = dedupRuleFindings(
-      findings,
-      [{ status: "pending", metadata: { leakPatrol: meta } }],
-      "agent-1",
+  it("stays bounded with 100,000 matches and keeps the newest", () => {
+    const findings = Array.from({ length: 100_000 }, (_, i) =>
+      finding(
+        "github-pat",
+        `s${i}.jsonl`,
+        1,
+        new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+      ),
     );
-    expect(next.toFile).toEqual([]);
-    expect(next.skipped).toEqual(["github-pat"]);
+    // A repeated file:line counts once.
+    findings.push(findings[0] as GitleaksFinding);
+    const [group] = dedupRuleFindings(findings, [], "agent-1").toFile;
+    const payload = buildRuleTaskPayload(group as never, OPTS);
+    const meta = metaOf(payload);
+    expect(meta.locationCount).toBe(100_000);
+    expect(meta.sessionCount).toBe(100_000);
+    expect(meta.locations).toHaveLength(20);
+    expect(meta.sessions).toHaveLength(20);
+    expect(meta.locations?.[0]).toEqual({ file: "s99999.jsonl", line: 1 });
+    expect(meta.sessions[0]).toBe("s99999");
+    expect(meta.firstSeen).toBe(OPTS.now);
+    expect(meta.lastSeen).toBe(OPTS.now);
+    expect(payload.description as string).toContain("100000");
+    expect(payload.description as string).toContain("- s99999.jsonl:1");
+    expect(JSON.stringify(payload).length).toBeLessThan(5_000);
   });
 });

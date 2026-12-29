@@ -9,12 +9,15 @@ Agents run Codex with every configured env var in scope, so a secret can end up 
 session transcript. This patrol runs **on the agent itself** (the real values and
 `~/.codex/sessions` live there), finds transcript lines containing the exact value of one of the
 agent's secret env vars (raw, base64 or URL-encoded), and files **one HITL task per leaked env
-var** so a human rotates the key. It is a per-agent patrol, not a per-repo scan, and makes no code
+var** so a human rotates the key. A gitleaks sweep also keeps one open HITL task per matched
+credential type. It is a per-agent patrol, not a per-repo scan, and makes no code
 changes.
 
 The logic lives in `scripts/leak-scan/patrol.ts` (scanner core: `scripts/leak-scan/scanner.ts`).
 The ledger is task metadata: each task carries `metadata.leakPatrol = { agentId, envVar,
-firstSeen, sessions[] }`. There are no PatrolFinding rows.
+firstSeen, sessionCount, sessions[] }`, or for a gitleaks task `{ agentId, rule, firstSeen,
+lastSeen, sessionCount, sessions[], locationCount, locations[] }`. Both lists hold at most 20
+examples, newest first; the counts are totals. There are no PatrolFinding rows.
 
 ## Patrol contract
 
@@ -65,11 +68,11 @@ The script:
    `SHIPWRIGHT_CHAT_SERVICE_TOKEN`) hold a placeholder in the session env, so the scan cannot
    match their real values and they are not reported as leaked.
 2. Scans transcripts for lines newer than `SINCE` (`scanTranscripts`; the cron run-log lookup above).
-3. Runs the gitleaks sweep (`scripts/leak-scan/gitleaks.ts`) when `gitleaks` is on PATH: `gitleaks dir --redact` over the transcripts, filtered per line to the since window (by the line's `timestamp`), mapped to rule/file/line/session id only. If absent it logs `gitleaks not found on PATH; skipping the gitleaks sweep` and continues; if gitleaks fails it logs `gitleaks sweep failed; env-var scan continues` and files env-var tasks as usual. One HITL task per rule (`metadata.leakPatrol.rule`), deduped on rule plus location: a finding is skipped only when an active task for its rule already lists that file:line in `metadata.leakPatrol.locations`; new locations of an already-active rule file a new task carrying only those locations.
+3. Runs the gitleaks sweep (`scripts/leak-scan/gitleaks.ts`) when `gitleaks` is on PATH: `gitleaks dir --redact` over the transcripts, filtered per line to the since window (by the line's `timestamp`; a line without one takes the next timestamped line's), mapped to rule/file/line/session id/timestamp only. If absent it logs `gitleaks not found on PATH; skipping the gitleaks sweep` and continues; if gitleaks fails it logs `gitleaks sweep failed; env-var scan continues` and files env-var tasks as usual. `generic-api-key` matches are not filed (the rule matches most transcripts), only counted. Every other rule has at most one open HITL task per agent (`metadata.leakPatrol.rule`). While it is open, new matches `PATCH` its `metadata` and `description` (totals, `lastSeen`, examples) and no second task is filed; a match is new when its file:line is not among the task's stored locations and its line is newer than `lastSeen` (or has no timestamp). With nothing new the task is left alone and the rule counts as skipped. Once the task is closed, a new leak files a new one.
 4. Groups findings per env var (earliest `firstSeen`, unique `sessions`).
 5. Dedups against active leak tasks (see below).
-6. Files the survivors with `POST /tasks/bulk`, and refuses to post if a payload contains any
-   secret value.
+6. Files the survivors with `POST /tasks/bulk`, then sends the rule updates with
+   `PATCH /tasks/{id}`. It writes nothing if any of those bodies contains a secret value.
 
 ### Dedup
 
@@ -93,7 +96,7 @@ that key and releases the task. Humans run it through `$shipwright:hitl`.
 Cap the final response at 3-5 lines:
 
 ```
-LEAK SCAN COMPLETE — agent {id}: {N} leaked var(s), {F} filed, {S} skipped (already active)
+LEAK SCAN COMPLETE — agent {id}: {N} leaked var(s), {R} gitleaks rule(s), {F} filed, {U} updated, {S} skipped (already active), {I} generic match(es) ignored
 {If filed: "HITL tasks: {ids}. Rotate with: rotate-leaked-key <task-id>"}  {If zero: "No leaks found."}
 {If --dry-run: "Dry run — nothing filed."}
 ```
@@ -105,6 +108,7 @@ LEAK SCAN COMPLETE — agent {id}: {N} leaked var(s), {F} filed, {S} skipped (al
 - **Never print, log, persist or post a secret value** — not in task text, summaries, errors or
   temp files. Findings contain only env var names, session ids, files, lines and timestamps.
 - **One HITL task per leaked var**, `hitl: true`; never auto-rotate here.
+- **One open task per gitleaks rule**, listing at most 20 example locations.
 - **Skip vars with an active leak task.**
 - **Use the Shipwright API** (`SHIPWRIGHT_API_URL` + agent key) for `secretKeys`, not any other
   admin surface.
