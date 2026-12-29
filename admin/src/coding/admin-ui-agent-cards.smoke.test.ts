@@ -709,7 +709,7 @@ describe("admin UI — phase methodology panel", () => {
     expect(rowFor("review")).toContain("tmpl-reviewer");
     expect(rowFor("review")).toContain(">Template<");
     expect(rowFor("patch")).toContain("own-patcher");
-    expect(rowFor("patch")).toContain(">Custom<");
+    expect(rowFor("patch")).toContain(">Agent<");
     expect(rowFor("deploy")).toContain(">disabled<");
     expect(rowFor("deploy")).not.toContain("removed-deployer");
     expect(rowFor("prd")).not.toContain("badge");

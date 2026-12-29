@@ -8320,7 +8320,7 @@
               "string",
               "null"
             ],
-            "description": "Specialty the template applies to; null = every specialty."
+            "description": "Agent type (specialty) the template applies to. Required to create a template: null or omitted (every type) is a 422 unless the account still has an unconverted template for every type, which it then updates."
           },
           "items": {
             "type": "array",
