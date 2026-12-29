@@ -60,6 +60,8 @@ interface Source {
   tokens: Token[];
   /** Index of the matching bracket for every bracket token. */
   match: Map<number, number>;
+  /** Opener of the innermost bracket pair around each token, else -1. */
+  parent: number[];
 }
 
 function tokenize(original: string): Source {
@@ -139,7 +141,15 @@ function tokenize(original: string): Source {
       match.set(at, from);
     }
   });
-  return { original, code, tokens, match };
+  const around: number[] = [];
+  const parent = tokens.map((_, at) => {
+    const other = match.get(at) ?? at;
+    if (other < at) around.pop();
+    const out = around.at(-1) ?? -1;
+    if (other > at) around.push(at);
+    return out;
+  });
+  return { original, code, tokens, match, parent };
 }
 
 const at = (s: Source, i: number): string => s.tokens[i]?.v ?? "";
@@ -577,7 +587,7 @@ const DEFAULT_GUARD =
   "|verify(?:Token|Jwt|Session|ApiKey|Signature)\\w*)\\b";
 
 interface Receiver {
-  /** Identity: name plus declaration offset, so same-named apps do not mix. */
+  /** Identity: name plus visible declaration, so same-named apps do not mix. */
   key: string;
   /** Known to be a router by name or construction. */
   router: boolean;
@@ -586,16 +596,153 @@ interface Receiver {
 
 const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Offset of the nearest declaration of `name` before `before`, else -1. */
-function declarationOffset(s: Source, name: string, before: number): number {
-  const n = escapeRe(name);
-  const re = new RegExp(
-    `\\b(?:const|let|var)\\s+${n}(?![\\w$])|[(,]\\s*${n}\\s*\\??\\s*:`,
-    "g",
-  );
-  let found = -1;
-  for (const m of s.code.slice(0, before).matchAll(re)) found = m.index ?? -1;
-  return found;
+// A binding is visible from its token to the end of its scope. An unclear end
+// is taken as wide: a scope cut short would let an outer `use()` cover another
+// router.
+
+const DECLARERS = new Set(["const", "let", "var"]);
+/** What can sit before and after a parameter or a destructured name. */
+const BINDING_PREV = new Set(["(", ",", "{", "[", ":", "..."]);
+const BINDING_NEXT = new Set([")", ",", "}", "]", "="]);
+/** Parentheses after these hold a condition, not parameters. */
+const CONDITIONS = new Set(["if", "while", "switch"]);
+/** What can sit before a `name: Type` parameter. */
+const TYPED_PREV = new Set(
+  "( , ... private public protected readonly".split(" "),
+);
+/** A `{` after one of these, in a return type, is part of the type. */
+const TYPE_PREV = new Set(": | & < , ? extends is keyof readonly".split(" "));
+
+/** True when the token at `i` begins a new statement without a `;`. */
+function startsStatement(s: Source, i: number): boolean {
+  const a = s.tokens[i - 1];
+  const b = s.tokens[i];
+  if (!a || b?.kind !== "id" || !s.code.slice(a.end, b.start).includes("\n"))
+    return false;
+  if (/^(?:as|satisfies|instanceof|in|of)$/.test(b.v)) return false;
+  return a.kind === "punct" ? ")]}»".includes(a.v) : !KEYWORDS.has(a.v);
+}
+
+/** Index of the last token of the expression starting at `from`. */
+function expressionEnd(s: Source, from: number): number {
+  let angles = 0;
+  let i = from;
+  for (; i < s.tokens.length; i++) {
+    const v = at(s, i);
+    if (v === ";" || (v === "," && angles === 0) || ")]}»".includes(v)) break;
+    if (i > from && startsStatement(s, i)) break;
+    if (v === "<") angles++;
+    else if (v === ">" && angles > 0) angles--;
+    else if ("([{«".includes(v)) i = s.match.get(i) ?? i;
+  }
+  return i - 1;
+}
+
+/**
+ * Last token of the function body following a parameter list that ends before
+ * `from` (a return type may come first), or undefined when there is no body.
+ */
+function bodyEnd(s: Source, from: number): number | undefined {
+  let i = from;
+  if (at(s, i) === ":") {
+    let angles = 0;
+    for (i++; at(s, i) !== "=>"; i++) {
+      const v = at(s, i);
+      if (v === "{" && !TYPE_PREV.has(at(s, i - 1))) break;
+      // `v` is empty past the last token, which every string includes.
+      if (")]}".includes(v) || v === ";" || (v === "," && angles === 0))
+        return undefined;
+      if (v === "<") angles++;
+      else if (v === ">") angles--;
+      else if ("([{«".includes(v)) i = s.match.get(i) ?? i;
+    }
+  }
+  if (at(s, i) === "=>") {
+    if (at(s, i + 1) !== "{") return expressionEnd(s, i + 1);
+    i++;
+  }
+  if (at(s, i) !== "{") return undefined;
+  let end = s.match.get(i);
+  // `(): () => { a: B } {` puts a type literal first: keep any block after it.
+  while (end !== undefined && at(s, end + 1) === "{")
+    end = s.match.get(end + 1);
+  return end;
+}
+
+/** End of the function whose parameter list may open at `open`. */
+function parameterScope(s: Source, open: number): number | undefined {
+  const close = s.match.get(open);
+  if (close === undefined || CONDITIONS.has(at(s, open - 1))) return undefined;
+  return bodyEnd(s, close + 1);
+}
+
+/** End of the block around token `i`; the file when there is none. */
+function blockEnd(s: Source, i: number): number {
+  let open = s.parent[i] ?? -1;
+  while (open >= 0 && at(s, open) !== "{") open = s.parent[open] ?? -1;
+  return s.match.get(open) ?? s.tokens.length;
+}
+
+/** Scope end of the `const`, `let` or `var` at `keyword`. */
+function variableScope(s: Source, keyword: number): number {
+  // `var` outlives its block: leave it visible to the rest of the file.
+  if (at(s, keyword) === "var") return s.tokens.length;
+  const open = s.parent[keyword] ?? -1;
+  if (at(s, open) === "(") {
+    // A loop header: the variable belongs to the loop body.
+    const close = s.match.get(open) as number;
+    if (at(s, close + 1) === "{") return s.match.get(close + 1) as number;
+  }
+  return blockEnd(s, keyword);
+}
+
+/** The `const`, `let` or `var` whose list goes on to token `i`, else -1. */
+function listKeyword(s: Source, i: number): number {
+  for (let j = i - 1; j >= 0; j--) {
+    const v = at(s, j);
+    if (DECLARERS.has(v)) return j;
+    if (v === ";" || "([{«".includes(v)) break;
+    if (")]}»".includes(v)) j = s.match.get(j) ?? j;
+  }
+  return -1;
+}
+
+/** Where the binding declared at token `i` ends; undefined if it declares none. */
+function scopeEnd(s: Source, i: number): number | undefined {
+  if (at(s, i + 1) === "=>") return bodyEnd(s, i + 1);
+  const prev = at(s, i - 1);
+  if (DECLARERS.has(prev)) return variableScope(s, i - 1);
+  const next = at(s, i + 1);
+  let open = s.parent[i] ?? -1;
+  const typed = next === ":" || (next === "?" && at(s, i + 2) === ":");
+  // `const a = 1, name = ...`
+  const keyword =
+    prev === "," && (typed || next === "=") ? listKeyword(s, i) : -1;
+  if (keyword >= 0) return variableScope(s, keyword);
+  // `name:` is a parameter directly inside `(`, a property inside `{`.
+  if (typed && TYPED_PREV.has(prev) && at(s, open) === "(")
+    return parameterScope(s, open) ?? blockEnd(s, open);
+  // An untyped or destructured name: climb out of the pattern.
+  if (!BINDING_PREV.has(prev) || !BINDING_NEXT.has(next)) return undefined;
+  while (at(s, open) === "{" || at(s, open) === "[") {
+    if (DECLARERS.has(at(s, open - 1))) return variableScope(s, open - 1);
+    if (!BINDING_PREV.has(at(s, open - 1))) return undefined;
+    open = s.parent[open] ?? -1;
+  }
+  return at(s, open) === "(" ? parameterScope(s, open) : undefined;
+}
+
+/**
+ * Offset of the nearest declaration of `name` whose scope holds the token at
+ * `use`, else -1.
+ */
+function declarationOffset(s: Source, name: string, use: number): number {
+  for (let i = use - 1; i >= 0; i--) {
+    if (at(s, i) !== name) continue;
+    const end = scopeEnd(s, i);
+    if (end !== undefined && use <= end) return s.tokens[i]?.start ?? -1;
+  }
+  return -1;
 }
 
 /** True when `name` is assigned a router instance somewhere in the file. */
@@ -661,11 +808,7 @@ function receiverOf(s: Source, dot: number): Receiver | undefined {
     }
   }
   router ||= constructedRouter(s, name);
-  const offset = declarationOffset(
-    s,
-    path.split(".")[0] as string,
-    s.tokens[declared]?.start ?? 0,
-  );
+  const offset = declarationOffset(s, path.split(".")[0] as string, declared);
   return { key: `${path}@${offset}`, router, chained };
 }
 

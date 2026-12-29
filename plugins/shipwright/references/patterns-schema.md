@@ -130,7 +130,9 @@ path and middleware; otherwise the route is named by its identifier. A route is 
 
 1. an argument other than the path, outside any handler body, names a guard (for `openapi`, the
    `createRoute` `middleware` field counts; `security` is documentation and never does);
-2. an earlier `use()` with a guard on the same receiver in the same file covers it: no path, `*`, a
+2. an earlier `use()` with a guard on the same receiver in the same file covers it (the receiver is the
+   variable visible at the route under lexical scope, so a same-named router in another block or
+   function does not count): no path, `*`, a
    `/x/*` prefix or the exact path, with `:id` and `{id}` equivalent;
 3. it is listed in `public` (a path may end in `/*`); or
 4. its file matches `mounted_behind_auth`, the routers a parent app mounts behind auth. List only
