@@ -1115,14 +1115,15 @@ describe("patterns-declared", () => {
 
 describe("pattern default adoption", () => {
   test("counts applicable defaults on, extended and disabled", () => {
-    // layering, authz-in-service and the four security defaults apply to
-    // routes/; config-format to .shipwright/.
+    // layering, authz-in-service, role-comparisons, privileged-role-names and
+    // the four security defaults apply to routes/; config-format to
+    // .shipwright/. Candidate defaults run too, so they count as on.
     const tree: Tree = {
       "src/routes/a.ts": "",
       ".shipwright/patterns/a.yml": "id: a\nextends: shipwright/layering\n",
     };
     expect(patternAdoption(reader(tree))).toEqual({
-      on: 6,
+      on: 8,
       extended: 1,
       disabled: 0,
     });
@@ -1134,7 +1135,7 @@ describe("pattern default adoption", () => {
             "id: shipwright/authz-in-service\ndisabled: handled by the gateway\n",
         }),
       ),
-    ).toEqual({ on: 5, extended: 1, disabled: 1 });
+    ).toEqual({ on: 7, extended: 1, disabled: 1 });
   });
 
   test("a default that is disabled and also extended counts once, as extended", () => {
