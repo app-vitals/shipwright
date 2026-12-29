@@ -163,10 +163,13 @@ describe("default patterns", () => {
     ["scripts/gen.ts", 'const role = "roles/owner";'],
     ["src/a.ts", 'const scopes = "repo admin:org";'],
     ["src/a.ts", 'const g = { description: "ci", role: "roles/owner" };'],
-  ])("app code is a privileged-role-names candidate %s: %s", (path, content) => {
-    expect(roleNames(path, content)).toBe(1);
-    expect(overGrants(path, content)).toBe(0);
-  });
+  ])(
+    "app code is a privileged-role-names candidate %s: %s",
+    (path, content) => {
+      expect(roleNames(path, content)).toBe(1);
+      expect(overGrants(path, content)).toBe(0);
+    },
+  );
 
   it.each([
     [".github/workflows/a.yml", "# permissions: write-all"],

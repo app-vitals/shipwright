@@ -275,9 +275,9 @@ describe("moved defaults: a candidate passes, an enforced hit still fails", () =
     };
     const plain = run(fixture(files));
     expect(plain.code).toBe(0);
-    expect(candidateFiles(plain.json)["shipwright/constant-time-secrets"]).toEqual(
-      ["src/middleware/token.ts"],
-    );
+    expect(
+      candidateFiles(plain.json)["shipwright/constant-time-secrets"],
+    ).toEqual(["src/middleware/token.ts"]);
     const strict = run(
       fixture({
         ...files,
@@ -315,9 +315,9 @@ describe("moved defaults: a candidate passes, an enforced hit still fails", () =
       fixture({ "src/routes/a.ts": 'if (msg.role === "user") {}\n' }),
     );
     expect(compare.code).toBe(0);
-    expect(candidateFiles(compare.json)["shipwright/role-comparisons"]).toEqual([
-      "src/routes/a.ts",
-    ]);
+    expect(candidateFiles(compare.json)["shipwright/role-comparisons"]).toEqual(
+      ["src/routes/a.ts"],
+    );
     const helper = run(
       fixture({ "src/routes/a.ts": "if (hasRole(user, 'admin')) {}\n" }),
     );
@@ -335,9 +335,9 @@ describe("moved defaults: a candidate passes, an enforced hit still fails", () =
       }),
     );
     expect(app.code).toBe(0);
-    expect(candidateFiles(app.json)["shipwright/privileged-role-names"]).toEqual(
-      ["scripts/gen-roles.ts", "src/services/caller.ts"],
-    );
+    expect(
+      candidateFiles(app.json)["shipwright/privileged-role-names"],
+    ).toEqual(["scripts/gen-roles.ts", "src/services/caller.ts"]);
     const infra = run(
       fixture({
         "infra/iam.tf": [
