@@ -82,15 +82,18 @@ harness and a report can say exactly which set it was scored on.
 - A set is a directory `benchmark/sets/{set-id}/` holding `set.json` (id, version,
   description, purpose `proof-of-concept` or `evidence`, sources and their licenses) and
   one JSON file per case.
-- A case records: id, public repository URL, head commit, base, kind (`defect` or
-  `clean`), the date of the head commit, a title and description for the change, origin
+- A case records: id, public repository URL, head, base, kind (`defect` or
+  `clean`), the date of the commit the head is built from, a title and description for
+  the change, origin
   (source set and its bug id), and provenance (how the case was derived and by what
   tool version). An optional `split` field (`open` by default, or `holdout`) is carried
   for later use.
-- A base is either a commit, or a derived base: "the head commit with these paths taken
-  from that other commit". The harness builds a derived base at run time.
-- A `defect` case has one or more labels. A label records: file, line range in the head
-  commit, a one-to-three sentence description of the defect, category (the review
+- A head or a base is one of: a commit; a commit with these paths taken from another
+  commit; or a commit with a published patch applied, forward or in reverse. A published
+  patch is recorded as a link (public repository URL, pinned commit, file path), never as
+  its contents. The harness builds a derived head or base at run time.
+- A `defect` case has one or more labels. A label records: file, line range in the head,
+  a one-to-three sentence description of the defect, category (the review
   contract's category list), areas (free tags such as `logic`, `security`, `tests`,
   `deploy`, `contract`), and evidence (the fixing commit and, when there is one, the
   issue it closed).
@@ -118,6 +121,7 @@ harness and a report can say exactly which set it was scored on.
 - [ ] A defect case with no label, a label whose line range is empty, a clean case with a label, or a case missing its base or head each fail validation with a message naming the file and field
 - [ ] Changing one byte of a case file without updating the set hash makes validate and run both refuse the set
 - [ ] The schema rejects a case file that contains a field holding file contents or a diff
+- [ ] A head or base given as a commit plus a patch link passes validation; a patch link with no pinned commit or no path fails with a message naming the file and field
 - [ ] In a set marked `generated`, a case with a non-empty description, a title that is not in the generated form, or an id that contains its kind fails validation with a message naming the file and field
 - [ ] A fixture set of at least two defect cases and one clean case, built from a small public test repository, lives under `benchmark/sets/fixture/` and is used by the tests of every later feature
 
@@ -155,17 +159,29 @@ these bugs.
 
 **Requirements**:
 - An import command reads the bug metadata of each research set (project, repository,
-  buggy revision, fixed revision) and writes cases in the Feature 1 format. It reads
-  metadata only; it does not need the research sets' own build tooling and never builds
-  or runs the benchmarked projects.
-- A defect case presents the fix in reverse: the checkout the reviewer reads is the real
-  buggy revision, and the base is that revision with the fix's source changes applied.
-  The change under review is therefore "the fix's source change, undone". The label is
-  the place in the buggy revision that the fix changed, described from the fix's commit
-  message or the source set's own bug description. That text stays in the label, which
-  no reviewer is shown. Where a source publishes a minimized fix, that is the fix used.
-- A clean case presents a fix forward: base is the buggy revision, head is the fixed
-  revision. Clean cases use different bugs from the defect cases.
+  buggy revision, fixed revision, published patch) and writes cases in the Feature 1
+  format. It reads metadata and patches only; it does not need the research sets' own
+  build tooling and never builds or runs the benchmarked projects.
+- A defect case presents the fix in reverse: the head is the buggy version and the base
+  is the version with the fix, so the change under review is "the fix's source change,
+  undone". Which buggy version depends on the source:
+  - Java set: the set's own buggy version, which is the fixed commit with its published
+    minimized patch applied. The base is the fixed commit.
+  - Python set: the head is the real buggy commit, and the base is that commit with the
+    set's published patch applied.
+  The label is the place in the head that the fix changed, described from the fix's
+  commit message or the source set's own bug description. That text stays in the label,
+  which no reviewer is shown. Where a source publishes a minimized fix, that is the fix
+  used.
+- A clean case presents a fix forward and is the exact mirror of a defect case, with
+  base and head swapped:
+  - Java set: the base is the fixed commit with its published patch applied, and the head
+    is the fixed commit.
+  - Python set: the base is the real buggy commit, and the head is that commit with the
+    set's published patch applied.
+  Defect and clean cases therefore both change only what the published patch changes,
+  which is source files and no tests, so the shape of the diff does not say which kind a
+  case is. Clean cases use different bugs from the defect cases.
 - The importer generates every case's title and description itself, in one neutral form
   that is the same for defect and clean cases: the title is built from the paths of the
   files the change touches and nothing else (for example `Change {path}`, or
@@ -185,16 +201,20 @@ these bugs.
   their licenses and citations.
 - The import is repeatable: the same source versions and options produce the same cases
   in the same order.
+- An option leaves out every bug already used by a named set, so a later set holds only
+  unused bugs.
 
 **Acceptance Criteria**:
 - [ ] `task benchmark:import -- --source {name}` against a recorded copy of each source's metadata writes cases that pass Feature 1 validation
-- [ ] For a defect case built from the fixture repository, the diff the harness produces equals the fix's source change reversed, and the checkout's tree equals the buggy revision's tree
-- [ ] A bug whose fix changes no source file, or whose reversed change does not apply cleanly, appears in the skip list with that reason and produces no case
+- [ ] For a defect case built from the fixture repository, the diff the harness produces equals the fix's source change reversed; the checkout's tree equals the buggy commit's tree when the head is a commit, and the fixed commit's tree with the patch applied when the head is built from a patch
+- [ ] A bug whose fix changes no source file, or whose fix or published patch does not apply cleanly, appears in the skip list with that reason and produces no case
 - [ ] Every label's line range lies inside a changed region of its case's diff (checked for every imported case)
 - [ ] No bug is used for both a defect case and a clean case
+- [ ] Every imported case's diff changes only the files its published patch names, and no test file, for defect and clean cases alike (checked for every imported case)
 - [ ] No imported case's title or description contains text from its fix commit's message or from the source's bug description (checked for every imported case against the recorded metadata)
 - [ ] A defect case and a clean case whose changes touch the same files get the same title and the same empty description, and no case's id, title or description contains its kind
 - [ ] Running the import twice on the same recorded metadata produces byte-identical case files
+- [ ] An import told to leave out an existing set produces no case for any bug that set uses
 - [ ] The committed proof-of-concept set contains cases from both languages and both kinds
 - [ ] Every report scored on this set carries the line that the set is a proof of concept and probably in the models' training data
 
@@ -206,9 +226,12 @@ on its repository page and must be confirmed before its cases are committed. Pre
 a fix in reverse is cheap and exact, but it is not how bugs arrive in real review: the
 correct code is visible as the "before" side of the change, which probably flatters
 reviewers. That is acceptable for testing the harness and is one more reason these
-numbers are not evidence. Finding the real change that introduced each bug is labeling
+numbers are not evidence. The Java set's minimized patches are made against the fixed
+commit: in a sample of 22 bugs from one project, the patch applied to the real buggy
+commit for only 10, while the failures checked all applied to the fixed commit. That is
+why Java cases are built from the fixed commit. Finding the real change that introduced each bug is labeling
 work and belongs to phase two. Live review's input builder diffs against a base branch;
-a derived base has to be materialized as a local commit for it. The tests must use
+a derived head or base has to be materialized as a local commit for it. The tests must use
 recorded metadata fixtures; CI makes no network calls.
 
 **Source Map**:
@@ -279,6 +302,9 @@ its cost. Nothing is posted anywhere and no task store is needed.
 - A run is resumable: finished units are skipped on restart, and two runs can never
   write the same unit twice.
 - Results are written under a directory the caller names (default git-ignored).
+- The model key is read from `SHIPWRIGHT_BENCHMARK_API_KEY` when set, else
+  `ANTHROPIC_API_KEY`, and is handed only to the headless run. A person or agent can so
+  give the benchmark its own spend-capped key without changing what their other work uses.
 
 **Acceptance Criteria**:
 - [ ] `task benchmark:plan` on the fixture set with 2 reviewers, 2 models and 3 repetitions prints 12 units per case and makes no model call
@@ -557,10 +583,6 @@ instructions, run the exact same test again, and see the difference in results.
   version.
 - The comparison follows the same publishing rule as the report: reviewers not marked
   publishable appear only in the private form.
-- Proposed, not decided (see Resolved Decisions): a hidden slice. Cases marked
-  `holdout` are left out of ordinary runs and comparisons, an ignore rule keeps a
-  coding assistant that is helping tune the reviewer from reading them, and they are
-  run only at the end, on request, to check that a gain is real.
 
 **Acceptance Criteria**:
 - [ ] On two recorded fixture runs that differ only in one reviewer's prompt version, `task benchmark:compare` prints that reviewer's change in catch rate and lists the one case gained and the one case lost
@@ -568,14 +590,11 @@ instructions, run the exact same test again, and see the difference in results.
 - [ ] The comparison output shows both prompt versions
 - [ ] A catch-rate difference inside the repetitions' own range is labelled as within noise
 - [ ] `task benchmark:runs` lists both fixture runs with their ids and prompt versions
-- [ ] If the hidden slice is adopted: an ordinary run over a set with holdout cases runs none of them, and a run with the holdout option runs only them
 
 **Technical Considerations**: Everything compare needs is already on the run records
 (Feature 3) and the scores (Feature 5); it adds no model call. The prompt version must
 hash what the reviewer was actually given, including any files its definition pulls in
-from its plugin, or a change in a referenced file would go unnoticed. An ignore rule
-can keep an assistant from opening the hidden cases, but anyone who runs them sees the
-results, so the slice only stays hidden if it is run rarely.
+from its plugin, or a change in a referenced file would go unnoticed.
 
 **Testing Strategy**: Layer: unit — comparison is pure over stored records and scores.
 
@@ -692,8 +711,9 @@ Feature 5 (scoring) then Feature 6's report renderer follow the harness, and Fea
 (compare) follows scoring. The first report (end of Feature 6) needs Features 1 to 6
 and waits on a person approving the run's cost.
 
-Human steps, kept to the minimum: approving the spend for the first report run and
-supplying the private reviewers locally (Feature 6), and confirming the Python set's
+Human steps, kept to the minimum: giving the building agent a spend-capped model key for
+the launch trial and smoke runs (Feature 3), approving the spend for the first report run
+and supplying the private reviewers locally (Feature 6), and confirming the Python set's
 license before its cases are committed (Feature 2).
 
 ## Testing Strategy
@@ -747,6 +767,15 @@ Decided by the maintainer:
   clean cases. — Rationale: it fits phase one's job, which is only to make sure the
   harness works. Caveat kept: a reversed fix is easier to spot than a real pull request, so
   scores on the proof of concept will probably look better than they should.
+- **Java cases use the set's own buggy version**: the fixed commit with its published
+  patch, not the real buggy commit. — Rationale: the patch often does not apply to the
+  real buggy commit, and skipping those bugs would lose about half of them.
+- **Clean cases mirror known-bug cases**: both are built from one commit and the
+  published patch and differ only in direction. — Rationale: a real fix commit also
+  changes tests, so a reviewer could tell a clean case from a known-bug one by its diff.
+- **No hidden slice in phase one**: the `split` field stays unused. When tuning starts,
+  unused bugs are imported as a fresh set that nobody has tuned against. — Rationale:
+  phase one tunes nothing, and a slice of a set this small would tell little.
 - **Case titles and descriptions**: they never come from the fix commit, and known-bug
   and clean cases use the same neutral form. — Rationale: raised in review of this spec
   and accepted; otherwise a reviewer could infer the answer from the title instead of
@@ -769,8 +798,7 @@ Decided by the maintainer:
   the benchmark. — Rationale: a different prompt over the same cases must not be
   helped or hurt by what an earlier run or the operator's memory holds.
 
-Proposed defaults, each waiting for the maintainer's choice. _(All can be revisited
-before plan-session; none was decided by the maintainer.)_
+Proposed defaults, accepted as written at planning time and open to revisiting.
 
 - **The neutral form of a title and description**: a title built from the changed file
   paths and an empty description, with the head and base written into the checkout
@@ -779,11 +807,6 @@ before plan-session; none was decided by the maintainer.)_
   name another way of producing them, under the same rule.
 - **Tracing fixes back through history**: not in phase one. — Rationale: it is the
   labeling method phase two has to settle.
-- **Hidden slice**: a slice of the cases is marked hidden, left out of ordinary runs,
-  kept from a coding assistant by an ignore rule while it helps tune a reviewer, and
-  run only at the end to check that a gain is real. — Rationale: once instructions are
-  tuned against the cases, only cases nobody tuned against show a real gain. Heard by
-  the maintainer and not decided; if not wanted, the `split` field stays unused.
 - **Unique catches**: reported as "catches alone" per reviewer. — Rationale: it answers
   which reviewers add something the others do not.
 - **Area reviewers on logic-bug sets** (private report only): scored on every case and
