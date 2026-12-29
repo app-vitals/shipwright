@@ -1,0 +1,21 @@
+id: shipwright/role-comparisons
+kind: candidate
+description: >-
+  A route or handler that compares a `.role` field to a string literal may be
+  an inline permission check that belongs in a service. It may also be
+  something else, such as a chat message role ("user", "assistant"). Each hit
+  is a candidate for the agent to judge, and never fails pattern-check. The
+  permission-helper calls are enforced by shipwright/authz-in-service.
+canonical_home: services/
+detector:
+  type: forbidden-pattern
+  pattern: "\\.role\\s*[!=]==?\\s*[\"']"
+  exclude:
+    - "**/*.{test,spec}.*"
+    - "**/*.fixtures.*"
+    - "**/{test,tests,__tests__,test-helpers,e2e,fixtures}/**"
+    - "**/dist/**"
+paths: ["**/routes/**/*.ts", "**/handlers/**/*.ts"]
+applies_when: ["**/routes/**/*.ts", "**/handlers/**/*.ts"]
+severity: high
+route: review

@@ -1,18 +1,27 @@
 id: shipwright/least-privilege-tokens
 kind: enforce
 description: >-
-  Tokens and roles get the minimum scope they need. Flags the mechanical
-  over-grants: workflow `write-all` permissions, wildcard scopes, IAM
-  owner/editor roles, wildcard Kubernetes verbs or IAM actions, and the
-  org-admin OAuth scope. To allow a reviewed grant, override with
-  `extends: shipwright/least-privilege-tokens` and set `detector.allow` to
-  regexes matching the lines to skip; they add to the default's.
+  Workflow and infrastructure files grant tokens and roles the minimum scope
+  they need. Flags the mechanical over-grants in GitHub workflows, Terraform
+  and Kubernetes, Helm or IAM config: `write-all` permissions, wildcard
+  scopes, IAM owner/editor roles, wildcard Kubernetes verbs or IAM actions,
+  and the org-admin OAuth scope. A line that is only a single-line
+  description value is skipped. The same strings in application code are
+  candidates under shipwright/privileged-role-names. To allow a reviewed
+  grant, override with `extends: shipwright/least-privilege-tokens` and set
+  `detector.allow` to regexes matching the lines to skip; they add to the
+  default's.
 detector:
   type: forbidden-pattern
   flags: m
   pattern: |-
     ^(?![ \t]*(?:#|//)).*?(?:permissions:[ \t]*["']?write-all\b|\bscopes?["']?[ \t]*[:=][ \t]*\[?[ \t]*["']\*["'](?![ \t]*\|)|\broles/(?:owner|editor)\b|\bverbs["']?[ \t]*[:=][ \t]*\[[^\]\n]*["']\*["']|\bverbs:[ \t]*\n[ \t]*-[ \t]*["']\*["']|["']Action["'][ \t]*:[ \t]*\[?[ \t]*["']\*["']|\bactions[ \t]*=[ \t]*\[[ \t]*["']\*["']|\badmin:org\b)
-  allow: []
+  allow:
+    # A line that is only a single-line description value (terraform
+    # `description` / `error_message`, YAML or JSON `description`) names a
+    # role without granting it. A grant beside a description in one object
+    # still reports.
+    - '^-?[ \t]*["'']?(?:description|error_message)["'']?[ \t]*[:=][ \t]*(?:"[^"]*"|''[^'']*''|[^\s"''{}\[\],][^{}\[\],]*)[ \t]*,?$'
   exclude:
     - "**/*.{test,spec}.*"
     - "**/*.fixtures.*"
@@ -20,7 +29,7 @@ detector:
     - "**/dist/**"
 paths:
   - ".github/workflows/*.{yml,yaml}"
-  - "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts,tf}"
+  - "**/*.tf"
   - "**/{k8s,kubernetes,charts,terraform,infra,iam}/**/*.{yml,yaml,json}"
 applies_when:
   - ".github/workflows/*.{yml,yaml}"

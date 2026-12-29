@@ -1,10 +1,12 @@
 id: shipwright/client-factory
-kind: enforce
+kind: candidate
 description: >-
   No inline client or auth-header construction. Build API clients and
   Authorization headers in one client factory and import it; a route, service
   or tool that does `new SomeClient(...)` or writes a Bearer header itself is a
-  violation.
+  candidate for the agent to judge (a one-off script or the factory itself may
+  be fine); hits never fail pattern-check. Set `kind: enforce` in an override
+  to make them fail.
 canonical_home: clients/
 detector:
   type: forbidden-pattern

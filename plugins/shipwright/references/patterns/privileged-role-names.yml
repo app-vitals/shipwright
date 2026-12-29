@@ -1,0 +1,37 @@
+id: shipwright/privileged-role-names
+kind: candidate
+description: >-
+  Application code that names a wildcard scope, an IAM owner/editor role,
+  wildcard verbs or actions, or the org-admin OAuth scope may grant more
+  than a caller needs, or may only check, document or generate it. Each hit
+  is a candidate for the agent to judge and never fails pattern-check.
+  Grants in workflow and infrastructure files are enforced by
+  shipwright/least-privilege-tokens. A line that is only a single-line
+  description value is skipped. Override with
+  `extends: shipwright/privileged-role-names` to add `detector.allow`
+  regexes.
+detector:
+  type: forbidden-pattern
+  flags: m
+  pattern: |-
+    ^(?![ \t]*(?:#|//)).*?(?:permissions:[ \t]*["']?write-all\b|\bscopes?["']?[ \t]*[:=][ \t]*\[?[ \t]*["']\*["'](?![ \t]*\|)|\broles/(?:owner|editor)\b|\bverbs["']?[ \t]*[:=][ \t]*\[[^\]\n]*["']\*["']|\bverbs:[ \t]*\n[ \t]*-[ \t]*["']\*["']|["']Action["'][ \t]*:[ \t]*\[?[ \t]*["']\*["']|\bactions[ \t]*=[ \t]*\[[ \t]*["']\*["']|\badmin:org\b)
+  allow:
+    # A line that is only a single-line description value (terraform
+    # `description` / `error_message`, YAML or JSON `description`) names a
+    # role without granting it. A grant beside a description in one object
+    # still reports.
+    - '^-?[ \t]*["'']?(?:description|error_message)["'']?[ \t]*[:=][ \t]*(?:"[^"]*"|''[^'']*''|[^\s"''{}\[\],][^{}\[\],]*)[ \t]*,?$'
+  exclude:
+    - "**/*.{test,spec}.*"
+    - "**/*.fixtures.*"
+    - "**/{test,tests,__tests__,test-helpers,e2e,fixtures}/**"
+    - "**/dist/**"
+paths: ["**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"]
+applies_when:
+  - ".github/workflows/*.{yml,yaml}"
+  - "**/{routes,handlers,middleware,services}/**/*.{ts,js,mjs}"
+  - "**/{k8s,kubernetes,terraform}/**"
+  - "**/*.tf"
+severity: medium
+route: review
+principle: least_privilege_tokens
