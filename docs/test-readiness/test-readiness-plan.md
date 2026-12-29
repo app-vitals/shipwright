@@ -23,7 +23,7 @@ echo '{"featurePct": 100, "featureSource": "docs/test-readiness/test-inventory.m
 
 | Field | Value |
 |---|---|
-| Feature coverage | 100% (30/30; target 90%) |
+| Feature coverage | 100% (31/31; target 90%) |
 | Line coverage | 93.76% (target 90%) |
 | Branch coverage | not measured (target 80%) |
 | **Verdict** | **READY** |
@@ -36,17 +36,17 @@ Stage-3 promotion remains `done` (`test-t-083-shipwright`).
 
 | Layer | Existing tests | Inventory items | Coverage gap |
 |---|---|---|---|
-| Unit | 402 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model, pattern detectors, security contract, suppressions) | None |
-| Integration | 228 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including worktree cleanup (real-git), the pattern-check, access-control, cron-run, patrol-finding, patrol-close, scan-task and readiness services | None |
+| Unit | 404 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model, pattern detectors, security contract, suppressions) | None |
+| Integration | 230 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including worktree cleanup (real-git), the pattern-check, access-control, cron-run, patrol-finding, patrol-close, scan-task and readiness services | None |
 | Smoke | 180 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
 | E2E | 44 Playwright files (`site/tests/*.spec.ts` + `{admin,metrics,preview}/e2e/*.e2e.ts`; incl. 4 opt-in real-stack specs in `admin/e2e/real/`) | 4 of 5 identified journeys are browser-driven or partially so (journey #5, HITL bootstrap, is integration-composed, not E2E) | None |
 | Content | 134 `.content.test.ts` | `plugins/shipwright/{commands,agents,skills,references,test}/*` plus root-level content tests | None |
 | Shell (unofficial 6th layer) | 4 `test-*.sh` bash suites (`test-chart-release.sh`, `test-library-pin.sh`, `test-check-chart-drift.sh`, `test-helm-repos.sh`) + `whisper/test_ci_run.py` | `.github/workflows/lib/*.sh`, `.github/actions/helm-repos/helm-repos.sh`, Whisper CI-run picker | None (`scripts/bump-chart.sh` now has `bump-chart.unit.test.ts`) |
 | Compile-time-only (unformalized) | 1 `*.check.ts` (`task-store/src/blocked-by-type-parity.check.ts`) | Admin/task-store `BlockedByEntry` parity | None — wired into CI's `typecheck` step; only a taxonomy question open (see Open risks) |
 
-**Total (recount via `git ls-files`): 947 `bun test`-scanned files** (402 unit + 228 integration + 180 smoke + 134 content + 1 `*.behavior.test.ts` + 2 unsuffixed `error-patrol/{cluster,cli}.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 44 Playwright files = 997 test files** (the hidden-directory content test is counted in the 134 content total).
+**Total (recount via `git ls-files`): 951 `bun test`-scanned files** (404 unit + 230 integration + 180 smoke + 134 content + 1 `*.behavior.test.ts` + 2 unsuffixed `error-patrol/{cluster,cli}.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 44 Playwright files = 1001 test files** (the hidden-directory content test is counted in the 134 content total).
 
-**`## Features` section in `test-inventory.md`: 30 features, 100% covered (30/30).**
+**`## Features` section in `test-inventory.md`: 31 features, 100% covered (31/31).**
 
 ### Local-runnable status
 

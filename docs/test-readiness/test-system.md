@@ -14,8 +14,8 @@
 
 - **Language(s):** TypeScript (Bun runtime), plus Astro/Tailwind for the marketing site; a
   small real bash cluster for CI chart-tag logic (`.github/workflows/lib/*.sh`).
-- **Package manager:** Bun workspaces (`bun.lock`), 6-workspace monorepo (`plugins/shipwright`,
-  `metrics`, `agent`, `admin`, `task-store`, `mcp-server`) plus non-workspace supporting
+- **Package manager:** Bun workspaces (`bun.lock`), 7-workspace monorepo (`plugins/shipwright`,
+  `metrics`, `agent`, `admin`, `task-store`, `mcp-server`, `benchmark`) plus non-workspace supporting
   surfaces (`site/` (incl. `site/brand/`), `scripts/`, `charts/` Helm chart, `preview/`,
   `demo/`, `.github/workflows/`). The agent platform (runtime, admin core, shared lib, chat
   service) is consumed as pinned `@app-vitals/agent-*` registry packages plus the
