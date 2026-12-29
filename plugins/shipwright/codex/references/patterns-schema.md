@@ -1,7 +1,8 @@
 # Patterns Schema
 
 Shared reference for pattern files: structured config that declares a rule a repo enforces
-(`enforce`) or a canonical implementation to copy (`exemplar`). Loader:
+(`enforce`), a rule whose hits are candidates for the agent to judge (`candidate`) or a canonical
+implementation to copy (`exemplar`). Loader:
 `scripts/patterns.ts` (`loadPatterns`).
 
 **Format decision:** structured config is `.yml` or `.json`; markdown is for prose. A pattern is
@@ -10,7 +11,7 @@ markdown frontmatter convention.
 
 ## Locations
 
-- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples in `references/patterns/*.yml` (the CLI loads that directory unless `--no-defaults` is passed). Each carries `applies_when` so it is inert on a repo without that layout. Shipped: `layering`, `authz-in-service`, `client-factory`, `no-client-side-filtering`, `required-scope-argument`, `config-format`, and the [security defaults](#security-defaults). Override with `extends` or disable with a reason.
+- Plugin defaults: ids namespaced `shipwright/<id>`, shipped as opinionated, overridable examples in `references/patterns/*.yml` (the CLI loads that directory unless `--no-defaults` is passed). Each carries `applies_when` so it is inert on a repo without that layout. Shipped: `layering`, `authz-in-service`, `role-comparisons` (candidate), `client-factory` (candidate), `no-client-side-filtering`, `required-scope-argument`, `config-format`, and the [security defaults](#security-defaults). Override with `extends` or disable with a reason.
 - Repo patterns: `.shipwright/patterns/*.yml`, one pattern per file, un-namespaced ids.
 - Baselines: `.shipwright/patterns/baselines/<id>.json`, using the full id, so a default lands at `baselines/shipwright/<id>.json` and never shares a file with a same-named repo pattern.
 
@@ -22,9 +23,17 @@ output instead of from the principle's text.
 | Default | Principle | Detector | Allowlist to override |
 |---|---|---|---|
 | `shipwright/default-deny-routes` | `authn_authz_boundary` | `route-auth` | `public`, `mounted_behind_auth` |
-| `shipwright/constant-time-secrets` | `authn_authz_boundary` | `secret-comparison` | `allow` |
+| `shipwright/constant-time-secrets` (candidate) | `authn_authz_boundary` | `secret-comparison` | `allow` |
 | `shipwright/no-secrets-in-logs` | `secrets_in_logs` | `secret-logging` | `allow` |
 | `shipwright/least-privilege-tokens` | `least_privilege_tokens` | `forbidden-pattern` | `allow` |
+| `shipwright/privileged-role-names` (candidate) | `least_privilege_tokens` | `forbidden-pattern` | `allow` |
+
+`least-privilege-tokens` reads workflow and infrastructure files (`.github/workflows`, `*.tf`, and
+YAML or JSON under `k8s`, `kubernetes`, `charts`, `terraform`, `infra` or `iam`);
+`privileged-role-names` reads JS/TS with the same regex. Both skip a line that is only a
+single-line description value (Terraform `description` or `error_message`, YAML or JSON
+`description`); a grant on the same line as a description inside an object still reports. A
+multi-line description is read as code.
 
 Allowlists live in the pattern's `detector` options, so a repo changes them with an override that
 `extends` the default. A list in the override adds to the default's list
@@ -43,7 +52,7 @@ detector:
 | Field | Required | Type | Notes |
 |---|---|---|---|
 | `id` | yes | string | Lowercase letters, digits, dashes. Defaults use `shipwright/<id>`; repo ids must not use a namespace. |
-| `kind` | yes* | `enforce` \| `exemplar` | |
+| `kind` | yes* | `enforce` \| `candidate` \| `exemplar` | `candidate`: hits are listed for the agent to judge and never fail the check; no baseline. An `extends` override inherits the kind and may set `kind: enforce`. |
 | `description` | yes* | string | The only prose field. |
 | `canonical_home` | no | string | Path or module where the rule's single implementation lives. |
 | `detector` | yes* | mapping | `type` (required) plus detector-specific options, passed through untouched. |
@@ -236,10 +245,15 @@ Copy `snippet` from `pattern-check` output (a violation's `snippet`, the same te
 ## CLI
 
 `bun scripts/pattern-check.ts [--repo <dir>] [--defaults <dir> | --no-defaults] [--base <ref>] [--metrics] [--update-baseline] [--init-baseline]`
-runs every enabled `enforce` pattern (exemplars are skipped) and prints one JSON document:
+runs every enabled `enforce` and `candidate` pattern (exemplars are skipped) and prints one JSON document:
 `patternsDeclared` (0 with an empty `patterns` list when none are declared), per-pattern
 `new` / `known` / `stale` / `counts` / `exempted`, `totals` (with `exempted` and `staleExemptions`), the
-`staleExemptions` list, `configErrors` and `disabled`. `--metrics` adds a `metrics` key with
+`staleExemptions` list, `configErrors` and `disabled`. Candidate patterns are listed apart under
+`candidates` (`id`, `severity`, `route`, `principle`, `hits`, `exempted`) and counted in
+`totals.candidates`; `patterns`, `patternsDeclared`, `new` / `known` / `stale` and `--metrics` cover
+enforced patterns only. Candidates never change the exit code and never read or write a baseline;
+`patternExemptions` still apply to them, and a stale one still fails. With `--base`, a candidate's
+`hits` hold only what the change introduced. `--metrics` adds a `metrics` key with
 per-pattern baseline sizes (known + stale entries in the baseline file) and totals.
 Exit codes: `0` no new or stale violations, no stale exemption and no invalid config, `1` otherwise, `2` usage error,
 pattern load error, invalid `patternExemptions` or unresolvable `--base` (stdout is `{error, errors}`). Header of

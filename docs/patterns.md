@@ -1,6 +1,6 @@
 # Patterns and patrols
 
-A **pattern** is one repo rule written as config, so a script can check it. An `enforce` pattern is checked. An `exemplar` pattern names the implementation to copy and is never checked.
+A **pattern** is one repo rule written as config, so a script can check it. An `enforce` pattern is checked. A `candidate` pattern is for a rule a simple detector cannot decide: its hits are listed apart for the agent to judge and never fail the check, and it has no baseline. An `exemplar` pattern names the implementation to copy and is never checked.
 
 Field-by-field detail, detector options and the CLI are in the [patterns schema](../plugins/shipwright/references/patterns-schema.md).
 
@@ -56,15 +56,19 @@ The plugin ships these in the `shipwright/` namespace. Each is an opinionated ex
 | Default | Rule |
 |---|---|
 | [`shipwright/layering`](../plugins/shipwright/references/patterns/layering.yml) | Routes and handlers do not import the data layer |
-| [`shipwright/authz-in-service`](../plugins/shipwright/references/patterns/authz-in-service.yml) | Access checks live in services |
-| [`shipwright/client-factory`](../plugins/shipwright/references/patterns/client-factory.yml) | No inline client or auth-header construction |
+| [`shipwright/authz-in-service`](../plugins/shipwright/references/patterns/authz-in-service.yml) | Permission-helper calls live in services |
+| [`shipwright/role-comparisons`](../plugins/shipwright/references/patterns/role-comparisons.yml) | Candidate: an inline `.role` comparison in a handler |
+| [`shipwright/client-factory`](../plugins/shipwright/references/patterns/client-factory.yml) | Candidate: inline client or auth-header construction |
 | [`shipwright/no-client-side-filtering`](../plugins/shipwright/references/patterns/no-client-side-filtering.yml) | Tools and clients do not re-filter API rows |
 | [`shipwright/required-scope-argument`](../plugins/shipwright/references/patterns/required-scope-argument.yml) | Read methods require a `scope` argument |
 | [`shipwright/config-format`](../plugins/shipwright/references/patterns/config-format.yml) | No markdown under `.shipwright/`, no Shipwright config under `docs/patrols/` (the standard above) |
 | [`shipwright/default-deny-routes`](../plugins/shipwright/references/patterns/default-deny-routes.yml) | Every route is guarded or declared public |
-| [`shipwright/constant-time-secrets`](../plugins/shipwright/references/patterns/constant-time-secrets.yml) | Secrets are compared in constant time |
+| [`shipwright/constant-time-secrets`](../plugins/shipwright/references/patterns/constant-time-secrets.yml) | Candidate: a secret compared with `==` or `===` |
 | [`shipwright/no-secrets-in-logs`](../plugins/shipwright/references/patterns/no-secrets-in-logs.yml) | Log calls never receive secrets |
-| [`shipwright/least-privilege-tokens`](../plugins/shipwright/references/patterns/least-privilege-tokens.yml) | No wildcard or owner-level grants |
+| [`shipwright/least-privilege-tokens`](../plugins/shipwright/references/patterns/least-privilege-tokens.yml) | No wildcard or owner-level grants in workflow and infrastructure files |
+| [`shipwright/privileged-role-names`](../plugins/shipwright/references/patterns/privileged-role-names.yml) | Candidate: a wildcard scope or privileged role named in application code |
+
+Rows marked candidate have `kind: candidate`; an override can set `kind: enforce` to make one fail again.
 
 To change a default, add a repo pattern that `extends` it. It takes the default's fields, changes only what you set, and replaces the default. A `detector` list you set adds to the default's list; name it in `detector.replace` to replace it instead ([merge rules](../plugins/shipwright/references/patterns-schema.md#merge-rules)).
 
@@ -107,7 +111,7 @@ Run the check in a required CI job:
 bun <plugin-root>/scripts/pattern-check.ts --repo . --defaults <plugin-root>/references/patterns
 ```
 
-Exit `0` is clean, `1` means new or stale violations, a stale exemption or an invalid config file, `2` means a usage, pattern, exemption or baseline error, or a `--base` ref that does not resolve to a commit. The plugin's default patterns are loaded even when `--defaults` is omitted. **With `--no-defaults` none is loaded**, and a repo file that `extends` or disables one then fails to load.
+Candidate hits are listed under `candidates` and never change the exit code. Exit `0` is clean, `1` means new or stale violations, a stale exemption or an invalid config file, `2` means a usage, pattern, exemption or baseline error, or a `--base` ref that does not resolve to a commit. The plugin's default patterns are loaded even when `--defaults` is omitted. **With `--no-defaults` none is loaded**, and a repo file that `extends` or disables one then fails to load.
 
 To adopt it, run once with `--init-baseline`, commit the baselines, then add the CI step.
 

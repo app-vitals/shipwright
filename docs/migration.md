@@ -4,6 +4,30 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: judgment-call default patterns become candidates _(patrol-rule-improvements-3.1)_
+
+**Version**: next (patrol-rule-improvements-3.1)
+
+**Who this affects**: a repo that runs `pattern-check` with the shipped defaults, has baselines or
+`patternExemptions` for them, or writes `kind: candidate` in its own patterns.
+
+- **No longer fail CI**: `shipwright/constant-time-secrets` and `shipwright/client-factory` are now
+  `kind: candidate`. Their hits are listed under `candidates` for the agent to judge. Inline
+  `.role ===` comparisons moved from `shipwright/authz-in-service` to the new candidate
+  `shipwright/role-comparisons`; `least-privilege-tokens` now reads only workflow and infrastructure
+  files, and its hits in JS/TS moved to the new candidate `shipwright/privileged-role-names`. An
+  override that `extends` one of them inherits the new kind; set `kind: enforce` in it to keep
+  failing.
+- **Stale entries**: baseline entries and exemptions under `least-privilege-tokens` for JS/TS hits,
+  and under `authz-in-service` for role comparisons, now match nothing and fail the check. Remove
+  them: `pattern-check --update-baseline` for baselines, and edit `.shipwright/suppressions.yml` for
+  `patternExemptions`. Baseline files of patterns that are now candidates are ignored; delete them.
+  Exemptions for a candidate's own hits still apply.
+- **Mixed versions**: an older plugin rejects `kind: candidate` in a repo pattern as a load error
+  (exit `2`). Upgrade every runner before adding one.
+
+---
+
 ## Breaking: a `detector` list in a pattern override adds to the default's _(patrol-rule-improvements-1.1)_
 
 **Version**: next (patrol-rule-improvements-1.1)
