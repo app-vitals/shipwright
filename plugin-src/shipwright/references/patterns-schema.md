@@ -58,11 +58,11 @@ output instead of from the principle's text.
 | `shipwright/privileged-role-names` (candidate) | `least_privilege_tokens` | `forbidden-pattern` | `allow` |
 
 `least-privilege-tokens` reads workflow and infrastructure files (`.github/workflows`, `*.tf`, and
-YAML or JSON under `k8s`, `kubernetes`, `charts`, `terraform`, `infra` or `iam`);
-`privileged-role-names` reads JS/TS with the same regex. Both skip a line that is only a
-single-line description value (Terraform `description` or `error_message`, YAML or JSON
-`description`); a grant on the same line as a description inside an object still reports. A
-multi-line description is read as code.
+YAML or JSON under `k8s`, `kubernetes`, `charts`, `terraform`, `infra` or `iam`), and JS/TS under
+`k8s`, `kubernetes`, `terraform` or `infra`; `privileged-role-names` reads all other JS/TS with the
+same regex. Both skip a line that is only a single-line description value (Terraform `description` or
+`error_message`, YAML or JSON `description`); a grant on the same line as a description inside an
+object still reports. A multi-line description is read as code.
 
 Allowlists live in the pattern's `detector` options, so a repo changes them with an override that
 `extends` the default. A list in the override adds to the default's list

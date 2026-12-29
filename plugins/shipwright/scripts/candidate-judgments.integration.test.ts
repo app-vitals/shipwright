@@ -150,6 +150,23 @@ async function dismissAll(s: ReturnType<typeof setup>, ...extra: string[]) {
   return s.apply(...extra);
 }
 
+/** Judge everything pending as real and apply. */
+async function judgeAllReal(s: ReturnType<typeof setup>, ...extra: string[]) {
+  const { out } = await s.pending();
+  s.write(
+    "verdicts.json",
+    out.toJudge.map((c: { fingerprint: string }) => ({
+      fingerprint: c.fingerprint,
+      verdict: "real",
+      reason: "the handler decides access itself",
+      risk: "a new route can miss the check",
+      fix: "obvious",
+      changes: [],
+    })),
+  );
+  return s.apply(...extra);
+}
+
 describe("candidate-judgments CLI", () => {
   it("saves a dismissal with reason and date, and does not ask again for 90 days", async () => {
     const s = setup();
@@ -228,7 +245,8 @@ describe("candidate-judgments CLI", () => {
       s.path("verdicts.json"),
     );
     expect(applied.code).toBe(0);
-    expect(s.rows.map((r) => r.status)).toEqual(["open"]);
+    // Not `open`: nothing would close the row, and readiness fails on stale ones.
+    expect(s.rows.map((r) => r.status)).toEqual(["resolved"]);
 
     s.setHits([HIT]);
     const after = JSON.parse(
@@ -313,6 +331,32 @@ describe("candidate-judgments CLI", () => {
     expect(out.report[0]).toContain("display only");
     expect(out.error).toBeUndefined();
     expect(out.skippedRules).toContain("pattern:acme/role-names");
+  });
+
+  it("--no-save writes nothing for a candidate judged real", async () => {
+    const s = setup();
+    s.setHits([HIT]);
+    const { out } = await judgeAllReal(s, "--no-save");
+    expect(out.findings).toHaveLength(1);
+    expect(s.requests.every((r) => r.method === "GET")).toBe(true);
+    expect(out.error).toBeUndefined();
+    expect(out.skippedRules).toEqual([]);
+  });
+
+  it("keeps the rule skipped when an earlier dismissal could not be cleared", async () => {
+    const s = setup();
+    s.setHits([HIT]);
+    s.state.postStatus = 503;
+    const { code, out } = await judgeAllReal(s);
+    expect(code).toBe(0);
+    expect(out.findings).toHaveLength(1);
+    expect(out.error).toContain("could not be cleared");
+    expect(out.error).toContain("HTTP 503");
+    expect(out.skippedRules).toEqual([
+      "pattern:acme/role-names",
+      "pattern:acme/role-names.review",
+      "pattern:acme/role-names.plan",
+    ]);
   });
 
   it("saves nothing when any verdict is invalid", async () => {

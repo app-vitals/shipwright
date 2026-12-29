@@ -38,13 +38,13 @@ import {
   type CandidatePattern,
   type Deps,
   type Dismissal,
+  endDismissals,
   groupCandidates,
   message,
   oneLine,
   productionDeps,
   publicPart,
   readJson,
-  reopenCandidates,
   reportLine,
   saveDismissals,
   textProblem,
@@ -158,7 +158,7 @@ async function gate(
     }
   if (findings.length > 0)
     try {
-      await reopenCandidates(repo, findings, undefined, now, deps);
+      await endDismissals(repo, findings, undefined, now, deps);
     } catch (e) {
       error = `earlier dismissals could not be cleared: ${message(e)}`;
     }

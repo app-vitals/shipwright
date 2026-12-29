@@ -287,6 +287,15 @@ describe("verdicts", () => {
     expect(() => run(p, [dismiss(id), dismiss(id)])).toThrow("more than one");
   });
 
+  it("refuses a reason quoting a digit-free literal from the line", () => {
+    const passphrase = "correct-horse-battery";
+    const p = [pattern([["src/a.ts", 3, `if (key === "${passphrase}") {`]])];
+    const id = groupCandidates(p)[0].fingerprint;
+    expect(() => run(p, [dismiss(id, `it equals ${passphrase}`)])).toThrow(
+      "secret",
+    );
+  });
+
   it("refuses a reason holding a token from outside the matched line", () => {
     const token = `gh${"p_"}${"a1B2".repeat(9)}`;
     expect(() => run(patterns, [dismiss(fp, `see ${token}`)])).toThrow(

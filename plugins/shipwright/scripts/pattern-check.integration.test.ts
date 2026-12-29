@@ -153,6 +153,19 @@ paths: ["src/**/*.ts"]
     expect(code).toBe(2);
     expect(json.error).toBeTruthy();
     expect(json.errors.length).toBeGreaterThan(0);
+    // The review gate approves without hits on this flag.
+    expect(json.loadError).toBe(true);
+  });
+
+  it("sets loadError on invalid suppressions", () => {
+    const repo = fixture({
+      ".shipwright/patterns/no-eval.yml": PATTERN,
+      ".shipwright/suppressions.yml": "patternExemptions: nope\n",
+    });
+    const { code, json } = run(["--repo", repo]);
+    expect(code).toBe(2);
+    expect(json.error).toBe("invalid suppressions");
+    expect(json.loadError).toBe(true);
   });
 
   it("exits 2 on an unknown flag", () => {
@@ -623,6 +636,8 @@ describe("pattern-check --base", () => {
       expect(json.error).toContain(`--base ${ref}`);
       expect(json.errors).toEqual([json.error]);
       expect(json.patterns).toBeUndefined();
+      // Not a config problem: the review gate must refuse this run.
+      expect(json).not.toHaveProperty("loadError");
     }
   });
 

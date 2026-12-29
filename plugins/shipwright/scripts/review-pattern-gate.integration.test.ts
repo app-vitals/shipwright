@@ -177,8 +177,8 @@ describe("review-pattern-gate", () => {
     expect(out.approvable).toBe(false);
     expect(out.undecided).toEqual([]);
     expect(out.findings).toMatchObject([{ file: "src/a.ts", lines: [3] }]);
-    // Stored as open, so no older dismissal of the line settles it.
-    expect(s.rows).toMatchObject([{ status: "open" }]);
+    // Stored as resolved: no older dismissal settles the line, no row stays open.
+    expect(s.rows).toMatchObject([{ status: "resolved" }]);
   });
 
   it("saves a dismissal that covers every copy, so the patrol does not ask again", async () => {

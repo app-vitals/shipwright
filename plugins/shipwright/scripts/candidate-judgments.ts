@@ -14,7 +14,9 @@
  * A candidate is one (rule, file, line text). Copies of a line in one file are
  * one candidate with several line numbers: they are judged together.
  *
- * A candidate judged real is stored as `open`, which ends any dismissal of it.
+ * A candidate judged real is stored as `resolved`, which ends any dismissal of
+ * it. The task tracks the fix: an `open` row would never be closed, and would
+ * fail the `entropy-patrol-self-maintaining` readiness check once stale.
  *
  * A dismissal is a `suppressed` patrol finding of cron `entropy-patrol`, whose
  * fingerprint is a hash of the three key fields and whose `detail` holds the
@@ -470,7 +472,7 @@ export async function saveDismissals(
  * A candidate judged real ends any earlier dismissal of the same line, so a
  * copy of it can never be settled by that old reason.
  */
-export async function reopenCandidates(
+export async function endDismissals(
   repo: string,
   real: Candidate[],
   accountFlag: string | undefined,
@@ -491,7 +493,7 @@ export async function reopenCandidates(
       observedAt: now.toISOString(),
       findings: real.slice(i, i + BATCH_SIZE).map((c) => ({
         fingerprint: c.fingerprint,
-        status: "open",
+        status: "resolved",
         detail: {
           kind: DETAIL_KIND,
           rule: c.patternId,
@@ -603,13 +605,13 @@ async function runApply(
     }
   }
   const { real, ...result } = out;
-  let notReopened: string[] = [];
+  let notEnded: string[] = [];
   if (cli.save && real.length > 0) {
     try {
-      await reopenCandidates(cli.repo, real, cli.account, now, deps);
+      await endDismissals(cli.repo, real, cli.account, now, deps);
     } catch (e) {
       error = `earlier dismissals could not be cleared: ${message(e)}`;
-      notReopened = real.map((c) => c.patternId);
+      notEnded = real.map((c) => c.patternId);
     }
   }
   const dismissed = out.dismissed.map((d) => ({
@@ -622,7 +624,7 @@ async function runApply(
     dismissed,
     skippedRules: unique([
       ...out.skippedRules,
-      ...[...unsaved, ...notReopened].flatMap(candidateRuleIds),
+      ...[...unsaved, ...notEnded].flatMap(candidateRuleIds),
     ]),
     metrics: {
       candidatesReal: out.findings.reduce((n, f) => n + f.candidates.length, 0),
