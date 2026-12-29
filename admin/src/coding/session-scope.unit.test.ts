@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "bun:test";
 import {
+  accountWideSessionAccountId,
   deriveSessionVisibilityFromTasks,
   isSessionVisible,
   type MembershipForScope,
@@ -339,5 +340,43 @@ describe("account-scoped visibility (SSP-6.8)", () => {
         { assignee: "a2", accountId: "acct-b" },
       ]).accountId,
     ).toBeUndefined();
+  });
+});
+
+// ─── accountWideSessionAccountId ────────────────────────────────────────────
+
+describe("accountWideSessionAccountId", () => {
+  const scoped = { kind: "scoped" as const, accountId: "acct-a" };
+
+  it("returns the account for an owner", () => {
+    expect(accountWideSessionAccountId({ ...scoped, role: "owner" })).toBe(
+      "acct-a",
+    );
+  });
+
+  it("returns the account when the role is unknown", () => {
+    expect(accountWideSessionAccountId(scoped)).toBe("acct-a");
+    expect(accountWideSessionAccountId({ ...scoped, role: undefined })).toBe(
+      "acct-a",
+    );
+  });
+
+  it("returns null for a member", () => {
+    expect(
+      accountWideSessionAccountId({ ...scoped, role: "member" }),
+    ).toBeNull();
+  });
+
+  it("returns null without an account", () => {
+    expect(
+      accountWideSessionAccountId({ kind: "scoped", accountId: null }),
+    ).toBeNull();
+    expect(
+      accountWideSessionAccountId({ kind: "scoped", role: "owner" }),
+    ).toBeNull();
+  });
+
+  it("returns null for the admin 'all' scope", () => {
+    expect(accountWideSessionAccountId({ kind: "all" })).toBeNull();
   });
 });
