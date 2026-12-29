@@ -1,0 +1,10 @@
+type Fields = Record<string, unknown>;
+
+export const logger = {
+  info(message: string, fields: Fields = {}) {
+    process.stdout.write(`${JSON.stringify({ level: "info", message, ...fields })}\n`);
+  },
+  error(message: string, fields: Fields = {}) {
+    process.stderr.write(`${JSON.stringify({ level: "error", message, ...fields })}\n`);
+  },
+};

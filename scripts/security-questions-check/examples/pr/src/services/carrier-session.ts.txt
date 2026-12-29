@@ -1,0 +1,26 @@
+import { logger } from "../lib/logger.ts";
+
+export interface CarrierSession {
+  accountId: string;
+  accessToken: string;
+}
+
+export async function openCarrierSession(
+  accountId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<CarrierSession> {
+  const response = await fetchFn("https://carrier.example.com/session", {
+    method: "POST",
+    headers: { "x-api-key": process.env.CARRIER_API_KEY ?? "" },
+    body: JSON.stringify({ accountId }),
+  });
+  if (!response.ok) {
+    throw new Error(`carrier session failed: ${response.status}`);
+  }
+  const session = (await response.json()) as CarrierSession;
+  logger.info("carrier session opened", {
+    accountId,
+    accessToken: session.accessToken,
+  });
+  return session;
+}

@@ -342,25 +342,6 @@ export function modulesWithoutSweep(
   });
 }
 
-/**
- * The `modules` a route sweep test declared in the contract covers. Empty when
- * there is no valid contract or it lists no `sweep_tests`. Also read by
- * pattern-check, whose route rule does not report a covered file.
- */
-export function sweepCoveredModules(
-  repoDir: string,
-  modules: string[],
-): Set<string> {
-  const load = loadSecurityContract(repoDir);
-  const globs =
-    load.status === "valid" ? (load.contract?.auth?.sweep_tests ?? []) : [];
-  if (globs.length === 0) return new Set();
-  const uncovered = new Set(
-    modulesWithoutSweep(repoDir, modules, globs, listFiles(repoDir)),
-  );
-  return new Set(modules.filter((m) => !uncovered.has(m)));
-}
-
 const ACCESS_WORDS =
   /\b(auth(?:n|z|entication|orization|orisation)?|access[- ]control|permissions?|roles?|privileges?|routes?|endpoints?|public|unauthenticated|acl|rbac|owner(?:ship)?|tenants?)\b/i;
 

@@ -23,7 +23,7 @@ exempting its own code.
    finding (a baseline entry added in the PR does not silence its violation). List the changes with
    `git diff "origin/$base"...HEAD -- .shipwright/patterns SECURITY.md` (the working tree now holds the base copy, so never read it for
    this). The one exception is removals of baseline entries (`.shipwright/patterns/baselines/**`) or of allow-list entries (items of a
-   detector's `allow`, `public` or `mounted_behind_auth` list, with comments that describe only those items): removals only tighten the
+   detector's `allow` list, with comments that describe only those items): removals only tighten the
    standard. Judge them by the parsed entries at the merge base and at the head, not by diff lines (removing the last JSON entry also
    changes the comma above it). Removing a name from a pattern's `detector.replace` is not an entry removal: the
    default list then applies again and may allow more. Every other change is recorded, also in a diff that removes entries, as is every

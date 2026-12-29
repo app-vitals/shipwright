@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { planClose } from "./patrol-close.ts";
 import { mapPatternFindings } from "./pattern-findings.ts";
+import { planPatternTasks } from "./pattern-tasks.ts";
 
 const CLI = join(import.meta.dir, "pattern-check.ts");
 const DEFAULTS = join(import.meta.dir, "..", "references", "patterns");
@@ -30,15 +32,9 @@ function run(repo: string) {
 }
 
 const ALL = [
-  "shipwright/authz-in-service",
-  "shipwright/client-factory",
   "shipwright/config-format",
-  "shipwright/constant-time-secrets",
-  "shipwright/default-deny-routes",
   "shipwright/layering",
-  "shipwright/least-privilege-tokens",
   "shipwright/no-client-side-filtering",
-  "shipwright/no-secrets-in-logs",
   "shipwright/required-scope-argument",
 ];
 
@@ -48,7 +44,7 @@ describe("default patterns on fixtures", () => {
       fixture({ "src/index.ts": 'import { db } from "./db";\neval(1);\n' }),
     );
     expect(code).toBe(0);
-    expect(json.patternsDeclared).toBe(10);
+    expect(json.patternsDeclared).toBe(4);
     expect([...json.notApplicable].sort()).toEqual(ALL);
     expect(json.patterns).toEqual([]);
     expect(json.totals).toEqual({
@@ -63,14 +59,10 @@ describe("default patterns on fixtures", () => {
   it("flag violations on a repo with the layout", () => {
     const { code, json } = run(
       fixture({
-        "src/routes/users.ts":
-          'import { prisma } from "../db/client";\nif (user.isAdmin()) {}\n',
+        "src/routes/users.ts": 'import { prisma } from "../db/client";\n',
         "src/services/users.ts":
           "export function listUsers(scope?: Scope) {}\n",
         "src/tools/search.ts": "return res.items.filter((i) => i.ok);\n",
-        "src/clients/github.ts": "export const x = 1;\n",
-        "src/handlers/h.ts":
-          "const c = new Octokit({});\nheaders: { Authorization: `Bearer TOKEN` }\n",
         ".shipwright/notes.md": "# prose\n",
       }),
     );
@@ -81,142 +73,66 @@ describe("default patterns on fixtures", () => {
         p.counts.new,
       ]),
     );
-    expect(by["shipwright/layering"]).toBe(1);
-    expect(by["shipwright/authz-in-service"]).toBe(1);
-    expect(by["shipwright/required-scope-argument"]).toBe(1);
-    expect(by["shipwright/no-client-side-filtering"]).toBe(1);
-    expect(by["shipwright/client-factory"]).toBe(2);
-    expect(by["shipwright/config-format"]).toBe(1);
-    // Every other default applies; this fixture plants none of their violations.
-    for (const id of ALL) expect(by[id]).toBeDefined();
+    expect(by).toEqual(Object.fromEntries(ALL.map((id) => [id, 1])));
     expect(json.notApplicable).toEqual([]);
   });
 });
 
-/** One violation of each security default next to its compliant counterpart. */
-const SECURITY_FILES: Record<string, string> = {
-  "src/routes/api.ts": `
-import { timingSafeEqual } from "node:crypto";
-export const app = new Hono();
-app.get("/health", (c) => c.json({ ok: true }));
-app.get("/open", (c) => c.json({}));
-app.get("/webhooks/in", (c) => c.json({}));
-app.use("*", requireAuth);
-app.get("/guarded", (c) => c.json({}));
-`,
-  "src/middleware/token.ts": `
-export const unsafe = (token: string, expected: string) => token === expected;
-export const safe = (token: Buffer, expected: Buffer) =>
-  timingSafeEqual(token, expected);
-export const paged = (pageToken: string, last: string) => pageToken === last;
-export const flagged = (cursorToken: string, last: string) => cursorToken === last;
-`,
-  "src/services/audit.ts": `
-export function audit(token: string) {
-  console.log("auth failed", token);
-  console.log("auth failed", redact(token), token.length);
-}
-`,
-  ".github/workflows/ci.yml": `
-# permissions: write-all would be too broad
-permissions: write-all
-jobs:
-  a:
-    permissions:
-      contents: read
-`,
-  "src/routes/api.test.ts": `
-app.get("/in-a-test", (c) => c.json({}));
-console.log(token === expected, token);
-`,
-};
-
 type Hit = { file: string; snippet: string };
-type PatternResult = { id: string; principle?: string; new: Hit[] };
 
-const securityHits = (json: { patterns: PatternResult[] }) =>
-  Object.fromEntries(
-    json.patterns.map((p) => [p.id, p.new.map((v) => v.snippet)]),
-  );
-
-describe("default security patterns on a fixture repo", () => {
-  it("each flags its violation and spares the compliant case", () => {
-    const { code, json } = run(fixture(SECURITY_FILES));
-    expect(code).toBe(1);
-    const found = securityHits(json);
-    expect(found["shipwright/default-deny-routes"]).toEqual([
-      'app.get("/open", (c) => c.json({}));',
-      'app.get("/webhooks/in", (c) => c.json({}));',
-    ]);
-    // `===` is flagged; crypto.timingSafeEqual is not.
-    expect(found["shipwright/constant-time-secrets"]).toEqual([
-      "export const flagged = (cursorToken: string, last: string) => cursorToken === last;",
-      "export const unsafe = (token: string, expected: string) => token === expected;",
-    ]);
-    expect(found["shipwright/no-secrets-in-logs"]).toEqual([
-      'console.log("auth failed", token);',
-    ]);
-    expect(found["shipwright/least-privilege-tokens"]).toEqual([
-      "permissions: write-all",
-    ]);
+describe("the entropy patrol and a retired default", () => {
+  const REPO = "acme/widget";
+  const task = (rule: string) => ({
+    id: `entropy-pattern-${rule}-widget-2026-W52`,
+    status: "blocked",
+    source: "entropy-fix",
+    repo: REPO,
   });
 
-  it("takes the allowlists from a repo override that extends the default", () => {
+  it("closes its open tasks and files none for code it used to flag", () => {
     const { json } = run(
       fixture({
-        ...SECURITY_FILES,
-        ".shipwright/patterns/routes.yml": `id: routes
-extends: shipwright/default-deny-routes
-detector:
-  public: ["GET /health", "GET /webhooks/*"]
+        "src/routes/open.ts": `
+import { db } from "../db";
+app.get("/open", (c) => c.json({}));
+if (user.isAdmin() && token === expected) console.log(token);
+const client = new PrismaClient();
+const grant = { scope: "*" };
 `,
-        ".shipwright/patterns/compare.yml": `id: compare
-extends: shipwright/constant-time-secrets
-detector:
-  allow: [pageToken, cursorToken]
-`,
+        "src/clients/a.ts": "export const x = 1;\n",
       }),
     );
-    const found = securityHits(json);
-    expect(found.routes).toEqual(['app.get("/open", (c) => c.json({}));']);
-    expect(found.compare).toEqual([
-      "export const unsafe = (token: string, expected: string) => token === expected;",
-    ]);
-    expect(found["shipwright/default-deny-routes"]).toBeUndefined();
-  });
+    const { findings } = mapPatternFindings(json);
+    const kept = task("shipwright-layering");
+    const retired = [
+      "shipwright-authz-in-service",
+      "shipwright-client-factory",
+      "shipwright-constant-time-secrets",
+      "shipwright-default-deny-routes",
+      "shipwright-least-privilege-tokens",
+      "shipwright-no-secrets-in-logs",
+      // A repo pattern that extended one, deleted with it.
+      "route-default-deny",
+    ].map(task);
 
-  it("honours the logging and least-privilege allowlists from a repo override", () => {
-    const { json } = run(
-      fixture({
-        ...SECURITY_FILES,
-        ".shipwright/patterns/logs.yml": `id: logs
-extends: shipwright/no-secrets-in-logs
-detector:
-  allow: [token]
-`,
-        ".shipwright/patterns/grants.yml": `id: grants
-extends: shipwright/least-privilege-tokens
-detector:
-  allow: ["^permissions: write-all$"]
-`,
-      }),
+    const plan = planClose(
+      "entropy",
+      REPO,
+      {
+        scan: "entropy-scan",
+        outcome: "ok",
+        reported: findings.map((f) => f.ruleId),
+        skipped: [],
+      },
+      [kept, ...retired],
     );
-    const found = securityHits(json);
-    expect(found.logs).toEqual([]);
-    expect(found.grants).toEqual([]);
-  });
+    expect(plan.close.map((c) => c.id)).toEqual(retired.map((t) => t.id));
+    expect(plan.keep.map((k) => k.id)).toEqual([kept.id]);
 
-  it("reports the linked principles through pattern-findings", () => {
-    const { json } = run(fixture(SECURITY_FILES));
-    const out = mapPatternFindings(json);
-    expect(out.linkedPrinciples).toEqual([
-      "authn_authz_boundary",
-      "least_privilege_tokens",
-      "secrets_in_logs",
+    const filed = planPatternTasks(findings, REPO, "2027-W01", []);
+    expect(filed.map((t) => t.id)).toEqual([
+      "entropy-pattern-shipwright-layering-widget-2027-W01",
     ]);
-    expect(
-      out.findings.map((f) => f.patternId).filter((id) => ALL.includes(id)),
-    ).toContain("shipwright/constant-time-secrets");
   });
 });
 
@@ -235,62 +151,33 @@ const same = (paths: string[], body: string) =>
   Object.fromEntries(paths.map((path) => [path, body]));
 
 /** The test-file and test-folder shapes under `dir`. */
-const testShapes = (dir: string, ext: string) => [
-  `${dir}/a.test.${ext}`,
-  `${dir}/a.spec.${ext}`,
-  `${dir}/a.fixtures.${ext}`,
-  `${dir}/__tests__/a.${ext}`,
-  `${dir}/__mocks__/a.${ext}`,
-  `${dir}/test/a.${ext}`,
-  `${dir}/tests/a.${ext}`,
-  `${dir}/test-helpers/a.${ext}`,
-  `${dir}/test-support/a.${ext}`,
-  `${dir}/e2e/a.${ext}`,
-  `${dir}/fixtures/a.${ext}`,
-  `test-support/${dir}/a.${ext}`,
+const testShapes = (dir: string) => [
+  `${dir}/a.test.ts`,
+  `${dir}/a.spec.ts`,
+  `${dir}/a.fixtures.ts`,
+  `${dir}/__tests__/a.ts`,
+  `${dir}/__mocks__/a.ts`,
+  `${dir}/test/a.ts`,
+  `${dir}/tests/a.ts`,
+  `${dir}/test-helpers/a.ts`,
+  `${dir}/test-support/a.ts`,
+  `${dir}/e2e/a.ts`,
+  `${dir}/fixtures/a.ts`,
+  `test-support/${dir}/a.ts`,
 ];
 
-const CLIENT = "export const db = new PrismaClient();\n";
 const OPTIONAL_SCOPE = "export function listUsers(scope?: Scope) {}\n";
 
 describe("default production-code patterns skip test files", () => {
   it.each([
-    ["authz-in-service", "src/routes", "if (user.isAdmin()) {}\n"],
     ["layering", "src/routes", 'import { db } from "../db";\n'],
-    ["client-factory", "src/tools", CLIENT],
     ["no-client-side-filtering", "src/tools", "res.items.filter(Boolean);\n"],
     ["required-scope-argument", "src/repositories", OPTIONAL_SCOPE],
   ])("%s reports the source file only", (id, dir, body) => {
-    const found = reportedFiles({
-      // Makes client-factory applicable.
-      "src/clients/a.ts": "export const x = 1;\n",
-      ...same([`${dir}/real.ts`, ...testShapes(dir, "ts")], body),
-    });
-    expect(found[`shipwright/${id}`]).toEqual([`${dir}/real.ts`]);
-  });
-});
-
-describe("default security patterns skip test files and test support", () => {
-  it.each([
-    ["default-deny-routes", 'app.get("/open", (c) => c.json({}));\n'],
-    ["constant-time-secrets", "export const a = token === expected;\n"],
-    ["no-secrets-in-logs", 'console.log("auth failed", token);\n'],
-    ["least-privilege-tokens", 'export const t = { scope: "*" };\n'],
-  ])("%s reports the source file only", (id, body) => {
     const found = reportedFiles(
-      same(
-        [
-          "src/routes/real.ts",
-          "src/routes/test-support.ts",
-          ...["ts", "tsx", "js"].flatMap((e) => testShapes("src/routes", e)),
-        ],
-        body,
-      ),
+      same([`${dir}/real.ts`, ...testShapes(dir)], body),
     );
-    expect(found[`shipwright/${id}`]).toEqual([
-      "src/routes/real.ts",
-      "src/routes/test-support.ts",
-    ]);
+    expect(found[`shipwright/${id}`]).toEqual([`${dir}/real.ts`]);
   });
 });
 
@@ -312,23 +199,18 @@ const SERVICE_LAYER = [
 ];
 
 describe("default patterns and a top-level services/ folder of services", () => {
-  it.each([
-    ["client-factory", CLIENT],
-    ["required-scope-argument", OPTIONAL_SCOPE],
-  ])("%s reports service-layer files, not whole services", (id, body) => {
-    const found = reportedFiles({
-      "src/clients/a.ts": "export const x = 1;\n",
-      ...same([...WHOLE_SERVICES, ...SERVICE_LAYER], body),
-    });
-    expect(found[`shipwright/${id}`]).toEqual(SERVICE_LAYER);
+  it("required-scope-argument reports service-layer files, not whole services", () => {
+    const found = reportedFiles(
+      same([...WHOLE_SERVICES, ...SERVICE_LAYER], OPTIONAL_SCOPE),
+    );
+    expect(found["shipwright/required-scope-argument"]).toEqual(SERVICE_LAYER);
   });
 
   it("still reads the other layer folders inside a whole service", () => {
     const found = reportedFiles({
-      "services/api/src/client.ts": "export const x = 1;\n",
-      "services/api/src/routes/users.ts": CLIENT,
+      "services/api/src/routes/users.ts": 'import { db } from "../db";\n',
     });
-    expect(found["shipwright/client-factory"]).toEqual([
+    expect(found["shipwright/layering"]).toEqual([
       "services/api/src/routes/users.ts",
     ]);
   });
@@ -366,18 +248,6 @@ paths: ${LAYER_GLOBS}
     );
     expect(json.notApplicable).toContain("scope-argument");
   });
-
-  it("reads layer subfolders for client-factory when only paths is overridden", () => {
-    const found = reportedFiles({
-      "src/clients/a.ts": "export const x = 1;\n",
-      "services/users/index.ts": CLIENT,
-      ".shipwright/patterns/clients.yml": `id: clients
-extends: shipwright/client-factory
-paths: ["services/**/*.ts"]
-`,
-    });
-    expect(found.clients).toEqual(["services/users/index.ts"]);
-  });
 });
 
 describe("default patterns use generic names", () => {
@@ -393,8 +263,10 @@ board.tasks.filter(Boolean);
 `,
       }),
     );
-    const found = securityHits(json)["shipwright/no-client-side-filtering"];
-    expect(found).toEqual([
+    const found = (json.patterns as { id: string; new: Hit[] }[]).find(
+      (p) => p.id === "shipwright/no-client-side-filtering",
+    );
+    expect(found?.new.map((v) => v.snippet)).toEqual([
       "res.items.filter(Boolean);",
       "res.records.filter(Boolean);",
       "res.results.filter(Boolean);",

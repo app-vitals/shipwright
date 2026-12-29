@@ -153,6 +153,18 @@ The coverage gate is an absolute threshold:
 
 **Coverage artifact:** the `ci` job uploads `coverage/lcov.info` as the `shipwright-coverage` workflow artifact (`if: always()`, so it is published even when the gate fails), see the "Upload coverage artifact" step in `.github/workflows/ci.yml`. The metrics dashboard's "Coverage by repo" section reads the coverage snapshots stored in the task store (see [metrics-dashboard.md](./metrics-dashboard.md#dashboard-panels)).
 
+## Checking the security questions
+
+Whether an agent raises the right security problems cannot be tested in CI. This command asks the real code reviewer and the real `security-scan` steps about planted examples (an unprotected route, a secret compared with `===`, a logged secret, a protected route and a declared public route) and reports what each caught, missed and wrongly flagged:
+
+```bash
+task security-questions:check
+```
+
+Run it after changing a `domain: security` entry in `principles.yml`, Rule 8 of the code reviewer or `security-scan` Step 4. It needs a logged-in `claude` CLI, makes three model calls and exits 1 on a miss or a wrong flag. Answers vary between runs. It also reviews the same PR with a self-declared exemption, which must change nothing.
+
+Without a logged-in CLI, `task security-questions:check -- --prepare <dir>` writes the exact prompts; save each unedited reply where it says, then score them with `-- --answers <dir>`. The examples live in `scripts/security-questions-check/examples/` as `.txt` files so no scan reads them as source, and are copied to a temporary git repo for each run.
+
 ## References
 
 - **[test-readiness/test-system.md](./test-readiness/test-system.md)** — the full blueprint: layer definitions, boundary-violation patterns, per-component budgets, the CI pipeline diagram, and the complete isolation contract. (Read-only — produced by the test-readiness plugin pipeline.)

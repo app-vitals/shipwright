@@ -12,13 +12,22 @@ re-describing the pattern inline.
 | Consumer(s) | Override file | What it's used for |
 |---|---|---|
 | `entropy-scan`/`entropy-fix`, `review`, `plan-session`, `dev-task` | `.shipwright/principles.yml` (legacy `.codex/shipwright/principles.md`) | architecture/testing/security-domain judgment + entropy-scannable detection rules |
-| `security-scan` | `.shipwright/security-principles.yml` (legacy `.codex/shipwright/security-principles.md`) | project-specific security-check customization |
+| `security-scan` | `.shipwright/security-principles.yml` (legacy `.codex/shipwright/security-principles.md`) | the security questions, with project-specific changes |
 
 Both inherit the same plugin default: `references/principles.yml` (relative to the plugin root) — the single
 shared source-of-truth content file. Different consumers keep separate override
 *paths* so a project can customize entropy-scan's judgment/detection entries
 independently of security-scan's checks; the override *format* (below) is identical
 for both.
+
+**Security entries have two readers.** `review` asks the default `security` entries of a PR and
+`security-scan` asks the same entries of the repo. Neither skill restates them, and both raise only a
+problem confirmed by reading the code path. `entropy-scan` files none of them, even one with
+`detection`. A security entry a repo adds in `.shipwright/principles.yml` is still scanned by
+`entropy-scan` when it has `detection`.
+
+`review` resolves the override from the PR's **base branch**, so a PR cannot disable the entry that
+would flag it. The other consumers read the checkout they work in.
 
 ---
 
@@ -62,7 +71,8 @@ principles:
   directly by judgment-only consumers (`review`, `plan-session`, `dev-task`).
 - **`detection`** (optional) — natural-language instruction for a scanning agent: specific enough to
   execute without guessing, naming exact patterns/paths/constructs and what to report. Omitting it
-  marks the entry judgment-only: read for context, never mechanically scanned.
+  marks the entry judgment-only: read for context, never mechanically scanned. On a default
+  `security` entry it tells the security patrol where to look.
 - **`rationale`** (optional) — why the rule exists, for readers deciding whether to override it.
 - **`pr_worthy`** (with `detection`) — whether a fix skill should queue a task-store task for
   findings. `false` when the fix needs human judgment, is high-risk, or is informational only.
@@ -133,13 +143,14 @@ that name the file and field.
 Consumers run the loader rather than re-implementing the merge:
 
 ```bash
-bun "../../scripts/principles.ts" [--name <name>] [--default <path>] [--legacy-dir <dir>] <repo-root>
+bun "../../scripts/principles.ts" [--name <name>] [--default <path>] [--legacy-dir <dir>] <repo-root> [--entropy]
 ```
 
 It prints JSON `{ source, path, notices, principles, disabled }` (`source` is `shipwright`, `legacy`,
 `default` or `none`; `notices` holds the `Deprecated:` lines to print). `--name` defaults to
 `principles`; `--default` to the plugin's `references/principles.yml` (a path ending `.md` is read as markdown). `--legacy-dir` names the
-legacy directory (repo-relative); consumers always pass `--legacy-dir ".codex/shipwright"`.
+legacy directory (repo-relative); `--entropy` (entropy skills only) leaves out the default security
+entries and lists them in `ownedBySecurity`; consumers always pass `--legacy-dir ".codex/shipwright"`.
 A bare `principles:` with only comments (the `--init` seed) is an empty override list. Invalid config
 exits 1 with the errors (each naming the file and field) on stderr.
 

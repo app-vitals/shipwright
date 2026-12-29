@@ -11,7 +11,6 @@ import {
   RULE_SWEEP_MISSING,
   RULE_UNDECLARED,
   reviewAccessControl,
-  sweepCoveredModules,
   undeclaredRouteFinding,
   verifyRouteClaim,
 } from "./security-access-control.ts";
@@ -176,40 +175,6 @@ describe("sweep coverage", () => {
     const r = reviewAccessControl(d);
     expect(r.findings.filter((x) => x.rule === RULE_SWEEP_MISSING)).toEqual([]);
     expect(r.sweepAdoptionProposal?.id).toBe("adopt-auth-sweep-test");
-  });
-});
-
-describe("sweepCoveredModules", () => {
-  const sweep = '  sweep_tests:\n    - "test/**/auth-sweep.test.ts"\n';
-  const modules = ["app.ts", "src/routes/admin.ts", "src/routes/items.ts"];
-  const files = {
-    "app.ts": ROUTES,
-    "src/routes/admin.ts": ROUTES,
-    "src/routes/items.ts": ROUTES,
-    "test/auth-sweep.test.ts":
-      "import '../src/routes/items';\nconst app = buildApp();\n",
-  };
-
-  it("returns only the modules a declared sweep covers", () => {
-    const d = repo({ ...files, ".shipwright/security.yml": contract(sweep) });
-    expect([...sweepCoveredModules(d, modules)]).toEqual([
-      "src/routes/items.ts",
-    ]);
-  });
-
-  it("covers nothing with no contract, an invalid one or no sweep_tests", () => {
-    const contracts: Record<string, string>[] = [
-      {},
-      {
-        ".shipwright/security.yml": contract(sweep).replace("version: 1\n", ""),
-      },
-      { ".shipwright/security.yml": contract() },
-      { ".shipwright/security.yml": contract("  sweep_tests: []\n") },
-    ];
-    for (const c of contracts)
-      expect(sweepCoveredModules(repo({ ...files, ...c }), modules).size).toBe(
-        0,
-      );
   });
 });
 

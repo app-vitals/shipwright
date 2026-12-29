@@ -50,13 +50,14 @@ An entry matches a finding when the `rule` is equal and every match-key field is
 | `osv` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `osv-cve` |
 | `grype` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `grype-cve`, and `image-cve` (published-image CVEs reuse the `grype` key; one candidate per CVE + package + image) |
 | `posture` | `path` | exact | `posture-*` |
+| `contract` | `class` + `path` | exact | `access-control-*` and `sast-finding` (`class` is the catalog class id), and the security questions such as `secret-in-log` (`class` is the entry id in `principles.yml`, e.g. `secrets_in_logs`). Must be `accepted_risk`, because the key covers the whole file |
 | `entropy` | `file` + `symbol` | exact, no wildcards | every entropy principle |
 | `duplication` | `pattern` | judgment match by the duplication skills | `duplication-scan` candidates |
 | `environment` | `check` | exact; an unknown check id fails `environments-scan` | `environments-scan` checks (`lockfile`, `tool-versions`, `preview-environment`, `structured-logging`, `error-tracking`, `tracing-metrics`, `staged-canary`) |
 
 Entropy findings that report no named symbol use a fixed per-principle `symbol` convention, documented in [`entropy-scan/references/suppressions.md`](../plugins/shipwright/skills/entropy-scan/references/suppressions.md). `rule_id` is not part of the key, so one entry suppresses every principle that reports the same `file` + `symbol`.
 
-Findings from rules with no suppression schema (gitleaks, zizmor, authn/authz, `hardcoded-credential`) are not candidates and pass through unchanged. gitleaks keeps its native `.gitleaksignore` and zizmor its `.github/zizmor.yml`; suppressions are in addition to those, not a replacement.
+Findings from rules with no suppression schema (gitleaks, zizmor, `hardcoded-credential`) are not candidates and pass through unchanged. gitleaks keeps its native `.gitleaksignore` and zizmor its `.github/zizmor.yml`; suppressions are in addition to those, not a replacement.
 
 ## `false_positive` vs `accepted_risk`
 
@@ -72,7 +73,7 @@ The parser does not fill in a missing `expires`; it rejects the entry and sugges
 
 | Skill | Step | Behavior |
 |---|---|---|
-| `security-scan` | 5.5 | Drops suppressed `osv`/`grype`/`posture` findings before they become records: they are never recorded as PatrolFindings. |
+| `security-scan` | 5.5 | Drops suppressed `osv`/`grype`/`posture`/`contract` findings before they become records: they are never recorded as PatrolFindings. |
 | `entropy-scan` | 3.5 | Drops suppressed findings before `docs/patrols/entropy.md`, the handoff and the summary; they are excluded from the run record's `findings`, `high`, `medium` and `low` metrics. |
 | `security-fix` | 3.5 | Re-checks surviving findings before dedup, so a stale store finding recorded before a suppression landed cannot refile a task. Prints `Skipping {rule} — suppressed in .shipwright/suppressions.yml ({status}: {reason})`. |
 | `entropy-fix` | 3.5 | Same re-check for the scan handoff (`.entropy-patrol/findings.json`). |

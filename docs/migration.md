@@ -4,6 +4,100 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: six default patterns and three detector types are retired _(patrol-rule-improvements-5.1)_
+
+**Version**: next (patrol-rule-improvements-5.1)
+
+**Who this affects**: a repo that runs `pattern-check` and has a `.shipwright/patterns/*.yml` file
+that extends or disables a retired default or uses a retired detector type, or has a baseline or
+exemption for one. A repo with none of these only stops getting the findings.
+
+These rules needed judgment that a text match cannot make, so most of their hits were false alarms.
+
+| Retired default | Its detector type |
+|---|---|
+| `shipwright/authz-in-service` | `forbidden-pattern` (kept) |
+| `shipwright/client-factory` | `forbidden-pattern` (kept) |
+| `shipwright/least-privilege-tokens` | `forbidden-pattern` (kept) |
+| `shipwright/default-deny-routes` | `route-auth` (retired) |
+| `shipwright/constant-time-secrets` | `secret-comparison` (retired) |
+| `shipwright/no-secrets-in-logs` | `secret-logging` (retired) |
+
+`shipwright/layering`, `config-format`, `no-client-side-filtering` and `required-scope-argument`
+are unchanged. The settings `public`, `mounted_behind_auth`, `guard_names`, `secret_names`,
+`logger_names` and `safe_callees` went with the detectors and are no longer valid in
+`detector.replace`.
+
+**What fails**: `pattern-check` exits 2 with `<file>: extends: shipwright/<id> is retired; ...` (or
+`detector.type: <type> is retired; ...`), and runs no pattern until it is fixed.
+
+**Upgrade steps**:
+
+1. Delete each pattern file the error names. To keep a rule that used `forbidden-pattern`, replace
+   `extends` with the full definition instead (`kind`, `description`, `detector`, `paths`), copied
+   from the default file in the plugin version you are leaving. The three retired detector types
+   have no replacement: a route sweep test checks authentication better than `route-auth` did.
+2. Delete the baselines of the patterns you removed: `.shipwright/patterns/baselines/<id>.json`, and
+   `.shipwright/patterns/baselines/shipwright/<id>.json` for a default you ran unchanged. A leftover
+   baseline is not reported, and `--update-baseline` does not remove it.
+3. Delete their `patternExemptions` entries in `.shipwright/suppressions.yml`. A leftover entry matches
+   nothing, so it is a stale exemption and fails the run (exit 1). `--update-baseline` does not touch it.
+4. Run `pattern-check` again; it should exit 0.
+
+**Open tasks**: the next `entropy-scan` no longer reports a retired rule, so `entropy-fix` cancels
+that rule's tasks nobody has started and files no new ones. While `pattern-check` still exits 2, no
+pattern task is closed. A task that is already claimed or has a PR stays open: finish or cancel it by hand.
+
+**Reviews**: `/shipwright:review` reads the pattern files of the base branch, so the PR that removes them
+still gets the line `Pattern lens could not load: ...` in its review. It does not change the verdict.
+
+**The concerns are still checked**, by an agent that reads the code: see the next entry.
+
+This replaces the `client-factory` advice, the name-list keys and the `replace: [public]` example in the
+two entries below.
+
+---
+
+## Upgrade: security principles are asked by review and the security patrol only _(patrol-rule-improvements-5.2)_
+
+**Version**: next (patrol-rule-improvements-5.2)
+
+**Who this affects**: a repo that is reviewed by `/shipwright:review`, or scanned by `security-scan` or
+`entropy-scan`.
+
+The `domain: security` entries of `references/principles.yml` are now one list of questions. Review asks them
+of a PR and `security-scan` asks them of the repo. Each problem is confirmed by reading the code; what cannot
+be confirmed is dropped. The six retired pattern rules map to entries:
+
+| Retired rule | Entry |
+|---|---|
+| `default-deny-routes` | `authn_authz_boundary` |
+| `constant-time-secrets` | `constant_time_secret_comparison` (new) |
+| `no-secrets-in-logs` | `secrets_in_logs` |
+| `authz-in-service` | `authorization_single_home` (new) |
+| `client-factory` | `credentialed_client_single_home` (new; only clients that send a credential) |
+| `least-privilege-tokens` | `least_privilege_tokens` |
+
+**What changes**:
+
+- **Review**: a confirmed problem blocks the PR. `.shipwright/security.yml`, `SECURITY.md` and
+  `.shipwright/principles.yml` are read from the base branch, so a declaration or a disabled principle takes
+  effect after it is merged, not in the PR that adds it. To add a public route, merge its declaration first.
+- **`entropy-scan`** no longer checks the default security entries (`hardcoded_secrets`,
+  `webhook_signature_verification` and `workflow_job_timeout` were the ones it did). A security entry your repo
+  adds is still scanned. Their open entropy tasks are not closed automatically.
+- **`security-scan`** files them instead, with new rule ids such as `secret-weak-compare` and `secret-in-log`.
+
+**Upgrade steps**, only if you turned one of those three off or accepted a finding of one:
+
+1. Copy its `disabled:` entry from `.shipwright/principles.yml` to `.shipwright/security-principles.yml`. Keep
+   the first one: review reads it.
+2. For an accepted finding, add a suppression with `rule: contract`, `class: <entry id>`, `path: <file>`,
+   `status: accepted_risk` and an `expires` date ([suppressions](./suppressions.md)). The `rule: entropy` entry no longer matches anything. Findings of
+   `hardcoded_secrets` have no suppression rule; disable the entry or rotate the credential.
+
+---
+
 ## Upgrade: default patterns skip test files and read `services/` differently _(patrol-rule-improvements-1.2)_
 
 **Version**: next (patrol-rule-improvements-1.2)
