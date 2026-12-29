@@ -63,6 +63,14 @@
         "ws": "^8.21.3",
       },
     },
+    "benchmark": {
+      "name": "@shipwright/benchmark",
+      "version": "0.1.0",
+      "devDependencies": {
+        "bun-types": "^1.3.14",
+        "typescript": "*",
+      },
+    },
     "mcp-server": {
       "name": "@shipwright/mcp-server",
       "version": "0.1.0",
@@ -351,6 +359,8 @@
     "@shipwright/admin": ["@shipwright/admin@workspace:admin"],
 
     "@shipwright/agent": ["@shipwright/agent@workspace:agent"],
+
+    "@shipwright/benchmark": ["@shipwright/benchmark@workspace:benchmark"],
 
     "@shipwright/mcp-server": ["@shipwright/mcp-server@workspace:mcp-server"],
 

@@ -63,7 +63,7 @@ tasks:
       - bun scripts/check-private-terms.ts
 
   check-config-docs:
-    desc: Verify all process.env.* vars in agent/src/ and plugins/shipwright/scripts/ are documented in docs/configuration.md or docs/configuration-agent.md
+    desc: Verify all process.env.* vars in agent/src/, plugins/shipwright/scripts/ and benchmark/src/ are documented in docs/configuration.md or docs/configuration-agent.md
     cmds:
       - bun scripts/check-config-docs.ts
 
@@ -200,6 +200,18 @@ tasks:
         fi
         cd task-store && bunx prisma migrate dev --schema=prisma/schema.prisma
 
+
+  benchmark:test:
+    desc: Run the review benchmark workspace's tests
+    dir: benchmark
+    cmds:
+      - bun run test
+
+  benchmark:typecheck:
+    desc: Type-check the review benchmark workspace
+    dir: benchmark
+    cmds:
+      - bun run typecheck
 
   e2e:
     desc: Run metrics dashboard Playwright e2e tests (requires Playwright chromium installed)

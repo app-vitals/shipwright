@@ -49,6 +49,9 @@ test-results/
 playwright-report/
 playwright/.cache/
 
+# --- Review benchmark results (local only; may score private reviewers) ---
+benchmark/results/
+
 # --- Logs & temp ---
 *.log
 *.tmp
