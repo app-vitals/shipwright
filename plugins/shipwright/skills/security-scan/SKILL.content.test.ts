@@ -1032,3 +1032,18 @@ describe("SKILL.md — Step 5.5 contract suppression mapping", () => {
     ).not.toContain("authn/authz");
   });
 });
+
+describe("SKILL.md — Step 3.7a grype/osv overlap", () => {
+  const section = () =>
+    content.slice(content.indexOf("### 3.7a "), content.indexOf("### 3.8 "));
+
+  it("runs the overlap script and records grype-cve from the filtered report", () => {
+    expect(section()).toContain("grype-osv-overlap.ts");
+    expect(section()).toContain("grype-filtered.json");
+  });
+
+  it("never resolves a held record and leaves image-cve alone", () => {
+    expect(section()).toContain("**Never mark it resolved.**");
+    expect(section()).toContain("never `image-cve`");
+  });
+});
