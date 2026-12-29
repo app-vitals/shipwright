@@ -56,6 +56,7 @@ describe("isExempt", () => {
     expect(isExempt("site/src/page.mdx")).toBe(true);
     expect(isExempt("scripts/check-nosemgrep.ts")).toBe(true);
     expect(isExempt("scripts/check-nosemgrep.unit.test.ts")).toBe(true);
+    expect(isExempt("scripts/semgrep-cli.integration.test.ts")).toBe(true);
   });
 
   it("checks everything else", () => {

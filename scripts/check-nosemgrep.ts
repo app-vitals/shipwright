@@ -24,6 +24,7 @@ export interface Violation {
 const OWN_FILES = new Set([
   "scripts/check-nosemgrep.ts",
   "scripts/check-nosemgrep.unit.test.ts",
+  "scripts/semgrep-cli.integration.test.ts",
 ]);
 
 export const isExempt = (path: string): boolean =>
