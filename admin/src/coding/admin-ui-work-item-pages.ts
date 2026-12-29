@@ -1234,10 +1234,11 @@ export function renderTaskDetailPage(
     url: string | null | undefined,
     text?: string,
   ): string {
-    if (!url || !httpUrl(url)) return "";
+    const href = httpUrl(url);
+    if (!href) return "";
     return `<tr>
       <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">${escapeHtml(label)}</td>
-      <td style="padding:8px 12px;font-size:13px"><a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:var(--vos-brand, #6366f1)">${escapeHtml(text ?? url)}</a></td>
+      <td style="padding:8px 12px;font-size:13px"><a href="${escapeHtml(href)}" target="_blank" rel="noopener" style="color:var(--vos-brand, #6366f1)">${escapeHtml(text ?? href)}</a></td>
     </tr>`;
   }
 
@@ -2774,10 +2775,11 @@ export function renderPrDetailPage(
     url: string | null | undefined,
     text?: string,
   ): string {
-    if (!url || !httpUrl(url)) return "";
+    const href = httpUrl(url);
+    if (!href) return "";
     return `<tr>
       <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">${escapeHtml(label)}</td>
-      <td style="padding:8px 12px;font-size:13px"><a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:var(--vos-brand, #6366f1)">${escapeHtml(text ?? url)}</a></td>
+      <td style="padding:8px 12px;font-size:13px"><a href="${escapeHtml(href)}" target="_blank" rel="noopener" style="color:var(--vos-brand, #6366f1)">${escapeHtml(text ?? href)}</a></td>
     </tr>`;
   }
 
