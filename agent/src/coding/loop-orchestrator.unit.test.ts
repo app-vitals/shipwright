@@ -81,6 +81,8 @@ interface ProgressCall {
   cronId: string;
   runId: string | null;
   modelBreakdown: ModelBreakdownEntry[];
+  lastHeartbeatAt: Date;
+  skillUsage?: RunTelemetry["skillUsage"];
 }
 /** DTW-1.3 — one recorded recordSessionId() call. */
 interface SessionIdCall {
@@ -157,8 +159,20 @@ function makeRecordingReporter(): {
         itemId,
       });
     },
-    async recordProgress(cronId, runId, modelBreakdown) {
-      progressCalls.push({ cronId, runId, modelBreakdown });
+    async recordProgress(
+      cronId,
+      runId,
+      modelBreakdown,
+      lastHeartbeatAt,
+      skillUsage,
+    ) {
+      progressCalls.push({
+        cronId,
+        runId,
+        modelBreakdown,
+        lastHeartbeatAt,
+        skillUsage,
+      });
     },
     async recordSessionId(cronId, runId, sessionId) {
       sessionIdCalls.push({ cronId, runId, sessionId });
@@ -5047,6 +5061,148 @@ describe("createLoopOrchestrator", () => {
     ).resolves.toBeUndefined();
   });
 
+  // ─── Skill/Agent dispatch push ─────────────────────────────────────────────
+
+  /** The progress callback as the runtime calls it on a new dispatch. */
+  type DispatchProgressCallback = (
+    modelUsage: ModelUsage,
+    phase?: undefined,
+    telemetry?: RunTelemetry,
+  ) => void;
+
+  const dispatchTelemetry: RunTelemetry = {
+    turns: 1,
+    toolCalls: 1,
+    skillUsage: [
+      {
+        kind: "skill",
+        name: "example-skill",
+        invocations: 1,
+        turns: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        invokeContextDelta: null,
+      },
+    ],
+  };
+
+  /** Runs one dev-task dispatch whose runner body drives the progress callback. */
+  async function runProgressDispatch(
+    emit: (
+      onProgress: DispatchProgressCallback,
+      advanceMs: (ms: number) => void,
+    ) => void,
+    reporter: CronRunReporter,
+  ): Promise<void> {
+    const consumed = new Set<string>();
+    const devTaskCandidates = [task("SWC-D1", "2026-01-01T00:00:00Z")];
+    const { clock, advanceMs } = makeMutableClockForProgress(
+      "2026-01-01T00:00:00Z",
+    );
+    const runner = async (
+      _message: string,
+      onProgress?: DispatchProgressCallback,
+    ): Promise<ClaudeRunResult> => {
+      if (onProgress) emit(onProgress, advanceMs);
+      consumed.add("SWC-D1");
+      return { result: "done" };
+    };
+    const deps = {
+      ...makeDeps({ devTaskCandidates, runner, reporter, consumed }),
+      clock,
+    };
+
+    await createLoopOrchestrator(deps)([job("shipwright-dev-task", true)]);
+  }
+
+  test("a new dispatch reaches recordProgress with its skill usage before the run completes", async () => {
+    const { reporter, progressCalls, completes } = makeRecordingReporter();
+    let completesAtPush: number | undefined;
+    const orderedReporter: CronRunReporter = {
+      ...reporter,
+      async recordProgress(...args) {
+        completesAtPush = completes.length;
+        await reporter.recordProgress(...args);
+      },
+    };
+
+    await runProgressDispatch((onProgress) => {
+      onProgress(usage(), undefined, dispatchTelemetry);
+    }, orderedReporter);
+
+    expect(progressCalls).toHaveLength(1);
+    expect(progressCalls[0]?.skillUsage).toEqual(dispatchTelemetry.skillUsage);
+    expect(progressCalls[0]?.modelBreakdown?.[0]?.inputTokens).toBe(100);
+    expect(completesAtPush).toBe(0);
+    expect(completes).toHaveLength(1);
+  });
+
+  test("debounce: a new dispatch inside the window is pushed at once", async () => {
+    const { reporter, progressCalls } = makeRecordingReporter();
+
+    await runProgressDispatch((onProgress, advanceMs) => {
+      onProgress(usage(100));
+      advanceMs(1000);
+      onProgress(usage(200), undefined, dispatchTelemetry);
+    }, reporter);
+
+    expect(progressCalls).toHaveLength(2);
+    expect(progressCalls[0]?.skillUsage).toBeUndefined();
+    expect(progressCalls[1]?.skillUsage).toEqual(dispatchTelemetry.skillUsage);
+    expect(progressCalls[1]?.lastHeartbeatAt).toEqual(
+      new Date("2026-01-01T00:00:01Z"),
+    );
+  });
+
+  test("debounce: a dispatch ahead of any usage is pushed and does not hold back the first token update", async () => {
+    const { reporter, progressCalls } = makeRecordingReporter();
+
+    await runProgressDispatch((onProgress, advanceMs) => {
+      onProgress({}, undefined, dispatchTelemetry);
+      advanceMs(1000);
+      onProgress(usage(100));
+    }, reporter);
+
+    expect(progressCalls).toHaveLength(2);
+    expect(progressCalls[0]?.modelBreakdown).toEqual([]);
+    expect(progressCalls[0]?.skillUsage).toEqual(dispatchTelemetry.skillUsage);
+    expect(progressCalls[1]?.modelBreakdown?.[0]?.inputTokens).toBe(100);
+  });
+
+  test("debounce: a token-only update soon after a dispatch that carried tokens stays debounced", async () => {
+    const { reporter, progressCalls } = makeRecordingReporter();
+
+    await runProgressDispatch((onProgress, advanceMs) => {
+      onProgress(usage(100), undefined, dispatchTelemetry);
+      advanceMs(1000);
+      onProgress(usage(200));
+    }, reporter);
+
+    expect(progressCalls).toHaveLength(1);
+  });
+
+  test("a recordProgress rejection on a dispatch push leaves the dispatch result unchanged", async () => {
+    const { reporter, completes } = makeRecordingReporter();
+    let pushes = 0;
+    const failingReporter: CronRunReporter = {
+      ...reporter,
+      async recordProgress() {
+        pushes += 1;
+        throw new Error("admin API unreachable");
+      },
+    };
+
+    await runProgressDispatch((onProgress) => {
+      onProgress({}, undefined, dispatchTelemetry);
+    }, failingReporter);
+
+    expect(pushes).toBe(1);
+    expect(completes).toHaveLength(1);
+    expect(completes[0]?.outcome).toBe("completed");
+  });
+
   // ─── Early session-id push (DTW-1.3) ───────────────────────────────────────
 
   test("a dev-task runner that fires onEarlySessionId pushes it via recordSessionId before the run completes", async () => {
@@ -5649,6 +5805,7 @@ describe("createLoopOrchestrator — autonomous plan phase (PDR-4.1)", () => {
           phase: "plan",
           age: "2026-01-01T00:00:00Z",
           priority: "medium",
+          effectivePriority: "medium",
           repo: "acme/example-repo",
         },
       ]);
@@ -5768,6 +5925,7 @@ describe("createLoopOrchestrator — autonomous plan phase (PDR-4.1)", () => {
           phase: "plan",
           age: "2026-01-01T00:00:00Z",
           priority: "medium",
+          effectivePriority: "medium",
           repo: "acme/example-repo",
         },
       ]);

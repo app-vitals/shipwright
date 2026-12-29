@@ -318,6 +318,71 @@ describe("dev-task adherence", () => {
         report.overall.steps.find((s) => s.stepNumber === "6")?.measured,
       ).toBe(true);
     });
+
+    it("measures Step 10 from task.ciGateResult: a stored value (none included) is ran, absent or empty is unmeasured", () => {
+      const gate = (ciGateResult: string | null | undefined) =>
+        status(enrich({ task: { ...baseTask, ciGateResult } }), "10");
+      expect(gate("passed")).toBe("ran");
+      expect(gate("failed")).toBe("ran");
+      expect(gate("none")).toBe("ran");
+      expect(gate(null)).toBe("unmeasured");
+      expect(gate(undefined)).toBe("unmeasured");
+      expect(gate("")).toBe("unmeasured");
+      expect(status(undefined, "10")).toBe("unmeasured");
+    });
+
+    it("step 10 changes neither runs, adherentRuns nor the adherence rate", () => {
+      const adherentRun = (ciGateResult: string | null) =>
+        buildRunAdherence(
+          STEPS,
+          run("c"),
+          [
+            agent("my-implementer"),
+            agent("general-purpose"),
+            agent("shipwright:docs-refresher"),
+          ],
+          enrich({ task: { ...baseTask, ciGateResult } }),
+        );
+      const withValue = buildReport(STEPS, [adherentRun("none")]).overall;
+      const without = buildReport(STEPS, [adherentRun(null)]).overall;
+      expect(without.adherentRuns).toBe(1);
+      expect(withValue.runs).toBe(without.runs);
+      expect(withValue.adherentRuns).toBe(without.adherentRuns);
+      expect(withValue.adherenceRate).toBe(without.adherenceRate);
+      expect(withValue.steps.find((s) => s.stepNumber === "10")).toMatchObject({
+        measured: true,
+        ran: 1,
+        rate: 1,
+      });
+      expect(without.steps.find((s) => s.stepNumber === "10")).toMatchObject({
+        measured: true,
+        ran: 0,
+        rate: null,
+      });
+    });
+
+    it("bulk enrichment carries ciGateResult, so step 10 reads from the bulk facts", () => {
+      const e = enrichmentsFromFacts(
+        ["T-1"],
+        {
+          tasks: [
+            {
+              id: "T-1",
+              repo: "org/r",
+              pr: null,
+              startedAt: null,
+              prCreatedAt: null,
+              ciGateResult: "none",
+            },
+          ],
+          prs: [],
+          checks: [],
+        },
+        "dev-task",
+      ).get("T-1");
+      expect(e?.task.ciGateResult).toBe("none");
+      expect(status(e, "10")).toBe("ran");
+    });
   });
 
   describe("mergeRunRows / stalled-then-resumed runs (DTA-8.3)", () => {
@@ -383,6 +448,50 @@ describe("dev-task adherence", () => {
       ]);
       expect(merged).toHaveLength(1);
       expect(merged[0].contextFingerprint).toBe("fp");
+    });
+
+    it("keeps the first row's startedAt and the latest row's completedAt", () => {
+      const started1 = new Date("2026-01-05T09:00:00Z");
+      const started2 = new Date("2026-01-13T09:00:00Z");
+      const completed2 = new Date("2026-01-13T09:30:00Z");
+      const [m] = mergeRunRows([
+        {
+          ...base,
+          id: "a",
+          startedAt: started1,
+          completedAt: new Date("2026-01-05T09:30:00Z"),
+          skillUsage: [],
+        },
+        {
+          ...base,
+          id: "b",
+          startedAt: started2,
+          completedAt: completed2,
+          skillUsage: [],
+        },
+      ]);
+      expect(m.startedAt).toEqual(started1);
+      expect(m.completedAt).toEqual(completed2);
+    });
+
+    it("gives a null completedAt when the latest row never completed, not an earlier one", () => {
+      const [m] = mergeRunRows([
+        {
+          ...base,
+          id: "a",
+          startedAt: new Date("2026-01-05T09:00:00Z"),
+          completedAt: new Date("2026-01-05T09:30:00Z"),
+          skillUsage: [],
+        },
+        {
+          ...base,
+          id: "b",
+          startedAt: new Date("2026-01-13T09:00:00Z"),
+          completedAt: null,
+          skillUsage: [],
+        },
+      ]);
+      expect(m.completedAt).toBeNull();
     });
   });
 

@@ -262,6 +262,7 @@ describe("rankWorkItems", () => {
         phase: "dev-task",
         age: "2026-01-01T00:00:00.000Z",
         priority: "medium",
+        effectivePriority: "medium",
       },
       {
         type: "pr",
@@ -270,6 +271,7 @@ describe("rankWorkItems", () => {
         phase: "merge",
         age: "2026-01-02T00:00:00.000Z",
         priority: "medium",
+        effectivePriority: "medium",
       },
     ]);
   });
@@ -292,6 +294,7 @@ describe("rankWorkItems", () => {
         phase: "plan",
         age: "2026-01-01T00:00:00.000Z",
         priority: "medium",
+        effectivePriority: "medium",
         repo: "acme/example-repo",
       },
     ]);
@@ -455,5 +458,33 @@ describe("priority ranking", () => {
       NOW,
     );
     expect(ranked.map((r) => r.id)).toEqual(["t1", "t2", "p1"]);
+  });
+
+  it("reports effectivePriority equal to priority for unaged tasks and PRs", () => {
+    const ranked = rankWorkItems(
+      [
+        makeTask({ id: "low", createdAt: ago(1), priority: "low" }),
+        makeTask({ id: "high", createdAt: ago(30), priority: "high" }),
+      ],
+      [makePr({ id: "none", age: ago(30), priority: undefined })],
+      NOW,
+    );
+    expect(ranked.map((r) => [r.id, r.priority, r.effectivePriority])).toEqual([
+      ["high", "high", "high"],
+      ["none", "medium", "medium"],
+      ["low", "low", "low"],
+    ]);
+  });
+
+  it("reports an aged low item as effectivePriority medium, keeping its declared priority", () => {
+    const ranked = rankWorkItems(
+      [makeTask({ id: "task", createdAt: ago(7), priority: "low" })],
+      [makePr({ id: "pr", age: ago(8), priority: "low" })],
+      NOW,
+    );
+    expect(ranked.map((r) => [r.id, r.priority, r.effectivePriority])).toEqual([
+      ["pr", "low", "medium"],
+      ["task", "low", "medium"],
+    ]);
   });
 });

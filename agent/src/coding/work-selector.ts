@@ -133,6 +133,8 @@ export interface RankedWorkItem {
   age: string;
   /** Normalized declared priority (before low-aging), surfaced in the snapshot. */
   priority: Priority;
+  /** Priority after low-aging: the value this item was ranked by. */
+  effectivePriority: Priority;
   /**
    * The task's `org/repo`, present only for task items whose candidate carried
    * one. PR ids already encode their repo (`org/repo#N`), so PR items omit it.
@@ -185,21 +187,21 @@ export function highestPriority(values: unknown[]): Priority {
   return best;
 }
 
-/** Tier after aging: a low item at/over the aging threshold ranks as medium. */
-function effectiveTier(priority: Priority, age: string, now: number): number {
-  if (priority !== "low") return TIER[priority];
+/** A low item at/over the aging threshold ranks as medium. */
+function agePriority(priority: Priority, age: string, now: number): Priority {
+  if (priority !== "low") return priority;
   const ageMs = now - new Date(age).getTime();
-  return ageMs >= lowAgingDays() * DAY_MS ? TIER.medium : TIER.low;
+  return ageMs >= lowAgingDays() * DAY_MS ? "medium" : "low";
 }
 
 interface Candidate {
   item: WorkItem;
   age: string;
   priority: Priority;
-  tier: number;
+  effectivePriority: Priority;
 }
 
-/** Tasks first, then PRs (stable-sort tie-break), each with its effective tier. */
+/** Tasks first, then PRs (stable-sort tie-break), each with its effective priority. */
 function buildCandidates(
   tasks: WorkTaskCandidate[],
   prs: WorkPrCandidate[],
@@ -207,7 +209,8 @@ function buildCandidates(
 ): Candidate[] {
   const make = (item: WorkItem, age: string, raw?: string): Candidate => {
     const priority = normalizePriority(raw);
-    return { item, age, priority, tier: effectiveTier(priority, age, now) };
+    const effectivePriority = agePriority(priority, age, now);
+    return { item, age, priority, effectivePriority };
   };
   return [
     ...tasks.map((task) =>
@@ -217,9 +220,10 @@ function buildCandidates(
   ];
 }
 
-/** Higher effective tier first, then older first. */
+/** Higher effective priority first, then older first. */
 function compareCandidates(a: Candidate, b: Candidate): number {
-  if (a.tier !== b.tier) return b.tier - a.tier;
+  const byPriority = TIER[b.effectivePriority] - TIER[a.effectivePriority];
+  if (byPriority !== 0) return byPriority;
   return a.age < b.age ? -1 : a.age > b.age ? 1 : 0;
 }
 
@@ -250,7 +254,7 @@ export function selectNextWorkItem(
  * the ordering matches repeatedly selecting and removing the winner.
  * Returns [] when both inputs are empty.
  *
- * Tie-break on equal tier and age is deterministic: tasks are appended before
+ * Tie-break on equal priority and age is deterministic: tasks are appended before
  * PRs and Array.prototype.sort is stable, so ties keep tasks-before-PRs, then
  * input order within each group.
  */
@@ -261,7 +265,7 @@ export function rankWorkItems(
 ): RankedWorkItem[] {
   return buildCandidates(tasks, prs, now.getTime())
     .sort(compareCandidates)
-    .map(({ item, age, priority }): RankedWorkItem => {
+    .map(({ item, age, priority, effectivePriority }): RankedWorkItem => {
       if (item.type === "task") {
         return {
           type: "task",
@@ -271,6 +275,7 @@ export function rankWorkItems(
           phase: item.task.phase ?? "dev-task",
           age,
           priority,
+          effectivePriority,
           ...(item.task.repo ? { repo: item.task.repo } : {}),
         };
       }
@@ -282,6 +287,7 @@ export function rankWorkItems(
         phase: item.pr.phase ?? "review",
         age,
         priority,
+        effectivePriority,
       };
     });
 }

@@ -1,9 +1,10 @@
 /**
  * admin/src/coding/adherence-skipped-rows.ts
- * The skipped-steps row builder shared by the metrics CSV export
- * (quality/adherence-skipped) and the admin JSON read
- * (GET /agents/all/cron-runs/adherence-skipped). Pure: no I/O, no imports at
- * runtime, so the metrics service can use it without the admin service.
+ * The skipped-steps rows: the row builder behind the admin JSON read
+ * (GET /agents/all/cron-runs/adherence-skipped) and the CSV cells the metrics
+ * export (quality/adherence-skipped) writes for that read's rows. Pure: no
+ * I/O, no imports at runtime, so the metrics service can use it without the
+ * admin service.
  */
 
 /** The step fields the builder reads from a per-run row. */
@@ -15,7 +16,7 @@ export interface SkippedRunStepLike {
   reasonSource?: string;
 }
 
-/** The per-run fields the builder reads (admin ItemRunRow, metrics AdherenceRunRow). */
+/** The per-run fields the builder reads (admin ItemRunRow). */
 export interface SkippedRunLike {
   runId: string;
   command: string;
@@ -41,7 +42,7 @@ export interface SkippedStepRow {
 
 /**
  * One row per skipped step, plus one per unmeasured step that carries a
- * reason (a run whose record was lost), in run then step order.
+ * reason (a run whose record was lost or cut off), in run then step order.
  */
 export function skippedStepRows(
   runs: readonly SkippedRunLike[],

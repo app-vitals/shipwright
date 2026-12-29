@@ -9,9 +9,12 @@ import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
 import {
   type AdherenceCommand,
   type AdherenceReportOptions,
+  AdherenceService,
   adherenceTrend,
+  buildAdherenceSummary,
   buildAdherenceTrend,
-  type AdherenceService,
+  buildReport,
+  buildRunAdherence,
   REQUIRED_STEPS,
   trendBucketStart,
 } from "./adherence.ts";
@@ -209,5 +212,87 @@ describe("adherenceTrend", () => {
     expect([t.agent, t.repo, t.accountId]).toEqual(["agent-7", "o/a", null]);
     // The fake run has no repo, so the repo filter empties the buckets.
     expect(t.commands[0].buckets).toEqual([]);
+  });
+});
+
+describe("adherenceTrend over a retried task", () => {
+  // Two raw cron rows for one item in one session (a retry), starting in
+  // different ISO weeks: 2026-01-05 (Mon) and 2026-01-13 (Tue).
+  const rawRow = (id: string, startedAt: string, completedAt: string) => ({
+    id,
+    agentId: "agent-1",
+    itemId: "T-1",
+    sessionId: "session-1",
+    contextFingerprint: null,
+    commandVariant: null,
+    pluginVersion: null,
+    startedAt: new Date(startedAt),
+    completedAt: new Date(completedAt),
+    turns: 1,
+    baselineContextTokens: null,
+    skillUsage: [
+      { kind: "agent", name: "general-purpose", invocations: 1, model: null },
+    ],
+  });
+  const service = new AdherenceService({
+    agentCronRun: {
+      findMany: async () => [
+        rawRow("first", "2026-01-05T09:00:00Z", "2026-01-05T09:30:00Z"),
+        rawRow("retry", "2026-01-13T09:00:00Z", "2026-01-13T09:30:00Z"),
+      ],
+    },
+  } as never);
+
+  it("counts the task once, in the bucket of its first run's start", async () => {
+    const t = await adherenceTrend(service, {
+      scope: ALL_ACCOUNTS,
+      command: "dev-task",
+    });
+    expect(t.commands[0].buckets.map((b) => [b.bucketStart, b.runs])).toEqual([
+      ["2026-01-05", 1],
+    ]);
+  });
+});
+
+describe("dev-task step 10 in the summary and the trend", () => {
+  const scored = (ciGateResult: string | null) => {
+    const run = buildRunAdherence(
+      REQUIRED_STEPS,
+      { id: "r1", itemId: "T-1", contextFingerprint: null },
+      [],
+      {
+        task: {
+          repo: "o/r",
+          startedAt: null,
+          pr: null,
+          prCreatedAt: null,
+          ciGateResult,
+        },
+        checks: [],
+        pr: null,
+      },
+    );
+    run.startedAt = "2026-01-05T09:00:00Z";
+    return buildReport(REQUIRED_STEPS, [run]);
+  };
+  const counts = (ciGateResult: string | null) => {
+    const report = scored(ciGateResult);
+    const summary = buildAdherenceSummary("dev-task", report);
+    const [bucket] = buildAdherenceTrend("dev-task", report).buckets;
+    return [summary, bucket].map((view) => {
+      const s = view.steps.find((x) => x.stepNumber === "10");
+      return [s?.followed, s?.skipped, s?.unmeasured];
+    });
+  };
+
+  it("counts followed with a stored ciGateResult, unmeasured without one", () => {
+    expect(counts("passed")).toEqual([
+      [1, 0, 0],
+      [1, 0, 0],
+    ]);
+    expect(counts(null)).toEqual([
+      [0, 0, 1],
+      [0, 0, 1],
+    ]);
   });
 });

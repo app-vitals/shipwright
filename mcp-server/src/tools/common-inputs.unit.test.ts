@@ -111,6 +111,20 @@ describe("resolvePeriod", () => {
     ).toEqual({ from: "2026-03-01", to: "2026-03-05", period: null });
   });
 
+  it("accepts a one-day range only when the caller opts in", () => {
+    const day = { from: "2026-03-05", to: "2026-03-05" };
+    expect(resolvePeriod(day, now, { allowOneDay: true })).toEqual({
+      ...day,
+      period: null,
+    });
+    expect(() => resolvePeriod(day, now)).toThrow("before");
+    expect(() =>
+      resolvePeriod({ from: "2026-03-06", to: "2026-03-05" }, now, {
+        allowOneDay: true,
+      }),
+    ).toThrow("after");
+  });
+
   it.each([
     [{ period: "7d", from: "2026-03-01", to: "2026-03-05" }, "not both"],
     [{ from: "2026-03-01" }, "together"],

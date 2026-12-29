@@ -249,6 +249,48 @@ describe("adherence_skipped", () => {
     expect(env.filters).toMatchObject({ limit: 1, offset: 0 });
   });
 
+  it("reads a single day when from equals to", async () => {
+    const rows = [{ runId: "run-1" }];
+    const { call, requests } = await setup({
+      "/adherence/skipped": {
+        data: { rows, total: 1, nextOffset: null },
+        meta: {},
+      },
+    });
+    const r = await call("adherence_skipped", {
+      from: "2025-12-30",
+      to: "2025-12-30",
+    });
+    expect(r.isError).toBe(false);
+    const url = sent(requests, "/adherence/skipped");
+    expect(url).toContain("from=2025-12-30");
+    expect(url).toContain("to=2025-12-30");
+    expect(JSON.parse(r.text).data).toEqual(rows);
+  });
+
+  it("rejects from after to without reading", async () => {
+    const { call, requests } = await setup({});
+    const r = await call("adherence_skipped", {
+      from: "2025-12-30",
+      to: "2025-12-29",
+    });
+    expect(r.isError).toBe(true);
+    expect(requests.some((u) => u.includes("/adherence/skipped"))).toBe(false);
+  });
+
+  it("leaves the other adherence tools rejecting equal dates", async () => {
+    const { call } = await setup({});
+    const day = { from: "2025-12-30", to: "2025-12-30" };
+    for (const [name, extra] of [
+      ["adherence_trend", {}],
+      ["adherence_explain", {}],
+      ["adherence_run", { itemId: "T-1" }],
+    ] as const) {
+      const r = await call(name, { ...day, ...extra });
+      expect([name, r.isError]).toEqual([name, true]);
+    }
+  });
+
   it("has no next cursor on the last page", async () => {
     const { call } = await setup({
       "/adherence/skipped": {

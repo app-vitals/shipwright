@@ -216,6 +216,72 @@ describe("admin API — work queue snapshot", () => {
     expect(json.snapshot.items).toEqual(body.items);
   });
 
+  it("round-trips an item's priority and effectivePriority through push and get, and accepts items without them", async () => {
+    const app = createCodingAdminApiApp(makeMockDeps());
+    const body = {
+      computedAt: "2026-01-01T00:00:00.000Z",
+      items: [
+        {
+          type: "task",
+          id: "ABC-1",
+          phase: "dev-task",
+          age: "2026-01-01T00:00:00.000Z",
+          priority: "low",
+          effectivePriority: "medium",
+        },
+        {
+          type: "task",
+          id: "ABC-2",
+          phase: "dev-task",
+          age: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    };
+    const headers = {
+      "Content-Type": "application/json",
+      Cookie: `admin_session=${cookie}`,
+    };
+    const postRes = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers,
+    });
+    expect(postRes.status).toBe(200);
+    expect((await postRes.json()).snapshot.items).toEqual(body.items);
+
+    const getRes = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      headers,
+    });
+    expect(getRes.status).toBe(200);
+    expect((await getRes.json()).snapshot.items).toEqual(body.items);
+  });
+
+  it("POST /agents/:id/work-queue with an unknown priority value returns 400", async () => {
+    const app = createCodingAdminApiApp(makeMockDeps());
+    for (const field of ["priority", "effectivePriority"]) {
+      const res = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+        method: "POST",
+        body: JSON.stringify({
+          computedAt: "2026-01-01T00:00:00.000Z",
+          items: [
+            {
+              type: "task",
+              id: "ABC-1",
+              phase: "dev-task",
+              age: "2026-01-01T00:00:00.000Z",
+              [field]: "urgent",
+            },
+          ],
+        }),
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: `admin_session=${cookie}`,
+        },
+      });
+      expect(res.status).toBe(400);
+    }
+  });
+
   it("POST /agents/:id/work-queue with malformed body (bad phase enum) returns 400", async () => {
     const app = createCodingAdminApiApp(makeMockDeps());
     const res = await app.request(`/agents/${AGENT_ID}/work-queue`, {
