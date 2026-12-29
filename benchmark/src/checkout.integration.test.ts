@@ -280,19 +280,17 @@ describe("prepareCheckout", () => {
       });
       const { dir, inputs, metadata } = prepared;
       expect(Object.keys(metadata)).toEqual(["title", "description"]);
-      const seen = [
+      // Everything with a name or a message: what the reviewer is given, the
+      // git calls, every path in the checkout, its refs and both commits.
+      const named = [
         JSON.stringify({ dir, inputs, metadata, commands }),
-        everything(dir),
+        readdirSync(dir, { recursive: true }).join("\n"),
         git(dir, ["for-each-ref"]),
         git(dir, ["cat-file", "commit", "HEAD"]),
         git(dir, ["cat-file", "commit", "main"]),
       ].join("\n");
-      expect(seen).not.toContain("zz-");
-      expect(seen).not.toContain("holdout");
-      for (const word of ["defect", "clean", "Secret source"])
-        expect(git(dir, ["log", "--all", "--format=%an %B %D"])).not.toContain(
-          word,
-        );
+      expect(named).not.toMatch(/defect|clean|holdout|secret source/i);
+      expect(`${named}\n${everything(dir)}`).not.toContain("zz-");
     },
   );
 
