@@ -13,7 +13,7 @@ Field-by-field detail, detector options and the CLI are in the [patterns schema]
 | `.shipwright/patterns/<id>.yml` | Repo patterns, one per file. Only `.yml` files are read. | [`pattern`](../plugins/shipwright/references/schemas/pattern.schema.json) | `scripts/patterns.ts` |
 | `.shipwright/patterns/baselines/<id>.json` | Known violations of each pattern (nested directories included) | [`pattern-baseline`](../plugins/shipwright/references/schemas/pattern-baseline.schema.json) | `scripts/baselines.ts` |
 | `.shipwright/principles.yml` | Principle overrides, merged by id ([principles pattern](../plugins/shipwright/references/principles-pattern.md)) | [`principles`](../plugins/shipwright/references/schemas/principles.schema.json) | `scripts/principles.ts` |
-| `.shipwright/security-principles.yml` | The same, for `security-scan` | [`principles`](../plugins/shipwright/references/schemas/principles.schema.json) | `scripts/principles.ts` |
+| `.shipwright/security-principles.yml` | The same, for the security questions `security-scan` asks | [`principles`](../plugins/shipwright/references/schemas/principles.schema.json) | `scripts/principles.ts` |
 | `.shipwright/suppressions.yml` | False positives, accepted risks and pattern exemptions ([suppressions](./suppressions.md)) | [`suppressions`](../plugins/shipwright/references/schemas/suppressions.schema.json) | `scripts/suppressions.ts` |
 | `.shipwright/security.yml` | The [security contract](../plugins/shipwright/references/security-contract-schema.md) | [`security`](../plugins/shipwright/references/schemas/security.schema.json) | `scripts/security-contract.ts` |
 | `.shipwright/test-readiness-decisions.yml` | Recorded test-coverage decisions | [`test-readiness-decisions`](../plugins/shipwright/references/schemas/test-readiness-decisions.schema.json) | `scripts/principles.ts`, `test-inventory`, `test-fix` |
@@ -60,7 +60,7 @@ The plugin ships these in the `shipwright/` namespace. Each is an opinionated ex
 | [`shipwright/required-scope-argument`](../plugins/shipwright/references/patterns/required-scope-argument.yml) | Read methods require a `scope` argument |
 | [`shipwright/config-format`](../plugins/shipwright/references/patterns/config-format.yml) | No markdown under `.shipwright/`, no Shipwright config under `docs/patrols/` (the standard above) |
 
-A default is a rule a text match can settle. Six that needed judgment were retired; a repo file that still extends one fails to load ([migration](./migration.md#breaking-six-default-patterns-and-three-detector-types-are-retired-patrol-rule-improvements-51)).
+A default is a rule a text match can settle. Six that needed judgment were retired and became [questions](./migration.md#upgrade-security-principles-are-asked-by-review-and-the-security-patrol-only-patrol-rule-improvements-52) that review and `security-scan` answer by reading the code; a repo file that still extends one fails to load ([migration](./migration.md#breaking-six-default-patterns-and-three-detector-types-are-retired-patrol-rule-improvements-51)).
 
 To change a default, add a repo pattern that `extends` it. It takes the default's fields, changes only what you set, and replaces the default. A `detector` list you set adds to the default's list; name it in `detector.replace` to replace it instead ([merge rules](../plugins/shipwright/references/patterns-schema.md#merge-rules)).
 

@@ -51,8 +51,50 @@ pattern task is closed. A task that is already claimed or has a PR stays open: f
 **Reviews**: `/shipwright:review` reads the pattern files of the base branch, so the PR that removes them
 still gets the line `Pattern lens could not load: ...` in its review. It does not change the verdict.
 
+**The concerns are still checked**, by an agent that reads the code: see the next entry.
+
 This replaces the `client-factory` advice, the name-list keys and the `replace: [public]` example in the
 two entries below.
+
+---
+
+## Upgrade: security principles are asked by review and the security patrol only _(patrol-rule-improvements-5.2)_
+
+**Version**: next (patrol-rule-improvements-5.2)
+
+**Who this affects**: a repo that is reviewed by `/shipwright:review`, or scanned by `security-scan` or
+`entropy-scan`.
+
+The `domain: security` entries of `references/principles.yml` are now one list of questions. Review asks them
+of a PR and `security-scan` asks them of the repo. Each problem is confirmed by reading the code; what cannot
+be confirmed is dropped. The six retired pattern rules map to entries:
+
+| Retired rule | Entry |
+|---|---|
+| `default-deny-routes` | `authn_authz_boundary` |
+| `constant-time-secrets` | `constant_time_secret_comparison` (new) |
+| `no-secrets-in-logs` | `secrets_in_logs` |
+| `authz-in-service` | `authorization_single_home` (new) |
+| `client-factory` | `credentialed_client_single_home` (new; only clients that send a credential) |
+| `least-privilege-tokens` | `least_privilege_tokens` |
+
+**What changes**:
+
+- **Review**: a confirmed problem blocks the PR. `.shipwright/security.yml`, `SECURITY.md` and
+  `.shipwright/principles.yml` are read from the base branch, so a declaration or a disabled principle takes
+  effect after it is merged, not in the PR that adds it. To add a public route, merge its declaration first.
+- **`entropy-scan`** no longer checks the default security entries (`hardcoded_secrets`,
+  `webhook_signature_verification` and `workflow_job_timeout` were the ones it did). A security entry your repo
+  adds is still scanned. Their open entropy tasks are not closed automatically.
+- **`security-scan`** files them instead, with new rule ids such as `secret-weak-compare` and `secret-in-log`.
+
+**Upgrade steps**, only if you turned one of those three off or accepted a finding of one:
+
+1. Copy its `disabled:` entry from `.shipwright/principles.yml` to `.shipwright/security-principles.yml`. Keep
+   the first one: review reads it.
+2. For an accepted finding, add a suppression with `rule: contract`, `class: <entry id>`, `path: <file>`,
+   `status: accepted_risk` and an `expires` date ([suppressions](./suppressions.md)). The `rule: entropy` entry no longer matches anything. Findings of
+   `hardcoded_secrets` have no suppression rule; disable the entry or rotate the credential.
 
 ---
 
