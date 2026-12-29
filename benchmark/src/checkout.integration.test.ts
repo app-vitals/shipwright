@@ -116,6 +116,21 @@ const parent = () => mkdtempSync(join(scratch, "parent-"));
 const prepare = (c: Case, parentDir = parent(), run?: GitRunner) =>
   prepareCheckout(c, { overrides, parentDir, run });
 
+/** Refused as head and as base, with nothing left behind. */
+async function expectRefused(bad: string) {
+  const good = commit(madeRepo, { f: "2" });
+  for (const [head, base] of [
+    [bad, good],
+    [good, bad],
+  ] as const) {
+    const parentDir = parent();
+    await expect(
+      prepare(madeCase({ commit: head }, { commit: base }), parentDir),
+    ).rejects.toBeInstanceOf(UnsafeSymlinkError);
+    expect(readdirSync(parentDir)).toEqual([]);
+  }
+}
+
 /** The tree a head or base describes, derived in the source repository. */
 function expectedTree(repo: string, rev: Revision): string {
   git(repo, ["read-tree", rev.commit]);
@@ -385,18 +400,32 @@ describe("prepareCheckout", () => {
     // git writes a target only up to its first NUL.
     ["escaping (cut at a NUL)", { "x/L": { link: "../..\0z" }, f: "1" }],
   ])("refuses an %s symlink in head or base", async (_name, files) => {
-    const bad = commit(madeRepo, files);
-    const good = commit(madeRepo, { f: "2" });
-    for (const [head, base] of [
-      [bad, good],
-      [good, bad],
-    ] as const) {
-      const parentDir = parent();
-      await expect(
-        prepare(madeCase({ commit: head }, { commit: base }), parentDir),
-      ).rejects.toBeInstanceOf(UnsafeSymlinkError);
-      expect(readdirSync(parentDir)).toEqual([]);
-    }
+    await expectRefused(commit(madeRepo, files));
+  });
+
+  test("refuses symlinks that are not valid UTF-8", async () => {
+    // Decoded, the first two names are the same, so following x/L by them
+    // would end inside the checkout; by its bytes, it leaves.
+    const link = (name: string, target: string) => {
+      const blob = git(
+        madeRepo,
+        ["hash-object", "-w", "--stdin"],
+        Buffer.from(target, "latin1"),
+      ).trim();
+      return `120000 blob ${blob}\t${name}\0`;
+    };
+    const x = git(
+      madeRepo,
+      ["mktree", "-z"],
+      Buffer.from(
+        link("\xfe", ".") +
+          link("\xff", "sub/deep") +
+          link("L", "\xfe/../../.."),
+        "latin1",
+      ),
+    ).trim();
+    const tree = git(madeRepo, ["mktree", "-z"], `040000 tree ${x}\tx\0`);
+    await expectRefused(commitTree(madeRepo, tree.trim()));
   });
 
   test.each([
