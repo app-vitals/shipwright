@@ -48,7 +48,11 @@ are unchanged. The settings `public`, `mounted_behind_auth`, `guard_names`, `sec
 that rule's tasks nobody has started and files no new ones. While `pattern-check` still exits 2, no
 pattern task is closed. A task that is already claimed or has a PR stays open: finish or cancel it by hand.
 
-This replaces the `client-factory` advice and the name-list keys in the two entries below.
+**Reviews**: `/shipwright:review` reads the pattern files of the base branch, so the PR that removes them
+still gets the line `Pattern lens could not load: ...` in its review. It does not change the verdict.
+
+This replaces the `client-factory` advice, the name-list keys and the `replace: [public]` example in the
+two entries below.
 
 ---
 

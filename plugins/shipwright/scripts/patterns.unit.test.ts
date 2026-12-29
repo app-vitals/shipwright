@@ -562,10 +562,9 @@ describe("extends: shipped defaults", () => {
 
   test("a regex setting replaces the default's", () => {
     const flagged = (detector: string) =>
-      detectForbiddenPattern(
-        extend("no-client-side-filtering", detector),
-        [{ path: "src/tools/a.ts", content: "res.items.filter(Boolean);" }],
-      ).length;
+      detectForbiddenPattern(extend("no-client-side-filtering", detector), [
+        { path: "src/tools/a.ts", content: "res.items.filter(Boolean);" },
+      ]).length;
     expect(flagged("{}")).toBe(1);
     expect(flagged("{pattern: zzz}")).toBe(0);
   });
