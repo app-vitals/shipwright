@@ -1426,6 +1426,17 @@
               ]
             },
             "description": "Template items whose shared credential this run replaced on the agent (a rotation), by kind and key only; never a value. Absent when none."
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateSecretStatus"
+            },
+            "description": "Where each secret the template's items need stands, by name only; never a value. Absent when they need none."
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "Set with `secrets`: true when a required secret is missing."
           }
         },
         "required": [
@@ -1435,6 +1446,54 @@
           "systemCrons",
           "conflicts",
           "toolsEmptyGuarded"
+        ]
+      },
+      "TemplateSecretStatus": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "credentialRoute",
+              "mcpServer"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "description": "The route or server name."
+          },
+          "name": {
+            "type": "string",
+            "example": "WIDGET_TOKEN"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "shared",
+              "agent"
+            ],
+            "description": "`shared`: the template references an account secret. `agent`: each agent supplies its own."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "shared",
+              "missing"
+            ],
+            "description": "Whose secret is used; `missing` when there is none."
+          },
+          "overridesShared": {
+            "type": "boolean",
+            "description": "The agent's own secret replaces the shared one."
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "name",
+          "scope",
+          "status"
         ]
       },
       "TemplateDetachResult": {
@@ -8288,7 +8347,7 @@
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value); mcpServer: {transport, command?, args?, url?, toolAllowlist?, authType?: none|header|oauth, enabled?, credentials?, settings?} (key = server name; same rules as POST /agents/:id/mcp-servers, 422 otherwise; credentials only with authType header and returned masked as \"***\", sending \"***\" back keeps the stored value; oauth is http only; builtin must be named slack with no command, url or credentials); credentialRoute: {kind: http|git|gh, upstream, policy: {methods, paths, rules?}, enabled?, credentialSource?: literal, credentialValue, urlEnvVar?, tokenEnvVar?} (omitting both env variable names keeps the stored ones, null clears them; key = route name; same rules as POST /agents/:id/credential-routes, 422 otherwise; the source must be a literal (agent-env:, github-app and platform: sources are rejected), the name may not be a platform-generated route name (task-store, admin, chat, git, gh); credentialValue is returned masked as \"***\", sending \"***\" back keeps the stored value).",
+            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value); mcpServer: {transport, command?, args?, url?, toolAllowlist?, authType?: none|header|oauth, enabled?, credentials?, settings?, secretHeaders?, secretScope?} (key = server name; same rules as POST /agents/:id/mcp-servers, 422 otherwise; credentials only with authType header and returned masked as \"***\", sending \"***\" back keeps the stored value; oauth is http only; builtin must be named slack with no command, url or credentials; secretHeaders (http only, header name to {secret, scheme?}) need secretScope shared|agent, and no value); credentialRoute: {kind: http|git|gh, upstream, policy: {methods, paths, rules?}, enabled?, credentialSource?: literal|secret:NAME, credentialValue?, secretScope?, urlEnvVar?, tokenEnvVar?} (omitting both env variable names keeps the stored ones, null clears them; key = route name; same rules as POST /agents/:id/credential-routes, 422 otherwise; the source must be a literal or secret:NAME (agent-env:, github-app and platform: sources are rejected); secret:NAME takes secretScope shared (the account secret of that name, which the template then attaches with delivery broker; 422 when the account has none) or agent (each agent supplies its own) and never a credentialValue, the name may not be a platform-generated route name (task-store, admin, chat, git, gh); credentialValue is returned masked as \"***\", sending \"***\" back keeps the stored value).",
             "example": {
               "value": "lin_abc",
               "secret": true
@@ -16729,7 +16788,7 @@
           "secrets"
         ],
         "summary": "List an agent's secrets",
-        "description": "Anyone admitted to the agent. `secrets` are the agent's own; `effective` is what the agent receives (own secrets override account secrets of the same name; then direct attachments, the type template, the all-types template). Never a value.",
+        "description": "Anyone admitted to the agent. `secrets` are the agent's own; `effective` is what the agent receives (own secrets override account secrets of the same name; then direct attachments, the type template, the all-types template). `templateSecrets` lists what the items of the agent's template need (empty for a detached agent) and `incomplete` is true when one is missing. Never a value.",
         "parameters": [
           {
             "schema": {
@@ -16761,6 +16820,15 @@
                       "items": {
                         "$ref": "#/components/schemas/EffectiveSecret"
                       }
+                    },
+                    "templateSecrets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TemplateSecretStatus"
+                      }
+                    },
+                    "incomplete": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
