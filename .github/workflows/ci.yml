@@ -280,8 +280,9 @@ jobs:
 
   # Secret scan and SAST. The secret scan reads the commits a PR or push adds,
   # not just the HEAD tree, so a secret added and removed within one PR is still
-  # caught. Deliberately has no `changes` gate: it must run on every pull_request and push (docs-only included) and is listed
-  # in the `CI` gate's needs, the required status check on main.
+  # caught. Deliberately has no `changes` gate: it must run on every
+  # pull_request and push (docs-only included) and is listed in the `CI` gate's
+  # needs, the required status check on main.
   #
   # The Semgrep steps share this job for the same reason. The full scan reports
   # every finding (SARIF artifact) and fails only if the scanner does; the PR

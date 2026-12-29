@@ -10,6 +10,7 @@
  * findings, 2 unreadable report.
  */
 import { readFileSync } from "node:fs";
+import { escapeData, escapeProperty } from "./workflow-command.ts";
 
 const BLOCKING = new Set(["ERROR", "HIGH", "CRITICAL"]);
 
@@ -29,12 +30,6 @@ const scannerError: GateResult = {
   exitCode: 2,
   lines: ["::error::Semgrep report is missing or malformed (scanner error)."],
 };
-
-// GitHub workflow-command escaping.
-const escapeData = (s: string): string =>
-  s.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
-const escapeProperty = (s: string): string =>
-  escapeData(s).replaceAll(":", "%3A").replaceAll(",", "%2C");
 
 export function evaluateReport(text: string): GateResult {
   let results: Finding[];
