@@ -57,3 +57,4 @@ detector:
     - "task-store/src/routes/tasks.ts"
     - "task-store/src/routes/tokens.ts"
     - "task-store/src/routes/verification-checks.ts"
+    - "task-store/src/routes/whoami.ts"

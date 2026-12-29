@@ -152,7 +152,7 @@ describe("mcp-server main.ts upstream start check", () => {
 // OAuth registration wiring: a set-but-invalid signing key or extra redirect
 // list exits 78 naming the variable (never the value); a valid key reaches
 // createApp so POST /mcp/oauth/register answers instead of 503. The upstream
-// start check runs first, so a stub task-store answers GET /tokens.
+// start check runs first, so a stub task-store answers GET /whoami.
 describe("mcp-server main.ts OAuth registration wiring", () => {
   const SIGNING_KEY = "oauth-signing-key-fixture-0123456789abcdef";
   const EXTRA_URI = "https://extra.example/cb";

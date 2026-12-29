@@ -4,7 +4,7 @@ Split out of [`task-store.md`](./task-store.md) to stay under the docs line-coun
 
 ## Authentication
 
-Two `Bearer`-authenticated token types: **Admin** (`agentId: null`) — unrestricted, all endpoints and agents; **Agent** (`agentId` set) — scoped to its own tasks and repos. Tokens are minted via `POST /tokens` (admin only); the raw value is returned once and only its SHA-256 hash is stored. Either type can also be minted read-only (`readOnly: true`), which limits it to `GET`/`HEAD`/`OPTIONS` (see [Token management](#token-management)).
+Two `Bearer`-authenticated token types: **Admin** (`agentId: null`) — unrestricted, all endpoints and agents; **Agent** (`agentId` set) — scoped to its own tasks and repos. Tokens are minted via `POST /tokens` (admin only); the raw value is returned once and only its SHA-256 hash is stored. Either type can also be minted read-only (`readOnly: true`), which limits it to `GET`/`HEAD`/`OPTIONS` and closes the `/tokens` routes to it (see [Token management](#token-management)).
 
 Agent tokens are repo-scoped via a remote scope resolver. If the resolver call fails (network error, timeout, non-2xx, malformed JSON), the agent's `repos` array is forced to `[]` as a fail-safe, and the response's `scopeDegraded` flag is set to `true` so callers can distinguish "resolver outage" from "this agent genuinely has zero repos."
 
@@ -131,7 +131,7 @@ So the same `GET /tasks?source=system-cron` legitimately returns different count
 
 All `/tokens` endpoints are admin-only — create, list, update (relabel/rescope), and revoke (soft-delete via `revokedAt`) scoped tokens. See the OpenAPI spec for request/response shapes.
 
-**Read-only tokens.** `POST /tokens` accepts `readOnly?: boolean` (default `false`). A token minted with `readOnly: true` can call any `GET`, `HEAD` or `OPTIONS` route (tasks, PRs, sessions, and so on) but gets `403` on every `POST`, `PATCH` and `DELETE`, including `/tokens` management. The check runs in the bearer auth middleware by HTTP method, so it also covers `POST` routes that only read. The flag is stored in `TaskToken.readOnly` (`NOT NULL DEFAULT false`), so tokens minted before it existed stay writable, and the flag is returned by `GET /tokens`. It cannot be changed after creation: mint a new token instead.
+**Read-only tokens.** `POST /tokens` accepts `readOnly?: boolean` (default `false`). A token minted with `readOnly: true` can call `GET`, `HEAD` and `OPTIONS` routes (tasks, PRs, sessions, and so on) but gets `403` on every `POST`, `PATCH` and `DELETE`, and on every `/tokens` route whatever the method, because token records carry the stored hash. The method check runs in the bearer auth middleware, so it also covers `POST` routes that only read; the `/tokens` rule is `assertTokenRouteAccess` in `task-store/src/token-service.ts`. A caller learns about its own token from `GET /whoami`, which any valid token may call and which returns only `{ readOnly, agentId }`. The flag is stored in `TaskToken.readOnly` (`NOT NULL DEFAULT false`), so tokens minted before it existed stay writable, and the flag is returned by `GET /tokens`. It cannot be changed after creation: mint a new token instead.
 
 ## Health
 

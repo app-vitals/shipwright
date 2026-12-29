@@ -1982,7 +1982,7 @@
           "tokens"
         ],
         "summary": "List all tokens",
-        "description": "Admin-only. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation.",
+        "description": "Admin-only; read-only tokens get `403`. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation.",
         "security": [
           {
             "bearerAuth": []
@@ -2003,7 +2003,7 @@
             }
           },
           "403": {
-            "description": "Forbidden — admin token required",
+            "description": "Forbidden — writable admin token required",
             "content": {
               "application/json": {
                 "schema": {
@@ -2019,7 +2019,7 @@
           "tokens"
         ],
         "summary": "Create a new token — raw value returned exactly once",
-        "description": "Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token that can only call GET routes (every POST/PATCH/DELETE returns `403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.",
+        "description": "Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token limited to GET/HEAD/OPTIONS that also cannot call any `/tokens` route (`403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.",
         "security": [
           {
             "bearerAuth": []
@@ -2047,7 +2047,7 @@
             }
           },
           "403": {
-            "description": "Forbidden — admin token required",
+            "description": "Forbidden — writable admin token required",
             "content": {
               "application/json": {
                 "schema": {
@@ -2114,7 +2114,7 @@
             }
           },
           "403": {
-            "description": "Forbidden — admin token required",
+            "description": "Forbidden — writable admin token required",
             "content": {
               "application/json": {
                 "schema": {
@@ -2169,7 +2169,7 @@
             }
           },
           "403": {
-            "description": "Forbidden — admin token required",
+            "description": "Forbidden — writable admin token required",
             "content": {
               "application/json": {
                 "schema": {
@@ -2180,6 +2180,42 @@
           },
           "404": {
             "description": "Token not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/whoami": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Describe the calling token",
+        "description": "Returns the caller's own `readOnly` flag and `agentId`, and nothing about any other token. Any valid token, read-only ones included, may call it.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The calling token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallerIdentity"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token",
             "content": {
               "application/json": {
                 "schema": {
@@ -9717,7 +9753,7 @@
           "readOnly": {
             "type": "boolean",
             "example": false,
-            "description": "true = read-only token (GET only; writes return 403)"
+            "description": "true = read-only token (GET only; writes and /tokens routes return 403)"
           },
           "createdAt": {
             "type": "string",
@@ -9771,9 +9807,30 @@
           "readOnly": {
             "type": "boolean",
             "example": false,
-            "description": "Mint a read-only token: GET/HEAD/OPTIONS only, every write returns 403. Defaults to false (writable)."
+            "description": "Mint a read-only token: GET/HEAD/OPTIONS only; every write and every /tokens route returns 403. Defaults to false (writable)."
           }
         }
+      },
+      "CallerIdentity": {
+        "type": "object",
+        "properties": {
+          "readOnly": {
+            "type": "boolean",
+            "example": true
+          },
+          "agentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "null = admin token"
+          }
+        },
+        "required": [
+          "readOnly",
+          "agentId"
+        ]
       },
       "PrListResponse": {
         "type": "object",

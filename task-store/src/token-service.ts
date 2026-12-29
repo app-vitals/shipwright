@@ -9,6 +9,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { assertAdminForbidden, type Principal } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import { ForbiddenError } from "./errors.ts";
 import type { PrismaClient, TaskToken } from "./index.ts";
 
 export type { TaskToken };
@@ -65,6 +66,35 @@ const SEED_READONLY_LABEL = "seed-readonly";
  */
 export function assertTokenAdmin(principal: Principal): void {
   assertAdminForbidden(principal, "token management requires an admin token");
+}
+
+/**
+ * Access to the token routes: no read-only token, whatever its scope, and
+ * then admin only. Token records carry the stored hash, so a read is as
+ * restricted as a write.
+ */
+export function assertTokenRouteAccess(
+  principal: Principal,
+  readOnly: boolean,
+): void {
+  if (readOnly) {
+    throw new ForbiddenError("read-only tokens cannot access token routes");
+  }
+  assertTokenAdmin(principal);
+}
+
+/** What any authenticated caller may learn about its own token. */
+export interface CallerIdentity {
+  readOnly: boolean;
+  /** null = admin token. */
+  agentId: string | null;
+}
+
+export function callerIdentity(
+  principal: Principal,
+  readOnly: boolean,
+): CallerIdentity {
+  return { readOnly, agentId: principal.agentId };
 }
 
 function hashToken(raw: string): string {

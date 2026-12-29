@@ -577,7 +577,7 @@ export interface paths {
     head?: never;
     /**
      * Update a task
-     * @description Applies partial task fields. Agent tokens can only update tasks within their ownership/repo scope (by `assignee`, `claimedBy`, or a `repo` in the token's scoped repos) and cannot set `claimedBy`, `claimedAt`, `heartbeatAt`, or `status: 'pending'` via this route — those are managed exclusively by `/claim` and `/release` so a generic PATCH can never bypass the atomic claim protocol. Admin tokens may set any field. A common use is setting `status: 'blocked'` alongside `blockedReason` when an agent hits an unrecoverable dead end.
+     * @description Applies partial task fields. Agent tokens can only update tasks within their ownership/repo scope (by `assignee`, `claimedBy`, or a `repo` in the token's scoped repos) and cannot set `claimedBy`, `claimedAt`, `heartbeatAt`, or `status: 'pending'` via this route — those are managed exclusively by `/claim` and `/release` so a generic PATCH can never bypass the atomic claim protocol. Admin tokens may set any field. A common use is setting `status: 'blocked'` alongside `blockedReason` when an agent hits an unrecoverable dead end. A PATCH that moves a task into `blocked` stamps `blockedAt` with the current time unless the body supplies one; a task that is already blocked keeps its `blockedAt`.
      */
     patch: {
       parameters: {
@@ -1020,7 +1020,7 @@ export interface paths {
     put?: never;
     /**
      * Record a skip — increments skipCount, auto-blocks at threshold
-     * @description Increments `skipCount` and updates `lastSkippedAt` to now. Called by orchestrators when a task is repeatedly re-selected but produces no visible outcome ([silent] dispatch). Optional body `{ reason: string }` (SRB-1.1) is compared against the task's current `lastSkipReason`: a match increments `skipCount`, a difference (including from no prior reason) resets `skipCount` to 1 and stores the new reason — so only *consecutive occurrences of the same reason* count toward the threshold. `reason` defaults server-side to `"unspecified"` when omitted. When the (possibly-reset) `skipCount` crosses the threshold (3, `SPIN_DETECTION_THRESHOLD`), the task is auto-set to `status=blocked` (`hitl` is left unchanged), with `blockedReason` naming the consecutive count and reason.
+     * @description Increments `skipCount` and updates `lastSkippedAt` to now. Called by orchestrators when a task is repeatedly re-selected but produces no visible outcome ([silent] dispatch). Optional body `{ reason: string }` (SRB-1.1) is compared against the task's current `lastSkipReason`: a match increments `skipCount`, a difference (including from no prior reason) resets `skipCount` to 1 and stores the new reason — so only *consecutive occurrences of the same reason* count toward the threshold. `reason` defaults server-side to `"unspecified"` when omitted. When the (possibly-reset) `skipCount` crosses the threshold (3, `SPIN_DETECTION_THRESHOLD`), the task is auto-set to `status=blocked` (`hitl` is left unchanged), with `blockedReason` naming the consecutive count and reason, and `blockedAt` stamped with the current time (a task that is already blocked keeps its `blockedAt`).
      */
     post: {
       parameters: {
@@ -1223,6 +1223,96 @@ export interface paths {
           };
         };
         /** @description Conflict — task is not currently blocked, or its PR is closed without merging and no explicit `to` was given */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/tasks/{id}/close-unstarted": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancel a task nobody has started
+     * @description Cancels a task only while nobody has started it (patrol-self-cleanup-3.1): no `claimedBy`, no `startedAt`, no `pr`/`prUrl`, and status `pending` or `blocked` with a `blockedReason` starting `needs-review:` or `needs-plan:` (a task a patrol created blocked for review). Used by patrols to close the task filed for a finding a later successful scan no longer reports. The row is locked and checked in one transaction, so a concurrent claim either wins (this call returns `409`) or finds the task cancelled (the claim returns `409`). Sets `status: cancelled`, `cancelledAt` and `note` to `reason`, records a TaskEvent (method `closeUnstarted`) and fires `task.write`. Agent tokens may call it on tasks within their ownership/repo scope.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["CloseUnstartedBody"];
+        };
+      };
+      responses: {
+        /** @description Cancelled task */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Task"];
+          };
+        };
+        /** @description Bad request — missing or empty `reason` */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Not found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Conflict — the task is claimed, started, has a PR, is closed, or is blocked for a reason other than review; nothing changed */
         409: {
           headers: {
             [name: string]: unknown;
@@ -1483,7 +1573,7 @@ export interface paths {
     };
     /**
      * List all tokens
-     * @description Admin-only. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation.
+     * @description Admin-only; read-only tokens get `403`. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation.
      */
     get: {
       parameters: {
@@ -1503,7 +1593,7 @@ export interface paths {
             "application/json": components["schemas"]["TaskToken"][];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1517,7 +1607,7 @@ export interface paths {
     put?: never;
     /**
      * Create a new token — raw value returned exactly once
-     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token that can only call GET routes (every POST/PATCH/DELETE returns `403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
+     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token limited to GET/HEAD/OPTIONS that also cannot call any `/tokens` route (`403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
      */
     post: {
       parameters: {
@@ -1541,7 +1631,7 @@ export interface paths {
             "application/json": components["schemas"]["TaskTokenWithRaw"];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1592,7 +1682,7 @@ export interface paths {
             "application/json": components["schemas"]["TaskToken"];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1651,7 +1741,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1671,6 +1761,54 @@ export interface paths {
         };
       };
     };
+    trace?: never;
+  };
+  "/whoami": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Describe the calling token
+     * @description Returns the caller's own `readOnly` flag and `agentId`, and nothing about any other token. Any valid token, read-only ones included, may call it.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The calling token */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["CallerIdentity"];
+          };
+        };
+        /** @description Missing or invalid token */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/prs": {
@@ -6786,6 +6924,13 @@ export interface components {
        */
       to?: "pending" | "pr_open" | "merged" | "deployed" | "released";
     };
+    CloseUnstartedBody: {
+      /**
+       * @description Why the task is cancelled, stored as the task note. Name the scan that no longer reports the finding.
+       * @example patrol self-close: environments-scan no longer reports lockfile for org/repo
+       */
+      reason: string;
+    };
     GateBody: {
       /**
        * @description The gated phase whose run this outcome is for.
@@ -6923,7 +7068,7 @@ export interface components {
       /** @example agent-id-123 */
       agentId?: string | null;
       /**
-       * @description true = read-only token (GET only; writes return 403)
+       * @description true = read-only token (GET only; writes and /tokens routes return 403)
        * @example false
        */
       readOnly?: boolean;
@@ -6948,10 +7093,19 @@ export interface components {
       /** @example agent-id-123 */
       agentId?: string;
       /**
-       * @description Mint a read-only token: GET/HEAD/OPTIONS only, every write returns 403. Defaults to false (writable).
+       * @description Mint a read-only token: GET/HEAD/OPTIONS only; every write and every /tokens route returns 403. Defaults to false (writable).
        * @example false
        */
       readOnly?: boolean;
+    };
+    CallerIdentity: {
+      /** @example true */
+      readOnly: boolean;
+      /**
+       * @description null = admin token
+       * @example null
+       */
+      agentId: string | null;
     };
     PrListResponse: {
       /** @description Array of pull requests */

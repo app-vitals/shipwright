@@ -1,16 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import type { UpstreamConfig } from "./config.ts";
 import { runStartCheck, StartCheckError } from "./start-check.ts";
 
 const TS_TOKEN = "ts-secret-token-AAA";
 const M_KEY = "metrics-secret-key-BBB";
-const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 interface FakeOpts {
-  tokensStatus?: number;
+  whoamiStatus?: number;
+  whoamiBody?: unknown;
   tokenReadOnly?: boolean;
-  tokenListed?: boolean;
   metricsStatus?: number;
   taskStoreStatus?: number;
 }
@@ -36,20 +34,14 @@ function fake(opts: FakeOpts = {}) {
         return new Response(`bad ${req.headers.get("authorization")}`, {
           status: opts.taskStoreStatus,
         });
-      if (url.pathname === "/tokens") {
-        if (opts.tokensStatus)
-          return Response.json({ error: "x" }, { status: opts.tokensStatus });
-        const rows =
-          opts.tokenListed === false
-            ? []
-            : [
-                {
-                  id: "t1",
-                  token: sha(TS_TOKEN),
-                  readOnly: opts.tokenReadOnly ?? false,
-                },
-              ];
-        return Response.json(rows);
+      if (url.pathname === "/whoami") {
+        if (opts.whoamiStatus)
+          return Response.json({ error: "x" }, { status: opts.whoamiStatus });
+        return Response.json(
+          "whoamiBody" in opts
+            ? opts.whoamiBody
+            : { readOnly: opts.tokenReadOnly ?? false, agentId: null },
+        );
       }
       return Response.json({});
     },
@@ -98,7 +90,7 @@ describe("runStartCheck", () => {
     const l = logger();
     await runStartCheck(config, l.log);
     expect(requests).toEqual([
-      { upstream: "task-store", method: "GET", path: "/tokens" },
+      { upstream: "task-store", method: "GET", path: "/whoami" },
       { upstream: "metrics", method: "GET", path: "/metrics/summary" },
     ]);
     expect(l.lines.some((x) => x.level === "warn")).toBe(false);
@@ -129,8 +121,8 @@ describe("runStartCheck", () => {
     expect(JSON.stringify(on.lines)).not.toContain("chat-key-x");
   });
 
-  test("token not in the /tokens listing warns about the risk and does not throw", async () => {
-    const { config } = fake({ tokenListed: false });
+  test("an answer without readOnly warns and does not throw", async () => {
+    const { config } = fake({ whoamiBody: null });
     const l = logger();
     await runStartCheck(config, l.log);
     const warns = l.lines.filter((x) => x.level === "warn");
@@ -145,7 +137,7 @@ describe("runStartCheck", () => {
     const l = logger();
     await runStartCheck(config, l.log);
     expect(requests).toEqual([
-      { upstream: "task-store", method: "GET", path: "/tokens" },
+      { upstream: "task-store", method: "GET", path: "/whoami" },
     ]);
     const warns = l.lines.filter((x) => x.level === "warn");
     expect(warns).toHaveLength(1);
@@ -163,12 +155,16 @@ describe("runStartCheck", () => {
     expect(JSON.stringify(l.lines)).not.toContain(TS_TOKEN);
   });
 
-  test("token that cannot be introspected (403) warns, does not throw", async () => {
-    const { config } = fake({ tokensStatus: 403 });
-    const l = logger();
-    await runStartCheck(config, l.log);
-    expect(l.lines.filter((x) => x.level === "warn")).toHaveLength(1);
-  });
+  for (const status of [403, 404]) {
+    test(`token that cannot be introspected (${status}) warns, does not throw`, async () => {
+      const { config } = fake({ whoamiStatus: status });
+      const l = logger();
+      await runStartCheck(config, l.log);
+      const warns = l.lines.filter((x) => x.level === "warn");
+      expect(warns).toHaveLength(1);
+      expect(warns[0]?.msg).toContain("could not be verified");
+    });
+  }
 
   test("failing task-store: error contains neither token", async () => {
     const { config } = fake({ taskStoreStatus: 500 });

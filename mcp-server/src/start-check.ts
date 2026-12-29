@@ -5,18 +5,15 @@
  * fails fast with a clear message. It also detects a write-capable task-store
  * token and logs a warning (never a refusal).
  *
- * Scope detection: the task-store has no "who am I" endpoint, so the check
- * reads GET /tokens (admin listing; read-only tokens seeded by
- * TASK_STORE_SEED_READONLY_TOKEN are agentId null and may list) and finds its
- * own row by SHA-256 of the token — the same hash the store persists. No write
- * is ever attempted. A token that is listed as readOnly=false, is not listed,
- * or cannot list (403) cannot be shown to be read-only, so it warns.
+ * Scope detection: the check reads GET /whoami, which answers with the calling
+ * token's own readOnly flag. No write is ever attempted. A token reported as
+ * not read-only, or that cannot be checked (403, or 404 from a task-store
+ * without the route), cannot be shown to be read-only, so it warns.
  *
  * Nothing here logs or throws a credential: errors carry the upstream name and
  * status only (see UpstreamError).
  */
 
-import { createHash } from "node:crypto";
 import type { UpstreamConfig } from "./config.ts";
 import {
   MetricsReader,
@@ -56,31 +53,18 @@ export async function runStartCheck(
 ): Promise<void> {
   const taskStore = new TaskStoreReader({ ...config.taskStore, fetchImpl });
 
-  let rows: unknown;
-  let introspectable = true;
+  let identity: unknown;
   try {
-    rows = await taskStore.get("/tokens");
+    identity = await taskStore.get("/whoami");
   } catch (err) {
-    if (err instanceof UpstreamError && err.status === 403) {
-      introspectable = false;
-    } else {
+    const status = err instanceof UpstreamError ? err.status : undefined;
+    if (status !== 403 && status !== 404) {
       throw describeFailure("task-store", err);
     }
   }
 
-  if (introspectable) {
-    const hash = createHash("sha256")
-      .update(config.taskStore.token)
-      .digest("hex");
-    const own = Array.isArray(rows)
-      ? (rows as { token?: unknown; readOnly?: unknown }[]).find(
-          (r) => r?.token === hash,
-        )
-      : undefined;
-    if (own?.readOnly !== true) log.warn(WRITE_RISK);
-  } else {
-    log.warn(WRITE_RISK);
-  }
+  const { readOnly } = (identity ?? {}) as { readOnly?: unknown };
+  if (readOnly !== true) log.warn(WRITE_RISK);
   log.info("task-store reachable");
 
   // No chat request is made at start: every chat API call names a person.
