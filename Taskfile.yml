@@ -213,6 +213,11 @@ tasks:
     cmds:
       - bun run typecheck
 
+  benchmark:validate:
+    desc: "Validate a review benchmark set (task benchmark:validate -- {set-id})"
+    cmds:
+      - bun benchmark/src/validate.ts {{.CLI_ARGS}}
+
   e2e:
     desc: Run metrics dashboard Playwright e2e tests (requires Playwright chromium installed)
     cmds:
