@@ -12,12 +12,22 @@ describe("repoLocation", () => {
     );
   });
 
-  test.each(["not json", "[1]", "null", `{"${url}": 3}`, `{"${url}": ""}`])(
-    "rejects the override %p by name, without echoing it",
-    (value) => {
-      expect(() => repoLocation(url, value)).toThrow(
-        "SHIPWRIGHT_BENCHMARK_REPO_OVERRIDES must be a JSON object of URL to location",
-      );
-    },
-  );
+  test.each([
+    "not json made-up-secret",
+    '["/made-up-secret"]',
+    "null",
+    `{"${url}": 3, "made-up-secret": "/x"}`,
+    `{"${url}": "", "made-up-secret": "/x"}`,
+  ])("rejects the override %p by name, without echoing it", (value) => {
+    let message = "";
+    try {
+      repoLocation(url, value);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    // Compared whole: `toThrow(string)` would accept an appended value.
+    expect(message).toBe(
+      "SHIPWRIGHT_BENCHMARK_REPO_OVERRIDES must be a JSON object of URL to location",
+    );
+  });
 });

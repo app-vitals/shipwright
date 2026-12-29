@@ -125,9 +125,14 @@ describe("checkSet", () => {
     ["head.patch.diff", (c: any) => (c.head.patch = { ...patch(), diff: "x" })],
     ["labels[0].snippet", (c: any) => (c.labels[0].snippet = "a()")],
     ["labels[0].description", (c: any) => (c.labels[0].description = "a\nb")],
-    ["cleanReason", (c: any) => (c.cleanReason = "@@ -1 +1 @@\n-a\n+b")],
   ])("rejects source content in %s", (field, mutate) => {
     expect(broken(mutate)).toContainEqual(at(field));
+  });
+
+  test("rejects source content in cleanReason", () => {
+    expect(
+      broken((c) => (c.cleanReason = "@@ -1 +1 @@\n-a\n+b"), cleanCase),
+    ).toContainEqual(at("cleanReason", clean));
   });
 
   test("rejects a description that is not empty", () => {
@@ -146,16 +151,21 @@ describe("checkSet", () => {
 
   test.each([
     ["case-defect-1", defectCase],
+    ["case-clean-7", cleanCase],
     ["Clean-7", cleanCase],
   ])("rejects the id %s, which names its kind", (id, make) => {
     const c = { ...make(), id };
     expect(lines(entries({ [`${id}.json`]: c }))).toContainEqual(
-      at("id", `demo/${id}.json`),
+      `demo/${id}.json: id: must not contain the case's kind`,
     );
   });
 
   test("rejects an unsafe id and one that differs from the file name", () => {
-    expect(broken((c) => (c.id = "../x"))).toContainEqual(at("id"));
+    // Named after its id, so only the id pattern can refuse it.
+    const unsafe = { ...defectCase(), id: "../x" };
+    expect(lines(entries({ "../x.json": unsafe }))).toContainEqual(
+      at("id", "demo/../x.json"),
+    );
     expect(broken((c) => (c.id = "case-009"))).toContainEqual(at("id"));
   });
 
@@ -210,6 +220,14 @@ describe("checkSet", () => {
       },
     ];
     expect(lines(changed)).toEqual([at("contentHash", "demo/set.json")]);
+  });
+
+  test("refuses a set that records no hash", () => {
+    const list = entries(
+      { "case-001.json": defectCase() },
+      { contentHash: undefined },
+    );
+    expect(lines(list)).toEqual([at("contentHash", "demo/set.json")]);
   });
 
   test("rejects a missing set.json, no cases, and unexpected entries", () => {
