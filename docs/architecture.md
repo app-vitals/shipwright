@@ -142,6 +142,7 @@ shipwright/
 ├── admin/                C — Admin service: CRUD API, admin UI, Prisma store (@shipwright/admin)
 ├── task-store/           D — Task queue service: Postgres + Prisma, exports @shipwright/task-store
 ├── mcp-server/           D — MCP server: serves Model Context Protocol tools: read-only tools over the task-store and metrics APIs, plus chat tools over the admin chat API (hand-written registry)
+├── benchmark/            review benchmark harness (Bun workspace; local results under benchmark/results, git-ignored)
 ├── site/                 marketing site (Astro, separate toolchain)
 ├── brand/                dashboard palette tokens (dark design system: site/brand/)
 ├── state/                local task-store / review-cache fallback
