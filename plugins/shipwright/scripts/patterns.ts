@@ -54,7 +54,7 @@ export const DETECTOR_LIST_KEYS: readonly string[] = [
   ...STRING_OR_LIST_KEYS,
 ];
 
-export const KINDS = ["enforce", "exemplar"] as const;
+export const KINDS = ["enforce", "exemplar", "candidate"] as const;
 export const SEVERITIES = ["low", "medium", "high", "critical"] as const;
 export const ROUTES = ["auto", "review", "hitl"] as const;
 

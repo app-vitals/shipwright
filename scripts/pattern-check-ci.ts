@@ -11,6 +11,8 @@
  *     .shipwright/suppressions.yml
  *   - each invalid config field becomes an error annotation on its file
  *   - load, exemption or baseline errors become one error annotation each
+ *   - candidate hits are not annotated (they never fail the check); their
+ *     count is added to the totals line
  *
  * Violation snippets come from the pull request's code, so every value that
  * reaches the log is escaped as a workflow command argument. Only lines that
@@ -48,7 +50,18 @@ interface PatternResult {
 export interface CheckOutput {
   patternsDeclared: number;
   patterns: PatternResult[];
-  totals: { new: number; known: number; stale: number; exempted: number };
+  totals: {
+    new: number;
+    known: number;
+    stale: number;
+    exempted: number;
+    candidates?: number;
+  };
+  /** Hits for the agent to judge; never annotated. */
+  candidates?: {
+    id: string;
+    hits: { file: string; line: number; snippet: string }[];
+  }[];
   staleExemptions: { pattern: string; file: string; snippet: string }[];
   configErrors?: { file: string; field: string; message: string }[];
 }
@@ -139,7 +152,8 @@ export function errorLines(errors: string[]): string[] {
 export function totalsLine(out: CheckOutput): string {
   const t = out.totals;
   const invalid = out.configErrors?.length;
-  return `pattern-check: ${out.patternsDeclared} pattern(s), ${t.new} new, ${t.known} known, ${t.stale} stale, ${t.exempted} exempted${invalid ? `, ${invalid} config error(s)` : ""}`;
+  const candidates = t.candidates ? `, ${t.candidates} candidate(s)` : "";
+  return `pattern-check: ${out.patternsDeclared} pattern(s), ${t.new} new, ${t.known} known, ${t.stale} stale, ${t.exempted} exempted${candidates}${invalid ? `, ${invalid} config error(s)` : ""}`;
 }
 
 function main(argv: string[]): number {

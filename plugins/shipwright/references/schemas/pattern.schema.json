@@ -10,7 +10,7 @@
     },
     "extends": { "type": "string", "pattern": "^shipwright/" },
     "disabled": { "type": "string", "pattern": "\\S" },
-    "kind": { "enum": ["enforce", "exemplar"] },
+    "kind": { "enum": ["enforce", "exemplar", "candidate"] },
     "description": { "type": "string", "pattern": "\\S" },
     "canonical_home": { "type": "string", "pattern": "\\S" },
     "detector": {

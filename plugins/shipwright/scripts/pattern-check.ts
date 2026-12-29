@@ -3,7 +3,9 @@
  * plugins/shipwright/scripts/pattern-check.ts
  *
  * Run every enabled `enforce` pattern against a repo and classify the result
- * against each pattern's shrink-only baseline. `exemplar` patterns are skipped.
+ * against each pattern's shrink-only baseline. `candidate` patterns run too, but
+ * their hits are listed apart for the agent to judge: they never fail the run
+ * and have no baseline. `exemplar` patterns are skipped.
  * The config files under `.shipwright/` are checked against their JSON Schemas
  * (config-schemas.ts), with or without defaults; --base does not apply to them.
  *
@@ -33,7 +35,8 @@
  * baseline flags and the exit codes are unaffected. <ref> is compared as
  * given: to report what a branch introduced, pass its merge base
  * (`git merge-base <target> HEAD`). Submodule contents are not in the base
- * tree, so violations in them count as new.
+ * tree, so violations in them count as new. A candidate's `hits` then hold only
+ * the hits in excess of the base tree.
  *
  * Stdout is always one JSON document:
  *   {
@@ -47,8 +50,13 @@
  *       counts: {new, known, stale},
  *       exempted: number               // occurrences covered by patternExemptions
  *     }],
- *     notApplicable: string[],         // ids skipped: no file matches `applies_when`
- *     totals: {new, known, stale, exempted, staleExemptions},
+ *     candidates: [{                   // candidate patterns: judged, never fail
+ *       id, severity, route, principle?,
+ *       hits: [{patternId, file, line, snippet}],
+ *       exempted: number
+ *     }],
+ *     notApplicable: string[],         // ids skipped (enforce and candidate): no file matches `applies_when`
+ *     totals: {new, known, stale, exempted, staleExemptions, candidates},
  *     staleExemptions: [{pattern, file, snippet}],  // exemptions matching nothing
  *     configErrors: [{file, field, message}],  // invalid config; no values
  *     init?: {                         // only with --init-baseline
@@ -71,7 +79,7 @@
  * exempting. An entry that matches no occurrence is stale and fails the run;
  * with --no-defaults, `shipwright/` entries cannot be evaluated and are skipped.
  *
- * Exit codes:
+ * Exit codes (candidate hits never affect them):
  *   0  no new or stale violations, no stale exemption and no invalid config
  *   1  at least one new or stale violation, stale exemption or invalid config
  *   2  usage error, pattern load error, invalid patternExemptions, baseline
@@ -302,13 +310,18 @@ export function check(o: Options, clock: Clock = SystemClock()) {
     defaultsDir: o.defaults,
   });
   const declared = patterns.filter((p) => p.kind === "enforce");
-  const repoFiles = declared.some((p) => p.applies_when)
+  const declaredCandidates = patterns.filter((p) => p.kind === "candidate");
+  const repoFiles = [...declared, ...declaredCandidates].some(
+    (p) => p.applies_when,
+  )
     ? listFiles(o.repo)
     : [];
   const enforced = declared.filter((p) => applicable(repoFiles, p));
-  const notApplicable = declared
-    .filter((p) => !enforced.includes(p))
-    .map((p) => p.id);
+  const judged = declaredCandidates.filter((p) => applicable(repoFiles, p));
+  const notApplicable = [
+    ...declared.filter((p) => !enforced.includes(p)),
+    ...declaredCandidates.filter((p) => !judged.includes(p)),
+  ].map((p) => p.id);
   const basePath = (p: Pattern) =>
     isAbsolute(p.baseline) ? p.baseline : join(o.repo, p.baseline);
 
@@ -317,7 +330,7 @@ export function check(o: Options, clock: Clock = SystemClock()) {
   // With --no-defaults no default ran, so its entries cannot be judged stale.
   const unjudged = (id: string) =>
     o.defaults === undefined && id.startsWith(`${DEFAULT_NAMESPACE}/`);
-  const enforcedIds = new Set(enforced.map((p) => p.id));
+  const enforcedIds = new Set([...enforced, ...judged].map((p) => p.id));
   // Entries for an unknown, disabled or inapplicable pattern match nothing.
   const staleExemptions = exemptions
     .filter((e) => !enforcedIds.has(e.pattern) && !unjudged(e.pattern))
@@ -327,13 +340,15 @@ export function check(o: Options, clock: Clock = SystemClock()) {
   // flags included, sees only that.
   const found = new Map<string, Found[]>();
   const exempted = new Map<string, number>();
-  for (const p of enforced) {
+  for (const p of [...enforced, ...judged]) {
     const r = exempt(detect(o.repo, p), entriesFor(p.id), clock);
     found.set(p.id, r.kept);
     exempted.set(p.id, r.exempted);
     staleExemptions.push(...r.stale.map((s) => ({ pattern: p.id, ...s })));
   }
-  const atBase = commit ? detectAtCommit(o.repo, commit, enforced) : undefined;
+  const atBase = commit
+    ? detectAtCommit(o.repo, commit, [...enforced, ...judged])
+    : undefined;
   const ignored = commit ? ignoredMatcher(o.repo) : undefined;
 
   const init: { created: string[]; skipped: string[] } = {
@@ -391,6 +406,25 @@ export function check(o: Options, clock: Clock = SystemClock()) {
     };
   });
 
+  // Candidates have no baseline; with --base only the base's surplus is new.
+  const candidates = judged.map((p) => {
+    const kept = found.get(p.id) ?? [];
+    const hits = atBase
+      ? classify(
+          kept.filter((v) => !ignored?.(v.file)),
+          exempt(atBase.get(p.id) ?? [], entriesFor(p.id), clock).kept,
+        ).new
+      : kept;
+    return {
+      id: p.id,
+      severity: p.severity,
+      route: p.route,
+      ...(p.principle ? { principle: p.principle } : {}),
+      hits,
+      exempted: exempted.get(p.id) ?? 0,
+    };
+  });
+
   // After the baseline flags, so a baseline they write is checked too.
   const configErrors = checkConfig(o.repo);
   const sum = (f: (r: (typeof results)[number]) => number) =>
@@ -407,10 +441,13 @@ export function check(o: Options, clock: Clock = SystemClock()) {
     patternsDeclared: declared.length,
     notApplicable,
     patterns: results.map(({ baselineSize: _b, ...r }) => r),
+    candidates,
     totals: {
       ...totals,
-      exempted: sum((r) => r.exempted),
+      exempted:
+        sum((r) => r.exempted) + candidates.reduce((n, c) => n + c.exempted, 0),
       staleExemptions: staleExemptions.length,
+      candidates: candidates.reduce((n, c) => n + c.hits.length, 0),
     },
     staleExemptions,
     configErrors,
