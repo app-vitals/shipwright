@@ -54,7 +54,7 @@ export function evaluateReport(text: string): GateResult {
   return { exitCode: blocking > 0 ? 1 : 0, lines };
 }
 
-function main(path: string | undefined): number {
+export function main(path: string | undefined): number {
   let text = "";
   try {
     text = readFileSync(path ?? "", "utf8");

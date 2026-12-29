@@ -13,6 +13,7 @@
  * CLI: `bun scripts/check-nosemgrep.ts` from the repo root (CI, `secret-scan`).
  */
 import { lstatSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 export interface Violation {
   path: string;
@@ -47,8 +48,8 @@ export function findViolations(path: string, content: string): Violation[] {
   });
 }
 
-function main(): number {
-  const git = Bun.spawnSync(["git", "ls-files", "-z"]);
+export function main(cwd = "."): number {
+  const git = Bun.spawnSync(["git", "ls-files", "-z"], { cwd });
   if (git.exitCode !== 0) {
     console.error(git.stderr.toString());
     return 2;
@@ -59,8 +60,9 @@ function main(): number {
     .filter((p) => p && !isExempt(p))
     .flatMap((p) => {
       // Skips symlinks, submodules and files deleted from the working tree.
-      if (!lstatSync(p, { throwIfNoEntry: false })?.isFile()) return [];
-      return findViolations(p, readFileSync(p, "utf8"));
+      const file = join(cwd, p);
+      if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return [];
+      return findViolations(p, readFileSync(file, "utf8"));
     });
   for (const v of violations) console.log(`${v.path}:${v.line}: ${v.text}`);
   if (violations.length === 0) return 0;
