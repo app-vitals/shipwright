@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Review benchmark set",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "version",
+    "description",
+    "purpose",
+    "titles",
+    "sources",
+    "contentHash"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[^\\r\\n]{1,50}$"
+    },
+    "description": {
+      "type": "string",
+      "pattern": "^[^\\r\\n]{1,600}$"
+    },
+    "purpose": {
+      "enum": ["proof-of-concept", "evidence"]
+    },
+    "titles": {
+      "title": "How case titles and descriptions were produced",
+      "enum": ["generated"]
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "license"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[^\\r\\n]{1,200}$"
+          },
+          "license": {
+            "type": "string",
+            "pattern": "^[^\\r\\n]{1,100}$"
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https://[^\\s@?#]+$"
+          },
+          "citation": {
+            "type": "string",
+            "pattern": "^[^\\r\\n]{1,600}$"
+          }
+        }
+      }
+    },
+    "contentHash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}
