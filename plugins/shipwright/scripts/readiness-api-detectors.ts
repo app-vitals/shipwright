@@ -17,7 +17,6 @@
 
 import type { Clock } from "./clock.ts";
 import {
-  BASELINE_TREND_RUNS,
   type CheckResult,
   CRON_JOINS_AT,
   CRON_STALE_FINDING_DAYS,
@@ -132,8 +131,6 @@ export interface TaskStoreClient {
   latestRun(cronId: string, repo: string): Promise<CronRun | null>;
   /** Newest run of any outcome, or null when the cron never ran. */
   newestRun(cronId: string, repo: string): Promise<CronRun | null>;
-  /** Up to `limit` runs of any outcome, newest first. */
-  recentRuns(cronId: string, repo: string, limit: number): Promise<CronRun[]>;
   listFindings(query: {
     cronId: string;
     repo: string;
@@ -178,12 +175,6 @@ export const OWNER_CRON_IDS = Object.keys(CRON_JOINS_AT);
 export const DETECTOR_NOT_AVAILABLE_REASON = "detector not yet available";
 
 const DAY_MS = 86_400_000;
-
-/**
- * Runs read for the baseline trend: well over BASELINE_TREND_RUNS, so failed
- * runs do not crowd recorded totals out of the window.
- */
-const BASELINE_RUN_FETCH_LIMIT = 30;
 
 // ─── Pure helpers ────────────────────────────────────────────────────────────
 
@@ -503,51 +494,6 @@ export function detectNoStaleDuplicationPattern(
   });
 }
 
-/**
- * Fails when the newest recorded pattern baseline total is above the lowest one
- * in the last BASELINE_TREND_RUNS successful entropy runs that recorded it.
- */
-export function detectPatternBaselinesShrinking(
-  repo: string,
-  deps: DetectorDeps,
-): Promise<DetectorResult> {
-  const id = "pattern-baselines-shrinking";
-  return guarded(id, async () => {
-    const runs = (
-      await deps.taskStore.recentRuns(
-        "entropy-patrol",
-        repo,
-        BASELINE_RUN_FETCH_LIMIT,
-      )
-    ).filter((r) => r.outcome !== "failed");
-    const newest = runs[0];
-    if (!newest) {
-      return fail(id, "no entropy-patrol run recorded for this repo");
-    }
-    const latest = newest.metrics.patternBaselineTotal;
-    if (!Number.isFinite(latest)) {
-      return fail(
-        id,
-        "latest entropy-patrol run recorded no pattern baseline size",
-      );
-    }
-    const window = runs
-      .map((r) => r.metrics.patternBaselineTotal)
-      .filter((v) => Number.isFinite(v))
-      .slice(0, BASELINE_TREND_RUNS);
-    const low = Math.min(...window);
-    return latest > low
-      ? fail(
-          id,
-          `pattern baseline total grew to ${latest} from a low of ${low} over the last ${window.length} run(s)`,
-        )
-      : pass(
-          id,
-          `pattern baseline total is ${latest}, the lowest of the last ${window.length} run(s)`,
-        );
-  });
-}
-
 /** Fails unless the duplication patrol has covered the repo. */
 export function detectPatrolCoverage(
   repo: string,
@@ -734,7 +680,6 @@ export const DETECTORS: Record<
   "no-untriaged-error-7d": detectNoUntriagedError7d,
   "no-untriaged-error-2d": detectNoUntriagedError2d,
   "no-high-security-finding-stale": detectNoHighSecurityFindingStale,
-  "pattern-baselines-shrinking": detectPatternBaselinesShrinking,
   "patrol-coverage": detectPatrolCoverage,
 };
 

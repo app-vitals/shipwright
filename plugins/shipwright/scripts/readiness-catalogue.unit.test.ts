@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type CheckResult,
+  CRON_DATA_CHECK_IDS,
   CRON_JOINS_AT,
   computeCronLevels,
   computeLevel,
@@ -24,16 +25,16 @@ const firstAt = (level: number): ReadinessCheck => {
 };
 
 describe("READINESS_CATALOGUE shape", () => {
-  test("is catalogue version 5", () => {
-    expect(READINESS_CATALOGUE_VERSION).toBe(5);
+  test("is catalogue version 6", () => {
+    expect(READINESS_CATALOGUE_VERSION).toBe(6);
   });
 
-  test("has 48 checks, with per-level counts 5/9/14/11/9", () => {
-    expect(READINESS_CATALOGUE).toHaveLength(48);
+  test("has 45 checks, with per-level counts 5/9/14/8/9", () => {
+    expect(READINESS_CATALOGUE).toHaveLength(45);
     const counts = [1, 2, 3, 4, 5].map(
       (n) => READINESS_CATALOGUE.filter((c) => c.level === n).length,
     );
-    expect(counts).toEqual([5, 9, 14, 11, 9]);
+    expect(counts).toEqual([5, 9, 14, 8, 9]);
   });
 
   test("each cron joins the ladder at its published level", () => {
@@ -125,6 +126,31 @@ describe("security checks added in catalogue version 3", () => {
         ...Object.fromEntries(NEW.map((i) => [i, "fail"])),
       }),
     ).toBe(2);
+  });
+});
+
+describe("patterns are optional (catalogue version 6)", () => {
+  const REMOVED = [
+    "patterns-declared",
+    "pattern-gate-in-ci",
+    "pattern-baselines-shrinking",
+  ];
+
+  test("no check scores a repo on having patterns", () => {
+    const ids = READINESS_CATALOGUE.map((c) => c.id);
+    for (const id of REMOVED) {
+      expect(ids).not.toContain(id);
+      expect(CRON_DATA_CHECK_IDS.has(id)).toBe(false);
+    }
+  });
+
+  test("a failing result for a removed check does not change any level", () => {
+    const results = {
+      ...allPass(),
+      ...Object.fromEntries(REMOVED.map((id) => [id, "fail" as CheckResult])),
+    };
+    expect(computeLevel(results)).toBe(5);
+    expect(computeCronLevels(results)["entropy-patrol"]).toBe(5);
   });
 });
 

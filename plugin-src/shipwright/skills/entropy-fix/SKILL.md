@@ -27,7 +27,7 @@ chains the two for you).
 - **Scan:** `entropy-scan`. Changes no code.
 - **Fix:** `entropy-fix` queues routed tasks.
 - **Ratchet metric:** `patternBaselineTotal` (may only shrink).
-- **Readiness check:** e.g. `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings`.
+- **Readiness check:** e.g. `no-high-entropy-findings`, `large-files-within-limit`.
 - **Pattern flow:** one task per violated `.shipwright/patterns/` or default pattern, routed by its `route`; acceptance criteria require the baseline to shrink.
 - **Suppressions:** Step 3.5 re-checks `.shipwright/suppressions.yml` before queueing.
 
@@ -554,8 +554,8 @@ found nothing and nothing was queued, and `failed` when the run errored (include
 in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per route, and
 `capped` is the cap script's `heldCount`.
 When the handoff has `patternMetrics`, copy every key into `metrics` unchanged (each
-`patternBaseline.{id}` baseline size and `patternBaselineTotal`, all plain numbers) so readiness
-can trend them. Never nest an object in `metrics`: the run-record API rejects non-numbers.
+`patternBaseline.{id}` baseline size and `patternBaselineTotal`, all plain numbers) so the run
+history keeps their trend. Never nest an object in `metrics`: the run-record API rejects non-numbers.
 Then:
 
 ```bash

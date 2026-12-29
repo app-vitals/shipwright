@@ -1,7 +1,7 @@
 /**
  * plugins/shipwright/scripts/readiness-catalogue.ts
  *
- * The open, versioned agent-readiness model (catalogue version 5, the
+ * The open, versioned agent-readiness model (catalogue version 6, the
  * "ladder"): five levels, pass/fail checks, exactly one owning system cron per
  * check, and a "joins at" level per cron. A cron's cells below its joins-at
  * level read "not yet" and pass automatically. This module is the source of
@@ -15,7 +15,7 @@
  * Pure: no I/O, no clock.
  */
 
-export const READINESS_CATALOGUE_VERSION = 5;
+export const READINESS_CATALOGUE_VERSION = 6;
 
 // ─── Named constants (day counts, budgets, thresholds) ───────────────────────
 
@@ -40,11 +40,6 @@ export const TEST_SUITE_SPEED_BUDGET_SECONDS = 900;
 export const LARGE_FILE_LINES = 500;
 /** large-files-within-limit: at most this percentage of source files may be large. */
 export const LARGE_FILE_MAX_PERCENT = 5;
-/**
- * pattern-baselines-shrinking: the newest total is compared with the minimum of
- * this many recent entropy runs that recorded one.
- */
-export const BASELINE_TREND_RUNS = 5;
 /**
  * patrol-coverage: every duplication partition must have been covered within
  * this. The duplication patrol runs weekly and covers ONE partition per run, so
@@ -256,13 +251,6 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
   ),
   check(
     4,
-    "patterns-declared",
-    "At least one enforce pattern declared by the repo",
-    "entropy-patrol",
-  ),
-  check(4, "pattern-gate-in-ci", "CI runs pattern-check", "entropy-patrol"),
-  check(
-    4,
     "no-high-entropy-findings",
     "No high-severity entropy findings open",
     "entropy-patrol",
@@ -271,12 +259,6 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
     4,
     "large-files-within-limit",
     `Source files over ${LARGE_FILE_LINES} lines ≤ ${LARGE_FILE_MAX_PERCENT}%`,
-    "entropy-patrol",
-  ),
-  check(
-    4,
-    "pattern-baselines-shrinking",
-    "Pattern baselines not growing across recent entropy runs",
     "entropy-patrol",
   ),
   check(
@@ -329,7 +311,6 @@ export const CRON_DATA_CHECK_IDS: ReadonlySet<string> = new Set([
   "no-untriaged-error-7d",
   "no-untriaged-error-2d",
   "no-stale-duplication-pattern",
-  "pattern-baselines-shrinking",
   "patrol-coverage",
 ]);
 

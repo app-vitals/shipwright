@@ -397,13 +397,6 @@ export function taskStoreClients(conn: StoreConn): {
     if (!res.ok) throw new Error(`${what} failed: HTTP ${res.status}`);
     return (await res.json()) as T;
   };
-  const recentRuns = async (cronId: string, repo: string, limit: number) => {
-    const body = await ok<{ runs: CronRun[] }>(
-      await get(`/cron-runs?${q(cronId, repo)}&limit=${limit}`),
-      "GET /cron-runs",
-    );
-    return body.runs;
-  };
   return {
     taskStore: {
       async latestRun(cronId, repo) {
@@ -412,9 +405,12 @@ export function taskStoreClients(conn: StoreConn): {
         return ok<CronRun>(res, "GET /cron-runs/latest");
       },
       async newestRun(cronId, repo) {
-        return (await recentRuns(cronId, repo, 1))[0] ?? null;
+        const body = await ok<{ runs: CronRun[] }>(
+          await get(`/cron-runs?${q(cronId, repo)}&limit=1`),
+          "GET /cron-runs",
+        );
+        return body.runs[0] ?? null;
       },
-      recentRuns,
       async listCronTasks(cronId, repo) {
         // Open tasks only, every page: closed history must not push an old
         // open task off the first page.
