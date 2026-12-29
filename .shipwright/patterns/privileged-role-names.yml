@@ -1,0 +1,10 @@
+id: privileged-role-names
+extends: shipwright/privileged-role-names
+description: >-
+  Wildcard scopes and privileged role names in application code are
+  candidates to judge: a grant should give a caller the minimum scope it
+  needs. Extends shipwright/privileged-role-names to record why the known
+  wildcard scopes exist. task-store/src/auth.ts: an admin token is
+  unrestricted by definition. metrics/src/api.ts: dev auth is refused in
+  production; a signed-in session passes the scope check while non-admins
+  stay limited to their own account.

@@ -1,0 +1,21 @@
+id: handler-role-comparisons
+extends: shipwright/role-comparisons
+description: >-
+  Inline `.role` comparisons in handlers are candidates to judge: an access
+  rule belongs in a service. Extends shipwright/role-comparisons onto the same
+  handler files as handler-authz-in-service. Known comparisons:
+  admin/src/coding/admin-ui-sessions-list.ts narrows a scoped member's
+  session list; metrics/src/api.ts gates the dashboard and its routes on the
+  signed-in principal's owner role when owner-only access is on.
+paths: &handlers
+  - "**/routes/**/*.ts"
+  - "**/handlers/**/*.ts"
+  - "admin/src/coding/agents-api-coding.ts"
+  - "admin/src/coding/admin-ui-coding.ts"
+  - "admin/src/coding/admin-ui-session-admin-actions.ts"
+  - "admin/src/coding/admin-ui-sessions-list.ts"
+  - "admin/src/coding/admin-ui-system-crons.ts"
+  - "admin/src/coding/admin-ui-version.ts"
+  - "metrics/src/api.ts"
+  - "metrics/src/export-routes.ts"
+applies_when: *handlers
