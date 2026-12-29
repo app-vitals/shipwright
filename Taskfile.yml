@@ -219,7 +219,7 @@ tasks:
       - bun benchmark/src/validate.ts {{.CLI_ARGS}}
 
   benchmark:import:
-    desc: "Import a public research bug set into a review benchmark set (task benchmark:import -- --source java)"
+    desc: "Import a public research bug set into a review benchmark set (task benchmark:import -- --source java|python)"
     cmds:
       - bun benchmark/src/import.ts {{.CLI_ARGS}}
 

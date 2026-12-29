@@ -1,7 +1,7 @@
 /**
- * `task benchmark:import -- --source java`: write a set from a public research
- * bug set. Every case passes the harness's own checkout first, and every bug or
- * project left out is listed with the reason.
+ * `task benchmark:import -- --source java|python`: write a set from a public
+ * research bug set. Every case passes the harness's own checkout first, and
+ * every bug or project left out is listed with the reason.
  */
 import {
   lstatSync,
@@ -33,19 +33,23 @@ import {
   type SourceBug,
 } from "./import-cases.ts";
 import { type Counts, pickKind, selectionOrder } from "./import-selection.ts";
-import {
-  JAVA_SOURCE_COMMIT,
-  openJavaSource,
-  type Skip,
-} from "./java-source.ts";
+import { JAVA_SOURCE_COMMIT, openJavaSource } from "./java-source.ts";
+import { openPythonSource, PYTHON_SOURCE_COMMIT } from "./python-source.ts";
 import { loadSet, SETS_DIR } from "./set-loader.ts";
 import { writeSet } from "./set-writer.ts";
+import type { Skip, Source } from "./source.ts";
 
-const USAGE = `usage: task benchmark:import -- --source java [options]
+/** Each research set by its --source name, and the commit it is read at. */
+const SOURCES = {
+  java: { open: openJavaSource, commit: JAVA_SOURCE_COMMIT },
+  python: { open: openPythonSource, commit: PYTHON_SOURCE_COMMIT },
+};
+
+const USAGE = `usage: task benchmark:import -- --source java|python [options]
   --defect N            defect cases to write (20)
   --clean N             clean cases to write (20)
   --seed TEXT           seed of the selection rule (1)
-  --id SET              id of the new set (poc-java)
+  --id SET              id of the new set (poc-java or poc-python)
   --sets-dir DIR        where sets are read and written (benchmark/sets)
   --exclude-set SET     leave out every bug this set uses; may be repeated
   --source-commit SHA   commit of the research set to read`;
@@ -53,6 +57,7 @@ const USAGE = `usage: task benchmark:import -- --source java [options]
 const SET_ID = new RegExp(setSchema.properties.id.pattern);
 
 interface Options {
+  source: keyof typeof SOURCES;
   want: Counts;
   seed: string;
   id: string;
@@ -81,19 +86,19 @@ function parseOptions(args: string[], setsDir: string): Options | undefined {
   } catch {
     return undefined;
   }
+  const name = values.source;
+  if (name !== "java" && name !== "python") return undefined;
   const {
-    source,
     defect = "20",
     clean = "20",
     seed = "1",
-    id = "poc-java",
+    id = `poc-${name}`,
     "sets-dir": dir = setsDir,
-    "source-commit": commit = JAVA_SOURCE_COMMIT,
+    "source-commit": commit = SOURCES[name].commit,
     "exclude-set": excludeSets = [],
   } = values as Record<string, string> & { "exclude-set"?: string[] };
   const count = /^\d{1,4}$/;
   const valid =
-    source === "java" &&
     count.test(defect) &&
     count.test(clean) &&
     Number(defect) + Number(clean) > 0 &&
@@ -102,7 +107,15 @@ function parseOptions(args: string[], setsDir: string): Options | undefined {
     /^[0-9a-f]{40}$/.test(commit);
   if (!valid) return undefined;
   const want = { defect: Number(defect), clean: Number(clean) };
-  return { want, seed, id, setsDir: dir, excludeSets, commit };
+  return {
+    source: name,
+    want,
+    seed,
+    id,
+    setsDir: dir,
+    excludeSets,
+    commit,
+  };
 }
 
 /** The bugs the named sets use, each with the set that uses it. */
@@ -131,8 +144,6 @@ function checkoutProblem(error: unknown): string {
   if (error instanceof SameTreeError) return "the patch changes nothing";
   throw error;
 }
-
-type Source = Awaited<ReturnType<typeof openJavaSource>>;
 
 /**
  * Build a bug's case and put it through the harness's checkout. The checkout is
@@ -266,7 +277,7 @@ export async function importCommand(
   const work = realpathSync(mkdtempSync(join(tmpdir(), "benchmark-import-")));
   try {
     mkdirSync(join(work, "home"));
-    const source = await openJavaSource({
+    const source = await SOURCES[options.source].open({
       git: gitIn(work, run),
       work,
       commit: options.commit,
@@ -290,7 +301,7 @@ export async function importCommand(
       {
         id: options.id,
         version: "1",
-        description: `Proof of concept from Defects4J at ${options.commit}, seed ${options.seed}: ${total.defect} defect and ${total.clean} clean cases.`,
+        description: `Proof of concept from ${source.info.name} at ${options.commit}, seed ${options.seed}: ${total.defect} defect and ${total.clean} clean cases.`,
         purpose: "proof-of-concept",
         titles: "generated",
         sources: [source.info],
