@@ -1,20 +1,25 @@
 /**
  * plugins/shipwright/scripts/duplication-tasks.ts
  *
- * Task builder for /duplication-fix. Turns each routed candidate into one task
- * chain: add-pattern (pattern file plus baseline) -> build -> coexist-1..N ->
- * eliminate, or add-pattern -> plan (`kind: prd`) on the plan route. Each task
- * depends on the one before it, has its own branch and has the id
- * `duplication-{fp8}-{repo-slug}-{YYYY-Www}-{step}`.
+ * Task builder for /duplication-fix. Turns each routed candidate into tasks:
+ * - `size: "small"`: one `fix` task whose PR adds the shared helper, moves every
+ *   call site and removes the old copies.
+ * - large (the default): a chain build -> coexist-1..N -> eliminate, or one
+ *   `plan` (`kind: prd`) task on the plan route.
+ * Each task depends on the one before it, has its own branch and has the id
+ * `duplication-{fp8}-{repo-slug}-{YYYY-Www}-{step}`. A usable `proposedPattern`
+ * is optional and is added by the final PR, only once the violations are gone.
  *
  * The open-task cap (patrol-task-cap.ts) may file only the head of a chain, so
  * the builder also continues one: given the repo's `duplication-` tasks as
  * `existing`, it emits just the unfiled steps, from the plan recorded in the
  * filed tasks' `Chain input:` line, and nothing for a candidate already queued.
+ * A chain with a filed `pattern` step has the pattern-first shape (pattern ->
+ * build -> coexist -> eliminate, or pattern -> plan) and is continued in it.
  *
- * Route rules enforced here: a candidate with no usable `proposedPattern`, or
- * with an open `question`, never runs as auto; its pattern task is created
- * blocked (`needs-review:`) and the dependency edges hold the rest.
+ * Route rules enforced here: a candidate with an open `question`, or routed to
+ * review, has its first task created blocked (`needs-review:`) and the
+ * dependency edges hold the rest.
  *
  * Exports: buildDuplicationTasks
  * CLI:     bun duplication-tasks.ts [input.json|-] [--week YYYY-Www]
@@ -44,9 +49,16 @@ export interface DuplicationCandidate {
   route: DuplicationRoute;
   /** What a human must answer before the chain may start. */
   question?: string | null;
+  /** Omitted means large. A small fix is one task. */
+  size?: "small" | "large";
+  /** Name and home of the shared helper. Required when the size is small. */
+  helper?: string;
   /** What the Build PR contains. */
   build?: string;
-  /** Call sites per coexist PR. Required unless the route is plan. */
+  /**
+   * Every non-canonical call site, batched per coexist PR. Required unless the
+   * route is plan.
+   */
   coexist?: string[][];
   firstSeen?: string;
   lastSeen?: string;
@@ -93,6 +105,7 @@ const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const WEEK_RE = /^\d{4}-W\d{2}$/;
 const PATTERN_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 const ROUTES: readonly string[] = ["auto", "review", "plan"];
+const SIZES: readonly string[] = ["small", "large"];
 const MAX_OCCURRENCES = 20;
 const INPUT_LINE = "Chain input: ";
 const CLOSED_STATUSES = new Set([
@@ -119,6 +132,11 @@ function validate(c: DuplicationCandidate): void {
     !text(c.proposedShape) && "proposedShape",
     !ROUTES.includes(c.route) && "route",
     needsBatches && !hasBatches && "coexist",
+    // One PR cannot also be a migration that needs planning.
+    ((c.size != null && !SIZES.includes(c.size)) ||
+      (c.size === "small" && c.route === "plan")) &&
+      "size",
+    c.size === "small" && !text(c.helper) && "helper",
   ].filter(Boolean);
   if (bad.length)
     throw new Error(
@@ -153,7 +171,8 @@ function occurrences(files: string[]): string[] {
   return shown;
 }
 
-function steps(
+/** The pattern-first shape, for chains that already have a `pattern` task. */
+function patternFirstSteps(
   c: DuplicationCandidate,
   pattern: ProposedPattern | null,
   patternId: string,
@@ -254,6 +273,141 @@ function steps(
   ];
 }
 
+const REJECT_SUPPRESS =
+  "add a rule: duplication entry to .shipwright/suppressions.yml.";
+
+/** A small fix is one task; a large one is a chain, or a plan task. */
+function steps(
+  c: DuplicationCandidate,
+  pattern: ProposedPattern | null,
+  question: string | null,
+): Step[] {
+  const file = `.shipwright/patterns/${pattern?.id}.yml`;
+  const baseline = `.shipwright/patterns/baselines/${pattern?.id}.json`;
+  const patternSteps = pattern
+    ? [
+        "Last, once every violation is gone, add the pattern that keeps it that way:",
+        `1. Write ${file} from the proposed pattern below. Keep the id "${pattern.id}".\n${JSON.stringify(pattern, null, 2)}`,
+        `2. Prove the detector works on the old code, since one that matches nothing also gives an empty baseline. Check out the commit from before any call site moved (one PR: \`git merge-base origin/main HEAD\`; a chain: the parent of the first Coexist PR's merge commit) with \`git worktree add --detach <tmp> <commit>\`, copy ${file} into it and run \`pattern-check.ts --repo <tmp> --no-defaults\` there. Exit code 1 is expected: \`new\` for ${pattern.id} must list every call site this fix moves (lines may have shifted). Then remove the worktree.`,
+        `3. Run the shipwright plugin's \`pattern-check.ts --repo . --init-baseline --no-defaults\`. Commit no baseline it creates for another pattern.`,
+        `4. Keep the pattern only if step 2 listed every call site, ${baseline} has "entries": [] and the detector matches no unrelated code. Otherwise leave the pattern out (commit neither file) and say why in the PR body.`,
+      ]
+    : [];
+  const patternCriterion = pattern
+    ? `Either ${file} is committed with ${baseline} having "entries": [], matches only this duplication and was shown to flag every moved call site in the code from before the first one moved, or the pattern is left out and the PR body says why`
+    : null;
+  const final = (instructions: string[], criteria: string[]) => ({
+    instructions: [...instructions, ...patternSteps].join("\n"),
+    acceptanceCriteria: patternCriterion
+      ? [...criteria, patternCriterion]
+      : criteria,
+  });
+  // Only the first task is blocked; the dependency edges hold any others.
+  const blocked = (single: boolean) =>
+    question
+      ? {
+          blockedReason: `needs-review: ${question} To reject, ${
+            single
+              ? "cancel this task"
+              : "cancel every task in the chain (a cancelled dependency counts as satisfied, so cancelling only this one releases the next)"
+          } and ${REJECT_SUPPRESS}`,
+        }
+      : {};
+
+  if (c.size === "small") {
+    const sites = (c.coexist ?? []).flat();
+    return [
+      {
+        step: "fix",
+        label: "fix",
+        ...final(
+          [
+            "This step: fix the duplication in one PR.",
+            `1. Add the shared helper ${c.helper}, with tests.`,
+            "2. Move every call site to it:",
+            ...sites.map((site) => `- ${site}`),
+            "3. Remove the old copies.",
+          ],
+          [
+            `The shared helper ${c.helper} exists with tests`,
+            `Every one of these call sites uses it: ${sites.join("; ")}`,
+            "The old copies are removed and tests pass",
+          ],
+        ),
+        ...blocked(true),
+      },
+    ];
+  }
+
+  if (c.route === "plan") {
+    return [
+      {
+        step: "plan",
+        label: "plan migration",
+        kind: "prd",
+        instructions: [
+          `Problem statement (draft): "${c.description}" is implemented in ${c.files.length} places instead of one. The strangler-fig tasks cannot be written up front.`,
+          "Run this through the shipwright prd or plan-session skill to produce the Build, Coexist and Eliminate tasks, one PR each, in that order.",
+          ...(pattern
+            ? [
+                "Give the last task the step below and its acceptance criterion.",
+                ...patternSteps,
+              ]
+            : []),
+        ].join("\n"),
+        acceptanceCriteria: [
+          "Build, Coexist and Eliminate tasks are queued as separate PR-sized tasks with dependency edges",
+          ...(patternCriterion
+            ? [`The last task carries this criterion: ${patternCriterion}`]
+            : []),
+        ],
+        ...blocked(true),
+      },
+    ];
+  }
+
+  const batches = c.coexist ?? [];
+  return [
+    {
+      step: "build",
+      label: "build canonical",
+      instructions:
+        "This step: land the canonical implementation in isolation, with tests. Change no call sites.",
+      acceptanceCriteria: [
+        "The canonical implementation exists with tests and no call site is changed",
+      ],
+      ...blocked(false),
+    },
+    ...batches.map(
+      (sites, i): Step => ({
+        step: `coexist-${i + 1}`,
+        label: `coexist ${i + 1}/${batches.length}`,
+        instructions: [
+          `This step migrates: ${sites.join("; ")}`,
+          "Point only these call sites at the canonical implementation. The others stay as they are, and old and new must pass the same tests.",
+        ].join("\n"),
+        acceptanceCriteria: [
+          `These call sites use the canonical implementation: ${sites.join("; ")}`,
+          "Migrated and not-yet-migrated call sites pass the same tests",
+        ],
+      }),
+    ),
+    {
+      step: "eliminate",
+      label: "eliminate old",
+      ...final(
+        [
+          "This step: remove the old implementation(s). If a call site still uses one, migrate it first.",
+        ],
+        [
+          "The old implementation(s) are removed and every call site uses the canonical one",
+          "Tests pass with the old implementation(s) removed",
+        ],
+      ),
+    },
+  ];
+}
+
 const fp8Of = (fingerprint: string) =>
   fingerprint
     .toLowerCase()
@@ -310,16 +464,19 @@ function planChain(
     .sort()
     .at(-1);
   const chain = filed.filter((f) => f.week === latest);
-  const complete = chain.some(
-    (f) => f.step === "eliminate" || f.step === "plan",
+  const complete = chain.some((f) =>
+    ["fix", "eliminate", "plan"].includes(f.step),
   );
   // All cancelled means rejected, so there is nothing to continue.
-  if (!complete && chain.some((f) => f.task.status !== "cancelled"))
+  if (!complete && chain.some((f) => f.task.status !== "cancelled")) {
+    const input = recordedInput(chain.map((f) => f.task)) ?? c;
     return {
-      candidate: recordedInput(chain.map((f) => f.task)) ?? c,
+      // A chain is under way, so a redraft cannot turn it into one task.
+      candidate: input.size === "small" ? { ...input, size: "large" } : input,
       week: latest as string,
       filed: new Map(chain.map((f) => [f.step, f.task.id])),
     };
+  }
 
   const open = (t: ExistingTask) => !CLOSED_STATUSES.has(t.status);
   const queued =
@@ -336,14 +493,16 @@ function buildChain(
   const fp8 = fp8Of(c.fingerprint);
   const slug = slugOf(repo);
   const pattern = usablePattern(c.proposedPattern);
+  const patternFirst = filed.has("pattern");
   const patternId = pattern?.id ?? `dup-${fp8}`;
   const asked = c.question?.trim();
-  const needsReview = c.route === "review" || !pattern || Boolean(asked);
+  const needsReview =
+    c.route === "review" || Boolean(asked) || (patternFirst && !pattern);
   const question = needsReview
     ? asked ||
-      (pattern
-        ? "Which canonical shape should the migration use, and are the listed occurrences right?"
-        : "The finding has no valid proposed_pattern: which detector, canonical home and paths should enforce this rule?")
+      (patternFirst && !pattern
+        ? "The finding has no valid proposed_pattern: which detector, canonical home and paths should enforce this rule?"
+        : `Which canonical shape should the ${patternFirst ? "migration" : "fix"} use, and are the listed occurrences right?`)
     : null;
   const route =
     c.route === "plan" ? "plan" : needsReview ? "review" : ("auto" as const);
@@ -357,11 +516,20 @@ function buildChain(
     "Proposed canonical shape:",
     c.proposedShape.trim(),
     "",
-    "Strangler-fig chain (separate PRs, do not bundle):",
-    `0. Pattern — add ${patternId} and its baseline`,
-    `1. Build — ${c.build?.trim() || "the canonical implementation, no call sites changed"}`,
-    `2. Coexist — ${c.coexist?.length ? c.coexist.map((b) => b.join("; ")).join(" | ") : "one PR per call site or small batch"}`,
-    "3. Eliminate — remove the old implementation(s); complete only when the baseline is empty",
+    ...(c.size === "small" && !patternFirst
+      ? [
+          "Small fix (one PR):",
+          `Add ${c.helper}, move every call site to it and remove the old copies.`,
+        ]
+      : [
+          "Strangler-fig chain (separate PRs, do not bundle):",
+          ...(patternFirst
+            ? [`0. Pattern — add ${patternId} and its baseline`]
+            : []),
+          `1. Build — ${c.build?.trim() || "the canonical implementation, no call sites changed"}`,
+          `2. Coexist — ${c.coexist?.length ? c.coexist.map((b) => b.join("; ")).join(" | ") : "one PR per call site or small batch"}`,
+          `3. Eliminate — remove the old implementation(s)${patternFirst ? "; complete only when the baseline is empty" : ""}`,
+        ]),
     "",
     `Fingerprint: ${c.fingerprint} | First seen: ${c.firstSeen ?? "unknown"} | Last seen: ${c.lastSeen ?? "unknown"} | Route: ${route}`,
     // The pattern as used: a custom baseline path was dropped above.
@@ -369,7 +537,10 @@ function buildChain(
   ].join("\n");
 
   let previous: string | undefined;
-  return steps(c, pattern, patternId, question).flatMap((s) => {
+  const planned = patternFirst
+    ? patternFirstSteps(c, pattern, patternId, question)
+    : steps(c, pattern, question);
+  return planned.flatMap((s) => {
     const done = filed.get(s.step);
     if (done) {
       previous = done;
