@@ -191,8 +191,13 @@ users alone.
   `"metadata": {"errorPatrol": {"errorKey": "<key>", "memberIssueIds": ["<every member issue id, its own included>"]}}`
   and link every member finding to it in Step 7.3. Its title and fix guidance are about the
   product problem, not one account.
-- An active error-fix task already has that `metadata.errorPatrol.errorKey`: file nothing. `PATCH`
-  its `memberIssueIds` to the union with the new issue ids and link those findings to it.
+- An error-fix task in flight already has that `metadata.errorPatrol.errorKey`: file nothing.
+  `PATCH` its `memberIssueIds` to the union with the new issue ids and link those findings to it
+  with the Step 7.3 link call (the `filed` limit there is for new tasks). Before filing, look
+  beyond the Step 3 tasks: run the Step 3 query, with its pagination guard, also for `pr_open`,
+  `approved`, `merged` and `released`. The fix is not live at any of these, so `/error-resolve`
+  still resolves every member once the task is `deployed` or `done`. Use these extra tasks only
+  for this `errorKey` match.
 
 ### Holding a finding
 

@@ -269,6 +269,14 @@ describe("error-fix — decides who can fix an error (system-cron-improvements-3
     expect(flat()).toContain("memberIssueIds");
   });
 
+  it("looks for the error key on tasks in every status before the fix is live", () => {
+    expect(flat()).toContain(
+      "also for `pr_open`, `approved`, `merged` and `released`",
+    );
+    expect(flat()).toContain("with its pagination guard");
+    expect(flat()).toContain("link those findings to it");
+  });
+
   it("files a task when it is unclear who can fix it", () => {
     expect(flat()).toContain(
       "When it is unclear who can fix an error, file a task",

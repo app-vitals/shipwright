@@ -268,6 +268,15 @@ describe("owner and outside holds", () => {
     expect(f.status).toBe("tracking");
   });
 
+  it("counts one account once when its errors name different agents", async () => {
+    const holds = Array.from({ length: 12 }, (_, n) =>
+      hold("owner", { account: "account-a", agent: `agent-${n}` }, `${n + 1}`),
+    );
+    const f = await only([issue()], holds);
+    expect(f.status).toBe("tracking");
+    expect(f.detail.heldReason).toBe("owner");
+  });
+
   it("releases either hold when the culprit changes", async () => {
     for (const kind of ["owner", "outside"]) {
       const f = await only([issue({ culprit: "src/b.ts" })], [hold(kind)]);

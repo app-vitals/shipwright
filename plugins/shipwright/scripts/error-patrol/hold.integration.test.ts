@@ -272,6 +272,20 @@ describe("a held finding is released when its reason no longer applies", () => {
 });
 
 describe("the hold write", () => {
+  it("keeps the scan's detail, so a move is seen by the very next scan", async () => {
+    const w = await held();
+    expect(w.get("2001").detail).toMatchObject({
+      culprit: "src/sync/calendar.ts in connect",
+      shortId: "API-7G",
+      count: 31,
+    });
+
+    w.issue("2001").culprit = "src/pages/agenda.tsx in render";
+    await w.scan(NOW + DAY);
+    expect(w.get("2001").status).toBe("open");
+    expect(w.get("2001").detail?.openedReason).toBe("moved");
+  });
+
   it("holds only open findings with no task, and writes nothing on a dry run", async () => {
     const w = world();
     await w.scan();
@@ -296,19 +310,39 @@ describe("the hold write", () => {
     expect(parseHolds({ a: OUTAGE })).toEqual({ a: OUTAGE as never });
   });
 
-  it("runs as `cli.ts hold` with the holds file", async () => {
-    const w = world();
-    await w.scan();
+  const argv = ["bun", "cli.ts", "hold", "--repo", "acme/api"];
+  const env = {
+    SHIPWRIGHT_TASK_STORE_URL: STORE,
+    SHIPWRIGHT_TASK_STORE_TOKEN: "tok",
+    SHIPWRIGHT_AGENT_ID: "agent-a",
+    SHIPWRIGHT_ACCOUNT_ID: "account-a",
+  };
+  const holdsFile = () => {
     const dir = mkdtempSync(join(tmpdir(), "holds-"));
     const file = join(dir, "holds.json");
     writeFileSync(file, JSON.stringify({ "2001": LOGIN }));
-    const argv = ["bun", "cli.ts", "hold", "--repo", "acme/api"];
-    const env = {
-      SHIPWRIGHT_TASK_STORE_URL: STORE,
-      SHIPWRIGHT_TASK_STORE_TOKEN: "tok",
-      SHIPWRIGHT_AGENT_ID: "agent-a",
-      SHIPWRIGHT_ACCOUNT_ID: "account-a",
-    };
+    return { dir, file };
+  };
+
+  it("fails `cli.ts hold` and leaves the finding open when the store write fails", async () => {
+    const w = world();
+    await w.scan();
+    const { dir, file } = holdsFile();
+    const failing = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      new URL(String(input)).pathname === "/patrol-findings/batch"
+        ? new Response("boom", { status: 500 })
+        : w.fetchFn(input, init)) as unknown as typeof fetch;
+    const r = await runSubcommand([...argv, "--holds", file], env, failing);
+    rmSync(dir, { recursive: true });
+    expect(r).toMatchObject({ code: 1, stdout: "" });
+    expect(r.stderr).toContain("HTTP 500");
+    expect(w.get("2001").status).toBe("open");
+  });
+
+  it("runs as `cli.ts hold` with the holds file", async () => {
+    const w = world();
+    await w.scan();
+    const { dir, file } = holdsFile();
     const r = await runSubcommand([...argv, "--holds", file], env, w.fetchFn);
     expect(r).toMatchObject({ code: 0, stderr: "" });
     expect(JSON.parse(r.stdout).held).toEqual(["2001"]);
