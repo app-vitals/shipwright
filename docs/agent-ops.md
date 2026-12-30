@@ -48,6 +48,18 @@ When an agent pod is replaced (Recreate rollout), the in-progress run dies but i
 
 Out of scope: a platform shutdown hook, closing the interrupted cron-run record, and the claim TTL or reaper.
 
+## GitHub problems pause the loop
+
+`agent/src/coding/gh-auth-guard.ts` wraps each `shipwright-loop` tick and reports GitHub problems to the agent's [condition list](./platform/agent-runtime.md#conditions-pausing-scheduled-runs). Each condition pauses only the loop; other scheduled runs still start. The runtime records one skipped run (`condition:paused:<type>`) and one `agent_condition_paused` metric per outage, when the condition first pauses a run.
+
+| Type | Starts when | Ends when |
+|---|---|---|
+| `gh-login-rejected` | A tick's GitHub call is rejected (401). | The login starts working again (checked after each config sync), or the hourly try works. |
+| `gh-no-login` | No GitHub login has been available for 10 minutes. Shorter gaps are silent. | A login is available (checked after each config sync). |
+| `gh-rate-limited` | A tick hits the rate limit. | At its end time: the GraphQL reset (10 minutes if unknown, at most 60) plus 0-60s of random delay. |
+
+The check after a config sync runs `gh api rate_limit`, which costs no rate limit, once per scoped org. All of them must succeed, so with one org permanently without a working login, a condition ends at the hourly try instead. "Run now" skips conditions, so it also runs during a rate limit. A rate limit that ends before the next scheduled loop run leaves no record. A failure that candidate collection logs and skips for a single repo never reaches the guard. On a runtime without conditions the guard skips the ticks itself.
+
 ## Multi-repo scoping via `resolveScopedRepos`
 
 Docs freshness and test-readiness are no longer agent-level crons (SCR-1.5): the admin system-cron scheduler queues one task per repo. Both skills now **require** `--repo org/repo` (`/shipwright:research-docs --auto --repo org/repo`, `/shipwright:test-readiness --repo org/repo`) and print a usage message without it; there is no `repos/` scan or precheck fallback. The clone is found under `repos/` or cloned; each skill's own freshness gate still applies, so a fresh repo is a no-op. Each definition carries a `repoScope` (`all` or `selected` with a `repos` list, CRS-1.3) that narrows which repos the scheduler fans out to; see [task-store-system-crons.md](./task-store-system-crons.md#system-crons) and the admin system-crons settings page. Reconciliation deletes the previously seeded `shipwright-docs-freshness` and `shipwright-test-readiness` cron rows from existing coding agents.

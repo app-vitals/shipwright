@@ -30,6 +30,8 @@ import { allowSelfReviewRef } from "./allow-self-review-ref.ts";
 import { createAgentConfigFetcher } from "./dispatch-gate-recorder.ts";
 import {
   createGraphqlResetLookup,
+  createLoginProbe,
+  type LoopTickResult,
   type RateLimitMetricsClient,
   withGhAuthGuard,
 } from "./gh-auth-guard.ts";
@@ -92,8 +94,8 @@ export function createCodingExtension(
     createOrchestrator?: Parameters<
       typeof createLoopOrchestratorGetter
     >[0]["createOrchestrator"];
-    /** Test seam: override the rate-limit backoff deps (clock, jitter, reset lookup). */
-    rateLimit?: Partial<Parameters<typeof withGhAuthGuard>[1]>;
+    /** Test seam: override the GitHub guard deps (clock, jitter, reset lookup, login probe). */
+    ghGuard?: Partial<Parameters<typeof withGhAuthGuard>[1]>;
     /** Test seam: override the per-agent tick start offset (ms) and the sleep used to wait it. */
     tickOffset?: { offsetMs?: number; sleep?: (ms: number) => Promise<void> };
   } = {},
@@ -229,10 +231,10 @@ export function createCodingExtension(
   // the first loop dispatch so agents without a shipwright-loop cron never pay
   // its dep wiring cost, and construction errors surface at fire time rather
   // than crashing startup.
-  // A gh 401 warns (rate-limited) and skips the tick rather than reaching
-  // reportCronFailure/Sentry; the guard owns the rate-limit state per process.
-  // A GitHub rate-limit error backs the loop off until the GraphQL reset (see
-  // gh-auth-guard.ts); the guard records that as one skipped cron run.
+  // GitHub problems (rejected login, no login, rate limit) never reach
+  // reportCronFailure/Sentry: the guard reports each as a loop-only condition
+  // and the runtime pauses and records it (see gh-auth-guard.ts). On a runtime
+  // without conditions the guard skips the ticks and records them itself.
   const firstScopedOwner = (): string | undefined => {
     const repo = agentReposRef.get()[0];
     if (!repo) return undefined;
@@ -246,17 +248,30 @@ export function createCodingExtension(
     ghJson,
     getOwner: firstScopedOwner,
   });
-  let currentTick: () => Promise<void> = async () => {};
+  const scopedOwners = (): string[] => [
+    ...new Set(
+      agentReposRef
+        .get()
+        .filter((repo) => repo.indexOf("/") > 0)
+        .map(ownerOfRepo),
+    ),
+  ];
+  let currentTick: () => Promise<LoopTickResult> = async () => undefined;
   const guardedTick = withGhAuthGuard(() => currentTick(), {
     agentName: config.shipwright.agentId ?? "unknown",
     agentId: config.shipwright.agentId ?? "unknown",
     getRateLimitReset: lookupGraphqlReset,
     getOwner: firstScopedOwner,
+    conditions: ctx.conditions,
+    probeLogin: createLoginProbe({ ghJson, getOwners: scopedOwners }),
     cronRunReporter: cronRunReporter ?? undefined,
     sentryClient: ctx.sentryClient as RateLimitMetricsClient | undefined,
-    ...seams.rateLimit,
+    ...seams.ghGuard,
   });
-  const guardLoopTick = (tick: () => Promise<void>, loopCronId: string) => {
+  const guardLoopTick = (
+    tick: () => Promise<LoopTickResult>,
+    loopCronId: string,
+  ) => {
     currentTick = tick;
     return guardedTick(loopCronId);
   };
@@ -326,6 +341,11 @@ export function createCodingExtension(
 
       // Sync the review-file retention period (0 disables the sweep)
       reviewRetentionDaysRef.set(bundle.reviewRetentionDays);
+
+      // A changed GitHub login arrives with the config sync (every 60s), and a
+      // paused loop has no ticks to notice it. A no-op unless a login problem
+      // is open.
+      void guardedTick.checkLogin();
     },
     periodicPasses,
     onCronJobs(jobs) {
@@ -335,16 +355,20 @@ export function createCodingExtension(
     async dispatchLoop(loopCronId) {
       // Spread agents across the minute so they don't all hit the task-store
       // in the same second. Waits outside the guarded tick, so it never
-      // interacts with the rate-limit backoff.
+      // interacts with the GitHub guard.
       if (tickOffsetMs > 0) await sleep(tickOffsetMs);
       // Everything that can touch GitHub or the task-store runs inside the
-      // guarded tick, so a rate-limit backoff skips it all.
+      // guarded tick, so it shares the guard's error handling.
       await guardLoopTick(async () => {
         // Once per process, bounded and fail-soft: orphaned claims from a
         // replaced pod are freed before the first dispatch can see them.
         await releaseStartupClaimsOnce();
         const orchestrator = await getLoopOrchestrator(loopCronId);
-        await orchestrator(loopJobsRef.get());
+        let skipped = false;
+        await orchestrator(loopJobsRef.get(), () => {
+          skipped = true;
+        });
+        return skipped ? "skipped" : undefined;
       }, loopCronId);
     },
   };
