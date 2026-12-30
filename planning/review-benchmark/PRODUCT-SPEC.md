@@ -503,11 +503,13 @@ proof-of-concept sets, on the two models the maintainer named, and stays local.
 - By default it writes the public report: only reviewers marked publishable appear, in
   any table, row, total or count. "Catches alone" and any combined row are computed
   among those reviewers only. Nothing in the public report reveals that other reviewers
-  ran, how many, or how they scored.
+  ran, how many, or how they scored. When no reviewer is publishable, as for now, it
+  writes nothing and exits non-zero with a message that names the private option.
 - With an explicit option it writes the private report: every reviewer that ran,
   including a combined row for a named group. The private report is marked "private,
-  not for publication" at the top, is written only under the git-ignored results
-  directory, and is refused if the output path is tracked by git.
+  not for publication" at the top, is written only under a git-ignored directory or one
+  outside the repository, and is refused for any path inside the repository that git does
+  not ignore.
 - Run records and scores are written only under a git-ignored directory or one outside
   the repository, whatever the reviewer. There is no command that prepares files for
   committing.
@@ -522,22 +524,24 @@ proof-of-concept sets, on the two models the maintainer named, and stays local.
 - A set whose purpose is `proof-of-concept` puts a fixed caution at the top of the
   report.
 - The report states that costs are client estimates.
-- The first report is produced by running the harness on the proof-of-concept set with
+- A run and a report each cover one set. The first report is one private report per
+  proof-of-concept set, produced by running the harness on that set with
   the built-in reviewer, the four area reviewers from the maintainer's private companion
   plugin and the baseline, on the
   aliases for the newest two model tiers the maintainer named, with three repetitions.
-  Only the private form is produced. It covers all six and stays on the machine that ran
+  Only the private form is produced. Each covers all six and stays on the machine that ran
   it, with its run records and scores. Nothing from it is committed. Running it needs a
   person to approve the spend and to supply the private plugin locally.
 
 **Acceptance Criteria**:
-- [ ] `task benchmark:report` on the fixture scores writes a Markdown file whose summary table has one row per publishable reviewer and model
+- [ ] `task benchmark:report` on fixture scores with a publishable reviewer writes a Markdown file whose summary table has one row per publishable reviewer and model
+- [ ] `task benchmark:report` without the private option, on scores with no publishable reviewer, exits non-zero, names the private option and writes nothing
 - [ ] On fixture scores that include a reviewer not marked publishable, the public report and its JSON file contain no row, id, count or number from that reviewer, and "catches alone" for a publishable reviewer equals the value computed with the other reviewer's records removed
 - [ ] The private report on the same scores lists every reviewer and the combined row, and starts with the "private, not for publication" line
-- [ ] Writing a private report, run records or scores to a path tracked by git exits non-zero and writes nothing
+- [ ] Writing a private report, run records or scores to a path inside the repository that git does not ignore exits non-zero and writes nothing
 - [ ] Each number in a summary table equals the value in the matching JSON file for the same reviewer and model (test compares both outputs)
 - [ ] A set with purpose `proof-of-concept` produces the caution line; a set with purpose `evidence` does not
-- [ ] A first private report for the proof-of-concept sets exists, produced from stored run records; it lists six reviewers and two models and is in no tracked file
+- [ ] A first private report exists for each proof-of-concept set, produced from stored run records; each lists six reviewers and two models and is in no tracked file
 
 **Technical Considerations**: Keep the report a file, not a dashboard panel: the metrics
 service reads the task store, and the benchmark must run without one. The public view
