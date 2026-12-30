@@ -26,7 +26,9 @@ describe("classify", () => {
       j("AKIA", "IOSFODNN7", "EXAMPLE"),
       j("wJalrXUtnFEMI/K7MDENG/", "bPxRfiCY", "EXAMPLEKEY"),
       j(
-        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.",
+        [["eyJ", "hbGciOiJIUzI1NiJ9"].join(""), "eyJzdWIiOiIxIn0", ""].join(
+          ".",
+        ),
         "SflKxwRJSMeKKF2QT4",
         "fwpMeJf36POk6yJV_adQssw5c",
       ),
