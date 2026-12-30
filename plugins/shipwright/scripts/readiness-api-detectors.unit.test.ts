@@ -13,6 +13,7 @@ import {
   detectPatrolCoverage,
   OWNER_CRON_IDS,
   type PatrolFinding,
+  openSince,
   readySince,
 } from "./readiness-api-detectors.ts";
 import {
@@ -125,6 +126,33 @@ describe("readySince", () => {
   });
   test("falls back to firstSeen without history", () => {
     expect(readySince(base)).toBe(base.firstSeen);
+  });
+});
+
+describe("openSince", () => {
+  const base: PatrolFinding = {
+    cronId: "error-patrol",
+    repo: "o/r",
+    fingerprint: "f",
+    status: "open",
+    firstSeen: "2026-01-01T00:00:00.000Z",
+    lastSeen: "2026-11-01T00:00:00.000Z",
+    detail: null,
+    history: [],
+  };
+  test("counts from when a held or resolved finding was last opened", () => {
+    const f = {
+      ...base,
+      history: [
+        { at: "2026-01-01T00:00:00.000Z", status: "tracking" as const },
+        { at: "2026-10-01T00:00:00.000Z", status: "open" as const },
+        { at: "2026-11-01T00:00:00.000Z", status: "open" as const },
+      ],
+    };
+    expect(openSince(f)).toBe("2026-10-01T00:00:00.000Z");
+  });
+  test("falls back to firstSeen without history", () => {
+    expect(openSince(base)).toBe(base.firstSeen);
   });
 });
 

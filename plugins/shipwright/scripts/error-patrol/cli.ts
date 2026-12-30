@@ -4,19 +4,24 @@
  * prints the recorder result JSON ({outcome, metrics, machineState, findings}).
  * Other subcommands (first positional arg): `detail --issue ID`, `resolve --issue ID`,
  * `services` — print provider getIssueDetail / resolveIssue / listServiceMappingInput JSON.
+ * `--serious SERIOUS.json` ({"<issue id>": {kind, reason}}) opens held errors the
+ * agent judged serious. `quiet --repo org/repo [--cron ID] [--dry-run]` resolves
+ * quiet errors (quiet-close.ts; needs SHIPWRIGHT_TASK_STORE_URL + _TOKEN).
  * MAP.json = ProjectRepoMap; PRIOR.json = the `findings` array from
  * `cron-run-recorder.ts prior`. Reads SENTRY_ORG / SENTRY_AUTH_TOKEN (optional SENTRY_BASE_URL) or DD_API_KEY / DD_APP_KEY (optional DD_SITE) from env.
  */
 import { readFileSync } from "node:fs";
+import { resolveAccountId } from "../account-id.ts";
 import { SKIP_MESSAGE, selectProvider } from "./provider.ts";
-import { scanRepo } from "./repo-filter.ts";
+import { runQuietClose } from "./quiet-close.ts";
+import { parseSerious, scanRepo } from "./repo-filter.ts";
 
 export function arg(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 ? argv[i + 1] : undefined;
 }
 
-export const SUBCOMMANDS = ["detail", "resolve", "services"];
+export const SUBCOMMANDS = ["detail", "resolve", "services", "quiet"];
 
 export interface SubcommandResult {
   code: number;
@@ -24,13 +29,57 @@ export interface SubcommandResult {
   stderr: string;
 }
 
-/** Runs a detail/resolve/services subcommand; pure aside from the injected fetch. */
+async function runQuiet(
+  argv: string[],
+  env: Record<string, string | undefined>,
+  fetchFn: typeof fetch,
+): Promise<SubcommandResult> {
+  const fail = (code: number, stderr: string) => ({ code, stdout: "", stderr });
+  const repo = arg(argv, "repo");
+  if (!repo)
+    return fail(
+      2,
+      "Usage: cli.ts quiet --repo org/repo [--cron ID] [--dry-run]",
+    );
+  const provider = selectProvider(env, fetchFn);
+  if (!provider) return fail(2, SKIP_MESSAGE);
+  const baseUrl = env.SHIPWRIGHT_TASK_STORE_URL?.trim().replace(/\/$/, "");
+  const token = env.SHIPWRIGHT_TASK_STORE_TOKEN?.trim();
+  if (!baseUrl || !token)
+    return fail(
+      2,
+      "SHIPWRIGHT_TASK_STORE_URL and SHIPWRIGHT_TASK_STORE_TOKEN must be set; closed nothing",
+    );
+  try {
+    const dryRun = argv.includes("--dry-run");
+    const summary = await runQuietClose(
+      {
+        provider,
+        repo,
+        cronId: arg(argv, "cron") ?? "error-patrol",
+        dryRun,
+      },
+      {
+        baseUrl,
+        token,
+        fetchFn,
+        accountId: dryRun ? undefined : resolveAccountId({ env }),
+      },
+    );
+    return { code: 0, stdout: JSON.stringify(summary), stderr: "" };
+  } catch (e) {
+    return fail(1, e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** Runs a detail/resolve/services/quiet subcommand; pure aside from the injected fetch. */
 export async function runSubcommand(
   argv: string[],
   env: Record<string, string | undefined>,
   fetchFn: typeof fetch = fetch,
 ): Promise<SubcommandResult> {
   const cmd = argv[2];
+  if (cmd === "quiet") return runQuiet(argv, env, fetchFn);
   const issue = arg(argv, "issue");
   if (cmd !== "services" && !issue)
     return { code: 2, stdout: "", stderr: `Usage: cli.ts ${cmd} --issue ID` };
@@ -38,14 +87,30 @@ export async function runSubcommand(
   if (!provider) return { code: 2, stdout: "", stderr: SKIP_MESSAGE };
   try {
     if (cmd === "detail" && issue)
-      return { code: 0, stdout: JSON.stringify(await provider.getIssueDetail(issue)), stderr: "" };
+      return {
+        code: 0,
+        stdout: JSON.stringify(await provider.getIssueDetail(issue)),
+        stderr: "",
+      };
     if (cmd === "resolve" && issue) {
       await provider.resolveIssue(issue);
-      return { code: 0, stdout: JSON.stringify({ resolved: true, issue }), stderr: "" };
+      return {
+        code: 0,
+        stdout: JSON.stringify({ resolved: true, issue }),
+        stderr: "",
+      };
     }
-    return { code: 0, stdout: JSON.stringify(await provider.listServiceMappingInput()), stderr: "" };
+    return {
+      code: 0,
+      stdout: JSON.stringify(await provider.listServiceMappingInput()),
+      stderr: "",
+    };
   } catch (e) {
-    return { code: 1, stdout: "", stderr: e instanceof Error ? e.message : String(e) };
+    return {
+      code: 1,
+      stdout: "",
+      stderr: e instanceof Error ? e.message : String(e),
+    };
   }
 }
 
@@ -58,9 +123,10 @@ if (import.meta.main && SUBCOMMANDS.includes(process.argv[2] ?? "")) {
   const repo = arg(process.argv, "repo");
   const mapPath = arg(process.argv, "map");
   const priorPath = arg(process.argv, "prior");
+  const seriousPath = arg(process.argv, "serious");
   if (!repo || !mapPath) {
     console.error(
-      "Usage: cli.ts --repo org/repo --map MAP.json [--prior PRIOR.json] (needs SENTRY_ORG + SENTRY_AUTH_TOKEN, or DD_API_KEY + DD_APP_KEY)",
+      "Usage: cli.ts --repo org/repo --map MAP.json [--prior PRIOR.json] [--serious SERIOUS.json] (needs SENTRY_ORG + SENTRY_AUTH_TOKEN, or DD_API_KEY + DD_APP_KEY)",
     );
     process.exit(2);
   }
@@ -73,6 +139,9 @@ if (import.meta.main && SUBCOMMANDS.includes(process.argv[2] ?? "")) {
     repo,
     projectRepoMap: JSON.parse(readFileSync(mapPath, "utf8")),
     prior: priorPath ? JSON.parse(readFileSync(priorPath, "utf8")) : [],
+    serious: seriousPath
+      ? parseSerious(JSON.parse(readFileSync(seriousPath, "utf8")))
+      : undefined,
   });
   console.log(JSON.stringify(result));
 }

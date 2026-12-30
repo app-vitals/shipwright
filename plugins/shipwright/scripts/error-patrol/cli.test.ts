@@ -73,3 +73,38 @@ describe("runSubcommand", () => {
     expect(JSON.parse(r.stdout)).toEqual([]);
   });
 });
+
+describe("runSubcommand quiet", () => {
+  const storeEnv = {
+    ...env,
+    SHIPWRIGHT_TASK_STORE_URL: "http://store.test",
+    SHIPWRIGHT_TASK_STORE_TOKEN: "tok",
+    SHIPWRIGHT_AGENT_ID: "agent",
+  };
+
+  it("needs --repo", async () => {
+    const r = await runSubcommand(argv("quiet"), storeEnv, respond({}));
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("Usage: cli.ts quiet --repo org/repo");
+  });
+
+  it("needs the task store", async () => {
+    const r = await runSubcommand(
+      argv("quiet", "--repo", "acme/api"),
+      env,
+      respond({}),
+    );
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("SHIPWRIGHT_TASK_STORE_URL");
+  });
+
+  it("prints the summary", async () => {
+    const r = await runSubcommand(
+      argv("quiet", "--repo", "acme/api", "--dry-run"),
+      storeEnv,
+      respond({ findings: [] }),
+    );
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ wouldClose: [], closed: [] });
+  });
+});
