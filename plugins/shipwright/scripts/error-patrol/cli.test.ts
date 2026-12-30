@@ -107,4 +107,37 @@ describe("runSubcommand quiet", () => {
     expect(r.code).toBe(0);
     expect(JSON.parse(r.stdout)).toMatchObject({ wouldClose: [], closed: [] });
   });
+
+  it("--dry-run lists what would close and writes nothing", async () => {
+    const calls: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      calls.push(init?.method ?? "GET");
+      if (url.origin !== storeEnv.SHIPWRIGHT_TASK_STORE_URL)
+        return Response.json(
+          init?.method === "PUT"
+            ? { status: "resolved" }
+            : [{ id: "42", title: "boom", lastSeen: "2020-01-01T00:00:00Z" }],
+        );
+      if (url.pathname === "/tasks") return Response.json({ tasks: [] });
+      const open = url.searchParams.get("status") === "open";
+      return Response.json({
+        findings: open
+          ? [{ fingerprint: "42", status: "open", detail: {} }]
+          : [],
+      });
+    }) as unknown as typeof fetch;
+
+    const r = await runSubcommand(
+      argv("quiet", "--repo", "acme/api", "--dry-run"),
+      storeEnv,
+      fetchFn,
+    );
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({
+      wouldClose: ["42"],
+      closed: [],
+    });
+    expect(calls.filter((method) => method !== "GET")).toEqual([]);
+  });
 });

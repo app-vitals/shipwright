@@ -177,6 +177,19 @@ describe("no-untriaged-error with a held error", () => {
     for (const detect of [detectNoUntriagedError2d, detectNoUntriagedError7d])
       expect((await detect(REPO, deps)).result).toBe("pass");
   });
+  test("an old finding opened a day ago does not fail either check", async () => {
+    const opened: PatrolFinding = {
+      ...held,
+      status: "open",
+      history: [...held.history, { at: before(DAY_MS), status: "open" }],
+    };
+    const deps = depsWith({
+      latestRun: async () => cronRun("error-patrol", {}),
+      listFindings: async () => [opened],
+    });
+    for (const detect of [detectNoUntriagedError2d, detectNoUntriagedError7d])
+      expect((await detect(REPO, deps)).result).toBe("pass");
+  });
 });
 
 describe("patrol-coverage", () => {
