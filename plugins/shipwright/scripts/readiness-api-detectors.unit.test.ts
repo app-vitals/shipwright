@@ -41,6 +41,9 @@ function depsWith(taskStore: Partial<DetectorDeps["taskStore"]>): DetectorDeps {
       getDefaultBranch: unused,
       getBranch: unused,
       getBranchRules: unused,
+      listCompletedRuns: unused,
+      listRunJobs: unused,
+      listMergedPulls: unused,
     },
     taskStore: {
       latestRun: unused,

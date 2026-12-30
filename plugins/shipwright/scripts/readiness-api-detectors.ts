@@ -126,6 +126,36 @@ export interface GitHubSettingsClient {
   getBranchRules(repo: string, branch: string): Promise<BranchRule[]>;
 }
 
+/** GitHub Actions run of one workflow (subset). */
+export interface WorkflowRun {
+  id: number;
+  event: string;
+  conclusion: string | null;
+}
+
+/** GET /repos/{r}/actions/runs/{id}/jobs item (subset). `name` is the display name. */
+export interface WorkflowJob {
+  name: string;
+  conclusion: string | null;
+}
+
+/** CI history. Every method throws when the source is unreadable. */
+export interface GitHubActionsClient {
+  getDefaultBranch(repo: string): Promise<string>;
+  /** Completed runs of a workflow file on a branch or a commit, newest first. */
+  listCompletedRuns(
+    repo: string,
+    workflow: string,
+    of: { branch: string } | { headSha: string },
+  ): Promise<WorkflowRun[]>;
+  /** Every job of the run's latest attempt. */
+  listRunJobs(repo: string, runId: number): Promise<WorkflowJob[]>;
+  /** Head commits of pull requests recently merged into `base`, newest merge first. */
+  listMergedPulls(repo: string, base: string): Promise<string[]>;
+}
+
+export type GitHubClient = GitHubSettingsClient & GitHubActionsClient;
+
 export interface TaskStoreClient {
   /** Newest ok/no_op run, or null on 404. */
   latestRun(cronId: string, repo: string): Promise<CronRun | null>;
@@ -149,7 +179,7 @@ export interface SystemCronsClient {
 }
 
 export interface DetectorDeps {
-  github: GitHubSettingsClient;
+  github: GitHubClient;
   taskStore: TaskStoreClient;
   systemCrons: SystemCronsClient;
   clock: Clock;

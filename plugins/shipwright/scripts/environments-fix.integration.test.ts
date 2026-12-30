@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { ghSettingsClient } from "./agent-readiness-scorer.ts";
 import { dirIO, planTasks, runEnvironmentsScan } from "./environments-scan.ts";
 import { FixedClock } from "../../../task-store/src/clock.ts";
 import {
@@ -56,10 +57,11 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
     const active = (
       await service.list(TEST_PRINCIPAL, { repo: REPO, limit: 1000 })
     ).tasks.map((t) => ({ id: t.id, status: t.status }));
-    const { findings } = runEnvironmentsScan({
+    const { findings } = await runEnvironmentsScan({
       repo: REPO,
       io: dirIO(root),
       clock: { now: () => NOW },
+      github: ghSettingsClient(() => ({ status: 404, body: null })),
       currentDoc: null,
       activeTasks: active,
     });

@@ -560,6 +560,14 @@ export const detectErrorTrackingConfigured: Detector = (r) =>
     (fs) => hasBase(fs, /^(sentry\.properties|sentry\.[\w.]*config\.[cm]?[jt]s|\.sentryclirc)$/),
   );
 
+// Whitespace in a shell command, including a line continued with a backslash.
+const SHELL_WS = String.raw`(?:\\\r?\n|\s)+`;
+const BRING_UP_CI = new RegExp(
+  String.raw`docker[- ]compose${SHELL_WS}(?:(?:-f|--file)(?:=|${SHELL_WS})\S+${SHELL_WS})*up` +
+    String.raw`|tilt\s+ci|skaffold\s+(run|dev)|\b(make|task|npm run|bun run|pnpm|yarn)\s+(preview|up|stack)\b`,
+  "i",
+);
+
 export const detectPreviewEnvironment: Detector = (r) => {
   const fs = files(r);
   const entry =
@@ -573,11 +581,7 @@ export const detectPreviewEnvironment: Detector = (r) => {
   // The bare word "preview" and a generic `test` step do not count.
   const hit = ciFiles(fs).some((f) => {
     const t = r.read(f) ?? "";
-    return (
-      /(docker[- ]compose\s+(-f\s+\S+\s+)?up|tilt\s+ci|skaffold\s+(run|dev)|\b(make|task|npm run|bun run|pnpm|yarn)\s+(preview|up|stack)\b)/i.test(
-        t,
-      ) && /(e2e|smoke|playwright|cypress)/i.test(t)
-    );
+    return BRING_UP_CI.test(t) && /(e2e|smoke|playwright|cypress)/i.test(t);
   });
   return yn(hit);
 };

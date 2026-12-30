@@ -4,6 +4,24 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Upgrade: environment waivers count in the readiness score, and `status: met` _(system-cron-improvements-2.1)_
+
+**Version**: next (system-cron-improvements-2.1)
+
+**Who this affects**: repos with `rule: environment` entries in `.shipwright/suppressions.yml`.
+
+- **A repo with a valid waiver may see its score rise.** The score used to ignore the file; an active
+  waiver is now `n/a`, which counts as a pass. An expired waiver still has no effect.
+- **Plugin versions before this one reject a file that contains `status: met`.** They treat the whole
+  file as invalid: the CVE gate, `pattern-check` and the environments scan fail, and the security and
+  entropy scans apply no suppressions. Upgrade every agent and CI job that reads the file before
+  adding a `met` entry ([suppressions](./suppressions.md#a-goal-met-another-way)).
+- Existing files need no change.
+- Each open item in `docs/patrols/environments.md` gains its goal, so the next scan of a repo with open
+  items opens one docs PR.
+
+---
+
 ## Breaking: six default patterns and three detector types are retired _(patrol-rule-improvements-5.1)_
 
 **Version**: next (patrol-rule-improvements-5.1)
