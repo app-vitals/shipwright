@@ -58,7 +58,7 @@ Out of scope: a platform shutdown hook, closing the interrupted cron-run record,
 | `gh-no-login` | No GitHub login has been available for 10 minutes. Shorter gaps are silent. | A login is available (checked after each config sync). |
 | `gh-rate-limited` | A tick hits the rate limit. | At its end time: the GraphQL reset (10 minutes if unknown, at most 60) plus 0-60s of random delay. |
 
-The check after a config sync runs `gh api rate_limit`, which costs no rate limit, once per scoped org. All of them must succeed, so with one org permanently without a working login, a condition ends at the hourly try instead. "Run now" skips conditions, so it also runs during a rate limit. A rate limit that ends before the next scheduled loop run leaves no record. A failure that candidate collection logs and skips for a single repo never reaches the guard. On a runtime without conditions the guard skips the ticks itself.
+The check after a config sync runs `gh api rate_limit`, which costs no rate limit, once per scoped org. All of them must succeed, so with one org permanently without a working login, a condition ends at the hourly try instead. "Run now" skips conditions, but while the rate-limit condition is current the guard itself skips the tick, so no GitHub call is made. A rate limit that ends before the next scheduled loop run leaves no record. A failure that candidate collection logs and skips for a single repo never reaches the guard. On a runtime without conditions the guard skips the ticks itself.
 
 ## Multi-repo scoping via `resolveScopedRepos`
 

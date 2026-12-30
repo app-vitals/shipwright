@@ -303,7 +303,8 @@ export function withGhAuthGuard(
   }
 
   const guarded = async (cronId?: string) => {
-    if (now() < skipUntil) return;
+    // "Run now" bypasses the pause, but must not call GitHub during the wait.
+    if (now() < skipUntil || isCurrent(GH_RATE_LIMITED_CONDITION)) return;
     try {
       if ((await tick()) !== "skipped") {
         endNoLogin();

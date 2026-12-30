@@ -441,6 +441,16 @@ describe("withGhAuthGuard rate-limit condition", () => {
     );
   });
 
+  test("a tick that bypasses the pause (Run now) does not call GitHub", async () => {
+    const s = condSetup();
+    s.failWith(new Error(RL));
+    await s.run("loop");
+    s.failWith(undefined);
+    await s.run("loop");
+    expect(s.ticks()).toBe(1);
+    expect(s.types()).toEqual([GH_RATE_LIMITED_CONDITION]);
+  });
+
   test("the probe makes no GitHub call during the wait", async () => {
     const s = condSetup();
     s.failWith(noToken());
