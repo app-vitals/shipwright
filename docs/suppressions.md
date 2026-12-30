@@ -115,7 +115,7 @@ Each environment check has a goal; for `preview-environment` it is "a PR that br
     date: 2026-01-01
 ```
 
-The check then passes in the scan and the score, and both show how. The entry has no end date; the job is checked on every run instead. If the job is gone, no longer runs on pull requests or failed in its latest run, the check fails with a reason that names the job. `lockfile` and `tool-versions` do not accept `met`. Review the entry like any claim: a passing job that does not prove the goal is caught only there. Exact rules: [schema](../plugins/shipwright/references/suppressions-schema.md#a-goal-met-another-way).
+The check then passes in the scan and the score, and both show how. The entry has no end date; the job is checked on every run instead. If the job is gone, no longer runs on pull requests or failed in its latest run, the check fails with a reason that names the job. `lockfile` and `tool-versions` do not accept `met`. Review the entry like any claim: a passing job that does not prove the goal is caught only there. When the preview check fails and CI already meets the goal, `/shipwright:environments-fix` files a task to add this entry instead of a preview task; the entry counts once that task's PR is reviewed and merged. Exact rules: [schema](../plugins/shipwright/references/suppressions-schema.md#a-goal-met-another-way).
 
 Plugin versions before `met` reject a file that contains it, so upgrade the plugin everywhere the file is read before adding an entry.
 
