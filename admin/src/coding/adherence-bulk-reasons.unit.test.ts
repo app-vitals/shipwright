@@ -246,12 +246,12 @@ describe("summary: verification-check skip reasons", () => {
       "dev-task",
       { scope: ALL_ACCOUNTS, bulk: true },
     );
-    expect(
-      bulk.runs[0]?.steps.find((s) => s.stepNumber === "8"),
-    ).toMatchObject({
-      status: "skipped",
-      reason: "learned_skip (learned from missing_tool)",
-    });
+    expect(bulk.runs[0]?.steps.find((s) => s.stepNumber === "8")).toMatchObject(
+      {
+        status: "skipped",
+        reason: "learned_skip (learned from missing_tool)",
+      },
+    );
   });
 
   it("reads a store that predates the category fields as before", async () => {

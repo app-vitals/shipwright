@@ -1969,16 +1969,11 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
           stepsRan: [{ step: "5a.7", result: "done" }],
         }),
       };
-      const svc = new AdherenceService(
-        patchRows,
-        PATCH_REQUIRED_STEPS,
-        {
-          getPrByNumber: async () => ({ id: "pr-id-5" }),
-          getPrEvents: async (id: string) =>
-            id === "pr-id-5" ? [closing] : [],
-          getAdherenceFacts: async () => ({ prRunFacts: [pushedRunFacts] }),
-        } as never,
-      );
+      const svc = new AdherenceService(patchRows, PATCH_REQUIRED_STEPS, {
+        getPrByNumber: async () => ({ id: "pr-id-5" }),
+        getPrEvents: async (id: string) => (id === "pr-id-5" ? [closing] : []),
+        getAdherenceFacts: async () => ({ prRunFacts: [pushedRunFacts] }),
+      } as never);
       const report = await svc.report(
         undefined,
         undefined,
@@ -1993,29 +1988,25 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("bulk patch: counts a closing event's stated reason as self-reported", async () => {
-      const svc = new AdherenceService(
-        patchRows,
-        PATCH_REQUIRED_STEPS,
-        {
-          getAdherenceFacts: async () => ({
-            tasks: [],
-            prs: [{ repo: "o/r", prNumber: 5 }],
-            checks: [],
-            gateEvents: [],
-            prRunFacts: [pushedRunFacts],
-            // No message text on the bulk read.
-            prClosingEvents: [
-              {
-                repo: "o/r",
-                prNumber: 5,
-                runId: "r0",
-                statedReasons: [{ step: "5b", reason: "no findings" }],
-                stepsRan: [{ step: "5a.7", result: "done" }],
-              },
-            ],
-          }),
-        } as never,
-      );
+      const svc = new AdherenceService(patchRows, PATCH_REQUIRED_STEPS, {
+        getAdherenceFacts: async () => ({
+          tasks: [],
+          prs: [{ repo: "o/r", prNumber: 5 }],
+          checks: [],
+          gateEvents: [],
+          prRunFacts: [pushedRunFacts],
+          // No message text on the bulk read.
+          prClosingEvents: [
+            {
+              repo: "o/r",
+              prNumber: 5,
+              runId: "r0",
+              statedReasons: [{ step: "5b", reason: "no findings" }],
+              stepsRan: [{ step: "5a.7", result: "done" }],
+            },
+          ],
+        }),
+      } as never);
       const report = await svc.report(
         undefined,
         undefined,
@@ -2056,13 +2047,9 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       }) as never;
 
     it("counts a blocked task's reason as task-blocked", async () => {
-      const svc = new AdherenceService(
-        devRows(["T-1"]),
-        REQUIRED_STEPS,
-        {
-          getTask: async () => devTask({ blockedReason: "waiting on infra" }),
-        } as never,
-      );
+      const svc = new AdherenceService(devRows(["T-1"]), REQUIRED_STEPS, {
+        getTask: async () => devTask({ blockedReason: "waiting on infra" }),
+      } as never);
       const report = await svc.report(
         undefined,
         undefined,
@@ -2078,16 +2065,12 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("counts a skipped verification check's category on step 8 as verification-check", async () => {
-      const svc = new AdherenceService(
-        devRows(["T-1"]),
-        REQUIRED_STEPS,
-        {
-          getTask: async () => devTask({}),
-          getVerificationChecks: async () => [
-            { status: "skipped", reasonCategory: "sandbox_limit" },
-          ],
-        } as never,
-      );
+      const svc = new AdherenceService(devRows(["T-1"]), REQUIRED_STEPS, {
+        getTask: async () => devTask({}),
+        getVerificationChecks: async () => [
+          { status: "skipped", reasonCategory: "sandbox_limit" },
+        ],
+      } as never);
       const report = await svc.report(
         undefined,
         undefined,
@@ -2106,13 +2089,9 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
 
     it("counts the task's docsSkipReason on step 8.5 as docs-skip, also for an item's merged runs", async () => {
       for (const itemIds of [["T-1"], ["T-1", "T-1"]]) {
-        const svc = new AdherenceService(
-          devRows(itemIds),
-          REQUIRED_STEPS,
-          {
-            getTask: async () => devTask({ docsSkipReason: "no docs touched" }),
-          } as never,
-        );
+        const svc = new AdherenceService(devRows(itemIds), REQUIRED_STEPS, {
+          getTask: async () => devTask({ docsSkipReason: "no docs touched" }),
+        } as never);
         const report = await svc.report(
           undefined,
           undefined,
@@ -2362,7 +2341,12 @@ describe("review adherence: stored proof (one-shot-evidence 5.1)", () => {
 
   it("11a reads ran for a [step-ran:11a] line; a run without it is unmeasured, never a block", () => {
     const ran = review({
-      stepsRan: [{ step: "11a", result: "Review pass recorded for PR record p1 (HTTP 201)" }],
+      stepsRan: [
+        {
+          step: "11a",
+          result: "Review pass recorded for PR record p1 (HTTP 201)",
+        },
+      ],
     });
     expect(status(ran, "11a")).toBe("ran");
     const none = review({ stepsRan: [{ step: "10.5", result: "ok" }] });
