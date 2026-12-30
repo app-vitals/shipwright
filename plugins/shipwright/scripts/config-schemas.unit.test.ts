@@ -11,6 +11,7 @@ import {
   validateText,
 } from "./config-schemas.ts";
 import { parseExclusionConfig } from "./coverage/exclusions.ts";
+import { ENV_CHECK_IDS, MET_CHECK_IDS } from "./environments-checks.ts";
 import { KINDS, SEVERITIES as PATTERN_SEVERITIES, ROUTES } from "./patterns.ts";
 import { DOMAINS, HITL, parseYamlDecisions, SEVERITIES } from "./principles.ts";
 import { parseSecurityContract } from "./security-contract.ts";
@@ -268,6 +269,81 @@ describe("schemas agree with the readers", () => {
     expect(
       at("suppressions", "properties.suppressions.items.properties.rule.enum"),
     ).toEqual(Object.keys(MATCH_KEYS));
+  });
+});
+
+const MET_ENTRY =
+  "suppressions:\n  - rule: environment\n    match: { check: preview-environment }\n    status: met\n    reason: r\n    proof: { workflow: .github/workflows/ci.yml, job: e2e }\n    addedBy: a\n    date: 2026-01-01\n";
+
+describe("the met status, in the schema and the reader", () => {
+  const cases: [string, string, string | null][] = [
+    ["a valid entry", MET_ENTRY, null],
+    [
+      "a strict check",
+      MET_ENTRY.replace("preview-environment", "lockfile"),
+      "suppressions[0].match.check",
+    ],
+    [
+      "another rule",
+      MET_ENTRY.replace("rule: environment", "rule: posture").replace(
+        "check: preview-environment",
+        "path: a",
+      ),
+      "suppressions[0].rule",
+    ],
+    [
+      "no proof",
+      MET_ENTRY.replace(/ {4}proof.*\n/, ""),
+      "suppressions[0].proof",
+    ],
+    [
+      "a workflow outside .github/workflows",
+      MET_ENTRY.replace(".github/workflows/ci.yml", "ci.yml"),
+      "suppressions[0].proof.workflow",
+    ],
+    [
+      "a bad job id",
+      MET_ENTRY.replace("job: e2e", "job: a b"),
+      "suppressions[0].proof.job",
+    ],
+    [
+      "a reason over two lines",
+      MET_ENTRY.replace("reason: r", 'reason: "a\\nb"'),
+      "suppressions[0].reason",
+    ],
+    [
+      "an expiry date",
+      `${MET_ENTRY}    expires: 2026-02-01\n`,
+      "suppressions[0].expires",
+    ],
+    [
+      "a stray proof on another status",
+      MET_ENTRY.replace("status: met", "status: false_positive").replace(
+        /proof:.*/,
+        "proof: see ADR-1",
+      ),
+      null,
+    ],
+  ];
+  for (const [name, text, field] of cases) {
+    it(`agree on ${name}`, () => {
+      if (field === null) {
+        expect(check("suppressions", text)).toEqual([]);
+        expect(() => parseSuppressions(text)).not.toThrow();
+      } else {
+        expect(fields("suppressions", text)).toContain(field);
+        expect(() => parseSuppressions(text)).toThrow();
+      }
+    });
+  }
+
+  it("allow the same checks", () => {
+    for (const id of ENV_CHECK_IDS) {
+      const text = MET_ENTRY.replace("preview-environment", id);
+      expect(check("suppressions", text).length === 0).toBe(
+        MET_CHECK_IDS.includes(id),
+      );
+    }
   });
 });
 

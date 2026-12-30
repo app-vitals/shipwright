@@ -362,6 +362,30 @@ describe("individual detectors", () => {
       }),
     ).toBe("fail");
   });
+  test("preview-environment: accepts any number of compose file options before up", () => {
+    const at = (command: string) =>
+      run("preview-environment", {
+        "docker-compose.yml": "",
+        ".github/workflows/p.yml": `run: |\n  ${command}\n  bun run e2e`,
+      });
+    for (const command of [
+      "docker compose up -d",
+      "docker-compose up -d",
+      "docker compose -f a.yml up -d",
+      "docker compose --file a.yml up -d",
+      "docker compose --file=a.yml up -d",
+      "docker compose -f a.yml -f b.yml up -d",
+      "docker compose -f a.yml --file b.yml --file=c.yml up -d",
+      "docker compose \\\n    -f a.yml \\\n    -f b.yml \\\n    up -d",
+    ])
+      expect([command, at(command)]).toEqual([command, "pass"]);
+    for (const command of [
+      "docker compose -f a.yml -f b.yml build",
+      "docker compose -f up",
+      "docker compose config",
+    ])
+      expect([command, at(command)]).toEqual([command, "fail"]);
+  });
   test("staged-canary-deploy: bare 'canary' word and single-environment deploys fail", () => {
     expect(
       run("staged-canary-deploy", { "config/labels.yaml": "tags: [canary]\n" }),

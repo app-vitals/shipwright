@@ -19,6 +19,9 @@
  * snapshot and counts as failing after 7 days or with no previous result
  * (readiness-unknown.ts).
  *
+ * The repo's `rule: environment` entries in .shipwright/suppressions.yml count
+ * here as they do in the environments scan (environments-decisions.ts).
+ *
  * CLI:
  *   agent-readiness-scorer.ts --repo org/repo --root DIR [--commit SHA]
  *     --root is a checkout of the repo; --commit defaults to `git rev-parse HEAD`
@@ -40,6 +43,13 @@ import {
   type WorkResult,
   runWithRecorder,
 } from "./cron-run-recorder.ts";
+import { ENV_CHECK_IDS, ENV_CHECKS } from "./environments-checks.ts";
+import {
+  decideEnvironmentChecks,
+  type EnvDecision,
+  EnvironmentEntriesError,
+  SUPPRESSIONS_PATH,
+} from "./environments-decisions.ts";
 import {
   AccessError,
   type BranchInfo,
@@ -48,7 +58,7 @@ import {
   type CronTask,
   DETECTOR_NOT_AVAILABLE_REASON,
   type DetectorDeps,
-  type GitHubSettingsClient,
+  type GitHubClient,
   OWNER_CRON_IDS,
   type PatrolFinding,
   type PatrolFindingStatus,
@@ -56,6 +66,8 @@ import {
   type SystemCron,
   type SystemCronsClient,
   type TaskStoreClient,
+  type WorkflowJob,
+  type WorkflowRun,
 } from "./readiness-api-detectors.ts";
 import {
   type CheckResult,
@@ -180,6 +192,47 @@ export function dirReader(root: string): ReadinessReader {
 
 // ─── Scoring ──────────────────────────────────────────────────────────────────
 
+type Outcome = { result: CheckResult; reason: string };
+
+const decisionReason = ({ result, reason, error }: EnvDecision): string => {
+  if (result === "n/a") return `waived: ${reason}`;
+  if (result === "pass") return `met another way: ${reason}`;
+  return error ? `${reason}: ${error}` : reason;
+};
+
+/**
+ * Apply the repo's waivers and `met` entries to the environment checks. An
+ * invalid suppressions file does not stop the score: the checks keep their
+ * detector's result and a failing one says the file was ignored.
+ */
+async function applyEnvironmentEntries(
+  outcomes: Record<string, Outcome>,
+  repo: string,
+  reader: ReadinessReader,
+  { clock, github }: DetectorDeps,
+): Promise<void> {
+  try {
+    const decisions = await decideEnvironmentChecks({
+      repo,
+      reader,
+      clock,
+      github,
+    });
+    for (const [id, d] of decisions)
+      outcomes[ENV_CHECKS[id].readinessId] = {
+        result: d.result,
+        reason: decisionReason(d),
+      };
+  } catch (e) {
+    if (!(e instanceof EnvironmentEntriesError)) throw e;
+    for (const id of ENV_CHECK_IDS) {
+      const o = outcomes[ENV_CHECKS[id].readinessId];
+      if (o?.result === "fail")
+        o.reason += ` (${SUPPRESSIONS_PATH} is invalid, so its entries were ignored)`;
+    }
+  }
+}
+
 /**
  * Run every detector and assemble one result per catalogue check. `previous`
  * is the repo's previous snapshot's checks; an `unknown` check takes its last
@@ -192,19 +245,20 @@ export async function scoreRepo(
   previous: readonly PreviousCheck[] = [],
 ): Promise<Score> {
   const now = deps.clock.now();
-  const outcomes: Record<string, { result: CheckResult; reason: string }> = {
+  const outcomes: Record<string, Outcome> = {
     ...runDetectorsWithReasons(reader),
   };
   for (const r of await runApiDetectors(repo, deps)) {
     outcomes[r.id] = { result: r.result, reason: r.reason };
   }
+  await applyEnvironmentEntries(outcomes, repo, reader, deps);
   const prevById = new Map(previous.map((p) => [p.id, p]));
   const cronsOff = await cronsOffFor(repo, deps);
 
   const checks: ScoredCheck[] = READINESS_CATALOGUE.map((c) => {
     // Interim rule: a catalogue check whose detector has not shipped is `n/a`
     // (counts as passing), so adding a check never lowers a level.
-    let o: { result: CheckResult; reason: string } = outcomes[c.id] ?? {
+    let o: Outcome = outcomes[c.id] ?? {
       result: "n/a",
       reason: DETECTOR_NOT_AVAILABLE_REASON,
     };
@@ -480,10 +534,12 @@ export function taskStoreClients(conn: StoreConn): {
   };
 }
 
-/** GitHub settings via the `gh` CLI (read-only `gh api` GETs). */
+const JOBS_PER_PAGE = 100;
+
+/** GitHub settings and CI history via the `gh` CLI (read-only `gh api` GETs). */
 export function ghSettingsClient(
   apiOverride?: (path: string) => { status: number; body: unknown },
-): GitHubSettingsClient {
+): GitHubClient {
   const api = (path: string): { status: number; body: unknown } => {
     if (apiOverride) return apiOverride(path);
     const r = spawnSync("gh", ["api", "-i", path], {
@@ -503,6 +559,14 @@ export function ghSettingsClient(
     }
     return { status, body };
   };
+  /** The list in a 200 reply, under `key` when the body is an object. */
+  const list = <T>(path: string, what: string, key?: string): T[] => {
+    const { status, body } = api(path);
+    const items = key ? (body as Record<string, unknown> | null)?.[key] : body;
+    if (status !== 200 || !Array.isArray(items))
+      throw new Error(`GET ${what}: HTTP ${status}`);
+    return items as T[];
+  };
   return {
     async getDefaultBranch(repo) {
       const { status, body } = api(`repos/${repo}`);
@@ -521,6 +585,42 @@ export function ghSettingsClient(
       if (status === 404) return [];
       if (status !== 200) throw new Error(`GET branch rules: HTTP ${status}`);
       return (body ?? []) as BranchRule[];
+    },
+    async listCompletedRuns(repo, workflow, of) {
+      const file = encodeURIComponent(workflow.split("/").pop() ?? workflow);
+      const filter =
+        "branch" in of
+          ? `branch=${encodeURIComponent(of.branch)}`
+          : `head_sha=${encodeURIComponent(of.headSha)}`;
+      return list<WorkflowRun>(
+        `repos/${repo}/actions/workflows/${file}/runs?${filter}&status=completed&per_page=30`,
+        "workflow runs",
+        "workflow_runs",
+      );
+    },
+    async listRunJobs(repo, runId) {
+      const jobs: WorkflowJob[] = [];
+      for (let page = 1; ; page++) {
+        const next = list<WorkflowJob>(
+          `repos/${repo}/actions/runs/${runId}/jobs?per_page=${JOBS_PER_PAGE}&page=${page}`,
+          "workflow run jobs",
+          "jobs",
+        );
+        jobs.push(...next);
+        if (next.length < JOBS_PER_PAGE) return jobs;
+      }
+    },
+    async listMergedPulls(repo, base) {
+      const pulls = list<{ merged_at: string | null; head: { sha: string } }>(
+        `repos/${repo}/pulls?state=closed&base=${encodeURIComponent(base)}&sort=updated&direction=desc&per_page=50`,
+        "pull requests",
+      );
+      return pulls
+        .flatMap((p) =>
+          p.merged_at ? [{ at: Date.parse(p.merged_at), sha: p.head.sha }] : [],
+        )
+        .sort((a, b) => b.at - a.at)
+        .map((p) => p.sha);
     },
   };
 }

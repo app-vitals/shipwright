@@ -168,6 +168,9 @@ function detectorDeps(fetchFn: typeof fetch): DetectorDeps {
       getDefaultBranch: async () => "main",
       getBranch: async () => branch,
       getBranchRules: async () => rules,
+      listCompletedRuns: async () => [],
+      listRunJobs: async () => [],
+      listMergedPulls: async () => [],
     },
   };
 }

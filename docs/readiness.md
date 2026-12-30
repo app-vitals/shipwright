@@ -31,6 +31,8 @@ Catalogue version 6 lists 45 checks: 5, 9, 14, 8 and 9 at Levels 1 to 5. A check
 
 `security-contract-present` passes when `.shipwright/security.yml` exists and validates, through the same loader the security patrol uses, so it agrees with the patrol rule `posture-security-contract-missing` (an invalid file counts as missing). `sast-scan-ci` passes when a single CI workflow file both runs a recognised SAST tool (CodeQL, Semgrep, gosec, Bandit or Brakeman) and uploads a named SARIF artifact, through the same predicate the security patrol uses, so it agrees with `posture-sast-scan-missing`. A workflow that runs a tool but uploads no named SARIF artifact fails, as does a SARIF upload from a different tool in another file.
 
+The preview check accepts `docker compose` with any number of `-f` or `--file` options before `up`.
+
 Declaring patterns is optional: no check scores a repo on having patterns, on running `pattern-check` in CI or on its baseline size.
 
 Each scorer run also records how the repo uses the shipped default patterns, as run metrics that do not affect the level: `pattern_defaults_on` (applies to the repo and runs unchanged), `pattern_defaults_extended` and `pattern_defaults_disabled` (switched off with a reason). They are omitted when the repo's pattern files do not load.
@@ -130,6 +132,20 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 - **environments** — lockfile, pinned tool versions, logging, preview environment, observability, staged/canary deploy
 - **error-patrol** — new or regressed errors left untriaged
 - **duplication-patrol** — long-ready duplication patterns, partition coverage
+
+## Waived checks and goals met another way
+
+The seven `environments` checks other than `environments-self-maintaining` follow the repo's `rule: environment` entries in `.shipwright/suppressions.yml`, exactly as the environments scan does ([suppressions](./suppressions.md#a-goal-met-another-way)):
+
+| Entry | Result |
+|---|---|
+| active waiver (`false_positive`, or `accepted_risk` before it expires) | `n/a`, with the entry's reason |
+| expired waiver | no effect |
+| `met`, and its CI job holds up | `pass`, saying how the goal is met |
+| `met`, but the job is gone, does not run on pull requests or failed | `fail`, naming the job |
+| `met`, but the CI status cannot be read | `unknown` |
+
+Both use one function (`plugins/shipwright/scripts/environments-decisions.ts`), and `environments-checks.ts` maps the short check ids of the file to the ids above.
 
 ## README badge
 

@@ -7,18 +7,23 @@
  * pinned tool versions, preview environment, structured logging, error
  * tracking, tracing/metrics and staged/canary deploy.
  *
- * Pure over an injected RepoIO (a file listing + reader) and Clock, so
- * integration tests run against fixture repos in temp dirs. The skills do the
- * git, PR, task-store and run-recording work; this script decides.
+ * The repo's waivers and `met` entries (environments-decisions.ts) are applied
+ * to the findings; GitHub is read only to check the CI job of a `met` entry.
+ *
+ * Pure over an injected RepoIO (a file listing + reader), Clock and GitHub
+ * client, so integration tests run against fixture repos in temp dirs. The
+ * skills do the git, PR, task-store and run-recording work; this script decides.
  *
  * CLI:
  *   scan  --repo org/repo --root DIR [--doc docs/patrols/environments.md]
  *         [--active-tasks FILE] [--out FILE]
- *         prints {findings, doc, materiallyChanged, violations, tasks, metrics}
+ *         prints {findings, waivers, met, unknown, doc, materiallyChanged,
+ *         violations, tasks, metrics}
  */
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ghSettingsClient } from "./agent-readiness-scorer.ts";
 import {
   isMaterialChange,
   renderPatrolDoc,
@@ -26,7 +31,13 @@ import {
   type Violation,
 } from "./check-patrol-docs.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import type { EnvCheckId } from "./environments-checks.ts";
+import {
+  decideEnvironmentChecks,
+  type EnvDecision,
+} from "./environments-decisions.ts";
 import { guidanceDetails, renderGuidance } from "./environments-guidance.ts";
+import type { GitHubActionsClient } from "./readiness-api-detectors.ts";
 import {
   detectDependenciesPinned,
   detectErrorTrackingConfigured,
@@ -37,65 +48,8 @@ import {
   detectTracingMetricsInstrumented,
   type ReadinessReader,
 } from "./readiness-detectors.ts";
-import {
-  evaluateExpiry,
-  parseSuppressions,
-  type Suppression,
-} from "./suppressions.ts";
 
 export type Route = "auto" | "review" | "plan";
-export type EnvCheckId =
-  | "lockfile"
-  | "tool-versions"
-  | "preview-environment"
-  | "structured-logging"
-  | "error-tracking"
-  | "tracing-metrics"
-  | "staged-canary";
-
-export const ENV_CHECK_IDS: readonly EnvCheckId[] = [
-  "lockfile",
-  "tool-versions",
-  "preview-environment",
-  "structured-logging",
-  "error-tracking",
-  "tracing-metrics",
-  "staged-canary",
-];
-
-const SUPPRESSIONS_PATH = ".shipwright/suppressions.yml";
-
-export interface Waiver {
-  check: EnvCheckId;
-  reason: string;
-}
-
-/**
- * Checks waived by the repo's `environment` suppression entries: false_positive
- * for good, accepted_risk until it expires. Absent file -> no waivers. An
- * invalid file or an unknown check id throws an Error naming the file.
- */
-export function environmentWaivers(io: RepoIO, clock: Clock): Waiver[] {
-  let entries: Suppression[];
-  try {
-    entries = parseSuppressions(io.readFile(SUPPRESSIONS_PATH) ?? "");
-  } catch (e) {
-    throw new Error(`${SUPPRESSIONS_PATH}: ${(e as Error).message}`);
-  }
-  return entries.flatMap((entry, i) => {
-    if (entry.rule !== "environment") return [];
-    const check = entry.match.check as EnvCheckId;
-    if (!ENV_CHECK_IDS.includes(check)) {
-      throw new Error(
-        `${SUPPRESSIONS_PATH}: suppressions[${i}]: unknown environment check ${JSON.stringify(check)} (expected one of ${ENV_CHECK_IDS.join(", ")})`,
-      );
-    }
-    if (evaluateExpiry(entry, clock).expired) return [];
-    // One line, so a multi-line reason cannot break the doc's list.
-    return [{ check, reason: entry.reason.replace(/\s+/g, " ") }];
-  });
-}
-
 export interface EnvFinding {
   id: EnvCheckId;
   title: string;
@@ -147,12 +101,18 @@ const RUNNER_FILE_RE =
 const BRINGUP_TARGET_RE =
   /["']?(preview|stack|up|dev:up|dev-up|start:all|bootstrap)[\w:-]*["']?\s*:/i;
 
-export function scanRepo(io: RepoIO): EnvFinding[] {
+function readerOf(io: RepoIO): ReadinessReader {
   const files = io.listFiles();
-  const reader: ReadinessReader = {
+  return {
     listFiles: () => files,
     read: (p) => io.readFile(p) ?? undefined,
   };
+}
+
+/** What the detectors find, before the repo's own entries are applied. */
+export function scanRepo(io: RepoIO): EnvFinding[] {
+  const files = io.listFiles();
+  const reader = readerOf(io);
   const manifests = files.filter((f) => MANIFEST_RE.test(f));
   const out: EnvFinding[] = [];
 
@@ -253,9 +213,24 @@ export function scanRepo(io: RepoIO): EnvFinding[] {
 
 // ─── Doc ──────────────────────────────────────────────────────────────────────
 
+/** Checks the repo's entries decided, listed apart from the findings. */
+export interface DecidedChecks {
+  /** Waived by an active entry. */
+  waivers: CheckNote[];
+  /** Goal met another way, with the CI job that proves it. */
+  met: CheckNote[];
+  /** CI status unreadable: neither passed nor reported as a finding. */
+  unknown: CheckNote[];
+}
+
+export interface CheckNote {
+  check: EnvCheckId;
+  reason: string;
+}
+
 export function renderEnvironmentsDoc(
   findings: EnvFinding[],
-  waivers: Waiver[] = [],
+  decided: Partial<DecidedChecks> = {},
 ): string {
   const doc = renderPatrolDoc({
     title: "Environments patrol",
@@ -268,9 +243,16 @@ export function renderEnvironmentsDoc(
     })),
   });
   const body = findings.length === 0 ? `${doc}\nNo open items.\n` : doc;
-  if (waivers.length === 0) return body;
-  const lines = waivers.map((w) => `- **${w.check}** — ${w.reason}`);
-  return `${body}\n## Waived checks\n\n${lines.join("\n")}\n`;
+  const section = (heading: string, notes: CheckNote[] = []) =>
+    notes.length === 0
+      ? ""
+      : `\n## ${heading}\n\n${notes.map((n) => `- **${n.check}** — ${n.reason}`).join("\n")}\n`;
+  return [
+    body,
+    section("Met another way", decided.met),
+    section("Waived checks", decided.waivers),
+    section("Not checked", decided.unknown),
+  ].join("");
 }
 
 // ─── Tasks ────────────────────────────────────────────────────────────────────
@@ -369,9 +351,8 @@ export function planTasks(
 
 // ─── Run ──────────────────────────────────────────────────────────────────────
 
-export interface RunResult {
+export interface RunResult extends DecidedChecks {
   findings: EnvFinding[];
-  waivers: Waiver[];
   doc: string;
   violations: Violation[];
   materiallyChanged: boolean;
@@ -385,17 +366,34 @@ export interface RunResult {
   };
 }
 
-export function runEnvironmentsScan(opts: {
+/** Throws when the suppressions file is invalid. */
+export async function runEnvironmentsScan(opts: {
   repo: string;
   io: RepoIO;
   clock: Clock;
+  github: GitHubActionsClient;
   currentDoc: string | null;
   activeTasks: ActiveTask[];
-}): RunResult {
-  const waivers = environmentWaivers(opts.io, opts.clock);
-  const waived = new Set<string>(waivers.map((w) => w.check));
-  const findings = scanRepo(opts.io).filter((f) => !waived.has(f.id));
-  const doc = renderEnvironmentsDoc(findings, waivers);
+}): Promise<RunResult> {
+  const decisions = await decideEnvironmentChecks({
+    ...opts,
+    reader: readerOf(opts.io),
+  });
+  const having = (result: EnvDecision["result"]): CheckNote[] =>
+    [...decisions].flatMap(([check, d]) =>
+      d.result === result ? [{ check, reason: d.reason }] : [],
+    );
+  const decided: DecidedChecks = {
+    waivers: having("n/a"),
+    met: having("pass"),
+    unknown: having("unknown"),
+  };
+  const findings = scanRepo(opts.io).flatMap((f) => {
+    const d = decisions.get(f.id);
+    if (!d) return [f];
+    return d.result === "fail" ? [{ ...f, why: d.reason }] : [];
+  });
+  const doc = renderEnvironmentsDoc(findings, decided);
   const materiallyChanged = isMaterialChange(opts.currentDoc, doc);
   const tasks = planTasks(findings, opts.repo, opts.activeTasks, opts.clock);
   const count = (r: Route) =>
@@ -408,7 +406,7 @@ export function runEnvironmentsScan(opts: {
     ).length;
   return {
     findings,
-    waivers,
+    ...decided,
     doc,
     violations: validatePatrolDoc(doc),
     materiallyChanged,
@@ -443,10 +441,11 @@ if (import.meta.main) {
   const activePath = flag("active-tasks");
   let result: RunResult;
   try {
-    result = runEnvironmentsScan({
+    result = await runEnvironmentsScan({
       repo,
       io: dirIO(root),
       clock: SystemClock(),
+      github: ghSettingsClient(),
       currentDoc: existsSync(docPath) ? readFileSync(docPath, "utf8") : null,
       activeTasks: activePath
         ? JSON.parse(readFileSync(activePath, "utf8"))

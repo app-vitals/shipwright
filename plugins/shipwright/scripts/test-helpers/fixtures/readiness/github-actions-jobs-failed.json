@@ -1,0 +1,7 @@
+{
+  "total_count": 2,
+  "jobs": [
+    { "id": 1, "run_id": 902, "name": "unit", "status": "completed", "conclusion": "success" },
+    { "id": 2, "run_id": 902, "name": "Browser tests", "status": "completed", "conclusion": "failure" }
+  ]
+}

@@ -1,14 +1,23 @@
 import { describe, expect, it } from "bun:test";
 import { validatePatrolDoc } from "./check-patrol-docs.ts";
+import { activeEntries } from "./environments-decisions.ts";
 import {
   type EnvFinding,
-  environmentWaivers,
   isoWeekSuffix,
   planTasks,
   renderEnvironmentsDoc,
   runEnvironmentsScan,
   scanRepo,
 } from "./environments-scan.ts";
+import type { GitHubActionsClient } from "./readiness-api-detectors.ts";
+
+const unused = () => Promise.reject(new Error("GitHub is not needed here"));
+const unusedGitHub: GitHubActionsClient = {
+  getDefaultBranch: unused,
+  listCompletedRuns: unused,
+  listRunJobs: unused,
+  listMergedPulls: unused,
+};
 
 function finding(i: number): EnvFinding {
   return {
@@ -77,17 +86,13 @@ describe("planTasks branches", () => {
 
 describe("environment waivers from suppressions.yml", () => {
   const clock = { now: () => new Date("2026-11-28T03:00:00Z") };
-  const io = (file: string | null) => ({
-    listFiles: () => [],
-    readFile: (p: string) =>
-      p === ".shipwright/suppressions.yml" ? file : null,
-  });
   const entry = (check: string, extra = "status: false_positive") =>
     `  - rule: environment\n    match: { check: ${check} }\n    ${extra}\n    reason: docs only\n    addedBy: someone\n    date: 2026-01-01\n`;
   const file = (...entries: string[]) => `suppressions:\n${entries.join("")}`;
   const deferred = (expires: string) =>
     `status: accepted_risk\n    expires: ${expires}`;
-  const read = (text: string | null) => environmentWaivers(io(text), clock);
+  const read = (text: string | null) =>
+    activeEntries(text ?? undefined, clock).waivers;
 
   it("returns no waivers when the file is absent or has no environment entry", () => {
     expect(read(null)).toEqual([]);
@@ -140,16 +145,15 @@ describe("environment waivers from suppressions.yml", () => {
   });
 
   it("renders waived checks in a separate section", () => {
-    const doc = renderEnvironmentsDoc(
-      [],
-      [{ check: "lockfile", reason: "no deps" }],
-    );
+    const doc = renderEnvironmentsDoc([], {
+      waivers: [{ check: "lockfile", reason: "no deps" }],
+    });
     expect(doc).toContain("## Waived checks");
     expect(doc).toContain("- **lockfile** — no deps");
     expect(validatePatrolDoc(doc)).toEqual([]);
   });
 
-  it("runEnvironmentsScan plans no task for a waived check but keeps others", () => {
+  it("runEnvironmentsScan plans no task for a waived check but keeps others", async () => {
     const run = (suppressions: string | null) =>
       runEnvironmentsScan({
         repo: "acme/widgets",
@@ -163,19 +167,21 @@ describe("environment waivers from suppressions.yml", () => {
                 : null,
         },
         clock,
+        github: unusedGitHub,
         currentDoc: null,
         activeTasks: [],
       });
-    const ids = (r: ReturnType<typeof run>) => r.tasks.map((t) => t.id);
-    const waived = run(file(entry("preview-environment")));
+    const ids = (r: Awaited<ReturnType<typeof run>>) =>
+      r.tasks.map((t) => t.id);
+    const waived = await run(file(entry("preview-environment")));
     expect(ids(waived).some((i) => i.includes("preview-environment"))).toBe(
       false,
     );
     expect(waived.findings.length).toBeGreaterThan(0);
     expect(waived.metrics.findings).toBe(waived.findings.length);
-    expect(ids(run(null)).some((i) => i.includes("preview-environment"))).toBe(
-      true,
-    );
+    expect(
+      ids(await run(null)).some((i) => i.includes("preview-environment")),
+    ).toBe(true);
   });
 });
 
