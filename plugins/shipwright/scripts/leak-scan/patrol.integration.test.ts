@@ -573,6 +573,21 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
     expect(s.patched).toEqual([]);
   });
 
+  it.each([
+    ["base64", Buffer.from(SECRET_B).toString("base64")],
+    ["URL-encoded", encodeURIComponent(SECRET_B)],
+  ])("writes nothing when a patch body contains a %s secret value", async (_form, encoded) => {
+    expect(encoded).not.toContain(SECRET_B);
+    const task = openPat();
+    task.metadata.leakPatrol.sessions = [encoded];
+    const s = fakeServer([task]);
+    await expect(
+      run(s.fetchFn, { runCmd: fakeGitleaks(twoPats).runCmd }),
+    ).rejects.toThrow("refusing to post: payload contains a secret value");
+    expect(s.posted).toEqual([]);
+    expect(s.patched).toEqual([]);
+  });
+
   it("reports a failed patch by method, path and status only", async () => {
     const s = fakeServer([openPat()], [], []);
     const f = ((url: string | URL | Request, init?: RequestInit) =>
