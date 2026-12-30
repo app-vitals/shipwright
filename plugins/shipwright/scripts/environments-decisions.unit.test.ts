@@ -184,6 +184,7 @@ describe("decideEnvironmentChecks: the job's latest run", () => {
         }),
       );
     expect((await at("failure", "success"))?.result).toBe("fail");
+    expect((await at("timed_out", "success"))?.result).toBe("fail");
     expect((await at("cancelled", "failure"))?.result).toBe("fail");
     expect((await at("skipped", "success"))?.result).toBe("pass");
   });
