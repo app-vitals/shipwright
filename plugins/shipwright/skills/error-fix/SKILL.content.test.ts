@@ -33,6 +33,13 @@ describe("error-fix — SKILL.md exists", () => {
 });
 
 describe("error-fix — per-repo contract (PCR-3.4)", () => {
+  it("files a returned error under a new id when an earlier task holds the first", () => {
+    const skill = readSkill();
+    expect(skill).toContain("GET /tasks/error-{issue-id}");
+    expect(skill).toContain("`error-{issue-id}-r2`");
+    expect(skill).toContain("Only a 404 means an id is free");
+  });
+
   it("requires --repo with a usage error", () => {
     const skill = readSkill();
     expect(skill).toContain("Usage: /error-fix --repo org/repo");

@@ -101,6 +101,20 @@ describeOrSkip("PatrolFindingService (integration)", () => {
     expect(await prisma.patrolFinding.count()).toBe(1);
   });
 
+  it("taskId: omitted keeps the link, null clears it", async () => {
+    const at = (day: string, taskId?: string | null) =>
+      service.upsertBatch(
+        input({
+          observedAt: `2026-11-${day}T06:00:00.000Z`,
+          findings: [{ fingerprint: "fp-1", status: "open", taskId }],
+        }),
+        SYSTEM_PRINCIPAL,
+      );
+    expect((await at("27", "T-1"))[0]?.taskId).toBe("T-1");
+    expect((await at("28"))[0]?.taskId).toBe("T-1");
+    expect((await at("29", null))[0]?.taskId).toBeNull();
+  });
+
   it("repeating an identical upsert does not corrupt history or inflate the count", async () => {
     const second = input({
       observedAt: "2026-11-28T06:00:00.000Z",

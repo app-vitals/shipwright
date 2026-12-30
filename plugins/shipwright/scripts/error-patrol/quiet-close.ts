@@ -12,6 +12,8 @@
  * - "No active task" means the finding's linked task and every error-fix task
  *   covering the issue (by id or confirmed cluster member) is cancelled or
  *   missing. deployed/done tasks count too: error-resolve resolves those as fixed.
+ * - The dead task link is cleared on close, so an error that returns is filed
+ *   again (error-fix skips a finding that has a `taskId`).
  * - A finding is written only after the provider call succeeds.
  * - At most QUIET_CLOSE_CAP closes per run, longest quiet first.
  */
@@ -179,6 +181,7 @@ export async function runQuietClose(
           {
             fingerprint: id,
             status: "resolved",
+            taskId: null,
             detail: {
               ...(f.detail ?? {}),
               closedAs: "went_quiet",

@@ -164,7 +164,8 @@ It reads a fresh provider listing and closes an issue only when its last event i
 more and no task for it is active (any status but `cancelled`; `deployed`/`done` go through the
 fixed path above). An issue the listing does not hold is left alone. It closes at most 20 per
 run, longest quiet first, and writes each finding `resolved` with `detail.closedAs:
-"went_quiet"` only after the provider call succeeds. It prints `closed`, `failed`, `unrecorded`
+"went_quiet"` and no `taskId` (so `/error-fix` files it again if it returns) only after the
+provider call succeeds. It prints `closed`, `failed`, `unrecorded`
 and `deferred`. A non-zero exit means the run could not finish: note it in the summary and carry
 on.
 

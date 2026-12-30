@@ -132,14 +132,17 @@ export const PATROLS: Record<PatrolId, PatrolProfile> = {
         ? `pattern-${k.slice("pattern:".length).replaceAll("/", "-")}`
         : k,
   },
-  // error-fix: error-{issueId} and its companion error-{issueId}-obs; a
+  // error-fix: error-{issueId} and its companion error-{issueId}-obs, with
+  // -r{n} after the issue id when an error is filed again; a
   // cluster task also covers metadata.errorPatrol.memberIssueIds.
   error: {
     source: "error-fix",
     idPrefix: "error-",
     keysOf: (task) => {
       if (!task.id.startsWith("error-")) return [];
-      const own = task.id.slice("error-".length).replace(/-obs$/, "");
+      const own = task.id
+        .slice("error-".length)
+        .replace(/(-r\d+)?(-obs)?$/, "");
       if (own === "") return [];
       return [...new Set([own, ...memberIssueIds(task)])];
     },

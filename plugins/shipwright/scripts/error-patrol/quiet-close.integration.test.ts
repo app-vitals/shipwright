@@ -250,6 +250,8 @@ describe("Sentry: hold, return, quiet close", () => {
       tasks: [{ id: "error-1001", status: "cancelled" }],
     });
     expect((await w.close(later)).closed.sort()).toEqual(["1001", "1003"]);
+    // The dead link is cleared: error-fix files a returned error only without one.
+    expect(w.posted.map((f) => f.taskId)).toEqual([null, null]);
   });
 
   it("leaves the record open when the provider call fails", async () => {

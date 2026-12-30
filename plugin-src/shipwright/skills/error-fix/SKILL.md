@@ -244,6 +244,13 @@ fingerprint prefixed `error-`. `repo` is `--repo` verbatim (already `org/repo`).
 lowercase, hyphens, max 5 words. Plan tasks omit `branch`; omit `blockedReason` unless the route
 is review or plan.
 
+**Filing an error again.** A cancelled or finished task keeps its id, and the store files nothing
+under an id it already holds. Before building the task, `GET /tasks/error-{issue-id}` and
+`GET /tasks/error-{issue-id}-obs`. If either is found (Step 3 already ruled out an active one), use
+`error-{issue-id}-r2` and `error-{issue-id}-r2-obs`, or the next free number (`-r3`, ...), for the
+ids and branches. `capGroup` stays `error-{issue-id}`. Only a 404 means an id is free; on any other
+failure skip the issue this run and list it in the summary.
+
 ### 7.2 Description
 
 Enough context for `dev-task` to fix without re-reading the provider:
