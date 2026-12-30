@@ -214,7 +214,7 @@ tasks:
       - bun run typecheck
 
   benchmark:validate:
-    desc: "Validate a review benchmark set (task benchmark:validate -- {set-id})"
+    desc: "Validate a review benchmark set (task benchmark:validate -- {set-id} [--sets-dir DIR])"
     cmds:
       - bun benchmark/src/validate.ts {{.CLI_ARGS}}
 
