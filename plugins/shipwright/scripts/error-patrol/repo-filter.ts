@@ -36,7 +36,7 @@ export const MANY_USERS = 10;
 export const QUIET_MS = 14 * DAY_MS;
 
 /** Separate accounts with one configuration error that make it a product problem. */
-export const MANY_ACCOUNTS = MANY_USERS;
+const MANY_ACCOUNTS = MANY_USERS;
 
 /** Why error-fix holds an error: who can fix it, when this repo's code cannot. */
 export const HOLD_KINDS = ["owner", "outside"] as const;
@@ -46,6 +46,9 @@ export type HoldKind = (typeof HOLD_KINDS)[number];
 const IDENTITY_FIELDS = ["errorKey", "agent", "account"] as const;
 /** Detail fields that exist only while the error is held. */
 const HOLD_FIELDS = ["heldReason", "heldBecause", "heldAt"] as const;
+
+export const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
 export const SERIOUS_KINDS = ["data", "security", "payment"] as const;
 /** Issue id -> why the agent judged it serious. */
@@ -69,8 +72,6 @@ export function isQuiet(lastSeen: string, nowMs: number): boolean {
 
 /** Validates the agent's serious-errors file. */
 export function parseSerious(raw: unknown): SeriousMap {
-  const isObject = (v: unknown): v is Record<string, unknown> =>
-    typeof v === "object" && v !== null && !Array.isArray(v);
   const ok =
     isObject(raw) &&
     Object.values(raw).every(
@@ -173,9 +174,7 @@ const pick = (
  * Separate accounts per configuration error, over the unresolved prior
  * findings. An error that names no account is counted by its agent id.
  */
-export function accountsByErrorKey(
-  prior: PriorFinding[],
-): Map<string, Set<string>> {
+function accountsByErrorKey(prior: PriorFinding[]): Map<string, Set<string>> {
   const byKey = new Map<string, Set<string>>();
   for (const p of prior) {
     const key = p.detail?.errorKey;

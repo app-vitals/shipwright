@@ -12,7 +12,12 @@
  */
 
 import { client, type StoreOpts } from "./quiet-close.ts";
-import { HOLD_KINDS, type HoldKind, type PriorFinding } from "./repo-filter.ts";
+import {
+  HOLD_KINDS,
+  type HoldKind,
+  isObject,
+  type PriorFinding,
+} from "./repo-filter.ts";
 
 export interface Hold {
   kind: HoldKind;
@@ -29,8 +34,6 @@ export type HoldMap = Record<string, Hold>;
 
 /** Validates the agent's holds file. */
 export function parseHolds(raw: unknown): HoldMap {
-  const isObject = (v: unknown): v is Record<string, unknown> =>
-    typeof v === "object" && v !== null && !Array.isArray(v);
   const isText = (v: unknown) => typeof v === "string" && v.trim() !== "";
   const ok =
     isObject(raw) &&
