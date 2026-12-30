@@ -339,10 +339,11 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
      * Adherence facts for a window: one walk of GET /adherence-facts (tasks
      * with their checks and events, then PR records with their events), following
      * `nextCursor` until it is null so every matching row is returned. No
-     * `since` reads every row. Throws on any failed read.
+     * `since` reads every row. `prRefs` (`org/repo#N`) reads only those PR
+     * records. Throws on any failed read.
      */
     getAdherenceFacts: async (
-      window: { since?: string },
+      window: { since?: string; prRefs?: string[] },
       scope: AccountScope,
     ): Promise<AdherenceFacts> => {
       const facts: AdherenceFacts = {
@@ -361,6 +362,7 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
           limit: String(ADHERENCE_FACTS_PAGE_LIMIT),
         });
         if (window.since) params.set("since", window.since);
+        if (window.prRefs) params.set("prRefs", window.prRefs.join(","));
         if (cursor) params.set("cursor", cursor);
         const body: AdherenceFactsPage = await getJson(
           "/adherence-facts",
