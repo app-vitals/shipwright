@@ -13,6 +13,7 @@ import {
 } from "bun:test";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -26,7 +27,7 @@ import { type GitCommand, type GitRunner, spawnGit } from "./git-command.ts";
 import { importCommand } from "./import.ts";
 import { labelRanges, patchPaths } from "./import-cases.ts";
 import { isJavaTestFile, JAVA_SOURCE_URL } from "./java-source.ts";
-import { loadSet } from "./set-loader.ts";
+import { LOCAL_SETS_DIR, loadSet } from "./set-loader.ts";
 import {
   buildJavaSource,
   FIX_MESSAGES,
@@ -349,5 +350,45 @@ describe("the harness on imported cases", () => {
     expect(walrus?.labels?.map((l) => l.lines)).toEqual([
       { start: 11, end: 11 },
     ]);
+  });
+});
+
+describe("where an import is written", () => {
+  test("is benchmark/local/sets without --sets-dir", async () => {
+    // Only an existing set directory is probed, so nothing is opened or written.
+    const id = `probe-${process.pid}-${Date.now()}`;
+    const dir = join(LOCAL_SETS_DIR, id);
+    mkdirSync(dir, { recursive: true });
+    try {
+      const err: string[] = [];
+      const code = await importCommand(["--source", "java", "--id", id], {
+        run: () => {
+          throw new Error("the source must not be opened");
+        },
+        err: (line) => err.push(line),
+      });
+      expect(err).toEqual([`${id}: the set directory already exists`]);
+      expect(code).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("is stated in the usage text", async () => {
+    const err: string[] = [];
+    expect(await importCommand([], { err: (line) => err.push(line) })).toBe(2);
+    expect(err.join("\n")).toContain("(benchmark/local/sets)");
+  });
+
+  test("may be a directory whose parents do not exist yet", async () => {
+    const nested = join(scratch, "absent/local/sets");
+    const { code, err } = await run([
+      "--sets-dir",
+      nested,
+      ...["--id", "nested", "--defect", "1", "--clean", "0"],
+    ]);
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    expect(loadSet("nested", nested).ok).toBe(true);
   });
 });
