@@ -529,6 +529,25 @@ describeOrSkip("AdherenceFactReadService (integration)", () => {
       );
     });
 
+    it("flags a patch that changes only the CI failure signature", async () => {
+      const prs = writer();
+      await claim(prs, 9, "patch", "bbb");
+      await prs.patch(SYSTEM_PRINCIPAL, id("p9"), "bbb", "sig-a");
+      await claim(prs, 9, "patch", "bbb");
+      await prs.patch(SYSTEM_PRINCIPAL, id("p9"), "bbb", "sig-b");
+
+      // The count stays 1 across the second patch, so only the signature moves.
+      const patchedCount = await prisma.pullRequestEvent.count({
+        where: {
+          prRecordId: id("p9"),
+          method: "patch",
+          field: "consecutiveCiFailureCount",
+        },
+      });
+      expect(patchedCount).toBe(1);
+      expect((await summary(9))[3]).toEqual(["patch", null, false, true]);
+    });
+
     it("keeps the phase of a claim that wrote no phase event", async () => {
       const prs = writer();
       await claim(prs, 9, "patch");
@@ -539,6 +558,34 @@ describeOrSkip("AdherenceFactReadService (integration)", () => {
         ["claim", "patch", false, false],
         ["release", null, false, false],
         ["claim", "patch", false, false],
+      ]);
+    });
+
+    it("carries the phase forward once an update has cleared it from the record", async () => {
+      const prs = writer();
+      await claim(prs, 9, "merge");
+      await prs.release(SYSTEM_PRINCIPAL, id("p9"));
+      await claim(prs, 9, "merge");
+      // update() clears the phase without writing events.
+      await prs.update(SYSTEM_PRINCIPAL, id("p9"), { state: "merged" });
+
+      expect(await summary(9)).toEqual([
+        ["claim", "merge", false, false],
+        ["release", null, false, false],
+        ["claim", "merge", false, false],
+      ]);
+    });
+
+    it("identifies a repeat review claim by the reviewState it set", async () => {
+      const prs = writer();
+      const { record } = await claim(prs, 102, "review");
+      await prs.release(SYSTEM_PRINCIPAL, record.id);
+      await claim(prs, 102, "review");
+      await prs.update(SYSTEM_PRINCIPAL, record.id, { reviewState: "posted" });
+
+      expect(await summary(102)).toEqual([
+        ["release", null, false, false],
+        ["claim", "review", false, false],
       ]);
     });
 

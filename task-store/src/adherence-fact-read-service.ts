@@ -316,11 +316,13 @@ const CI_FAILURE_FIELDS = [
  * of a write share `at`, `method` and `actor`.
  *
  * A claim that leaves `phase` as it was writes no phase row (release() does
- * not clear the phase). Its phase is then the value the previous phase row
- * set; failing that (the record was created with it), the old value of the
- * next phase row; failing that, the record's current phase. Writers that clear
- * the phase without events (update(), the stale-claim reaper) can only leave
- * this null: a claim after them changes the phase and so writes a row.
+ * not clear the phase). It is then `review` when the claim's own rows set
+ * `reviewState` to `in_progress`, which only a review claim does. Otherwise it
+ * is the value the previous phase row set; failing that (the record was
+ * created with it), the old value of the next phase row; failing that, the
+ * record's current phase. Writers that clear the phase without events
+ * (update(), the stale-claim reaper) can only leave this null: a claim after
+ * them changes the phase and so writes a row.
  */
 function buildWrites(
   rows: WriteRow[],
@@ -350,6 +352,13 @@ function buildWrites(
     const changed = (names: string[]) =>
       method === "patch" && fields.some((r) => names.includes(r.field));
     if (phaseRow) phase = phaseRow.newValue;
+    else if (
+      isClaim &&
+      fields.some(
+        (r) => r.field === "reviewState" && r.newValue === "in_progress",
+      )
+    )
+      phase = "review";
     const after = nextOld[i];
     return {
       method: method as AdherenceFactWriteMethod,
