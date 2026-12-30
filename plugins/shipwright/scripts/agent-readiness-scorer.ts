@@ -545,7 +545,11 @@ export function ghSettingsClient(
     const r = spawnSync("gh", ["api", "-i", path], {
       encoding: "utf-8",
       env: process.env,
+      // A page of pull requests can pass the 1 MiB default.
+      maxBuffer: 64 * 1024 * 1024,
     });
+    // Over the limit, stdout is cut short but still starts with its status line.
+    if (r.error) throw new Error(`gh api ${path} failed: ${r.error.message}`);
     const out = r.stdout ?? "";
     const m = /^HTTP\/[\d.]+ (\d+)/.exec(out);
     const status = m ? Number(m[1]) : r.status === 0 ? 200 : 0;

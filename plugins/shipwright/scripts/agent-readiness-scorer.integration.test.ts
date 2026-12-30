@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -480,6 +481,65 @@ describe("ghSettingsClient (recorded GitHub responses)", () => {
       body: null,
     });
     expect((await s.run()).result).toBe("unknown");
+  });
+});
+
+describe("ghSettingsClient.listRunJobs", () => {
+  test("reads every page of a run's jobs", async () => {
+    const job = (name: string, conclusion: string) => ({ name, conclusion });
+    const pages = [
+      Array.from({ length: 100 }, (_, i) => job(`e2e (${i})`, "success")),
+      [job("e2e (100)", "failure")],
+    ];
+    const paths: string[] = [];
+    const client = ghSettingsClient((path) => {
+      paths.push(path);
+      const page = Number(new URLSearchParams(path.split("?")[1]).get("page"));
+      return { status: 200, body: { jobs: pages[page - 1] ?? [] } };
+    });
+    const jobs = await client.listRunJobs(REPO, 902);
+    expect(jobs).toHaveLength(101);
+    expect(jobs.at(-1)).toMatchObject({ conclusion: "failure" });
+    expect(paths).toEqual([
+      `repos/${REPO}/actions/runs/902/jobs?per_page=100&page=1`,
+      `repos/${REPO}/actions/runs/902/jobs?per_page=100&page=2`,
+    ]);
+  });
+});
+
+describe("ghSettingsClient (gh child process)", () => {
+  const PATH = process.env.PATH;
+  afterEach(() => {
+    process.env.PATH = PATH;
+  });
+  /** Put a `gh` on PATH that replies 200 with one pull padded to `bytes`. */
+  const fakeGh = (bytes: number) => {
+    put(
+      "bin/gh",
+      `#!/bin/sh
+printf 'HTTP/2.0 200 OK\\r\\n\\r\\n[{"merged_at":"2026-11-01T00:00:00Z","head":{"sha":"${SHA}"},"body":"'
+head -c ${bytes} /dev/zero | tr '\\0' a
+printf '"}]'
+`,
+    );
+    chmodSync(join(root, "bin/gh"), 0o755);
+    process.env.PATH = `${join(root, "bin")}:${PATH}`;
+  };
+
+  test("reads a reply larger than the 1 MiB default output limit", async () => {
+    fakeGh(2 * 1024 * 1024);
+    expect(await ghSettingsClient().listMergedPulls(REPO, "main")).toEqual([
+      SHA,
+    ]);
+  });
+
+  test("a reply cut off at the output limit reports the cause, not HTTP 200", async () => {
+    fakeGh(65 * 1024 * 1024);
+    await expect(
+      ghSettingsClient().listMergedPulls(REPO, "main"),
+    ).rejects.toThrow(
+      /^gh api repos\/acme\/widgets\/pulls\S* failed: .*ENOBUFS/,
+    );
   });
 });
 

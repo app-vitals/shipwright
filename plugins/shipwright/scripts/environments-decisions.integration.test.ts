@@ -242,32 +242,40 @@ describe("a waiver, scored and scanned", () => {
     expect(r.finding).toBeDefined();
   });
 
-  it("scores without the entries, and says so, when the file is invalid", async () => {
-    put(FILE, "suppressions: [");
-    const github = ghSettingsClient(() => ({ status: 404, body: null }));
-    await expect(
-      runEnvironmentsScan({
-        repo: REPO,
-        io: dirIO(root),
+  for (const [name, text] of [
+    ["is malformed YAML", "suppressions: ["],
+    [
+      "names an unknown check",
+      waive("no-such-check", "status: false_positive"),
+    ],
+  ]) {
+    it(`scores without the entries, and says so, when the file ${name}`, async () => {
+      put(FILE, text);
+      const github = ghSettingsClient(() => ({ status: 404, body: null }));
+      await expect(
+        runEnvironmentsScan({
+          repo: REPO,
+          io: dirIO(root),
+          clock,
+          github,
+          currentDoc: null,
+          activeTasks: [],
+        }),
+      ).rejects.toThrow(/suppressions\.yml/);
+      const score = await scoreRepo(REPO, dirReader(root), {
         clock,
         github,
-        currentDoc: null,
-        activeTasks: [],
-      }),
-    ).rejects.toThrow(/suppressions\.yml/);
-    const score = await scoreRepo(REPO, dirReader(root), {
-      clock,
-      github,
-      systemCrons: { list: async () => [] },
-      taskStore: {
-        latestRun: async () => null,
-        newestRun: async () => null,
-        listFindings: async () => [],
-        listCronTasks: async () => [],
-      },
+        systemCrons: { list: async () => [] },
+        taskStore: {
+          latestRun: async () => null,
+          newestRun: async () => null,
+          listFindings: async () => [],
+          listCronTasks: async () => [],
+        },
+      });
+      const preview = score.checks.find((c) => c.id === "preview-environment");
+      expect(preview?.result).toBe("fail");
+      expect(preview?.reason).toContain(`${FILE} is invalid`);
     });
-    const preview = score.checks.find((c) => c.id === "preview-environment");
-    expect(preview?.result).toBe("fail");
-    expect(preview?.reason).toContain(`${FILE} is invalid`);
-  });
+  }
 });
