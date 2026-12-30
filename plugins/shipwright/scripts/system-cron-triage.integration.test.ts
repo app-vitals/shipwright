@@ -511,6 +511,93 @@ describeOrSkip("system-cron-triage (integration)", () => {
     expect(partial.body.incomplete).toContain("HTTP 502");
   });
 
+  it("missed: keeps the task's saved outcome, reason and improvements", async () => {
+    await seed("t1");
+    const recorded = await cli([
+      "record",
+      "t1",
+      "--expect-status",
+      "blocked",
+      "--outcome",
+      "held",
+      "--reason",
+      "ask later",
+      "--improvement",
+      "task-text=name the file",
+    ]);
+    expect(recorded.code).toBe(0);
+    const missed = await cli([
+      "missed",
+      "t1",
+      "--patrol",
+      "security-patrol",
+      "--text",
+      "open redirect",
+    ]);
+    expect(missed.code).toBe(0);
+
+    const entry = (await metadataOf("t1")).systemCronTriage;
+    expect(entry.outcome).toBe("held");
+    expect(entry.reason).toBe("ask later");
+    expect(entry.improvements).toMatchObject([
+      { area: "task-text", text: "name the file" },
+      {
+        area: "detection",
+        text: "open redirect",
+        missedBy: "security-patrol",
+      },
+    ]);
+  });
+
+  it("planned: marks only the named improvement and never re-resolves it", async () => {
+    await seed("t1");
+    const recorded = await cli([
+      "record",
+      "t1",
+      "--expect-status",
+      "blocked",
+      "--outcome",
+      "wrong",
+      "--reason",
+      "not real",
+      "--improvement",
+      "detection=ignore generated files",
+      "--improvement",
+      "routing=should be auto",
+    ]);
+    expect(recorded.code).toBe(0);
+    const openRefs = async () =>
+      (await json(["improvements"])).body.items.map(
+        (i: { ref: string }) => i.ref,
+      );
+    const refs = await openRefs();
+    expect(refs).toHaveLength(2);
+    const [first, second] = refs as [string, string];
+
+    const planned = await json([
+      "planned",
+      first,
+      "--session",
+      "s1",
+      "--spec",
+      "1",
+    ]);
+    expect(planned.code).toBe(0);
+    expect(planned.body).toEqual({ planned: [first], alreadyResolved: [] });
+    expect(await openRefs()).toEqual([second]);
+
+    const before = (await metadataOf("t1")).systemCronTriage;
+    expect(before.improvements[0].planned).toMatchObject({
+      session: "s1",
+      spec: "1",
+    });
+    const again = await json(["planned", first, "--dropped", "changed mind"]);
+    expect(again.code).toBe(0);
+    expect(again.body).toEqual({ dropped: [], alreadyResolved: [first] });
+    expect((await metadataOf("t1")).systemCronTriage).toEqual(before);
+    expect(await openRefs()).toEqual([second]);
+  });
+
   it("runs as a script", async () => {
     await seed("t1");
     // Async spawn: the server answering the CLI lives in this process.
