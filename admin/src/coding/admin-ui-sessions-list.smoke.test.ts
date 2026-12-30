@@ -1262,47 +1262,54 @@ function sectionNamed(html: string, label: string): RenderedSection {
   return found;
 }
 
-// Every body row must have one cell per header, and each key cell must hold
-// the value its header names, so a column that moved but whose cells did not
-// (or the reverse) fails here.
+// Asserts every cell against the header above it, so a column that moved
+// without its cells (or the reverse) fails here. Each column has a distinct
+// value so two swapped cells cannot both pass.
 function expectCellsMatchHeaders(section: RenderedSection) {
-  const at = (name: string) => section.headers.indexOf(name);
+  const expected: Record<string, RegExp> = {
+    Session: /^Key session/,
+    "Open/Total": /^1\/2$/,
+    Status: /HITL/,
+    Account: /^acct-a$/,
+    Owner: /^owner-marker$/,
+    Agents: /^agent-a(-name)?$/,
+    Repos: /^org\/repo-a$/,
+    "Waiting since": section.label === "Waiting on you" ? /2024/ : /^—$/,
+    "Last activity": /2025/,
+  };
   expect(section.rows.length).toBeGreaterThan(0);
   for (const row of section.rows) {
     expect(row).toHaveLength(section.headers.length);
-    expect(row[at("Session")]).toContain("Key session");
-    expect(row[at("Open/Total")]).toMatch(/^\d+\/\d+$/);
-    if (at("Status") !== -1) {
-      expect(row[at("Status")]).toMatch(/^(HITL|Blocked)$/);
-    }
-    if (at("Account") !== -1) {
-      expect(row[at("Account")]).toBe("acct-a");
-    }
-    expect(row[at("Owner")]).toBeDefined();
-    expect(row[at("Agents")]).toBeDefined();
-    expect(row[at("Repos")]).toBeDefined();
+    section.headers.forEach((header, i) => {
+      expect(row[i]).toMatch(expected[header] as RegExp);
+    });
   }
 }
 
+const KEY_CELLS: Partial<Session> = {
+  accountId: "acct-a",
+  owner: "owner-marker",
+  lastActivityAt: "2025-06-15T12:00:00.000Z",
+};
 const KEY_WAITING = makeSession({
   slug: "key-waiting",
   title: "Key session waiting",
   state: "waiting",
-  waitingSince: "2026-01-01T00:00:00.000Z",
+  waitingSince: "2024-06-15T12:00:00.000Z",
   waitingTasks: [{ id: "t-1", kind: "hitl" }],
-  accountId: "acct-a",
+  ...KEY_CELLS,
 });
 const KEY_ACTIVE = makeSession({
   slug: "key-active",
   title: "Key session active",
   state: "active",
-  accountId: "acct-a",
+  ...KEY_CELLS,
 });
 const KEY_CLOSED = makeSession({
   slug: "key-closed",
   title: "Key session closed",
   state: "closed",
-  accountId: "acct-a",
+  ...KEY_CELLS,
 });
 
 describe("GET /admin/sessions — key columns first", () => {
@@ -1433,6 +1440,7 @@ describe("GET /admin/sessions — key columns first", () => {
       const section = sectionNamed(html, label);
       expect(section.headers).toEqual(MEMBER_OTHER);
       expect(section.headers.slice(0, 2)).toEqual(["Session", "Open/Total"]);
+      expectCellsMatchHeaders(section);
     }
     expect(html).not.toContain("<th>Account</th>");
   });
