@@ -126,7 +126,8 @@ export interface GuardedTick {
  *
  * With `deps.conditions` (the agent pauses the loop and records each outage):
  * - rejected login (GhAuthError): a condition with no end time. It ends when an
- *   hourly try works, or when the probe sees a rejected login start working.
+ *   hourly try works, or when the probe sees a rejected login start working. A
+ *   probe that works without having seen the rejection ends it once per outage.
  * - no login (GhNoTokenError): the same, but only once it has lasted 10
  *   minutes, and it ends as soon as the probe or a tick finds a login.
  * - rate limit: a condition ending at the GraphQL reset (fallback 10 min,
@@ -153,6 +154,11 @@ export function withGhAuthGuard(
   let noLoginSince: number | undefined;
   /** The probe has failed since the rejected-login condition started. */
   let probeSawRejection = false;
+  /**
+   * This outage's one early retry is used: a probe that never saw the
+   * rejection ended the condition. Reset only when a tick proves the login.
+   */
+  let earlyRetryUsed = false;
   let probing: Promise<void> | undefined;
 
   const isCurrent = (type: string) =>
@@ -166,6 +172,13 @@ export function withGhAuthGuard(
   function endRejected(): void {
     probeSawRejection = false;
     conditions?.end(GH_LOGIN_REJECTED_CONDITION);
+  }
+
+  /** A tick reached GitHub with an accepted login, so any outage is over. */
+  function loginAccepted(): void {
+    earlyRetryUsed = false;
+    endNoLogin();
+    endRejected();
   }
 
   function onNoLogin(): void {
@@ -197,9 +210,15 @@ export function withGhAuthGuard(
     try {
       if (!(await run())) return;
       endNoLogin();
-      // A probe that never failed cannot tell that anything changed; ending on
-      // it would restart the condition, and record it again, on every tick.
-      if (probeSawRejection) endRejected();
+      if (!isCurrent(GH_LOGIN_REJECTED_CONDITION)) return;
+      // A probe that never failed cannot tell a brief 401 from a rejection it
+      // does not see. Let one tick find out; if that is rejected too, wait for
+      // the hourly try, or the condition would restart on every tick.
+      if (!probeSawRejection) {
+        if (earlyRetryUsed) return;
+        earlyRetryUsed = true;
+      }
+      endRejected();
     } catch (err) {
       if (err instanceof GhAuthError) {
         endNoLogin();
@@ -280,8 +299,7 @@ export function withGhAuthGuard(
 
   async function startRateLimited(): Promise<void> {
     // GitHub answered with a limit, so the login itself was accepted.
-    endNoLogin();
-    endRejected();
+    loginAccepted();
     const endsAt = new Date(await resumeAt(now()));
     conditions?.start({
       type: GH_RATE_LIMITED_CONDITION,
@@ -306,10 +324,7 @@ export function withGhAuthGuard(
     // "Run now" bypasses the pause, but must not call GitHub during the wait.
     if (now() < skipUntil || isCurrent(GH_RATE_LIMITED_CONDITION)) return;
     try {
-      if ((await tick()) !== "skipped") {
-        endNoLogin();
-        endRejected();
-      }
+      if ((await tick()) !== "skipped") loginAccepted();
     } catch (err) {
       if (err instanceof GhAuthError) {
         if (conditions) await onRejected();

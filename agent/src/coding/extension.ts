@@ -96,6 +96,8 @@ export function createCodingExtension(
     >[0]["createOrchestrator"];
     /** Test seam: override the GitHub guard deps (clock, jitter, reset lookup, login probe). */
     ghGuard?: Partial<Parameters<typeof withGhAuthGuard>[1]>;
+    /** Test seam: the `gh` call behind the guard's login probe and reset lookup. */
+    ghJson?: typeof ghJson;
     /** Test seam: override the per-agent tick start offset (ms) and the sleep used to wait it. */
     tickOffset?: { offsetMs?: number; sleep?: (ms: number) => Promise<void> };
   } = {},
@@ -244,8 +246,9 @@ export function createCodingExtension(
       return undefined;
     }
   };
+  const guardGhJson = seams.ghJson ?? ghJson;
   const lookupGraphqlReset = createGraphqlResetLookup({
-    ghJson,
+    ghJson: guardGhJson,
     getOwner: firstScopedOwner,
   });
   const scopedOwners = (): string[] => [
@@ -263,7 +266,10 @@ export function createCodingExtension(
     getRateLimitReset: lookupGraphqlReset,
     getOwner: firstScopedOwner,
     conditions: ctx.conditions,
-    probeLogin: createLoginProbe({ ghJson, getOwners: scopedOwners }),
+    probeLogin: createLoginProbe({
+      ghJson: guardGhJson,
+      getOwners: scopedOwners,
+    }),
     cronRunReporter: cronRunReporter ?? undefined,
     sentryClient: ctx.sentryClient as RateLimitMetricsClient | undefined,
     ...seams.ghGuard,

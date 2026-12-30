@@ -109,6 +109,37 @@ describe("withGhAuthGuard without conditions (older runtime)", () => {
     expect(ticks).toBe(2);
   });
 
+  test("a failing reporter or metrics client never throws, and the wait still holds", async () => {
+    let ticks = 0;
+    const run = withGhAuthGuard(
+      async () => {
+        ticks++;
+        throw new Error("API rate limit exceeded");
+      },
+      {
+        agentName: "doc",
+        now: () => 1_000_000,
+        warn: () => {},
+        cronRunReporter: {
+          createRun: async () => {
+            throw new Error("admin down");
+          },
+          skipRun: async () => {},
+        },
+        sentryClient: {
+          metrics: {
+            count: () => {
+              throw new Error("sentry");
+            },
+          },
+        },
+      },
+    );
+    await expect(run("loop")).resolves.toBeUndefined();
+    await run("loop");
+    expect(ticks).toBe(1);
+  });
+
   test("successful tick passes through", async () => {
     let ran = false;
     const { run, warns } = setup(async () => {
@@ -241,17 +272,59 @@ describe("withGhAuthGuard login rejected", () => {
     expect(s.types()).toEqual([]);
   });
 
-  test("a probe that never saw the rejection does not end it", async () => {
+  test("a brief 401 the probe never saw does not pause the loop", async () => {
     const s = condSetup();
     s.failWith(rejected());
     await s.run("loop");
-    await s.run.checkLogin();
+    s.failWith(undefined);
+    expect(await s.attempt()).toBe(true);
+    expect(s.ticks()).toBe(2);
+    expect(s.types()).toEqual([]);
+  });
+
+  test("a rejection the probe never sees gets one early retry per outage", async () => {
+    const s = condSetup();
+    s.failWith(rejected());
+    await s.run("loop");
+    expect(await s.attempt()).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      await s.run.checkLogin();
+      expect(await s.attempt()).toBe(false);
+    }
     expect(s.types()).toEqual([GH_LOGIN_REJECTED_CONDITION]);
+    // The hourly try, still rejected, does not grant another one.
+    s.advance(HOUR);
+    expect(await s.attempt()).toBe(true);
+    await s.run.checkLogin();
+    expect(await s.attempt()).toBe(false);
+    // A tick that works ends the outage; the next one gets its own retry.
+    s.advance(HOUR);
+    s.failWith(undefined);
+    expect(await s.attempt()).toBe(true);
+    s.failWith(rejected());
+    expect(await s.attempt()).toBe(true);
+    expect(await s.attempt()).toBe(true);
+    expect(await s.attempt()).toBe(false);
+  });
+
+  test("the probe made at the rejection is enough for one later probe to end it", async () => {
+    const s = condSetup();
+    // Use up the early retry, so only a rejection the probe saw can end it.
+    s.failWith(rejected());
+    await s.run("loop");
+    await s.run.checkLogin();
+    s.login(rejected());
+    await s.run("loop");
+    expect(s.types()).toEqual([GH_LOGIN_REJECTED_CONDITION]);
+    s.login(undefined);
+    await s.run.checkLogin();
+    expect(s.types()).toEqual([]);
   });
 
   test("ends when an hourly try works, and stays through one that fails", async () => {
     const s = condSetup();
     s.failWith(rejected());
+    s.login(rejected());
     await s.run("loop");
     s.advance(HOUR - 1);
     expect(await s.attempt()).toBe(false);
@@ -269,6 +342,7 @@ describe("withGhAuthGuard login rejected", () => {
   test("a tick that never reached GitHub ends nothing", async () => {
     const s = condSetup();
     s.failWith(rejected());
+    s.login(rejected());
     await s.run("loop");
     s.skipTicks();
     await s.run("loop");

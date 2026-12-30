@@ -15,6 +15,7 @@ import {
   test,
 } from "bun:test";
 import type { AgentExtensionContext } from "@app-vitals/agent-runtime/agent-extension";
+import { agentReposRef } from "@app-vitals/agent-runtime/agent-repos-ref";
 import {
   GhAuthError,
   GhNoTokenError,
@@ -198,7 +199,11 @@ describe("createCodingExtension dispatchLoop GitHub conditions", () => {
    * where the first GitHub call does), behind the runtime's real condition list
    * and scheduled-run gate.
    */
-  function conditionsSetup(failure: Error) {
+  function conditionsSetup(
+    failure: Error,
+    /** Replaces the stubbed login probe with the real one over this `gh`. */
+    ghJson?: (args: string[], owner: string) => Promise<unknown>,
+  ) {
     process.env.SHIPWRIGHT_TASK_STORE_URL = `http://localhost:${server.port}`;
     process.env.SHIPWRIGHT_TASK_STORE_TOKEN = "test-token";
     let t = 5_000_000;
@@ -262,15 +267,18 @@ describe("createCodingExtension dispatchLoop GitHub conditions", () => {
       {
         createOrchestrator: (async () => orchestrator) as never,
         tickOffset: { offsetMs: 0 },
+        ghJson: ghJson as never,
         ghGuard: {
           now: () => t,
           random: () => 0,
           warn: record("warn"),
           getRateLimitReset: async () => t + 120_000,
-          probeLogin: async () => {
-            fail();
-            return true;
-          },
+          ...(!ghJson && {
+            probeLogin: async () => {
+              fail();
+              return true;
+            },
+          }),
         },
       },
     );
@@ -351,6 +359,35 @@ describe("createCodingExtension dispatchLoop GitHub conditions", () => {
     await h.loopRun();
     expect(h.githubCalls()).toBe(3);
     expect(outage(h)).toEqual(pausedOnce("gh-login-rejected"));
+  });
+
+  test("a config sync probes each scoped org once and ends a rejected login", async () => {
+    const savedRepos = agentReposRef.get();
+    agentReposRef.set(["acme/widgets", "acme/gadgets", "globex/app"]);
+    try {
+      let rejecting = true;
+      let probed: unknown[][] = [];
+      const h = conditionsSetup(
+        new GhAuthError("Bad credentials"),
+        async (args, owner) => {
+          probed.push([args, owner]);
+          if (rejecting) throw new GhAuthError("Bad credentials");
+          return {};
+        },
+      );
+      await h.loopRun();
+      expect(h.conditions.list()).toEqual(loopOnly("gh-login-rejected"));
+      rejecting = false;
+      probed = [];
+      await syncConfig(h);
+      expect(probed).toEqual([
+        [["api", "rate_limit"], "acme"],
+        [["api", "rate_limit"], "globex"],
+      ]);
+      expect(h.conditions.list()).toEqual([]);
+    } finally {
+      agentReposRef.set(savedRepos);
+    }
   });
 
   test("a missing login pauses the loop after 10 minutes, until one is available", async () => {
