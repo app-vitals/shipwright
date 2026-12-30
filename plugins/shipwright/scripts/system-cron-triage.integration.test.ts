@@ -210,8 +210,22 @@ describeOrSkip("system-cron-triage (integration)", () => {
     await seed("mine", { session: "s-mine" });
     await seed("theirs", { session: "s-theirs" });
     await seed("nobody");
+    for (const id of ["mine-2", "mine-3"]) {
+      await seed(id, { session: "s-mine" });
+    }
 
-    expect(await listedIds("--me", ME)).toEqual(["mine", "nobody"]);
+    expect(await listedIds("--me", ME)).toEqual([
+      "mine",
+      "nobody",
+      "mine-2",
+      "mine-3",
+    ]);
+    // The owner lookup is paged too.
+    expect(
+      requests.some(
+        (u) => u.searchParams.has("owner") && u.searchParams.has("cursor"),
+      ),
+    ).toBe(true);
     const all = await json(["list", "--me", ME, "--include-others"]);
     expect(
       all.body.items.map((i: { id: string; owner: string }) => [i.id, i.owner]),
@@ -219,11 +233,13 @@ describeOrSkip("system-cron-triage (integration)", () => {
       ["mine", "mine"],
       ["theirs", "other"],
       ["nobody", "unowned"],
+      ["mine-2", "mine"],
+      ["mine-3", "mine"],
     ]);
 
     // An email the store cannot resolve hides nothing and says so.
     const unknown = await json(["list", "--me", "who@example.com"]);
-    expect(unknown.body.items).toHaveLength(3);
+    expect(unknown.body.items).toHaveLength(5);
     expect(unknown.body.warnings[0]).toContain("could not tell");
   });
 
@@ -261,10 +277,12 @@ describeOrSkip("system-cron-triage (integration)", () => {
         accountId: DEFAULT_ACCOUNT_ID,
         cronId: "entropy-patrol",
         repo: "org/r",
-        findings: [
-          { fingerprint: "f0", status: "open", taskId: "someone-else" },
-          { fingerprint: "f1", status: "open", taskId: "t1" },
-        ],
+        // More than one page, so the related one is found past the first.
+        findings: Array.from({ length: 25 }, (_, i) => ({
+          fingerprint: `f${i}`,
+          status: "open" as const,
+          taskId: i === 0 || i === 24 ? "t1" : "someone-else",
+        })),
       },
       SYSTEM_PRINCIPAL,
     );
@@ -275,7 +293,14 @@ describeOrSkip("system-cron-triage (integration)", () => {
     expect(r.body.task.metadata).toEqual({ errorPatrol: { x: 1 } });
     expect(
       r.body.findings.map((f: { fingerprint: string }) => f.fingerprint),
-    ).toEqual(["f1"]);
+    ).toEqual(expect.arrayContaining(["f0", "f24"]));
+    expect(r.body.findings).toHaveLength(2);
+    expect(
+      requests.some(
+        (u) =>
+          u.pathname === "/patrol-findings" && u.searchParams.has("cursor"),
+      ),
+    ).toBe(true);
     const text = await cli(["show", "t1"]);
     expect(text.out).toContain("patrol: entropy-patrol");
     expect(text.out).toContain("the task text");
