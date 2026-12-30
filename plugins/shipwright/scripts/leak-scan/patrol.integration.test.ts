@@ -1219,6 +1219,24 @@ describe("runPatrol remembers judged keys", () => {
     expect(again.filed).toHaveLength(1);
     expect(s.rows[1]?.description).toContain("not replaced");
     expect(s.rows[1]?.description).toContain(`\`${first.id}\``);
+
+    // The refiled task now holds the key, so only its own metadata has the note.
+    writeFileSync(
+      join(dir, "proj", "s3.jsonl"),
+      j({
+        sessionId: "s3",
+        timestamp: "2026-03-02T12:00:00Z",
+        message: SECRET_A,
+      }),
+    );
+    const refiled = s.rows[1] as Row;
+    const r = await run(s.fetchFn, {
+      now: () => new Date("2026-03-03T00:00:00Z"),
+    });
+    expect(r.updated).toEqual([refiled.id]);
+    expect(refiled.description).toContain("Places (file:line): 3");
+    expect(refiled.description).toContain("not replaced");
+    expect(refiled.description).toContain(`\`${first.id}\``);
     expect(s.bodies.join()).not.toContain(SECRET_A);
   });
 
