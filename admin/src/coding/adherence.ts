@@ -2348,6 +2348,21 @@ function mergedRunKey(group: CronRunRow[]): ReviewPassKey {
   };
 }
 
+/**
+ * The keys a non-review item's stated steps are read with. Patch: one per run
+ * of the group, since each patch run stands alone and records its own closing
+ * message; pushes and dispatches are read over the same runs. Otherwise the
+ * one merged key.
+ */
+function statedStepKeys(
+  command: AdherenceCommand,
+  group: CronRunRow[],
+): ReviewPassKey[] {
+  return command === "patch"
+    ? group.map((r) => mergedRunKey([r]))
+    : [mergedRunKey(group)];
+}
+
 /** Key of a PR in the bulk event maps: the run's PR ref, else its item id. */
 function prEventKey(
   itemId: string,
@@ -3367,7 +3382,7 @@ export class AdherenceService {
         const group = row.itemId ? (passRows.get(row.itemId) ?? [row]) : [row];
         let proof: StoredProof | undefined;
         if (rc || row.itemId) {
-          const keys = rc?.passes ?? [mergedRunKey(group)];
+          const keys = rc?.passes ?? statedStepKeys(command, group);
           const events = rc?.events ?? (await skipEvents(row, enrichment));
           proof = await this.storedProof(
             command,
@@ -3472,7 +3487,7 @@ export class AdherenceService {
               command,
               command === "review"
                 ? reviewPassKeys(group)
-                : [mergedRunKey(group)],
+                : statedStepKeys(command, group),
               events,
               enrichment,
               scope,

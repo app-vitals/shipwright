@@ -196,7 +196,10 @@ describe("patch path: both", () => {
 });
 
 describe("patch path: unfinished runs", () => {
-  it("holds a would-be skip of a cut-off run", () => {
+  it.each([
+    ["5b", "5a.7"],
+    ["6c", "6b.6"],
+  ])("holds a would-be %s skip of a cut-off run", (step, stated) => {
     const row: CronRunRow = {
       id: "p1",
       itemId: "o/r#5",
@@ -212,14 +215,14 @@ describe("patch path: unfinished runs", () => {
       undefined,
       undefined,
       {
-        stepsRan: [{ step: "5a.7", result: "done" }],
+        stepsRan: [{ step: stated, result: "done" }],
         patch: {
           windows: [{ startedAt: at(0), endedAt: null }],
           facts: { lifecycleEvents: [pushed] },
         },
       },
     );
-    expect(run.steps.find((s) => s.stepNumber === "5b")?.status).toBe(
+    expect(run.steps.find((s) => s.stepNumber === step)?.status).toBe(
       "unmeasured",
     );
     expect(run.missingSteps).toEqual([]);

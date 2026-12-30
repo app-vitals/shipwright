@@ -1,7 +1,8 @@
 /**
  * admin/src/coding/adherence-patch-path.integration.test.ts
  * A CI-only patch run that reran CI and pushed nothing has no skipped step, and
- * the summary, trend, per-run and skipped-step reads agree. The real facts
+ * the summary, trend, per-run and skipped-step reads agree. An item with several
+ * patch runs reads each run's own writes and stated lines. The real facts
  * fetcher over the in-memory GET /adherence-facts double and an in-memory
  * cron-run source.
  */
@@ -42,18 +43,21 @@ const run = {
   ],
 };
 
-const prisma = {
-  agentCronRun: {
-    findMany: async ({
-      where,
-    }: {
-      where: { skipped: boolean; phaseCron: { name: string } };
-    }) =>
-      !where.skipped && where.phaseCron.name === "shipwright-patch"
-        ? [run]
-        : [],
-  },
-} as never;
+type Run = Omit<typeof run, "completedAt"> & { completedAt: Date | null };
+
+const prismaOf = (runs: Run[]) =>
+  ({
+    agentCronRun: {
+      findMany: async ({
+        where,
+      }: {
+        where: { skipped: boolean; phaseCron: { name: string } };
+      }) =>
+        !where.skipped && where.phaseCron.name === "shipwright-patch"
+          ? runs
+          : [],
+    },
+  }) as never;
 
 /** The closing line, and the rejected finding's absence from the facts. */
 const facts = (lifecycleEvents: object[]): AdherenceFactRows => ({
@@ -73,13 +77,13 @@ const facts = (lifecycleEvents: object[]): AdherenceFactRows => ({
   ],
 });
 
-function service(rows: AdherenceFactRows) {
+function service(rows: AdherenceFactRows, runs: Run[] = [run]) {
   const store = createTaskStoreFetchers({
     url: "http://task-store.test",
     adminToken: "tok",
     fetch: async (input) => adherenceFactsResponse(new URL(input), rows),
   });
-  return new AdherenceService(prisma, REQUIRED_STEPS, {
+  return new AdherenceService(prismaOf(runs), REQUIRED_STEPS, {
     getAdherenceFacts: store.getAdherenceFacts,
     getPrById: async () => ({ repo: "o/r", prNumber: 5 }),
     getPrByNumber: async () => ({ id: "pr-5", commitsCiFix: null }),
@@ -155,5 +159,90 @@ describe.each([
       command: "patch",
     });
     expect(skipped.rows.filter((r) => r.status === "skipped")).toEqual([]);
+  });
+});
+
+describe("an item with several patch runs", () => {
+  const runAt = (id: string, from: number, to: number | null): Run => ({
+    ...run,
+    id,
+    sessionId: id,
+    startedAt: at(from),
+    completedAt: to === null ? null : at(to),
+  });
+  const write = (min: number) => ({
+    method: "patch",
+    at: at(min).toISOString(),
+    commitChanged: true,
+    ciFailureChanged: false,
+  });
+  const closing = (runId: string, step: string) => ({
+    repo: "o/r",
+    prNumber: 5,
+    runId,
+    statedReasons: [],
+    stepsRan: [{ step, result: "done" }],
+  });
+  const read = async (
+    rows: AdherenceFactRows,
+    runs: Run[],
+    bulk: boolean,
+    step: string,
+  ) => {
+    const report = await service(rows, runs).report(
+      undefined,
+      undefined,
+      undefined,
+      "patch",
+      { scope: ALL_ACCOUNTS, allItemRuns: true, bulk },
+    );
+    const status = (r?: { steps: { stepNumber: string; status: string }[] }) =>
+      r?.steps.find((s) => s.stepNumber === step)?.status;
+    return {
+      merged: status(report.runs[0]),
+      perRun: (report.itemRuns ?? []).map(status),
+    };
+  };
+
+  describe.each([false, true])("bulk %p", (bulk) => {
+    it("does not credit a later run's write to an unfinished run", async () => {
+      const got = await read(
+        { ...facts([write(50)]), closingEvents: [] },
+        [runAt("p1", 0, null), runAt("p2", 40, 60)],
+        bulk,
+        "4c.5",
+      );
+      expect(got.perRun).toEqual(["unmeasured", "ran"]);
+    });
+
+    it("ignores a write in the window of a lost run", async () => {
+      const lost = { ...runAt("p1", 0, null), skillUsage: [] };
+      const got = await read(
+        { ...facts([write(20)]), closingEvents: [] },
+        [lost, runAt("p2", 40, 60)],
+        bulk,
+        "4c.5",
+      );
+      expect(got).toEqual({
+        merged: "unmeasured",
+        perRun: ["unmeasured", "unmeasured"],
+      });
+    });
+
+    it("keeps the stated lines of every run in the merged run", async () => {
+      // A review run that pushed with no dispatch, then a CI run that did not
+      // push: the push is not the CI path's, so 6c is not skipped.
+      const rows = {
+        ...facts([write(20)]),
+        closingEvents: [closing("p1", "5a.7"), closing("p2", "6b.6")],
+      };
+      const runs = [runAt("p1", 0, 30), runAt("p2", 40, 60)];
+      expect(await read(rows, runs, bulk, "6c")).toEqual({
+        merged: "unmeasured",
+        perRun: ["unmeasured", "unmeasured"],
+      });
+      expect((await read(rows, runs, bulk, "5a.7")).merged).toBe("ran");
+      expect((await read(rows, runs, bulk, "6b.6")).merged).toBe("ran");
+    });
   });
 });
