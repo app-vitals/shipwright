@@ -294,9 +294,36 @@ describe("cut-off run scoring", () => {
     );
     expect(status(cut, "5b")).toBe("unmeasured");
     expect(cut.notJudged).toBe(true);
-    const [completed] = score(
-      [partial("a", "o/r#2", [SKILL]), done("b", "o/r#2", [])],
+    // A later completed run on the review path that pushed with no dispatch.
+    const [merged] = mergeRunRows([
+      partial("a", "o/r#2", [SKILL]),
+      done("b", "o/r#2", []),
+    ]);
+    const completed = buildRunAdherence(
+      PATCH_REQUIRED_STEPS,
+      merged,
+      merged.skillUsage,
+      undefined,
       "patch",
+      undefined,
+      undefined,
+      {
+        stepsRan: [{ step: "5a.7", result: "done" }],
+        patch: {
+          windows: [{ startedAt: T, endedAt: null }],
+          facts: {
+            lifecycleEvents: [
+              {
+                method: "patch",
+                at: T.toISOString(),
+                claimPhase: null,
+                commitChanged: true,
+                ciFailureChanged: false,
+              },
+            ],
+          },
+        },
+      },
     );
     expect(status(completed, "5b")).toBe("skipped");
     expect(completed.notJudged).toBeUndefined();
@@ -414,7 +441,7 @@ describe("cut-off run on the per-run list", () => {
     expect(runs.a["8"].status).toBe("skipped");
   });
 
-  it("review and patch: PR-record steps a cut-off run did not reach read unmeasured", async () => {
+  it("review: the PR-record step a cut-off run did not reach reads unmeasured", async () => {
     // A PR record with no review result and no pushed patch.
     const fetchers = {
       getPrByNumber: async () => ({
@@ -423,23 +450,18 @@ describe("cut-off run on the per-run list", () => {
         commitsCiFix: null,
       }),
     };
-    for (const [command, step] of [
-      ["review", "11b"],
-      ["patch", "4c.5"],
-    ] as const) {
-      const cut = await itemRuns(
-        command,
-        [inSession(partial("a", "o/r#1", [SKILL]), "s1")],
-        fetchers,
-      );
-      expect(cut.a[step].status).toBe("unmeasured");
-      // A lost run scores as before.
-      const gone = await itemRuns(
-        command,
-        [inSession(lost("a", "o/r#1"), "s1")],
-        fetchers,
-      );
-      expect(gone.a[step].status).toBe("skipped");
-    }
+    const cut = await itemRuns(
+      "review",
+      [inSession(partial("a", "o/r#1", [SKILL]), "s1")],
+      fetchers,
+    );
+    expect(cut.a["11b"].status).toBe("unmeasured");
+    // A lost run scores as before.
+    const gone = await itemRuns(
+      "review",
+      [inSession(lost("a", "o/r#1"), "s1")],
+      fetchers,
+    );
+    expect(gone.a["11b"].status).toBe("skipped");
   });
 });

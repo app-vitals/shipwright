@@ -819,8 +819,8 @@ describe("one row per run (adherence-reasons 3.3)", () => {
 });
 
 describe("PR-wide steps on items with several rows (adherence-reasons 3.3)", () => {
-  // A PR record that fails both PR-wide proofs: no reviewedCommitSha (11b)
-  // and no pushed patch cycle (4c.5). Alone, each reads skipped.
+  // A PR record that fails the PR-wide proof: no reviewedCommitSha (11b).
+  // Alone, it reads skipped.
   const prFetchers = {
     getPrById: async (id: string) =>
       id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
@@ -835,10 +835,36 @@ describe("PR-wide steps on items with several rows (adherence-reasons 3.3)", () 
     }),
   };
 
-  for (const [command, step] of [
-    ["review", "11b"],
-    ["patch", "4c.5"],
-  ] as const) {
+  it("patch step 4c.5 is attributed to the run whose window holds the patch", async () => {
+    const report = await makeService(
+      [
+        row("x1", "o/r#7", 1, { sessionId: "s1", phase: "patch" }),
+        row("x2", "o/r#7", 30, { sessionId: "s2", phase: "patch" }),
+      ],
+      {
+        ...prFetchers,
+        getAdherenceFacts: async () => ({
+          prRunFacts: [
+            {
+              repo: "o/r",
+              prNumber: 7,
+              lifecycleEvents: [{ method: "patch", at: at(32).toISOString() }],
+            },
+          ],
+        }),
+      },
+    ).report(undefined, undefined, undefined, "patch", {
+      scope: ALL_ACCOUNTS,
+      itemId: "pr-rec-7",
+    });
+    expect(
+      (report.itemRuns ?? []).map(
+        (r) => r.steps.find((s) => s.stepNumber === "4c.5")?.status,
+      ),
+    ).toEqual(["unmeasured", "ran"]);
+  });
+
+  for (const [command, step] of [["review", "11b"]] as const) {
     it(`${command} step ${step} is skipped on a lone row and unmeasured on every row of a multi-row item`, async () => {
       const status = (r: { steps: { stepNumber: string; status: string }[] }) =>
         r.steps.find((s) => s.stepNumber === step)?.status;
@@ -963,15 +989,26 @@ describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
       }),
       getPrEvents: async () => [
         closing("other", "not mine", {
-          statedReasons: [{ step: "4c.5", reason: "other run" }],
+          statedReasons: [{ step: "5b", reason: "other run" }],
         }),
         closing("x1", "patch done", {
           statedReasons: [
-            { step: "4c.5", reason: "nothing to push" },
             { step: "fix-dispatch", reason: "no findings to fix" },
           ],
+          stepsRan: [{ step: "5a.7", result: "done" }],
         }),
       ],
+      getAdherenceFacts: async () => ({
+        prRunFacts: [
+          {
+            repo: "o/r",
+            prNumber: 7,
+            lifecycleEvents: [
+              { method: "patch", at: at(3).toISOString(), commitChanged: true },
+            ],
+          },
+        ],
+      }),
     });
     const steps =
       (
@@ -981,11 +1018,7 @@ describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
         })
       ).itemRuns?.[0].steps ?? [];
     const by = (n: string) => steps.find((s) => s.stepNumber === n);
-    expect(by("4c.5")).toMatchObject({
-      status: "skipped",
-      reason: "nothing to push",
-      reasonSource: "self-reported",
-    });
+    expect(by("4c.5")?.status).toBe("unmeasured");
     expect(by("5b")).toMatchObject({
       status: "skipped",
       reason: "no findings to fix",

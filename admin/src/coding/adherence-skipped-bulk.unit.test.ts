@@ -124,6 +124,11 @@ function perRunService(runs: Run[], facts: AdherenceFactRows) {
   const prs = (facts.prs ?? []) as Row[];
   const closings = facts.closingEvents ?? [];
   return new AdherenceService(cronRuns(runs), REQUIRED_STEPS, {
+    getAdherenceFacts: createTaskStoreFetchers({
+      url: "http://task-store.test",
+      adminToken: "tok",
+      fetch: async (input) => adherenceFactsResponse(new URL(input), facts),
+    }).getAdherenceFacts,
     getTask: async (id) =>
       (facts.tasks.find((t) => t.id === id) ?? null) as never,
     getPrByNumber: async (repo, pr) =>
@@ -314,6 +319,18 @@ const FACTS: AdherenceFactRows = {
     pr("o/b", 22),
     pr("o/c", 33),
   ],
+  // p1 and p2: review-path runs that pushed and dispatched nothing.
+  prRunFacts: [
+    ["o/a", 11, 132],
+    ["o/b", 22, 142],
+  ].map(([repo, prNumber, min]) => ({
+    repo,
+    prNumber,
+    lifecycleEvents: [
+      { method: "patch", at: iso(Number(min)), commitChanged: true },
+    ],
+    resolvedFindings: [{ at: iso(Number(min)) }],
+  })),
   checks: [
     {
       taskId: "T-1",

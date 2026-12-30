@@ -1800,11 +1800,11 @@ export function buildRunAdherence(
     : command === "patch"
       ? Number(agentDispatches(usage) === 0)
       : evaluated.filter(
-        (r, i) =>
-          r.status === "skipped" &&
-          results[i].status === "unmeasured" &&
-          steps.find((s) => s.stepNumber === r.stepNumber)?.mandatory,
-      ).length;
+          (r, i) =>
+            r.status === "skipped" &&
+            results[i].status === "unmeasured" &&
+            steps.find((s) => s.stepNumber === r.stepNumber)?.mandatory,
+        ).length;
   // A review whose step 7 could not be judged (list at the time not known).
   const unmeasuredByList =
     dispatch?.status === "unmeasured" &&

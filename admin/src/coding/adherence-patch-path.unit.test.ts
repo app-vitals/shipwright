@@ -33,13 +33,15 @@ const patch = (o: Partial<Write> = {}, min = 5): Write => ({
   ...o,
 });
 
-function score(o: {
+interface Scenario {
   dispatches?: number;
   stated?: string[];
   writes?: Write[];
   resolved?: number[];
   completed?: boolean;
-}) {
+}
+
+function score(o: Scenario) {
   const row: CronRunRow = {
     id: "p1",
     itemId: "o/r#5",
@@ -72,7 +74,12 @@ function score(o: {
   );
   const status = (n: string) =>
     run.steps.find((s) => s.stepNumber === n)?.status;
-  return { run, "5b": status("5b"), "6c": status("6c"), "4c.5": status("4c.5") };
+  return {
+    run,
+    "5b": status("5b"),
+    "6c": status("6c"),
+    "4c.5": status("4c.5"),
+  };
 }
 
 const pushed = patch({ commitChanged: true });
@@ -99,11 +106,11 @@ describe("patch path: none known", () => {
 });
 
 describe("patch path: review", () => {
-  const evidence = [
+  const evidence: [string, Scenario][] = [
     ["a stated 5a.6b line", { stated: ["5a.6b"] }],
     ["a stated 5a.7 line", { stated: ["5a.7"] }],
     ["a patch-source resolved finding", { resolved: [4] }],
-  ] as const;
+  ];
 
   it.each(evidence)("%s: a dispatch reads 5b ran", (_n, e) => {
     const r = score({ ...e, dispatches: 1, writes: [pushed] });
@@ -141,10 +148,10 @@ describe("patch path: review", () => {
 });
 
 describe("patch path: CI", () => {
-  const evidence = [
+  const evidence: [string, Scenario][] = [
     ["a stated 6b.6 line", { stated: ["6b.6"], writes: [pushed] }],
     ["a patch that changed the CI failure", { writes: [ciPush] }],
-  ] as const;
+  ];
 
   it.each(evidence)("%s: a dispatch reads 6c ran", (_n, e) => {
     const r = score({ ...e, dispatches: 1 });
