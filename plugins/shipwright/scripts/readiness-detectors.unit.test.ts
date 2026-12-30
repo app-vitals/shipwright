@@ -491,7 +491,7 @@ describe("catalogue linkage", () => {
     for (const id of Object.keys(DETECTORS)) expect(ids.has(id)).toBe(true);
   });
   test("covers every file-answerable check, including the two security checks", () => {
-    expect(Object.keys(DETECTORS)).toHaveLength(28);
+    expect(Object.keys(DETECTORS)).toHaveLength(26);
   });
 });
 
@@ -1064,52 +1064,11 @@ describe("observability providers per category", () => {
   });
 });
 
-describe("patterns-declared", () => {
-  const own = (id: string, kind = "enforce") =>
-    `id: ${id}\nkind: ${kind}\ndescription: d\ndetector: {type: forbidden-path}\npaths: ["x/**"]\n`;
-  const at = (name: string) => `.shipwright/patterns/${name}.yml`;
-  const reasonOf = (tree: Tree) =>
-    runDetectorsWithReasons(reader(tree))["patterns-declared"]?.reason;
-
-  test("a repo with no patterns fails: shipped defaults alone do not count", () => {
-    const tree: Tree = { "src/routes/a.ts": "", ".shipwright/a.yml": "" };
-    expect(run("patterns-declared", tree)).toBe("fail");
-    expect(reasonOf(tree)).toContain("no enforce pattern declared");
-  });
-
-  test("passes on a repo's own pattern or an extended default", () => {
-    expect(run("patterns-declared", { [at("a")]: own("a") })).toBe("pass");
+describe("repo pattern files that do not load", () => {
+  test("adoption is undefined", () => {
     expect(
-      run("patterns-declared", {
-        [at("a")]: "id: a\nextends: shipwright/layering\n",
-      }),
-    ).toBe("pass");
-  });
-
-  test("disables and exemplars enforce nothing", () => {
-    expect(
-      run("patterns-declared", {
-        [at("off")]: "id: shipwright/layering\ndisabled: no transport layer\n",
-        [at("copy")]: own("copy", "exemplar"),
-      }),
-    ).toBe("fail");
-  });
-
-  test("files outside the patterns directory are not patterns", () => {
-    expect(
-      run("patterns-declared", {
-        ".shipwright/patterns/baselines/a.yml": own("a"),
-        "docs/a.yml": own("a"),
-        ".shipwright/patterns/a.md": own("a"),
-      }),
-    ).toBe("fail");
-  });
-
-  test("patterns that do not load fail with their own reason", () => {
-    const tree: Tree = { [at("a")]: own("a"), [at("b")]: "id: b\n" };
-    expect(run("patterns-declared", tree)).toBe("fail");
-    expect(reasonOf(tree)).toContain("do not load");
-    expect(patternAdoption(reader(tree))).toBeUndefined();
+      patternAdoption(reader({ ".shipwright/patterns/a.yml": "id: a\n" })),
+    ).toBeUndefined();
   });
 });
 
@@ -1156,43 +1115,6 @@ describe("pattern default adoption", () => {
       extended: 0,
       disabled: 0,
     });
-  });
-});
-
-describe("pattern-gate-in-ci", () => {
-  const ci = (cmd: string): Tree => ({
-    ".github/workflows/ci.yml": `jobs:\n  a:\n    steps:\n      - run: ${cmd}\n`,
-  });
-
-  test("passes when a CI workflow runs pattern-check, else fails", () => {
-    expect(run("pattern-gate-in-ci", ci("bun x/pattern-check.ts"))).toBe(
-      "pass",
-    );
-    expect(run("pattern-gate-in-ci", ci("bun test"))).toBe("fail");
-    expect(run("pattern-gate-in-ci", {})).toBe("fail");
-  });
-
-  test("this repo's own CI step passes", () => {
-    const real = (p: string) =>
-      readFileSync(new URL(`../../../${p}`, import.meta.url), "utf8");
-    const paths = [".github/workflows/ci.yml", "scripts/pattern-check-ci.ts"];
-    expect(
-      run(
-        "pattern-gate-in-ci",
-        Object.fromEntries(paths.map((p) => [p, real(p)])),
-      ),
-    ).toBe("pass");
-  });
-});
-
-describe("pattern checks in the catalogue", () => {
-  test("both are level 4, owned by entropy-patrol", () => {
-    for (const id of ["patterns-declared", "pattern-gate-in-ci"]) {
-      expect(READINESS_CATALOGUE.find((c) => c.id === id)).toMatchObject({
-        level: 4,
-        owner: "entropy-patrol",
-      });
-    }
   });
 });
 

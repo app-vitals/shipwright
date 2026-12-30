@@ -6,19 +6,16 @@ import { describe, expect, test } from "bun:test";
 import {
   AccessError,
   type CronRun,
-  type CronRunOutcome,
   type DetectorDeps,
   daysBetween,
   detectNoStaleDuplicationPattern,
   detectorCheckIds,
   detectPatrolCoverage,
-  detectPatternBaselinesShrinking,
   OWNER_CRON_IDS,
   type PatrolFinding,
   readySince,
 } from "./readiness-api-detectors.ts";
 import {
-  BASELINE_TREND_RUNS,
   CRON_DATA_CHECK_IDS,
   PATROL_COVERAGE_DAYS,
   READINESS_CATALOGUE,
@@ -48,7 +45,6 @@ function depsWith(taskStore: Partial<DetectorDeps["taskStore"]>): DetectorDeps {
     taskStore: {
       latestRun: unused,
       newestRun: unused,
-      recentRuns: unused,
       listFindings: unused,
       listCronTasks: unused,
       ...taskStore,
@@ -74,7 +70,7 @@ const cronRun = (
 describe("detector ids", () => {
   test("every detector check id exists in the RDY-1.1 catalogue", () => {
     const ids = new Set(READINESS_CATALOGUE.map((c) => c.id));
-    expect(detectorCheckIds.length).toBe(13 + OWNER_CRON_IDS.length);
+    expect(detectorCheckIds.length).toBe(12 + OWNER_CRON_IDS.length);
     for (const id of detectorCheckIds) expect(ids.has(id)).toBe(true);
   });
 
@@ -129,127 +125,6 @@ describe("readySince", () => {
   });
   test("falls back to firstSeen without history", () => {
     expect(readySince(base)).toBe(base.firstSeen);
-  });
-});
-
-describe("pattern-baselines-shrinking", () => {
-  /** One entropy run; `null` = no baseline metric. */
-  const entropy = (
-    total: number | null,
-    outcome: CronRunOutcome = "ok",
-  ): CronRun =>
-    cronRun(
-      "entropy-patrol",
-      total === null ? {} : { patternBaselineTotal: total },
-      { outcome },
-    );
-  /** `newestFirst` is the order the client returns. */
-  const detect = (newestFirst: CronRun[]) =>
-    detectPatternBaselinesShrinking(
-      REPO,
-      depsWith({ recentRuns: async () => newestFirst }),
-    );
-  const totals = (...newestFirst: number[]) =>
-    detect(newestFirst.map((t) => entropy(t)));
-
-  test("asks for the repo's recent entropy-patrol runs, enough to skip failures", async () => {
-    const calls: [string, string, number][] = [];
-    await detectPatternBaselinesShrinking(
-      REPO,
-      depsWith({
-        recentRuns: async (cronId, repo, limit) => {
-          calls.push([cronId, repo, limit]);
-          return [];
-        },
-      }),
-    );
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.slice(0, 2)).toEqual(["entropy-patrol", REPO]);
-    expect(calls[0]?.[2]).toBeGreaterThan(BASELINE_TREND_RUNS);
-  });
-
-  test("growth fails and states the numbers", async () => {
-    const r = await totals(12, 10, 15);
-    expect(r).toEqual({
-      id: "pattern-baselines-shrinking",
-      result: "fail",
-      reason:
-        "pattern baseline total grew to 12 from a low of 10 over the last 3 run(s)",
-    });
-  });
-
-  test("a shrinking or flat baseline passes", async () => {
-    expect((await totals(5, 8, 10)).result).toBe("pass");
-    expect((await totals(7, 7, 7)).result).toBe("pass");
-    // Spiked in between, but no higher than the window's minimum.
-    expect((await totals(10, 15, 10)).result).toBe("pass");
-  });
-
-  test("a single recorded run passes", async () => {
-    const r = await totals(42);
-    expect(r.result).toBe("pass");
-    expect(r.reason).toContain("42");
-  });
-
-  test("only the newest BASELINE_TREND_RUNS runs count", async () => {
-    const flat = Array<number>(BASELINE_TREND_RUNS).fill(9);
-    // The older, lower total is just outside the window.
-    expect((await totals(...flat, 3)).result).toBe("pass");
-    // One slot earlier it is inside the window.
-    expect((await totals(...flat.slice(1), 3)).result).toBe("fail");
-  });
-
-  test("older runs without the metric do not take up window slots", async () => {
-    const r = await detect([
-      entropy(9),
-      ...Array.from({ length: BASELINE_TREND_RUNS }, () => entropy(null)),
-      entropy(3),
-    ]);
-    expect(r.result).toBe("fail");
-  });
-
-  test("failed runs are ignored", async () => {
-    // A failed run with a low total is not a baseline, and a newer failed run
-    // does not hide the newest successful one.
-    const r = await detect([
-      entropy(null, "failed"),
-      entropy(10),
-      entropy(1, "failed"),
-      entropy(10, "no_op"),
-    ]);
-    expect(r.result).toBe("pass");
-  });
-
-  test("fails when no run is recorded", async () => {
-    for (const runs of [[], [entropy(1, "failed")]]) {
-      const r = await detect(runs);
-      expect(r.result).toBe("fail");
-      expect(r.reason).toBe("no entropy-patrol run recorded for this repo");
-    }
-  });
-
-  test("fails when the newest run has no finite baseline total", async () => {
-    for (const bad of [null, Number.NaN]) {
-      const r = await detect([entropy(bad), entropy(5)]);
-      expect(r.result).toBe("fail");
-      expect(r.reason).toContain("no pattern baseline size");
-    }
-  });
-
-  test("is unknown when the store is unreachable; access errors propagate", async () => {
-    const failing = (e: Error) =>
-      detectPatternBaselinesShrinking(
-        REPO,
-        depsWith({
-          recentRuns: async () => {
-            throw e;
-          },
-        }),
-      );
-    expect((await failing(new Error("ECONNREFUSED"))).result).toBe("unknown");
-    await expect(
-      failing(new AccessError("GET /cron-runs", 403)),
-    ).rejects.toThrow(AccessError);
   });
 });
 
@@ -442,9 +317,8 @@ describe("no-stale-duplication-pattern", () => {
 });
 
 describe("run-record checks and the cron-off rule", () => {
-  test("both are cron-data checks with their published level and owner", () => {
+  test("is a cron-data check with its published level and owner", () => {
     for (const [id, level, owner] of [
-      ["pattern-baselines-shrinking", 4, "entropy-patrol"],
       ["patrol-coverage", 5, "duplication-patrol"],
     ] as const) {
       expect(CRON_DATA_CHECK_IDS.has(id)).toBe(true);

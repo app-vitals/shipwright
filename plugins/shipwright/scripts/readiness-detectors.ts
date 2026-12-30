@@ -23,15 +23,13 @@
  * Not covered (need GitHub API / task store, not a checkout): default-branch-protected,
  * docs-fresh, no-critical-security-findings, no-high-entropy-findings,
  * test-suite-speed-budget, no-stale-duplication-pattern,
- * pattern-baselines-shrinking, patrol-coverage, and every catalogue check
+ * patrol-coverage, and every catalogue check
  * whose detector has not shipped yet (the scorer reports those as `n/a`).
  */
-import { ciRunsPatternCheck } from "./pattern-gate-detect.ts";
 import {
   applicable,
   DEFAULT_NAMESPACE,
   loadPatterns,
-  PATTERNS_DIR,
   PatternError,
   type PatternSet,
   PLUGIN_DEFAULTS_DIR,
@@ -612,24 +610,6 @@ function loadRepoPatterns(r: ReadinessReader): PatternSet | undefined {
 const isDefaultPattern = (id: string): boolean =>
   id.startsWith(`${DEFAULT_NAMESPACE}/`);
 
-/**
- * An `enforce` pattern declared in the repo's own `.shipwright/patterns/` (a new
- * one or an `extends` of a default). Shipped defaults apply to every repo
- * without being declared, so they do not count; exemplars enforce nothing.
- */
-export const detectPatternsDeclared: Detector = (r) =>
-  yn(
-    loadRepoPatterns(r)?.patterns.some(
-      (p) => p.kind === "enforce" && !isDefaultPattern(p.id),
-    ) ?? false,
-  );
-
-function patternsFailReason(r: ReadinessReader): string {
-  return loadRepoPatterns(r)
-    ? `no enforce pattern declared in ${PATTERNS_DIR} (shipped defaults alone do not count)`
-    : `pattern files in ${PATTERNS_DIR} do not load; run pattern-check for the errors`;
-}
-
 export interface PatternAdoption {
   /** Defaults that run unchanged: not extended or disabled, and applicable. */
   on: number;
@@ -653,11 +633,6 @@ export function patternAdoption(
     disabled: set.disabled.filter((d) => !set.extended.includes(d.id)).length,
   };
 }
-
-export const detectPatternGateInCi: Detector = (r) => {
-  const fs = files(r);
-  return yn(ciRunsPatternCheck(fs, ciFiles(fs), (p) => r.read(p)));
-};
 
 const MAX_LINES = LARGE_FILE_LINES;
 const MAX_RATIO = LARGE_FILE_MAX_PERCENT / 100;
@@ -794,8 +769,6 @@ export const DETECTORS: Readonly<Record<string, Detector>> = {
   "tracing-metrics-instrumented": detectTracingMetricsInstrumented,
   "staged-canary-deploy": detectStagedCanaryDeploy,
   "docs-links-commands-ci": detectDocsLinksCommandsCi,
-  "patterns-declared": detectPatternsDeclared,
-  "pattern-gate-in-ci": detectPatternGateInCi,
 };
 
 type Verdict = "pass" | "fail" | "n/a";
@@ -932,16 +905,6 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     fail: "no link checker or docs command check step found in any CI workflow",
     "n/a": "docs links and commands check does not apply",
   },
-  "patterns-declared": {
-    pass: "the repo declares at least one enforce pattern",
-    fail: "no enforce pattern declared by the repo",
-    "n/a": "pattern declaration check does not apply",
-  },
-  "pattern-gate-in-ci": {
-    pass: "CI runs pattern-check",
-    fail: "no CI step runs pattern-check",
-    "n/a": "pattern gate check does not apply",
-  },
 };
 
 export interface DetectorOutcome {
@@ -954,7 +917,6 @@ const FAIL_REASONS: Readonly<
   Record<string, (r: ReadinessReader) => string>
 > = {
   "pre-commit-configured": preCommitFailReason,
-  "patterns-declared": patternsFailReason,
 };
 
 /** Same detectors as `runDetectors`, each with a short reason. Never `unknown`. */

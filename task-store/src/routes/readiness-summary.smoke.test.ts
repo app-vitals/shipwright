@@ -13,6 +13,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   READINESS_CATALOGUE,
+  READINESS_CATALOGUE_VERSION,
   READINESS_OWNERS,
 } from "../../../plugins/shipwright/scripts/readiness-catalogue.ts";
 import { createTaskStoreApp } from "../app.ts";
@@ -299,7 +300,7 @@ describe("GET /readiness/summary (smoke)", () => {
       owner,
     });
     const v2 = snap("org/v2", 1, DAY, {
-      catalogueVersion: "5",
+      catalogueVersion: String(READINESS_CATALOGUE_VERSION),
       checks: READINESS_CATALOGUE.map((c) => pass(c.id, c.level, c.owner)),
     });
     const v1 = snap("org/v1", 5, DAY, {

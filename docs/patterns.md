@@ -142,7 +142,7 @@ Not every cron meets all five. "None" means the part does not exist today.
 
 | Cron and goal | Scan | Fix | Ratchet metric | Readiness checks (examples) |
 |---|---|---|---|---|
-| `entropy-patrol`: code follows the repo's principles and patterns | `entropy-scan` | `entropy-fix` | `patternBaselineTotal` | `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings` |
+| `entropy-patrol`: code follows the repo's principles and patterns | `entropy-scan` | `entropy-fix` | `patternBaselineTotal` | `no-high-entropy-findings`, `large-files-within-limit` |
 | `duplication-patrol`: each rule has one home | `duplication-scan` | `duplication-fix` | None | `patrol-coverage`, `no-stale-duplication-pattern` |
 | `security-patrol`: no open secrets, vulnerabilities or posture gaps | `security-scan` | `security-fix` | None | `no-critical-security-findings`, `no-high-security-finding-stale` |
 | `docs-freshness`: docs match the code | `research-docs --auto` | Same command | None | `docs-fresh`, `readme-present` |
@@ -154,9 +154,9 @@ Not every cron meets all five. "None" means the part does not exist today.
 
 The seven patrols above `agent-readiness` also own a `<cron>-self-maintaining` check (for example `entropy-patrol-self-maintaining`).
 
-Several crons record counts in their run metrics. Only `patternBaselineTotal` is compared with earlier runs. Checks such as `coverage-at-gate-target` compare with a fixed target, not with the last run.
+Several crons record counts in their run metrics. No readiness check compares them with earlier runs, and none reads `patternBaselineTotal`. Checks such as `coverage-at-gate-target` compare with a fixed target, not with the last run.
 
-`pattern-baselines-shrinking` fails when the newest total is above the lowest of the last five recorded runs. Adding a pattern with existing violations raises the total, so the check can fail for a few runs after adoption.
+Declaring patterns is optional, so no readiness check scores a repo on having them.
 
 ## Known gaps
 

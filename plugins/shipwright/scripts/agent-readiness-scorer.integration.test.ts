@@ -264,7 +264,7 @@ describe("scoreRepo", () => {
     deps.systemCrons = { list: async () => crons };
     const score = await scoreRepo(REPO, dirReader(root), deps);
     const byId = Object.fromEntries(score.checks.map((c) => [c.id, c]));
-    for (const id of ["pattern-baselines-shrinking", "patrol-coverage"]) {
+    for (const id of ["no-high-entropy-findings", "patrol-coverage"]) {
       expect(byId[id]).toMatchObject({ result: "n/a", reason: "cron off" });
     }
   });
@@ -322,7 +322,7 @@ describe("taskStoreClients.listFindings", () => {
   });
 });
 
-describe("taskStoreClients.recentRuns", () => {
+describe("taskStoreClients.newestRun", () => {
   const client = (status: number, body: unknown) => {
     const urls: URL[] = [];
     const auth: (string | null)[] = [];
@@ -342,32 +342,31 @@ describe("taskStoreClients.recentRuns", () => {
     return { taskStore, urls, auth };
   };
 
-  test("GETs /cron-runs with cronId, repo and limit, keeping the server's order", async () => {
-    const runs = [{ outcome: "failed" }, { outcome: "ok" }];
+  test("GETs a one-run /cron-runs page and returns the first run", async () => {
+    const runs = [{ outcome: "failed" }];
     const { taskStore, urls, auth } = client(200, { runs, nextCursor: null });
-    const out = await taskStore.recentRuns("entropy-patrol", REPO, 30);
-    expect(out.map((r) => r.outcome)).toEqual(["failed", "ok"]);
+    const out = await taskStore.newestRun("entropy-patrol", REPO);
+    expect(out?.outcome).toBe("failed");
     expect(urls).toHaveLength(1);
     expect(urls[0]?.pathname).toBe("/cron-runs");
     expect(Object.fromEntries(urls[0]?.searchParams ?? [])).toEqual({
       cronId: "entropy-patrol",
       repo: REPO,
-      limit: "30",
+      limit: "1",
     });
     expect(auth).toEqual(["Bearer t"]);
   });
 
-  test("newestRun is the first of a one-run page", async () => {
-    const { taskStore, urls } = client(200, { runs: [], nextCursor: null });
+  test("returns null when the cron never ran", async () => {
+    const { taskStore } = client(200, { runs: [], nextCursor: null });
     expect(await taskStore.newestRun("entropy-patrol", REPO)).toBeNull();
-    expect(urls[0]?.searchParams.get("limit")).toBe("1");
   });
 
   for (const status of [401, 403]) {
     test(`throws AccessError on ${status}`, async () => {
       const { taskStore } = client(status, { error: "no" });
       await expect(
-        taskStore.recentRuns("entropy-patrol", REPO, 30),
+        taskStore.newestRun("entropy-patrol", REPO),
       ).rejects.toThrow(AccessError);
     });
   }
