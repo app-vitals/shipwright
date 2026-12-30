@@ -938,14 +938,15 @@ export function formatPreClaimMarker(
 
 // ─── Factory ────────────────────────────────────────────────────────────────
 
+/** One loop tick; see runLoopTick for `onSkipped`. */
+type LoopTick = (jobs: CronJobLike[], onSkipped?: () => void) => Promise<void>;
+
 /**
  * Build the shipwright-loop tick handler. The returned closure is meant to be
  * constructed once and reused across every cron tick, so its internal busy
  * flag persists between invocations.
  */
-export function createLoopOrchestrator(
-  deps: LoopOrchestratorDeps,
-): (jobs: CronJobLike[]) => Promise<void> {
+export function createLoopOrchestrator(deps: LoopOrchestratorDeps): LoopTick {
   const {
     getDevTaskCandidates,
     getPlanCandidates,
@@ -2253,7 +2254,12 @@ export function createLoopOrchestrator(
     }
   }
 
-  return async function runLoopTick(jobs: CronJobLike[]): Promise<void> {
+  return async function runLoopTick(
+    jobs: CronJobLike[],
+    // Called when the tick returns without collecting candidates, so the
+    // caller knows it never reached GitHub.
+    onSkipped?: () => void,
+  ): Promise<void> {
     // Concurrency guard: a prior tick is still draining — no-op immediately.
     // LTO-1.1: logged (before returning) so an operator staring at a silent
     // shipwright-loop gap can tell "still draining a prior tick" apart from
@@ -2291,6 +2297,7 @@ export function createLoopOrchestrator(
           `[loop-orchestrator] tick skipped: busy — a prior tick has been draining for ${elapsedMs}ms (still running)`,
         );
       }
+      onSkipped?.();
       return;
     }
     busy = true;
@@ -2311,6 +2318,7 @@ export function createLoopOrchestrator(
       );
       busy = false;
       busySince = null;
+      onSkipped?.();
       return;
     }
 
@@ -2324,6 +2332,7 @@ export function createLoopOrchestrator(
         );
         busy = false;
         busySince = null;
+        onSkipped?.();
         return;
       }
       quotaBackoffUntil = null;
@@ -2805,16 +2814,15 @@ interface LoopOrchestratorGetterDeps {
  */
 export function createLoopOrchestratorGetter(
   deps: LoopOrchestratorGetterDeps,
-): (loopCronId: string) => Promise<(jobs: CronJobLike[]) => Promise<void>> {
+): (loopCronId: string) => Promise<LoopTick> {
   const createOrchestrator =
     deps.createOrchestrator ?? createProductionLoopOrchestrator;
-  let orchestrator: ((jobs: CronJobLike[]) => Promise<void>) | undefined;
-  let orchestratorInit: Promise<(jobs: CronJobLike[]) => Promise<void>> | null =
-    null;
+  let orchestrator: LoopTick | undefined;
+  let orchestratorInit: Promise<LoopTick> | null = null;
 
   return async function getLoopOrchestrator(
     loopCronId: string,
-  ): Promise<(jobs: CronJobLike[]) => Promise<void>> {
+  ): Promise<LoopTick> {
     if (orchestrator) return orchestrator;
     if (!orchestratorInit) {
       orchestratorInit = createOrchestrator({
@@ -2924,7 +2932,7 @@ export function buildClaimPrRequest(
 
 async function createProductionLoopOrchestrator(
   opts: LoopOrchestratorProductionOptions,
-): Promise<(jobs: CronJobLike[]) => Promise<void>> {
+): Promise<LoopTick> {
   const devTaskDeps = buildDevTaskDeps();
   // PDR-4.1: built unconditionally alongside devTaskDeps (same synchronous,
   // task-store-only wiring and the same SHIPWRIGHT_AGENT_ID precondition, so

@@ -15,7 +15,18 @@ import {
   test,
 } from "bun:test";
 import type { AgentExtensionContext } from "@app-vitals/agent-runtime/agent-extension";
+import { agentReposRef } from "@app-vitals/agent-runtime/agent-repos-ref";
+import {
+  GhAuthError,
+  GhNoTokenError,
+} from "@app-vitals/agent-runtime/gh-helpers";
+import {
+  createScheduledRunGate,
+  createTestConditions,
+} from "./__fixtures__/runtime-conditions.ts";
+import { getReviewCandidates } from "./check-review.ts";
 import { createCodingExtension } from "./extension.ts";
+import { createLoopOrchestrator } from "./loop-orchestrator.ts";
 
 const OLD = new Date(Date.now() - 3_600_000).toISOString();
 const orphan = {
@@ -141,7 +152,7 @@ describe("createCodingExtension dispatchLoop GitHub rate-limit backoff", () => {
           throw new Error("GraphQL: API rate limit already exceeded for user");
         }) as never,
         tickOffset: { offsetMs: 0 },
-        rateLimit: {
+        ghGuard: {
           now: () => t,
           random: () => 0,
           warn: (m) => warns.push(m),
@@ -177,5 +188,248 @@ describe("createCodingExtension dispatchLoop GitHub rate-limit backoff", () => {
     t += 120_000;
     await ext.dispatchLoop?.("loop-cron");
     expect(dispatches).toBe(2);
+  });
+});
+
+describe("createCodingExtension dispatchLoop GitHub conditions", () => {
+  const HOUR = 3_600_000;
+
+  /**
+   * The real loop tick (orchestrator and review candidate collection, failing
+   * where the first GitHub call does), behind the runtime's real condition list
+   * and scheduled-run gate.
+   */
+  function conditionsSetup(
+    failure: Error,
+    /** Replaces the stubbed login probe with the real one over this `gh`. */
+    ghJson?: (args: string[], owner: string) => Promise<unknown>,
+  ) {
+    process.env.SHIPWRIGHT_TASK_STORE_URL = `http://localhost:${server.port}`;
+    process.env.SHIPWRIGHT_TASK_STORE_TOKEN = "test-token";
+    let t = 5_000_000;
+    let githubCalls = 0;
+    let broken = true;
+    const clock = { now: () => new Date(t) };
+    const conditions = createTestConditions(() => t);
+    const skipReasons: string[] = [];
+    const counts: unknown[][] = [];
+    const gate = createScheduledRunGate({
+      conditions,
+      resolveRuntime: () => "claude",
+      modelRunsStarted: () => 0,
+      cronRunReporter: {
+        createRun: async () => "run-1",
+        skipRun: async (_cronId, _runId, _at, reason) => {
+          skipReasons.push(reason);
+        },
+      },
+      metrics: { count: (...a) => counts.push(a) },
+      clock,
+    });
+    const reported: string[] = [];
+    const record = (what: string) => () => {
+      reported.push(what);
+    };
+    const fail = () => {
+      if (broken) throw failure;
+    };
+    const orchestrator = createLoopOrchestrator({
+      getDevTaskCandidates: async () => [],
+      getReviewCandidates: () =>
+        getReviewCandidates({
+          getScopedRepos: () => ["acme/widgets"],
+          getCurrentUser: async () => {
+            githubCalls++;
+            fail();
+            return "bot";
+          },
+          listOpenPrs: async () => [],
+          isSelfReviewAllowed: async () => false,
+        } as unknown as Parameters<typeof getReviewCandidates>[0]),
+      getPatchCandidates: async () => [],
+      workQueueReporter: { reportSnapshot: async () => {} },
+      loopCronId: "loop-cron",
+      clock,
+    } as unknown as Parameters<typeof createLoopOrchestrator>[0]);
+    const ext = createCodingExtension(
+      {
+        config: { shipwright: { agentId: "agent-a" } },
+        cronRunReporter: {
+          createRun: record("createRun"),
+          skipRun: record("skipRun"),
+        },
+        sentryClient: {
+          captureException: record("captureException"),
+          metrics: { count: record("metric") },
+        },
+        conditions,
+      } as unknown as AgentExtensionContext,
+      {
+        createOrchestrator: (async () => orchestrator) as never,
+        tickOffset: { offsetMs: 0 },
+        ghJson: ghJson as never,
+        ghGuard: {
+          now: () => t,
+          random: () => 0,
+          warn: record("warn"),
+          getRateLimitReset: async () => t + 120_000,
+          ...(!ghJson && {
+            probeLogin: async () => {
+              fail();
+              return true;
+            },
+          }),
+        },
+      },
+    );
+    ext.onCronJobs?.([
+      {
+        id: "review",
+        name: "shipwright-review",
+        enabled: true,
+        parentCronId: "loop-cron",
+      } as never,
+    ]);
+    return {
+      ext,
+      conditions,
+      reported,
+      skipReasons,
+      counts,
+      githubCalls: () => githubCalls,
+      /** A scheduled loop run, through the runtime's gate. */
+      loopRun: () =>
+        gate({ jobId: "loop-cron", dispatch: "loop" }, async () => {
+          await ext.dispatchLoop?.("loop-cron");
+        }),
+      /** Whether a scheduled run other than the loop would start. */
+      async otherRunStarts() {
+        let ran = false;
+        await gate({ jobId: "other-cron", dispatch: "generic" }, async () => {
+          ran = true;
+        });
+        return ran;
+      },
+      fix: () => {
+        broken = false;
+      },
+      advance: (ms: number) => (t += ms),
+    };
+  }
+
+  const syncConfig = async (h: ReturnType<typeof conditionsSetup>) => {
+    h.ext.onConfigSync?.({ repos: [] } as never);
+    await Bun.sleep(0);
+  };
+
+  const loopOnly = (type: string) => [
+    expect.objectContaining({ type, pauses: "loop" }),
+  ];
+
+  const pausedOnce = (type: string) => ({
+    skipReasons: [`condition:paused:${type}`],
+    counts: [["agent_condition_paused", 1, { attributes: { type } }]],
+    reported: [],
+  });
+
+  const outage = (h: ReturnType<typeof conditionsSetup>) => ({
+    skipReasons: h.skipReasons,
+    counts: h.counts,
+    reported: h.reported,
+  });
+
+  test("a rejected login pauses only the loop until the login changes", async () => {
+    const h = conditionsSetup(new GhAuthError("Bad credentials"));
+    await h.loopRun();
+    await h.loopRun();
+    await h.loopRun();
+    expect(h.conditions.list()).toEqual(loopOnly("gh-login-rejected"));
+    expect(h.githubCalls()).toBe(1);
+    expect(await h.otherRunStarts()).toBe(true);
+    // The hourly try, still rejected: the same outage.
+    h.advance(HOUR);
+    await h.loopRun();
+    await h.loopRun();
+    expect(h.githubCalls()).toBe(2);
+    await syncConfig(h);
+    expect(h.conditions.list()).toHaveLength(1);
+    h.fix();
+    await syncConfig(h);
+    expect(h.conditions.list()).toEqual([]);
+    await h.loopRun();
+    expect(h.githubCalls()).toBe(3);
+    expect(outage(h)).toEqual(pausedOnce("gh-login-rejected"));
+  });
+
+  test("a config sync probes each scoped org once and ends a rejected login", async () => {
+    const savedRepos = agentReposRef.get();
+    agentReposRef.set(["acme/widgets", "acme/gadgets", "globex/app"]);
+    try {
+      let rejecting = true;
+      let probed: unknown[][] = [];
+      const h = conditionsSetup(
+        new GhAuthError("Bad credentials"),
+        async (args, owner) => {
+          probed.push([args, owner]);
+          if (rejecting) throw new GhAuthError("Bad credentials");
+          return {};
+        },
+      );
+      await h.loopRun();
+      expect(h.conditions.list()).toEqual(loopOnly("gh-login-rejected"));
+      rejecting = false;
+      probed = [];
+      await syncConfig(h);
+      expect(probed).toEqual([
+        [["api", "rate_limit"], "acme"],
+        [["api", "rate_limit"], "globex"],
+      ]);
+      expect(h.conditions.list()).toEqual([]);
+    } finally {
+      agentReposRef.set(savedRepos);
+    }
+  });
+
+  test("a missing login pauses the loop after 10 minutes, until one is available", async () => {
+    const h = conditionsSetup(new GhNoTokenError("no token"));
+    await h.loopRun();
+    await h.loopRun();
+    expect(h.conditions.list()).toEqual([]);
+    expect(h.githubCalls()).toBe(2);
+    expect(h.skipReasons).toEqual([]);
+    h.advance(10 * 60_000);
+    await h.loopRun();
+    await h.loopRun();
+    await h.loopRun();
+    expect(h.conditions.list()).toEqual(loopOnly("gh-no-login"));
+    expect(h.githubCalls()).toBe(3);
+    expect(await h.otherRunStarts()).toBe(true);
+    h.fix();
+    await syncConfig(h);
+    await h.loopRun();
+    expect(h.githubCalls()).toBe(4);
+    expect(h.conditions.started).toEqual(["gh-no-login"]);
+    expect(outage(h)).toEqual(pausedOnce("gh-no-login"));
+  });
+
+  test("a rate limit pauses the loop until the reset", async () => {
+    const h = conditionsSetup(
+      new Error("GraphQL: API rate limit already exceeded for user"),
+    );
+    await h.loopRun();
+    expect(h.conditions.list()).toEqual(loopOnly("gh-rate-limited"));
+    expect(h.conditions.list()[0]?.endsAt?.getTime()).toBe(5_120_000);
+    h.advance(119_999);
+    await h.loopRun();
+    await h.loopRun();
+    await syncConfig(h);
+    expect(h.githubCalls()).toBe(1);
+    expect(await h.otherRunStarts()).toBe(true);
+    h.fix();
+    h.advance(1);
+    await h.loopRun();
+    expect(h.githubCalls()).toBe(2);
+    expect(h.conditions.list()).toEqual([]);
+    expect(outage(h)).toEqual(pausedOnce("gh-rate-limited"));
   });
 });

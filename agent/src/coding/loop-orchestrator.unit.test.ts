@@ -855,13 +855,16 @@ describe("createLoopOrchestrator", () => {
     });
     const loop = createLoopOrchestrator(deps);
 
-    const first = loop(ALL_PHASES_ON);
-    // Second call while first is still draining — must no-op immediately.
-    await loop(ALL_PHASES_ON);
+    const skipped: string[] = [];
+    const first = loop(ALL_PHASES_ON, () => skipped.push("first"));
+    // Second call while first is still draining — must no-op immediately, and
+    // say so: it never reached GitHub.
+    await loop(ALL_PHASES_ON, () => skipped.push("second"));
     expect(messages).toEqual([]);
 
     release();
     await first;
+    expect(skipped).toEqual(["second"]);
     // First tick found nothing → still no dispatch.
     expect(messages).toEqual([]);
   });
@@ -3532,8 +3535,12 @@ describe("createLoopOrchestrator", () => {
         // Backoff should now be active — a 4th tick within the window must
         // perform zero candidate-collection calls.
         calls.length = 0;
-        await loop(ALL_PHASES_ON);
+        let skipped = false;
+        await loop(ALL_PHASES_ON, () => {
+          skipped = true;
+        });
         expect(calls).toHaveLength(0);
+        expect(skipped).toBe(true);
       },
     );
   });
