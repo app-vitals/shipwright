@@ -26,6 +26,7 @@ for (const base of ["skills", "codex/skills"]) {
     const step = between(scan, "### Dead exports from knip", "\n### Search");
     const ok = between(scan, "\n- `ok` —", "\n- `failed` —");
     const failed = between(scan, "\n- `failed` —", "\n- `not_applicable`");
+    const rest = between(scan, "\n- `not_applicable`", "\n### Search");
 
     it("keeps the search for unreferenced_files", () => {
       expect(step).toContain("`unreferenced_files` always uses the search");
@@ -45,6 +46,24 @@ for (const base of ["skills", "codex/skills"]) {
     it("copies the skipped rules of an ok result to the handoff", () => {
       expect(ok).toContain("Copy the result's own `skippedRules`");
       expect(ok).toContain("do not search for them instead");
+    });
+
+    it("skips the rule when candidates remain unchecked", () => {
+      expect(ok).toContain(
+        "If unchecked candidates remain, or confirmation cannot finish, add `dead_exports` to the handoff's `skippedRules`",
+      );
+    });
+
+    it("searches for dead exports when knip is not applicable", () => {
+      expect(rest).toContain(
+        "- `not_applicable` (not a JS/TS repo) — search as below.",
+      );
+    });
+
+    it("treats a script error or unexpected output as failed", () => {
+      expect(rest).toContain(
+        "If the script itself exits non-zero or prints something else, treat it as `failed`.",
+      );
     });
 
     it("records a failure and never falls back to search", () => {

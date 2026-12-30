@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
+import defaultsRun from "./fixtures/knip-defaults.json";
+import exportsOffRun from "./fixtures/knip-exports-off.json";
 import failedRun from "./fixtures/knip-failed.json";
 import okOutput from "./fixtures/knip-ok.json";
 import {
@@ -161,6 +163,21 @@ describe("scanRepo", () => {
       skippedRules: ["dead_exports"],
     });
   });
+
+  // Recorded from knip 6.59.0 with the script's exact command, both reporters.
+  it.each([
+    ["knip's defaults", defaultsRun, [], ["UnusedShape", "unusedValue"]],
+    ['rules.exports "off"', exportsOffRun, ["dead_exports"], ["UnusedShape"]],
+  ])(
+    "reads the recorded two-reporter output for %s",
+    (_label, run, skippedRules, symbols) => {
+      const result = scanRepo("/repo", deps([run]).d);
+      expect(result).toMatchObject({ status: "ok", skippedRules });
+      expect(
+        result.status === "ok" && result.candidates.map((c) => c.symbol),
+      ).toEqual(symbols);
+    },
+  );
 
   it("reports a recorded failing run as failed, though it printed JSON", () => {
     const { d } = deps([failedRun]);
