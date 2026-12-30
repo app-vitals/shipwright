@@ -1218,7 +1218,13 @@ describe("GET /admin/sessions — account scoping (account-consistency-2.4)", ()
 
 // ─── Column order: key columns first ────────────────────────────────────────
 
-type RenderedSection = { label: string; headers: string[]; rows: string[][] };
+type RenderedSection = {
+  label: string;
+  headers: string[];
+  /** Help-tip ids inside each <th>, aligned with `headers`. */
+  headerTips: string[][];
+  rows: string[][];
+};
 
 function cellText(inner: string): string {
   return inner
@@ -1243,8 +1249,12 @@ function renderedSections(html: string): RenderedSection[] {
       const title = /card-title[^>]*>([\s\S]*?)<\/div>/.exec(chunk)?.[1] ?? "";
       const label = cellText(title).replace(/\s*\(\d+\).*$/, "");
       const thead = /<thead>([\s\S]*?)<\/thead>/.exec(chunk)?.[1] ?? "";
-      const headers = [...thead.matchAll(/<th>([\s\S]*?)<\/th>/g)].map((m) =>
-        headerLabel(m[1] ?? ""),
+      const cells = [...thead.matchAll(/<th>([\s\S]*?)<\/th>/g)].map(
+        (m) => m[1] ?? "",
+      );
+      const headers = cells.map(headerLabel);
+      const headerTips = cells.map((cell) =>
+        [...cell.matchAll(/ id="(help-[^"]+)"/g)].map((m) => m[1] ?? ""),
       );
       const tbody = /<tbody>([\s\S]*?)<\/tbody>/.exec(chunk)?.[1] ?? "";
       const rows = [...tbody.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) =>
@@ -1252,7 +1262,7 @@ function renderedSections(html: string): RenderedSection[] {
           cellText(c[1] ?? ""),
         ),
       );
-      return { label, headers, rows };
+      return { label, headers, headerTips, rows };
     });
 }
 
@@ -1284,6 +1294,24 @@ function expectCellsMatchHeaders(section: RenderedSection) {
       expect(row[i]).toMatch(expected[header] as RegExp);
     });
   }
+}
+
+const COLUMN_TIPS: Record<string, string> = {
+  "Open/Total": "help-sessions-open-total",
+  Status: "help-sessions-waiting-status",
+  "Waiting since": "help-sessions-waiting-since",
+};
+
+// Each column tip must sit in its own <th>, and no other header may carry one.
+function expectTipsUnderOwnHeaders(section: RenderedSection) {
+  expect(section.headerTips).toEqual(
+    section.headers.map((h) => (COLUMN_TIPS[h] ? [COLUMN_TIPS[h]] : [])),
+  );
+}
+
+// Column tips render only in the page's first section.
+function expectNoHeaderTips(section: RenderedSection) {
+  expect(section.headerTips.flat()).toEqual([]);
 }
 
 const KEY_CELLS: Partial<Session> = {
@@ -1356,6 +1384,7 @@ describe("GET /admin/sessions — key columns first", () => {
       "Status",
     ]);
     expectCellsMatchHeaders(waiting);
+    expectTipsUnderOwnHeaders(waiting);
   });
 
   it("admin: Active and Closed start Session, Open/Total, then Account", async () => {
@@ -1372,6 +1401,7 @@ describe("GET /admin/sessions — key columns first", () => {
       expect(section.headers).toEqual(ADMIN_OTHER);
       expect(section.headers.slice(0, 2)).toEqual(["Session", "Open/Total"]);
       expectCellsMatchHeaders(section);
+      expectNoHeaderTips(section);
     }
   });
 
@@ -1409,6 +1439,7 @@ describe("GET /admin/sessions — key columns first", () => {
     ]);
     expect(html).not.toContain("<th>Account</th>");
     expectCellsMatchHeaders(waiting);
+    expectTipsUnderOwnHeaders(waiting);
   });
 
   it("member: Active and Closed start Session, Open/Total with no Account column", async () => {
@@ -1441,7 +1472,59 @@ describe("GET /admin/sessions — key columns first", () => {
       expect(section.headers).toEqual(MEMBER_OTHER);
       expect(section.headers.slice(0, 2)).toEqual(["Session", "Open/Total"]);
       expectCellsMatchHeaders(section);
+      expectNoHeaderTips(section);
     }
     expect(html).not.toContain("<th>Account</th>");
+  });
+
+  const archivedSessions = () => [
+    {
+      ...KEY_CLOSED,
+      archived: true,
+      archivedAt: "2025-07-01T00:00:00.000Z",
+      agentIds: ["agent-a"],
+      repos: ["org/repo-a"],
+    },
+  ];
+
+  it("admin: Archived view keeps each column tip under its own header", async () => {
+    const app = buildApp({
+      fetchTaskStoreSessions: async () => ({
+        sessions: archivedSessions(),
+        total: 1,
+        limit: 50,
+      }),
+    });
+    const html = await (
+      await app.request("/admin/sessions?archived=true")
+    ).text();
+    const archived = sectionNamed(html, "Archived");
+    expect(archived.headers).toEqual(ADMIN_OTHER);
+    expectTipsUnderOwnHeaders(archived);
+  });
+
+  it("member: Archived view keeps each column tip under its own header", async () => {
+    const app = buildApp({
+      agentMemberService: makeMemberService([{ agentId: "agent-a" }]),
+      agentService: makeAgentService([
+        { id: "agent-a", repos: ["org/repo-a"] },
+      ]),
+      fetchTaskStoreSessions: async () => ({
+        sessions: archivedSessions(),
+        total: 1,
+        limit: 50,
+      }),
+    });
+    const html = await (
+      await app.request("/admin/sessions?archived=true", {
+        headers: {
+          "x-test-is-admin": "false",
+          "x-test-user-email": "member@example.com",
+        },
+      })
+    ).text();
+    const archived = sectionNamed(html, "Archived");
+    expect(archived.headers).toEqual(MEMBER_OTHER);
+    expectTipsUnderOwnHeaders(archived);
   });
 });
