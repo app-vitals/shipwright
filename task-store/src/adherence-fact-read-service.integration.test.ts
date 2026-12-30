@@ -26,6 +26,7 @@ import {
 } from "./adherence-fact-read-service.ts";
 import { closingMessageEventValue } from "./closing-message.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+import { PullRequestService } from "./pull-request-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -117,13 +118,7 @@ describeOrSkip("AdherenceFactReadService (integration)", () => {
       minutes,
     );
   const prClosing = (key: string, newValue: string | null, minutes?: number) =>
-    prEvent(
-      key,
-      "closingMessage",
-      "recordClosingMessage",
-      newValue,
-      minutes,
-    );
+    prEvent(key, "closingMessage", "recordClosingMessage", newValue, minutes);
 
   // One client for the file: a client per test leaves its pooled connections
   // open, and the shared CI Postgres runs out of them in later files.
@@ -469,5 +464,212 @@ describeOrSkip("AdherenceFactReadService (integration)", () => {
     expect(
       b.flatMap((p) => p.tasks).find((t) => t.id === "af-t-other-acct")?.checks,
     ).toHaveLength(1);
+  });
+
+  describe("PR run facts", () => {
+    /** A PullRequestService whose clock moves one minute per reading. */
+    const writer = () => {
+      let minute = 100;
+      return new PullRequestService(prisma, { now: () => at(minute++) });
+    };
+    const id = (key: string) => prIds[key] as string;
+    const claim = (
+      prs: PullRequestService,
+      prNumber: number,
+      phase: "review" | "patch" | "merge",
+      commitSha = "aaa",
+    ) =>
+      prs.claim(
+        SYSTEM_PRINCIPAL,
+        {
+          repo: REPO_IN,
+          prNumber,
+          commitSha,
+          claimedBy: "agent-af",
+          phase,
+        },
+        ACCT_A,
+      );
+    const eventsOf = async (prNumber: number) =>
+      prOf(await walk(agentA), prNumber)?.lifecycleEvents ?? [];
+    const summary = async (prNumber: number) =>
+      (await eventsOf(prNumber)).map((e) => [
+        e.method,
+        e.claimPhase,
+        e.commitChanged,
+        e.ciFailureChanged,
+      ]);
+
+    it("returns one entry per claim, release, patch and complete write", async () => {
+      const prs = writer();
+      await claim(prs, 9, "review");
+      await prs.complete(SYSTEM_PRINCIPAL, id("p9"));
+      await claim(prs, 9, "patch");
+      await prs.patch(SYSTEM_PRINCIPAL, id("p9"), "bbb", "sig");
+      await claim(prs, 9, "patch", "bbb");
+      await prs.patch(SYSTEM_PRINCIPAL, id("p9"), "bbb", "sig");
+      await claim(prs, 9, "patch", "bbb");
+      await prs.patch(SYSTEM_PRINCIPAL, id("p9"), "bbb");
+
+      expect(await summary(9)).toEqual([
+        ["claim", "review", false, false],
+        ["complete", null, false, false],
+        ["claim", "patch", false, false],
+        ["patch", null, true, true],
+        ["claim", "patch", false, false],
+        ["patch", null, false, true],
+        ["claim", "patch", false, false],
+        ["patch", null, false, false],
+      ]);
+      const stored = await prisma.pullRequestEvent.findMany({
+        where: { prRecordId: id("p9") },
+      });
+      expect((await eventsOf(9)).map((e) => e.at)).toEqual(
+        [...new Set(stored.map((e) => e.at))].sort(),
+      );
+    });
+
+    it("keeps the phase of a claim that wrote no phase event", async () => {
+      const prs = writer();
+      await claim(prs, 9, "patch");
+      await prs.release(SYSTEM_PRINCIPAL, id("p9"));
+      await claim(prs, 9, "patch");
+
+      expect(await summary(9)).toEqual([
+        ["claim", "patch", false, false],
+        ["release", null, false, false],
+        ["claim", "patch", false, false],
+      ]);
+    });
+
+    it("reads the phase set at record creation from the record, then from the next phase event", async () => {
+      const prs = writer();
+      const { record } = await claim(prs, 100, "patch");
+      await prs.release(SYSTEM_PRINCIPAL, record.id);
+      await claim(prs, 100, "patch");
+      expect(await summary(100)).toEqual([
+        ["release", null, false, false],
+        ["claim", "patch", false, false],
+      ]);
+
+      await prs.patch(SYSTEM_PRINCIPAL, record.id, "aaa");
+      expect((await summary(100))[1]).toEqual(["claim", "patch", false, false]);
+    });
+
+    it("leaves the claim phase null when nothing stored says what it was", async () => {
+      const prs = writer();
+      const { record } = await claim(prs, 101, "patch");
+      await prs.release(SYSTEM_PRINCIPAL, record.id);
+      await claim(prs, 101, "patch");
+      // The reaper clears the claim and phase without writing events.
+      await prs.reapStaleClaims(SYSTEM_PRINCIPAL, at(10_000).toISOString());
+
+      expect((await summary(101))[1]).toEqual(["claim", null, false, false]);
+    });
+
+    it("includes claimNext claims", async () => {
+      await prisma.pullRequest.update({
+        where: { id: id("p9") },
+        data: { reviewState: "posted" },
+      });
+      await prisma.pullRequest.updateMany({
+        where: { id: { not: id("p9") } },
+        data: { state: "closed" },
+      });
+      await writer().claimNext(SYSTEM_PRINCIPAL, {
+        agentId: "agent-af",
+        maxConcurrent: 1,
+      });
+
+      expect(await summary(9)).toEqual([["claimNext", "patch", false, false]]);
+    });
+
+    const finding = (
+      key: string,
+      source: "review" | "patch",
+      disposition: "resolved" | "rejected",
+      minutes: number,
+    ) =>
+      prisma.prFinding.create({
+        data: {
+          prRecordId: id(key),
+          ref: `ref-${minutes}`,
+          source,
+          disposition,
+          evidence: "SECRET-EVIDENCE",
+          at: at(minutes).toISOString(),
+        },
+      });
+
+    const outcome = (
+      key: string,
+      passKey: string,
+      reviewerType: string,
+      privateScanStatus: string | null,
+    ) =>
+      prisma.reviewerOutcome.create({
+        data: {
+          accountId: ACCT_A,
+          prRecordId: id(key),
+          repo: REPO_IN,
+          passKey,
+          reviewerType,
+          returnedCount: 0,
+          survivedCount: 0,
+          postedCount: 0,
+          verdict: "APPROVE",
+          totalFindings: 0,
+          privateScanStatus,
+        },
+      });
+
+    it("returns only patch-source resolved findings, time only", async () => {
+      await finding("p9", "patch", "resolved", 2);
+      await finding("p9", "patch", "resolved", 1);
+      await finding("p9", "patch", "rejected", 3);
+      await finding("p9", "review", "resolved", 4);
+
+      const pages = await walk(agentA);
+      expect(prOf(pages, 9)?.resolvedFindings).toEqual([
+        { at: at(1).toISOString() },
+        { at: at(2).toISOString() },
+      ]);
+      expect(prOf(pages, 8)?.resolvedFindings).toEqual([]);
+      expect(JSON.stringify(pages)).not.toContain("SECRET-EVIDENCE");
+    });
+
+    it("returns the distinct non-empty private scan statuses of all passes", async () => {
+      await outcome("p9", "commit:a", "one", "clean");
+      await outcome("p9", "commit:a", "two", "clean");
+      await outcome("p9", "commit:b", "one", "failed");
+      await outcome("p9", "commit:c", "one", null);
+      await outcome("p9", "commit:d", "one", "");
+
+      const pages = await walk(agentA);
+      expect(prOf(pages, 9)?.privateScanStatuses).toEqual(["clean", "failed"]);
+      expect(prOf(pages, 8)?.privateScanStatuses).toEqual([]);
+    });
+
+    it("scopes events, findings and scan statuses like the PR row", async () => {
+      for (const key of ["p-out-repo", "p-other-acct"]) {
+        await prEvent(key, "claimedBy", "claim", "agent-x");
+        await finding(key, "patch", "resolved", 5);
+        await outcome(key, "commit:a", "one", "leaked");
+      }
+
+      const pages = await walk(agentA);
+      expect(prKeysOf(pages).sort()).toEqual([
+        `${REPO_IN}#7`,
+        `${REPO_IN}#8`,
+        `${REPO_IN}#9`,
+      ]);
+      const rows = pages.flatMap((p) => p.prs);
+      expect(rows.flatMap((r) => r.resolvedFindings)).toEqual([]);
+      expect(rows.flatMap((r) => r.privateScanStatuses)).toEqual([]);
+      // Only the seeded in-scope patch-method event of #7 is left.
+      expect(
+        rows.flatMap((r) => r.lifecycleEvents.map((e) => e.method)),
+      ).toEqual(["patch"]);
+    });
   });
 });

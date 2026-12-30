@@ -168,10 +168,10 @@ import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.
 import requiredStepsFile from "../../../plugins/shipwright/references/required-steps/dev-task.json" with {
   type: "json",
 };
-import patchStepsFile from "../../../plugins/shipwright/references/required-steps/patch.json" with {
+import mergeStepsFile from "../../../plugins/shipwright/references/required-steps/merge.json" with {
   type: "json",
 };
-import mergeStepsFile from "../../../plugins/shipwright/references/required-steps/merge.json" with {
+import patchStepsFile from "../../../plugins/shipwright/references/required-steps/patch.json" with {
   type: "json",
 };
 import reviewStepsFile from "../../../plugins/shipwright/references/required-steps/review.json" with {
@@ -183,10 +183,6 @@ import {
   computeAbVerdict,
 } from "./ab-verdict.ts";
 import { type AccountScope, scopeAccountId } from "./account-scope.ts";
-import {
-  type SkippedStepRow,
-  skippedStepRows,
-} from "./adherence-skipped-rows.ts";
 import {
   didNothingReason,
   exemptRunReason,
@@ -208,12 +204,17 @@ import {
   statedIdMatchesStep,
 } from "./adherence-reasons.ts";
 import {
+  type SkippedStepRow,
+  skippedStepRows,
+} from "./adherence-skipped-rows.ts";
+import {
   type PostedCommentFlag,
   type PostedCommentScore,
   type ReviewPassRecord,
   scorePostedComment,
   selectReviewPass,
 } from "./review-posted-comment.ts";
+import type { AdherenceFactPrRunFacts } from "./task-store-fetchers.ts";
 
 export type ProofKind =
   | "dispatch"
@@ -333,6 +334,14 @@ export interface AdherenceFactsInput {
   taskClosingEvents?: (ClosingEventFact & { taskId: string })[];
   /** Closing-message events of PR records, keyed by repo and number. */
   prClosingEvents?: (ClosingEventFact & { repo: string; prNumber: number })[];
+  /**
+   * Run facts of PR records, keyed by repo and number. Absent (no entry, or no
+   * field on it) is unmeasured, never the same as an empty list.
+   */
+  prRunFacts?: (AdherenceFactPrRunFacts & {
+    repo: string;
+    prNumber: number;
+  })[];
 }
 
 /** A closing-message event of the bulk read; it never carries the text. */

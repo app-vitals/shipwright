@@ -172,6 +172,8 @@ function makeApp(data: Data, scopeResolver?: ScopeResolver) {
     verificationCheck: table(data.checks ?? []),
     pullRequestEvent: table(data.events ?? []),
     taskEvent: table(data.taskEvents ?? []),
+    prFinding: table([]),
+    reviewerOutcome: table([]),
   } as unknown as ConstructorParameters<typeof AdherenceFactReadService>[0];
   return createTaskStoreApp({
     taskService: unimplemented() as TaskServiceLike,
@@ -323,7 +325,15 @@ describe("GET /adherence-facts", () => {
       },
     ]);
     expect(prs).toEqual([
-      { id: "p-full", ...prCols, gateEvents: [], closingEvents: [] },
+      {
+        id: "p-full",
+        ...prCols,
+        gateEvents: [],
+        closingEvents: [],
+        lifecycleEvents: [],
+        resolvedFindings: [],
+        privateScanStatuses: [],
+      },
     ]);
   });
 
