@@ -260,7 +260,7 @@ function agentText(agentId: string, name?: string): string {
 }
 
 function endsIn(last4: string | undefined): string {
-  return last4 ? `ends in \`${last4}\`` : "too short to show any characters";
+  return last4 ? `ends in \`${last4}\`` : "no characters can be shown safely";
 }
 
 /** Cuts matched values out of text that does not come from this script. */
@@ -756,7 +756,10 @@ async function fetchActiveTasks(
   return out;
 }
 
-/** The agent's name as one short plain line; undefined when unavailable. */
+/**
+ * The agent's name as one short plain line; undefined when unavailable. The
+ * platform currently answers an agent token with 403, so tasks carry the id.
+ */
 async function fetchAgentName(
   fetchFn: typeof fetch,
   apiUrl: string,

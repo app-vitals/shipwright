@@ -154,22 +154,79 @@ export function classify(
   return REASON_ORDER.find((r) => reasons.has(r)) ?? null;
 }
 
-/** The password of `user:password` or `user:password@host`, else the value. */
-function secretPart(value: string): string {
-  return value.slice(value.lastIndexOf(":") + 1).split("@")[0] as string;
+/** Characters of one opaque token. No separator or quote of any format. */
+const TOKEN = /^[\w.+/~!$*^-]+={0,2}$/;
+const BASE64 = /^[\w+/-]+={0,2}$/;
+/** An unwrapped base64 key of this length may contain slashes. */
+const LONG_KEY_LENGTH = 40;
+/** `user:password`, or a URL or `user:password@host` with one `@`. */
+const PAIR = /^[^\s:;,@&=?#|"'/\\]*:([^:@]+)$/;
+const USERINFO = /^(?:[a-z][a-z\d+.-]*:\/\/)?[^\s:;,@&=?#|"'/\\]*:([^:@/?#]+)@[^@]+$/i;
+/** A URL with no userinfo, port or query, such as a webhook. */
+const PLAIN_URL = /^https?:\/\/([^:@?#]+)$/i;
+
+/** Base64 of readable text such as `user:password`, decoded. */
+function decodedText(token: string): string | undefined {
+  if (!BASE64.test(token)) return undefined;
+  const text = Buffer.from(token, "base64").toString("utf8").trim();
+  return text && !/[\uFFFD\p{Cc}]/u.test(text.replace(/\s/g, " "))
+    ? text
+    : undefined;
 }
 
-/** What may be shown and stored for a value: nothing when its secret is short. */
+/** `text` when it is one token long enough to mask, else undefined. */
+function maskableToken(text: string): string | undefined {
+  if (!TOKEN.test(text)) return undefined;
+  // `user/password` is measured by its last part, unlike a long base64 key.
+  const isLongKey = text.length >= LONG_KEY_LENGTH && BASE64.test(text);
+  const measured = isLongKey ? text : text.slice(text.lastIndexOf("/") + 1);
+  if (measured.length < MIN_MASKABLE_LENGTH) return undefined;
+  const decoded = decodedText(text);
+  return decoded === undefined || maskableSecret(decoded) ? text : undefined;
+}
+
+/**
+ * The secret inside a value, when it can be told apart from the text around it
+ * and is long enough to mask. Any other compound value (connection strings,
+ * query strings, JSON, several words) gives undefined.
+ */
+function maskableSecret(value: string): string | undefined {
+  const text = value
+    .replace(/\\+\//g, "/")
+    .replace(/\\+[nrt"']/g, " ")
+    .trim();
+  if (/^-----BEGIN [^-]*-----[^-]*-----END [^-]*-----$/.test(text)) {
+    const body = normalizeValue(text);
+    return body.length >= MIN_MASKABLE_LENGTH ? body : undefined;
+  }
+  const url = PLAIN_URL.exec(text)?.[1];
+  if (url) return maskableToken(url);
+  const password = (USERINFO.exec(text) ?? PAIR.exec(text))?.[1];
+  if (password === undefined) return maskableToken(text);
+  // A slash may start a path (`host:port/name`), so only a long key has one.
+  if (
+    password.includes("/") &&
+    !(password.length >= LONG_KEY_LENGTH && BASE64.test(password))
+  )
+    return undefined;
+  return maskableToken(password);
+}
+
+/**
+ * What may be shown and stored for a value: nothing when its secret is short
+ * or cannot be isolated.
+ */
 export function maskValue(value: string): {
   last4?: string;
   fingerprint?: string;
 } {
-  const v = normalizeValue(value);
-  if (secretPart(v).length < MIN_MASKABLE_LENGTH) return {};
+  const secret = maskableSecret(value);
+  if (secret === undefined) return {};
   return {
-    // Backticks and control characters would break the task's markdown.
-    last4: v.slice(-4).replace(/[`\p{Cc}]/gu, "?"),
-    fingerprint: createHash("sha256").update(v).digest("hex"),
+    last4: secret.slice(-4),
+    fingerprint: createHash("sha256")
+      .update(normalizeValue(value))
+      .digest("hex"),
   };
 }
 

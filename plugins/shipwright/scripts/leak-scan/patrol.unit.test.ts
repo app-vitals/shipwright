@@ -196,7 +196,7 @@ describe("buildTaskPayload", () => {
 
   it("falls back to the id and shows no characters of a short value", () => {
     expect(p.title).toBe("Rotate leaked key: KEY_A (Agent-1)");
-    expect(p.description as string).toContain("too short to show any characters");
+    expect(p.description as string).toContain("no characters can be shown safely");
   });
 
   it("has a Human steps section pointing at the rotate command", () => {

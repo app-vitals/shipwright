@@ -34,7 +34,7 @@ export interface GitleaksFinding {
 export interface LeakKey {
   kind: string;
   source: string;
-  /** Neither is set for a value too short to show. */
+  /** Neither is set when no characters can be shown safely (see maskValue). */
   last4?: string;
   fingerprint?: string;
   /** Distinct file:line places. */

@@ -18,7 +18,7 @@ The ledger is task metadata: each task carries `metadata.leakPatrol = { agentId,
 firstSeen, sessionCount, sessions[] }`, or for a gitleaks task `{ agentId, rule, firstSeen,
 lastSeen, sessionCount, sessions[], locationCount, locations[], keyCount, keys[] }`, where each
 key is `{ kind, source, last4?, fingerprint?, count, example }` (`last4` and `fingerprint` only for
-values whose secret part, such as the password in `user:password`, has 16+ characters). The lists hold at most 20 entries, newest first; the counts are totals. There are no PatrolFinding rows.
+values whose secret part, such as the password in `user:password`, can be isolated and has 16+ characters). The lists hold at most 20 entries, newest first; the counts are totals. There are no PatrolFinding rows.
 
 ## Patrol contract
 
@@ -71,7 +71,7 @@ The script:
    match their real values and they are not reported as leaked.
 2. Scans transcripts for lines newer than `SINCE` (`scanTranscripts`; the cron run-log lookup above).
 3. Runs the gitleaks sweep (`scripts/leak-scan/gitleaks.ts`) when `gitleaks` is on PATH: `gitleaks dir` over the transcripts with the report on stdout (needs gitleaks 8.21.4+; older versions would write it to a file), filtered per line to the since window (by the line's `timestamp`, else the next timestamped line's, else the previous one's). Matched values are read in memory only, never written, sent or tested against a provider. Examples, placeholders, masked values, fixtures and API feature names on `api-request` lines are dropped and counted by reason. If gitleaks is absent, too old or of unreadable version it logs why (`...; skipping the gitleaks sweep`) and continues; if gitleaks fails it logs `gitleaks sweep failed; env-var scan continues` and files env-var tasks as usual. `generic-api-key` matches are not filed (the rule matches most transcripts), only counted. Every other rule has at most one open HITL task per agent (`metadata.leakPatrol.rule`). While it is open, new matches `PATCH` its `metadata` and `description` (totals, `lastSeen`, keys, examples) and no second task is filed; a match is new when its file:line is not among the task's stored locations and its line is newer than `lastSeen` (or has no timestamp). With nothing new the task is left alone and the rule counts as skipped. Once the task is closed, a new leak files a new one.
-4. Groups findings per env var (earliest `firstSeen`, unique `sessions`) and gitleaks matches per distinct value, so one key is listed once with its count of places. Reads the agent's name from `GET /agents/{id}` (falls back to the id).
+4. Groups findings per env var (earliest `firstSeen`, unique `sessions`) and gitleaks matches per distinct value, so one key is listed once with its count of places. Reads the agent's name from `GET /agents/{id}` (falls back to the id; an agent token currently gets 403).
 5. Dedups against active leak tasks (see below).
 6. Files the survivors with `POST /tasks/bulk`, then sends the rule updates with
    `PATCH /tasks/{id}`. It writes nothing if any of those bodies contains an env
@@ -92,7 +92,7 @@ one leak-and-rotate cycle.
 `id` `leak-{agent}-{env-var}-{timestamp}`, `source: "leak-scan"`, `originKind: "cron"`,
 `originRef: CRON_ID`, `repo: null`, `assignee: $SHIPWRIGHT_AGENT_ID` (agent tokens only see repo-less tasks assigned to them), `kind: dev`, `status: pending`,
 **`hitl: true`**, and `metadata.leakPatrol`. The title and description name the agent; the description gives the env var, sources, last 4
-characters (none when the secret part is under 16), place count and sessions (never the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
+characters (none when the secret part is under 16 or cannot be isolated), place count and sessions (never the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
 reads the agent and env var from the task, prompts for the new value without echo, updates only
 that key and releases the task. Humans run it through `$shipwright:hitl`.
 

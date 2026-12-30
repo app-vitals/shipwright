@@ -66,6 +66,7 @@ function fakeServer(
   activeTasks: unknown[] = [],
   runs: unknown[] = [],
   secretKeys: string[] = ["KEY_A", "KEY_B", "KEY_C"],
+  agentName?: string,
 ) {
   const taskQueries: URLSearchParams[] = [];
   const posted: Record<string, unknown>[] = [];
@@ -76,8 +77,11 @@ function fakeServer(
     calls.push(`${init?.method ?? "GET"} ${u.pathname}`);
     const json = (b: unknown, status = 200) =>
       new Response(JSON.stringify(b), { status });
+    // The platform refuses an agent token here; a name is opt-in.
     if (u.pathname === "/agents/agent-1")
-      return json({ id: "agent-1", name: "Helper Bot" });
+      return agentName
+        ? json({ id: "agent-1", name: agentName })
+        : json({ error: "forbidden" }, 403);
     if (u.pathname === "/agents/agent-1/envs")
       return json({ env: {}, secretKeys });
     if (u.pathname === "/agents/agent-1/crons")
@@ -669,7 +673,7 @@ describe("runPatrol verifies matches before filing", () => {
 
   it("drops false matches, reports each key once and never records a value", async () => {
     const { report } = fixture();
-    const s = fakeServer([], [], []);
+    const s = fakeServer([], [], [], "Helper Bot");
     const logs: string[] = [];
     const r = await scan(s, {
       runCmd: fakeGitleaks(report).runCmd,
@@ -724,13 +728,13 @@ describe("runPatrol verifies matches before filing", () => {
 
   it("still files with the id when the name lookup fails", async () => {
     for (const response of [
-      () => Promise.resolve(new Response("denied", { status: 403 })),
+      undefined, // the fake server's own 403
       () => Promise.reject(new Error("socket hang up")),
       () => Promise.resolve(new Response("{}")),
     ]) {
       const s = fakeServer();
       const f = ((url: string | URL | Request, init?: RequestInit) =>
-        new URL(String(url)).pathname === "/agents/agent-1"
+        new URL(String(url)).pathname === "/agents/agent-1" && response
           ? response()
           : s.fetchFn(url, init)) as typeof fetch;
       const logs: string[] = [];

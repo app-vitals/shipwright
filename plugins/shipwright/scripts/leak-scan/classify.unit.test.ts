@@ -192,6 +192,67 @@ describe("maskValue", () => {
       fingerprint: expect.any(String),
     });
   });
+  it("shows nothing for a short password in any compound value", () => {
+    const pw = "pw7Qz9x";
+    const b64 = (v: string) => Buffer.from(v).toString("base64");
+    for (const v of [
+      `Server=db;User=app;Password=${pw}`,
+      `SERVER = db.internal.example.org; PWD = "${pw}";`,
+      `Password=${pw};Server=db.internal.example.org`,
+      `postgres://app:${pw}@db:5432/app?sslmode=require`,
+      `postgres://app:${pw}@db.internal.example.org:5432/administrator_db`,
+      `postgres:\\/\\/app:${pw}@db:5432\\/app`,
+      `postgres://app:${pw}@longer@db.internal.example.org/app`,
+      `postgres://db.internal.example.org/app?user=app&password=${pw}`,
+      `https://api.example.org/v1/things?token=${pw}`,
+      `redis://:${pw}@cache.internal.example.org:6379/0`,
+      `host=db.internal.example.org password=${pw}`,
+      `user=administrator&password=${pw}`,
+      `{"user":"administrator","password":"${pw}"}`,
+      `{\\"user\\":\\"administrator\\",\\"password\\":\\"${pw}\\"}`,
+      `administrator ${pw}`,
+      `administrator\\n${pw}`,
+      `administrator/${pw}`,
+      `administrator%3A${pw}`,
+      `db.internal.example.org:5432:app:administrator:${pw}`,
+      b64(`administrator:${pw}`),
+      b64(`administrator:${pw}`).replace(/=+$/, ""),
+      b64(`Server=db;User=app;Password=${pw}`),
+      `Basic ${b64(`administrator:${pw}`)}`,
+    ])
+      expect([v, maskValue(v)]).toEqual([v, {}]);
+  });
+  it("shows the end of a long password, not of the text after it", () => {
+    const pw = "Q7w2E9r4T1y6U3i8";
+    for (const v of [
+      `postgres://app:${pw}@db:5432/app?sslmode=require`,
+      `app:${pw}@db.internal.example.org`,
+    ])
+      expect(maskValue(v)).toEqual({
+        last4: "U3i8",
+        fingerprint: createHash("sha256").update(v).digest("hex"),
+      });
+    const basic = Buffer.from(`app:${pw}`).toString("base64");
+    expect(maskValue(basic).last4).toBe(basic.slice(-4));
+  });
+  it("still masks long keys with slashes, webhooks and PEM bodies", () => {
+    const aws = j("q8Zr3TnL/k2VwX9sB+", "m4Yc7HdJ1/fGp6Ru0/aEo5");
+    expect(aws).toHaveLength(40);
+    const hook = j("https://hooks.slack", ".com/services/T0A1/B0C2/", "q8Zr3TnLk2VwX9sBm4Yc7HdJ");
+    const der = Buffer.from([48, 130, 1, 2, 0, 255, 254, 7, 9, 200, 1, 3, 5, 250]).toString("base64");
+    const armor = (w: string) => j("-----", w, " PRIVATE KEY-----");
+    const pem = `${armor("BEGIN")}\\n${der.slice(0, 9)}\\n${der.slice(9)}\\n${armor("END")}\\n`;
+    for (const [v, end] of [
+      [aws, aws],
+      [`AKID:${aws}`, aws],
+      [hook, hook],
+      [pem, der],
+    ] as const)
+      expect(maskValue(v)).toEqual({
+        last4: end.slice(-4),
+        fingerprint: expect.any(String),
+      });
+  });
 });
 
 describe("kindLabel", () => {
