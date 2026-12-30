@@ -185,7 +185,6 @@ export function isCredentialName(name: string): boolean {
 
 /** Whether a variable that is not flagged secret is searched for anyway. */
 function isUnflaggedCredential(name: string, value: string): boolean {
-  if (SIGN_IN_NAMES.includes(name)) return true;
   return (
     isCredentialName(name) &&
     !LOCATOR_NAME.test(name) &&

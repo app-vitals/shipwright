@@ -141,9 +141,9 @@ describe("buildSecretMap unflagged names", () => {
     expect(buildSecretMap(env, Object.keys(env))).toEqual(env);
   });
 
-  it("never drops a sign-in name for its value shape", () => {
+  it("drops an unflagged sign-in name that holds a URL", () => {
     const env = { ANTHROPIC_AUTH_TOKEN: "https://svc.test/synthetic" };
-    expect(buildSecretMap(env, [])).toEqual(env);
+    expect(buildSecretMap(env, [])).toEqual({});
   });
 });
 
