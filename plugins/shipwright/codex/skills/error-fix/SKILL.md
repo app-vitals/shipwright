@@ -11,7 +11,8 @@ task-store task. Findings are never turned into direct PRs, and the scan-to-fix 
 store: this skill reads no report file and writes no finding to any repo path.
 
 Only issues already mapped to this repo exist as findings (`/error-scan` drops unmapped ones
-before recording), so there is no unmapped group here and no guessed repo.
+before recording), so there is no unmapped group here and no guessed repo. Only `open` findings
+are read: a single burst or a quiet error that `/error-scan` holds as `tracking` is never filed.
 
 **Prerequisites:**
 - Run `/error-scan --repo org/repo` first so open PatrolFindings exist.

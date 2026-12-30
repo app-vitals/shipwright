@@ -207,7 +207,8 @@ to have run first.
 ### error-scan
 
 Scan Sentry (required `--repo`) for new/regressed unresolved issues whose project maps to that
-repo, and record them as PatrolFindings in the task store. Report only — no code changes.
+repo, and record them as PatrolFindings in the task store. A single burst is held, not opened, until
+it is seen a day later. Report only — no code changes.
 
 *Invocation:* Backs the `/shipwright:error-scan` command — see
 [Commands Reference](/docs/commands-reference#maintenance-patrols).
@@ -226,7 +227,8 @@ have run first.
 
 Read error PatrolFindings (required `--repo`) and each linked task's current status from the task
 store, and resolve the corresponding Sentry issue once its gating task has reached deployed/done.
-Never resolves on merged or pr_open.
+Never resolves on merged or pr_open. The one exception is an error quiet for 14 days with no active
+task, resolved and recorded as went quiet.
 
 *Invocation:* Backs the `/shipwright:error-resolve` command — see
 [Commands Reference](/docs/commands-reference#maintenance-patrols).

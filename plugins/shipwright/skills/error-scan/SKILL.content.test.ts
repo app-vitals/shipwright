@@ -82,3 +82,19 @@ describe("error-scan SKILL.md — provider-neutral (datadog-observability-2.2)",
     expect(content).toContain("listUnresolvedIssues");
   });
 });
+
+describe("error-scan — holds one-time bursts (system-cron-improvements-3.1)", () => {
+  const skill = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
+
+  it("documents the hold, its two skips and the returned error", () => {
+    expect(skill).toContain("less than 24 hours apart");
+    expect(skill).toContain("10 or more affected users");
+    expect(skill).toContain("lost or corrupted data");
+    expect(skill).toContain('--serious "$TMP/serious.json"');
+    expect(skill).toContain("opened at once");
+  });
+
+  it("counts held errors as still reported when closing tasks", () => {
+    expect(skill).toContain('.status == "open" or .status == "tracking"');
+  });
+});

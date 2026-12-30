@@ -131,6 +131,11 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 - **error-patrol** — new or regressed errors left untriaged
 - **duplication-patrol** — long-ready duplication patterns, partition coverage
 
+The untriaged-error checks count only `open` error findings with no task, from the day each was
+last opened. The error patrol holds a single burst (first and last events less than 24 hours
+apart) and a quiet error (no event for 14 days) as `tracking`, which is not untriaged; see
+[observability.md](./observability.md#when-an-error-is-filed-and-closed).
+
 ## README badge
 
 docs-freshness stamps the repo's current level into its `README.md` as an `agent readiness: Level N` badge. The level comes from the latest `agent-readiness` run; with no run, no badge is written. The code is [`plugins/shipwright/scripts/readiness-badge.ts`](../plugins/shipwright/scripts/readiness-badge.ts).

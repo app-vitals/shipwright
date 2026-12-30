@@ -1,6 +1,6 @@
 ---
 name: error-resolve
-description: "Read error PatrolFindings and each linked task's current status from the task store (required --repo), and resolve the corresponding issue in the error-tracking provider (Sentry by default) once its gating task has reached deployed/done. Never resolves on merged, released or pr_open. Flags: --repo org/repo (required), --cron ID, --dry-run (print what would resolve without calling the provider or writing the store)."
+description: "Read error PatrolFindings and each linked task's current status from the task store (required --repo), and resolve the corresponding issue in the error-tracking provider (Sentry by default) once its gating task has reached deployed/done. Never resolves on merged, released or pr_open. The one exception is an error quiet for 14 days with no active task, closed as went quiet. Flags: --repo org/repo (required), --cron ID, --dry-run (print what would resolve without calling the provider or writing the store)."
 ---
 
 # Error Resolve
@@ -11,6 +11,11 @@ each linked task's **current** status in the task store, and call the provider's
 **no code changes** and queues no tasks; it mutates provider issue state and, after a successful
 resolve, the finding's status in the store. It reads and writes no repo path and no local state
 file.
+
+An error is resolved only after a deployed fix (Steps 1-7), with one exception: an error with no
+new event for 14 days and no active task is resolved and recorded as went quiet, never as fixed
+(Step 7.5). The provider reopens it if it returns, and the next `/error-scan` opens it at once.
+This works for every provider and needs no provider setting.
 
 ## Patrol contract
 
@@ -57,7 +62,7 @@ curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
 
 Page with `nextCursor` until exhausted. Keep findings whose `taskId` is non-null; the provider
 issue id is the finding's `fingerprint`. If none, print `No linked error findings for {repo}.
-Nothing to resolve.` and stop cleanly.
+Nothing to resolve.` and continue at Step 7.5.
 
 ---
 
@@ -104,13 +109,14 @@ a new issue; `/error-fix` hints it back to the survivor if the survivor is still
 
 ## Step 5: Dry-Run Output (if --dry-run)
 
-Print and stop; no provider call, no store write:
+Run Step 7.5 with `--dry-run`, then print and stop; no issue is resolved, no store write:
 
 ```
 ERROR RESOLVE — DRY RUN ({repo})
 Would resolve {N}: <issue_id> — task {task_id} status={deployed|done}
 Not yet ready {N}: <issue_id> — task {task_id} status={status}
 Missing/cancelled {N}: <issue_id> — task {task_id} ({missing|cancelled})
+Would close as went quiet {N}: <issue_id>
 ```
 
 ---
@@ -140,9 +146,36 @@ curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Con
 
 A member with no finding in the store (never recorded, or already resolved) needs no write.
 
-Then record one run with `cron-run-recorder.ts record --cron "$CRON_ID" --repo "$REPO" --commit
+---
+
+## Step 7.5: Close Quiet Errors
+
+The rule is `scripts/error-patrol/quiet-close.ts`; run it after the fixed issues are resolved:
+
+```bash
+bun "../../../scripts/error-patrol/cli.ts" quiet --repo "$REPO" --cron "$CRON_ID"
+```
+
+A dry run adds the flag (`quiet --repo "$REPO" --cron "$CRON_ID" --dry-run`), which lists
+`wouldClose` and changes nothing.
+
+It reads a fresh provider listing and closes an issue only when its last event is 14 days old or
+more and no task for it is active (any status but `cancelled`; `deployed`/`done` go through the
+fixed path above). An issue the listing does not hold is left alone. It closes at most 20 per
+run, longest quiet first, and writes each finding `resolved` with `detail.closedAs:
+"went_quiet"` only after the provider call succeeds. It prints `closed`, `failed`, `unrecorded`
+and `deferred`. A non-zero exit means the run could not finish: note it in the summary and carry
+on.
+
+---
+
+## Step 7.6: Record the Run
+
+Record one run with `cron-run-recorder.ts record --cron "$CRON_ID" --repo "$REPO" --commit
 "$(git rev-parse HEAD)" --result "$RESULT"` where `$RESULT` (a temp file outside the repo) is
-`{"outcome":"ok"|"no_op","metrics":{"resolved":N,"not_ready":N,"missing":N,"lookup_failed":N,"sentry_failed":N}}`.
+`{"outcome":"ok"|"no_op","metrics":{"resolved":N,"quiet_closed":N,"quiet_deferred":N,"not_ready":N,"missing":N,"lookup_failed":N,"sentry_failed":N}}`.
+`resolved` counts fixed issues only; quiet closes are counted in `quiet_closed`, and their
+failed provider calls in `sentry_failed`.
 If the store write fails after a successful provider resolve, log it and do not try to unresolve
 in the provider; a later run's redundant resolve is harmless.
 
@@ -151,7 +184,7 @@ in the provider; a later run's redundant resolve is harmless.
 ## Step 8: Print Summary
 
 ```
-ERROR RESOLVE — {repo}: {R} resolved, {N} not yet ready, {M} missing/cancelled, {L} lookup failed, {F} provider call failed
+ERROR RESOLVE — {repo}: {R} resolved, {Q} closed as went quiet, {N} not yet ready, {M} missing/cancelled, {L} lookup failed, {F} provider call failed
 {One line per resolved issue: <issue_id> — task {task_id} reached {deployed|done}}
 ```
 
@@ -183,7 +216,7 @@ Used when `DD_API_KEY` and `DD_APP_KEY` are set and the Sentry credentials are n
 ## Error Handling
 
 - **Missing env vars**: Step 0 — print and stop, touch nothing.
-- **No linked findings**: Step 1 — clean stop.
+- **No linked findings**: Step 1 — continue at Step 7.5.
 - **Task 404/cancelled/lookup failure**: Step 3 — not ready, run continues.
 - **Provider call fails**: Step 6 — finding untouched, retried next run.
 - **Store write fails after a resolve**: Step 7 — log, never reverse the provider resolve.
@@ -195,8 +228,9 @@ Used when `DD_API_KEY` and `DD_APP_KEY` are set and the Sentry credentials are n
 - **`--repo` is required** — no fallback to the current directory.
 - **Always a live task-store lookup** for the gating task before any provider action.
 - **A cluster resolves all its members** (`memberIssueIds`), and only at `deployed`/`done`.
-- **Only `deployed`/`done` resolves.** `merged`, `released` and `pr_open` — and every other
-  status — never do.
+- **Only `deployed`/`done` resolves a fix.** `merged`, `released` and `pr_open` — and every other
+  status — never do. The one exception is the Step 7.5 quiet close (no event for 14 days, no
+  active task), recorded as went quiet, never as fixed. Run it only through the script.
 - **Never write the store before the provider call succeeds.**
 - **Store only** — no repo path and no local state file is read or written.
 - **Never log or persist a provider token (for Sentry, `$SENTRY_AUTH_TOKEN`; for Datadog, `$DD_API_KEY` or `$DD_APP_KEY`) or `$SHIPWRIGHT_TASK_STORE_TOKEN`.**
