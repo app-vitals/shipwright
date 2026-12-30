@@ -7,10 +7,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { RunCmd } from "./gitleaks.ts";
 import { maskValue } from "./classify.ts";
-import { formatSummary, runPatrol } from "./patrol.ts";
+import { formatSummary, type LeakMetadata, runPatrol } from "./patrol.ts";
 
 const SECRET_A = "synthetic-alpha-Value-9876543210";
 const SECRET_B = "fake/beta+value=zz&yy 424242";
@@ -973,6 +973,88 @@ describe("runPatrol verifies matches before filing", () => {
     }
   });
 
+  /** An open KEY_A task that a run updates, as its value is not held yet. */
+  const openEnv = (leakPatrol: object) => ({
+    id: "env-open",
+    status: "pending",
+    metadata: {
+      leakPatrol: { agentId: "agent-1", envVar: "KEY_A", ...leakPatrol },
+    },
+  });
+
+  it("cuts a matched value out of what an open env-var task stored", async () => {
+    for (const [stored, hidden] of [
+      [{ sessions: [`x-${MATCHED}`] }, { sessions: ["s2", "s1", "x-[***]"] }],
+      [
+        {
+          lastSeen: "2026-02-28T00:00:00Z",
+          locations: [{ file: `/t/${MATCHED}.jsonl`, line: 9 }],
+        },
+        { locations: [{ file: "/t/[***].jsonl", line: 9 }] },
+      ],
+      [{ sources: [`src ${MATCHED}`] }, { sources: ["other", "src [***]"] }],
+      [{ notReplaced: [`t-${MATCHED}`] }, { notReplaced: ["t-[***]"] }],
+    ]) {
+      const s = fakeServer([openEnv(stored as object)], [], ["KEY_A"]);
+      const r = await run(s.fetchFn, {
+        runCmd: matches(["github-pat", MATCHED]),
+      });
+      expect(r.updated).toEqual(["env-open"]);
+      expect(s.patched).toHaveLength(1);
+      expect(meta(s.patched[0]?.body ?? {})).toMatchObject(hidden as object);
+      expect(JSON.stringify(s.patched)).not.toContain(MATCHED);
+    }
+  });
+
+  it("hides all quoted text of an env-var update or a new task a value spans", async () => {
+    // Spans two listed sessions, so cleaning each one alone does not find it.
+    const spanning = "zeta-sess, alpha-sess";
+    const at = "2026-02-03T00:00:00Z";
+    for (const id of ["zeta-sess", "alpha-sess"])
+      writeFileSync(
+        join(dir, "proj", `${id}.jsonl`),
+        j({
+          sessionId: id,
+          timestamp: id === "zeta-sess" ? "2026-02-04T00:00:00Z" : at,
+          message: SECRET_A,
+        }),
+      );
+    const report = fakeGitleaks((root) =>
+      ["zeta-sess", "alpha-sess"].map((id) => ({
+        RuleID: "curl-auth-header",
+        Secret: spanning,
+        File: join(root, "proj", `${id}.jsonl`),
+        StartLine: 1,
+      })),
+    ).runCmd;
+    for (const open of [[], [openEnv({ sessions: ["old-session"] })]]) {
+      const s = fakeServer(open, [], ["KEY_A"]);
+      const r = await run(s.fetchFn, { runCmd: report });
+      expect(r.updated).toHaveLength(open.length);
+      expect(r.filed).toHaveLength(2 - open.length);
+      for (const body of [...s.posted, ...s.patched.map((p) => p.body)]) {
+        expect(JSON.stringify(body)).not.toContain(spanning);
+        expect(JSON.stringify(body)).not.toContain("old-session");
+        expect(new Set(meta(body).sessions)).toEqual(new Set(["[***]"]));
+      }
+    }
+  });
+
+  it("never cuts a matched value out of a fingerprint", async () => {
+    const s = fakeServer([], [], ["KEY_A"]);
+    await run(s.fetchFn, {
+      runCmd: matches(
+        ["curl-auth-header", printOf(SECRET_A).slice(0, 12)],
+        ["curl-auth-header", printOf(MATCHED).slice(0, 12)],
+        ["github-pat", MATCHED],
+      ),
+    });
+    const prints = s.posted.map((p) => meta(p).fingerprints);
+    expect(prints).toHaveLength(3);
+    expect(prints[0]).toEqual([printOf(SECRET_A)]);
+    expect(prints[2]).toEqual([printOf(MATCHED)]);
+  });
+
   it("cuts a matched value out of newly filed tasks", async () => {
     const file = join(dir, "proj", `${MATCHED}.jsonl`);
     writeFileSync(
@@ -1273,6 +1355,120 @@ describe("runPatrol remembers judged keys", () => {
     expect(s.bodies.join()).not.toContain(SECRET_A);
   });
 
+  const metaOf = (row: unknown) =>
+    (row as { metadata: { leakPatrol: LeakMetadata } }).metadata.leakPatrol;
+
+  it("counts matches without timestamps once, for env-var and rule tasks", async () => {
+    const write = (id: string) =>
+      writeFileSync(
+        join(dir, "proj", `${id}.jsonl`),
+        j({ sessionId: id, message: `${SECRET_A} ${MATCHED}` }),
+      );
+    const files = ["s1", "s2"];
+    files.forEach(write);
+    const runCmd = fakeGitleaks((root) =>
+      files.map((id) => ({
+        RuleID: "github-pat",
+        Secret: MATCHED,
+        File: join(root, "proj", `${id}.jsonl`),
+        StartLine: 1,
+      })),
+    ).runCmd;
+    const s = store(["KEY_A"]);
+    const counts = () => s.rows.map((r) => metaOf(r).locationCount);
+    expect((await run(s.fetchFn, { runCmd })).filed).toHaveLength(2);
+    expect(counts()).toEqual([2, 2]);
+
+    const again = await run(s.fetchFn, { runCmd, now: later });
+    expect(again.skipped).toEqual(["KEY_A", "github-pat"]);
+    expect(s.bodies).toHaveLength(1);
+    expect(counts()).toEqual([2, 2]);
+
+    // A new place is added once, and remembered by the update as well.
+    files.push("s3");
+    write("s3");
+    const more = await run(s.fetchFn, { runCmd, now: later });
+    expect(more.updated).toHaveLength(2);
+    expect(counts()).toEqual([3, 3]);
+    const last = await run(s.fetchFn, { runCmd, now: later });
+    expect(last.updated).toEqual([]);
+    expect(s.bodies).toHaveLength(3);
+    expect(counts()).toEqual([3, 3]);
+  });
+
+  it("knows the places of every open task when there are several", async () => {
+    const runCmd = leak(MATCHED);
+    writeFileSync(
+      join(dir, "proj", "s1.jsonl"),
+      j({ sessionId: "s1", message: `${SECRET_A} ${MATCHED}` }),
+    );
+    writeFileSync(join(dir, "proj", "s2.jsonl"), "");
+    const s = store(["KEY_A"]);
+    await run(s.fetchFn, { runCmd });
+    for (const row of [...s.rows])
+      s.rows.push({
+        ...row,
+        id: `${row.id}-newer`,
+        createdAt: "2026-03-01T12:00:00Z",
+        metadata: { leakPatrol: { ...metaOf(row), locations: [] } },
+      });
+    const r = await run(s.fetchFn, { runCmd, now: later });
+    expect(r.updated).toEqual([]);
+    expect(r.skipped).toEqual(["KEY_A", "github-pat"]);
+  });
+
+  it("bounds an env-var update to the 20 newest but keeps every fingerprint", async () => {
+    const old = Array.from({ length: 25 }, (_, i) => `${i}`.padStart(64, "0"));
+    const s = store(["KEY_A"]);
+    s.rows.push({
+      id: "open",
+      status: "pending",
+      metadata: {
+        leakPatrol: {
+          agentId: "agent-1",
+          envVar: "KEY_A",
+          lastSeen: "2026-02-28T00:00:00Z",
+          sessionCount: 25,
+          sessions: old.map((_, i) => `old-${i}`),
+          locationCount: 25,
+          locations: old.map((_, i) => ({ file: `old-${i}.jsonl`, line: 1 })),
+          fingerprints: old,
+        },
+      },
+    });
+    const add = (from: number, count: number) => {
+      for (let i = from; i < from + count; i++)
+        writeFileSync(
+          join(dir, "proj", `new-${i}.jsonl`),
+          j({
+            sessionId: `new-${i}`,
+            timestamp: new Date(Date.UTC(2026, 2, 1, 1, i)).toISOString(),
+            message: SECRET_A,
+          }),
+        );
+    };
+    const row = s.rows[0];
+    const names = () => [
+      metaOf(row).sessions,
+      metaOf(row).locations?.map((l) => basename(l.file, ".jsonl")),
+    ];
+    add(0, 2);
+    await run(s.fetchFn, { now: () => new Date("2026-03-01T01:10:00Z") });
+    const mixed = [
+      "new-1",
+      "new-0",
+      ...old.slice(0, 18).map((_, i) => `old-${i}`),
+    ];
+    expect(names()).toEqual([mixed, mixed]);
+    expect(metaOf(row).fingerprints).toEqual([printOf(SECRET_A), ...old]);
+
+    add(11, 25);
+    await run(s.fetchFn, { now: later });
+    const newest = Array.from({ length: 20 }, (_, i) => `new-${35 - i}`);
+    expect(names()).toEqual([newest, newest]);
+    expect(metaOf(row)).toMatchObject({ sessionCount: 52, locationCount: 52 });
+  });
+
   it("adds a new value to a task filed before fingerprints, once", async () => {
     const s = store(["KEY_A"]);
     s.rows.push({
@@ -1422,6 +1618,8 @@ describe("runPatrol remembers judged keys", () => {
       [respond({}, 500), "GET /tasks -> 500"],
       [respond({}), "no task list"],
       [respond({ tasks: [], nextCursor: "same" }), "repeated cursor"],
+      [respond({ tasks: [], nextCursor: 5 }), "unreadable cursor"],
+      [respond({ tasks: [], nextCursor: "" }), "unreadable cursor"],
       [respond({ tasks: [], total: 2, nextCursor: null }), "0 of 2"],
       [
         respond({ tasks: [], total: 0, nextCursor: null, scopeDegraded: true }),

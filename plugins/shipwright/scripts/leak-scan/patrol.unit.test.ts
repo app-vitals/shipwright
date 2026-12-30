@@ -180,12 +180,12 @@ describe("buildTaskPayload", () => {
     });
   });
 
-  it("stores the session total and only the 20 most recent sessions", () => {
+  it("stores the totals and only the 20 most recent sessions and locations", () => {
     const [group] = groupFindings(
       Array.from({ length: 100_000 }, (_, i) => ({
         envVar: "KEY_A",
         sessionId: `sess-${i}`,
-        file: "x",
+        file: `f${i}.jsonl`,
         line: 1,
         timestamp: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
         source: "message" as const,
@@ -201,6 +201,13 @@ describe("buildTaskPayload", () => {
     expect(meta.sessionCount).toBe(100_000);
     expect(meta.sessions).toHaveLength(20);
     expect(meta.sessions[0]).toBe("sess-99999");
+    expect(meta.locationCount).toBe(100_000);
+    expect(meta.locations).toEqual(
+      Array.from({ length: 20 }, (_, i) => ({
+        file: `f${99_999 - i}.jsonl`,
+        line: 1,
+      })),
+    );
     expect(big.description as string).toContain("100000");
     expect(JSON.stringify(big).length).toBeLessThan(5_000);
   });
@@ -658,6 +665,7 @@ describe("buildRuleTaskUpdate", () => {
     );
     expect(metaOf(patch).keyCount).toBe(25);
     expect(metaOf(patch).keys?.map((k) => k.last4)).toEqual(newestKeys(25));
+    expect(metaOf(patch).fingerprints).toHaveLength(25);
     expect(patch.description as string).toContain(
       "Keys (25, 20 newest shown):",
     );
@@ -692,9 +700,14 @@ describe("buildRuleTaskUpdate", () => {
 });
 
 describe("buildRuleTaskPayload", () => {
-  it("keeps the 20 newest of 25 keys and counts all 25", () => {
+  it("lists the 20 newest of 25 keys but counts and remembers all 25", () => {
     const [group] = groupByRule(manyKeys(25, 0));
     const payload = buildRuleTaskPayload(group as never, OPTS);
+    expect(metaOf(payload).fingerprints).toEqual(
+      manyKeys(25, 0)
+        .reverse()
+        .map((f) => printOf(f.value as string)),
+    );
     expect(metaOf(payload).keyCount).toBe(25);
     expect(metaOf(payload).keys?.map((k) => k.last4)).toEqual(newestKeys(25));
     expect(payload.description as string).toContain(
@@ -909,6 +922,16 @@ describe("fetchLeakTasks", () => {
         page({ tasks: [], nextCursor: "c1" }),
       ),
     ).rejects.toThrow("repeated cursor");
+  });
+
+  it("throws on a cursor it cannot follow, also after a good page", async () => {
+    for (const nextCursor of [5, ""]) {
+      const bad = () => page({ tasks: [], nextCursor });
+      await expect(read(bad())).rejects.toThrow("unreadable cursor");
+      await expect(
+        read(page({ tasks: [], nextCursor: "c1" }), bad()),
+      ).rejects.toThrow("unreadable cursor");
+    }
   });
 
   it("throws on a degraded scope, also after a good page", async () => {
