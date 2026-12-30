@@ -2399,16 +2399,21 @@ describe("review report: 11b and 10.4 from stored PR data", () => {
     commitChanged: false,
     ciFailureChanged: false,
   });
-  const service = (completes: number[], statuses: (string | null)[]) => {
+  const service = (
+    completes: number[],
+    statuses: (string | null)[],
+    otherWrites: ReturnType<typeof write>[] = [],
+  ) => {
     const writes = [
       ...completes.map((m) => write("complete", m)),
+      ...otherWrites,
       write("patch", 30),
     ];
     return new AdherenceService(cronRows, REVIEW_REQUIRED_STEPS, {
       getPrByNumber: async () => record,
       getPrEvents: async () =>
         writes.map((w) => ({
-          field: "reviewState",
+          field: w.method === "recordGate" ? "gate" : "reviewState",
           method: w.method,
           at: w.at,
           newValue: null,
@@ -2463,6 +2468,15 @@ describe("review report: 11b and 10.4 from stored PR data", () => {
       for (const steps of [got.run, got.item]) {
         expect(steps["11b"]).toBe("unmeasured");
         expect(steps["10.4"]).toBe("unmeasured");
+      }
+    });
+
+    it(`${mode}: 11b unmeasured when the run wrote only other events`, async () => {
+      // Both inside the 0-10 run, so only the method rules them out.
+      const others = [write("claim", 2), write("recordGate", 9)];
+      const got = await read(service([], [null], others), bulk);
+      for (const steps of [got.run, got.item]) {
+        expect(steps["11b"]).toBe("unmeasured");
       }
     });
   }
