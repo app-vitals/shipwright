@@ -133,6 +133,13 @@ task or counts as untriaged. Its result:
   less than 24 hours apart. Nothing is filed. It opens on a later run once it is seen at least a
   day after it first appeared. It is not held with 10 or more affected users (when the provider
   reports users), when judged serious (Step 4.5), or when its dates cannot be read.
+- **Owner and outside holds** (`status: "tracking"`, `detail.heldReason` `owner` or `outside`,
+  `metrics.held`): `/error-fix` held it because this repo's code cannot fix it. It stays held,
+  with its reason, agent and account, until the reason no longer applies. It then opens with
+  `detail.openedReason`: `many_accounts` (owner holds only: 10 or more affected users, or 10 or
+  more separate accounts across holds with the same `detail.errorKey`; the provider carries no
+  account count, so accounts are what the holds recorded, the agent standing in where no account
+  is named) or `moved` (the culprit changed).
 - **Regressed**: an error returning after it was resolved (opened at once, however short), *or*
   an `open` one whose `detail.count` grew.
 - **Unchanged**: `open` and the count has not grown. Summary counts only.
@@ -148,7 +155,7 @@ Each finding is `{fingerprint: <provider issue id>, status, detail: {shortId, ti
 permalink, project, repo, count, userCount, firstSeen, lastSeen}}`; `/error-fix` orders by
 `detail.count`. A held one adds `detail.heldReason`; an opened one records why in
 `detail.openedReason` (`seen_again`, `many_users`, `returned`, `serious: <kind>: <reason>`,
-`unreadable_dates`).
+`unreadable_dates`, `many_accounts`, `moved`).
 
 ---
 

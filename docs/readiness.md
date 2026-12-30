@@ -135,7 +135,8 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 
 The untriaged-error checks count only `open` error findings with no task, from the day each was
 last opened. The error patrol holds a single burst (first and last events less than 24 hours
-apart) and a quiet error (no event for 14 days) as `tracking`, which is not untriaged; see
+apart), a quiet error (no event for 14 days) and an error this repo's code cannot fix (the account
+owner's, or an outside service's) as `tracking`, which is not untriaged; see
 [observability.md](./observability.md#when-an-error-is-filed-and-closed).
 
 ## Waived checks and goals met another way

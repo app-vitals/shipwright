@@ -98,3 +98,19 @@ describe("error-scan — holds one-time bursts (system-cron-improvements-3.1)", 
     expect(skill).toContain('.status == "open" or .status == "tracking"');
   });
 });
+
+describe("error-scan — keeps held errors held (system-cron-improvements-3.2)", () => {
+  const skill = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8").replace(
+    /\s+/g,
+    " ",
+  );
+
+  it("documents the owner and outside holds and their release", () => {
+    expect(skill).toContain("Owner and outside holds");
+    expect(skill).toContain("stays held");
+    expect(skill).toContain("10 or more separate accounts");
+    expect(skill).toContain("no account count");
+    expect(skill).toContain("`many_accounts`");
+    expect(skill).toContain("`moved`");
+  });
+});

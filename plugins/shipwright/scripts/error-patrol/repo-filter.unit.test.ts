@@ -8,8 +8,8 @@ import {
   isQuiet,
   isSingleBurst,
   MANY_USERS,
-  parseSerious,
   type PriorFinding,
+  parseSerious,
   type SeriousMap,
   scanRepo,
 } from "./repo-filter.ts";
@@ -223,5 +223,65 @@ describe("parseSerious", () => {
     expect(() => parseSerious({ a: { kind: "ui", reason: "x" } })).toThrow();
     expect(() => parseSerious({ a: { kind: "data", reason: " " } })).toThrow();
     expect(() => parseSerious([])).toThrow();
+  });
+});
+
+describe("owner and outside holds", () => {
+  const hold = (
+    heldReason: string,
+    over: Record<string, unknown> = {},
+    id = "1",
+  ): PriorFinding => ({
+    fingerprint: id,
+    status: "tracking",
+    detail: { heldReason, culprit: "src/a.ts", errorKey: "k", ...over },
+  });
+
+  it("keeps an owner hold through a burst, many users' absence and serious judgments", async () => {
+    const f = await only([issue()], [hold("owner")], {
+      serious: { "1": { kind: "security", reason: "x" } },
+    });
+    expect(f.status).toBe("tracking");
+    expect(f.detail.heldReason).toBe("owner");
+    expect(f.metrics).toMatchObject({ held: 1, new: 0 });
+  });
+
+  it("releases an owner hold at MANY_USERS affected users", async () => {
+    const f = await only([issue({ userCount: MANY_USERS })], [hold("owner")]);
+    expect(f.status).toBe("open");
+    expect(f.detail.openedReason).toBe("many_accounts");
+    expect(f.metrics.new).toBe(1);
+  });
+
+  it("counts an account once and ignores resolved findings", async () => {
+    const same = Array.from({ length: 12 }, (_, n) =>
+      hold("owner", { account: "account-a" }, `p${n}`),
+    );
+    const resolved = Array.from({ length: 12 }, (_, n) => ({
+      ...hold("owner", { account: `account-${n}` }, `r${n}`),
+      status: "resolved",
+    }));
+    const f = await only(
+      [issue()],
+      [hold("owner", { account: "account-a" }), ...same, ...resolved],
+    );
+    expect(f.status).toBe("tracking");
+  });
+
+  it("counts one account once when its errors name different agents", async () => {
+    const holds = Array.from({ length: 12 }, (_, n) =>
+      hold("owner", { account: "account-a", agent: `agent-${n}` }, `${n + 1}`),
+    );
+    const f = await only([issue()], holds);
+    expect(f.status).toBe("tracking");
+    expect(f.detail.heldReason).toBe("owner");
+  });
+
+  it("releases either hold when the culprit changes", async () => {
+    for (const kind of ["owner", "outside"]) {
+      const f = await only([issue({ culprit: "src/b.ts" })], [hold(kind)]);
+      expect(f.status).toBe("open");
+      expect(f.detail.openedReason).toBe("moved");
+    }
   });
 });
