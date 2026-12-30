@@ -7337,6 +7337,14 @@
             "type": "string",
             "example": "specialist"
           },
+          "agentName": {
+            "type": "string",
+            "example": "Example Agent"
+          },
+          "accountId": {
+            "type": "string",
+            "example": "acct_123"
+          },
           "typeName": {
             "type": "string",
             "example": "specialist",
