@@ -6,8 +6,8 @@
  * (pattern-check occurrences, matched by pattern-check.ts).
  * Schema and semantics: references/suppressions-schema.md.
  *
- * Self-contained (imports only js-yaml and dependency-free siblings) so it runs from the
- * plugin cache install location.
+ * Self-contained (imports only js-yaml and dependency-free siblings) so it
+ * runs from the plugin cache install location.
  */
 
 import * as yaml from "js-yaml";
@@ -177,7 +177,9 @@ function readDecision(
     if (!allowMet)
       errors.push(`${at}: status met is only allowed for rule "environment"`);
   } else if (status !== "false_positive" && status !== "accepted_risk") {
-    errors.push(`${at}: status must be false_positive or accepted_risk`);
+    errors.push(
+      `${at}: status must be false_positive or accepted_risk${allowMet ? " (or met)" : ""}`,
+    );
   }
   if (!isNonBlank(e.reason))
     errors.push(`${at}: reason is required and must be non-empty`);

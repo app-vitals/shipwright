@@ -3,9 +3,10 @@
  *
  * One guidance table for the environments patrol, keyed by check id. Each entry
  * states the check's goal, why it exists, exactly what the detector in
- * readiness-detectors.ts accepts, how to pick the smallest fit for the repo, how
- * to record that the goal is met another way, and how to waive the check. Rendered into every finding's doc entry and planned
- * task so a reader never has to open the detector to learn how to pass.
+ * readiness-detectors.ts accepts, how to pick the smallest fit for the repo,
+ * how to record that the goal is met another way, and how to waive the check.
+ * Rendered into every finding's doc entry and planned task so a reader never has
+ * to open the detector to learn how to pass.
  *
  * `toPass` is written from the detector. `criteria` lists the keywords that
  * text must keep stating; a unit test checks them against the text and the

@@ -111,8 +111,8 @@ function readerOf(io: RepoIO): ReadinessReader {
 
 /** What the detectors find, before the repo's own entries are applied. */
 export function scanRepo(io: RepoIO): EnvFinding[] {
-  const files = io.listFiles();
   const reader = readerOf(io);
+  const files = reader.listFiles();
   const manifests = files.filter((f) => MANIFEST_RE.test(f));
   const out: EnvFinding[] = [];
 
