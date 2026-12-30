@@ -18,10 +18,10 @@ Shipwright run it.
 Phase one, this spec, proves the harness works on data that is already labeled: a set
 of known bugs from public repositories (plus clean changes), a harness that runs any
 reviewer on the set and scores it, and a first report comparing the maintainer's five
-reviewers with a baseline on two models. The benchmark, the baseline and the baseline's
-reports live in the Shipwright repository. For now, results for the maintainer's own
-reviewers, the built-in code reviewer included, are not public: they are produced
-locally and stay with the maintainer. It runs locally on a person's own machine. Phase
+reviewers with a baseline on two models. The benchmark and the baseline live in the
+Shipwright repository. For now nothing the benchmark produces is published: the sets
+built from research bug sets, every run record, score and report stay private, outside
+the repository. The first use is only to validate that the harness works. It runs locally on a person's own machine. Phase
 one only measures. It changes no reviewer, prompt, threshold or review step. Phase two,
 labeling pull requests the models have not seen, is described at the end and is not
 built here.
@@ -55,8 +55,8 @@ come from pull requests that are not part of the model, and labeling those is ph
 - **Maintainer** deciding which reviewers and which models are worth running, and wanting
   proof to show others. Reads the report and approves what a run may spend.
 - **Outside team evaluating Shipwright.** Clones the repository, runs the benchmark with
-  its own model key, reproduces the published baseline table, and sees locally how any
-  reviewer it runs compares with it. Does not need a deployed Shipwright stack.
+  its own model key, imports the sets locally, and sees how any
+  reviewer it runs compares with the baseline. Does not need a deployed Shipwright stack.
 - **Reviewer author** (the maintainer's team or anyone else) with their own reviewer
   subagent. Registers it, checks it meets the review contract, and sees how it scores
   against the built-in reviewer and the baseline on the same cases.
@@ -79,9 +79,10 @@ harness and a report can say exactly which set it was scored on.
   case can be traced to the fix that proves it.
 
 **Requirements**:
-- A set is a directory `benchmark/sets/{set-id}/` holding `set.json` (id, version,
+- A set is a directory `{sets-dir}/{set-id}/` holding `set.json` (id, version,
   description, purpose `proof-of-concept` or `evidence`, sources and their licenses) and
-  one JSON file per case.
+  one JSON file per case. Only the made-up fixture set is committed, under
+  `benchmark/sets/`; imported sets are written to a git-ignored or outside directory.
 - A case records: id, public repository URL, head, base, kind (`defect` or
   `clean`), the date of the commit the head is built from, a title and description for
   the change, origin
@@ -215,14 +216,16 @@ these bugs.
 - [ ] A defect case and a clean case whose changes touch the same files get the same title and the same empty description, and no case's id, title or description contains its kind
 - [ ] Running the import twice on the same recorded metadata produces byte-identical case files
 - [ ] An import told to leave out an existing set produces no case for any bug that set uses
-- [ ] The committed proof-of-concept set contains cases from both languages and both kinds
+- [ ] The locally imported proof-of-concept sets contain cases from both languages and both kinds
+- [ ] No case, label, pointer or patch link from a research bug set is in a tracked file, and the import's default output directory is git-ignored (content test)
+- [ ] `task benchmark:import` with a `--sets-dir` inside the repository that git does not ignore exits non-zero and writes nothing
 - [ ] Every report scored on this set carries the line that the set is a proof of concept and probably in the models' training data
 
 **Technical Considerations**: Per its README, the Java set (version 3.0.1 at the time of
 writing) lists 854 active bugs across 17 projects, each with the commit hashes of a
 buggy and a fixed revision and a fix that its maintainers minimized; it is MIT licensed.
 The Python set's paper describes 493 bugs from 17 projects; its license was not visible
-on its repository page and must be confirmed before its cases are committed. Presenting
+on its repository page. It is used for private scoring only and is not redistributed. Presenting
 a fix in reverse is cheap and exact, but it is not how bugs arrive in real review: the
 correct code is visible as the "before" side of the change, which probably flatters
 reviewers. That is acceptable for testing the harness and is one more reason these
@@ -252,7 +255,7 @@ its cost. Nothing is posted anywhere and no task store is needed.
 
 **User Stories**:
 - As an outside team, I want to run the benchmark from a clone with only a model key, so
-  that I can reproduce a published table.
+  that I can produce the same table from the same sets.
 - As a maintainer, I want to see what a run will cost before it starts, so that I can
   approve the spend.
 
@@ -378,17 +381,16 @@ the built-in reviewer, with no change to Shipwright's code.
 - The benchmark ships a plain baseline reviewer: a short, generic "review this change
   for defects" definition that returns the contract's output shape and uses none of
   Shipwright's review rules. It lives with the benchmark, not in the plugin.
-- The built-in reviewer and the baseline are pre-registered. In the committed file only
-  the baseline is marked as publishable, for now. Reviewers that live in a private
-  plugin are added by the operator in a local, uncommitted reviewers file; the
-  committed file never names a private plugin.
+- The built-in reviewer and the baseline are pre-registered. No committed entry is marked
+  publishable, for now. Reviewers that live in a private plugin are added by the operator
+  in a local, uncommitted reviewers file; the committed file never names a private plugin.
 - A guide explains how to register a reviewer, check it and run it.
 
 **Acceptance Criteria**:
 - [ ] Adding a reviewer entry that points at a local plugin directory makes it appear in `benchmark:plan` without any code change
 - [ ] `benchmark:check-reviewer` passes for the built-in reviewer and the baseline against a recorded response, and fails with the field name for a response missing `findings` or carrying a finding without `file`
 - [ ] A reviewers entry naming a subagent type that does not load fails `benchmark:plan` with that reviewer's id, before any unit runs
-- [ ] The committed reviewers file contains only the built-in reviewer and the baseline, and only the baseline is marked publishable (content test)
+- [ ] The committed reviewers file contains only the built-in reviewer and the baseline, and neither is marked publishable (content test)
 - [ ] `docs/review-benchmark.md` exists, is linked from the Reference list in `CLAUDE.md` and from `docs/extending.md`, and its commands match the Taskfile entries (content test)
 
 **Technical Considerations**: Live review already accepts any subagent type through the
@@ -485,17 +487,16 @@ answers and a judge double.
 **Priority**: High
 **Description**: One readable report per scored run, in two forms: a public report that
 covers only reviewers marked publishable, and a private report for the operator's own
-use that covers every reviewer that ran. For now only the baseline is publishable. The
-first report is produced in both forms on the proof-of-concept set, on the two models
-the maintainer named: the baseline's report, which is committed to the repository, and
-the maintainer's five reviewers against the baseline, which stays local and private.
+use that covers every reviewer that ran. For now no reviewer is publishable and nothing
+is published. The first report is produced in the private form only, on the
+proof-of-concept sets, on the two models the maintainer named, and stays local.
 
 **User Stories**:
 - As a maintainer, I want one table that shows catches, false alarms and cost per
   reviewer and model for all my reviewers, so that I can see who earns their cost.
-- As a maintainer, I want the results of my own reviewers kept out of the repository and
-  anything published for now, so that only the baseline's numbers are public.
-- As an outside reader, I want every published number to lead back to the cases and
+- As a maintainer, I want every result kept out of the repository and unpublished for
+  now, while I only validate that the harness works.
+- As a reader of a report, I want every number to lead back to the cases and
   answers behind it, so that I can check it.
 
 **Requirements**:
@@ -503,15 +504,16 @@ the maintainer's five reviewers against the baseline, which stays local and priv
 - By default it writes the public report: only reviewers marked publishable appear, in
   any table, row, total or count. "Catches alone" and any combined row are computed
   among those reviewers only. Nothing in the public report reveals that other reviewers
-  ran, how many, or how they scored.
+  ran, how many, or how they scored. When no reviewer is publishable, as for now, it
+  writes nothing and exits non-zero with a message that names the private option.
 - With an explicit option it writes the private report: every reviewer that ran,
   including a combined row for a named group. The private report is marked "private,
-  not for publication" at the top, is written only under the git-ignored results
-  directory, and is refused if the output path is tracked by git.
-- Run records and scores follow the same rule: those of a reviewer not marked
-  publishable are written only under the git-ignored results directory. A command that
-  prepares files for committing (report, scores and run records) includes publishable
-  reviewers only.
+  not for publication" at the top, is written only under a git-ignored directory or one
+  outside the repository, and is refused for any path inside the repository that git does
+  not ignore.
+- Run records and scores are written only under a git-ignored directory or one outside
+  the repository, whatever the reviewer. There is no command that prepares files for
+  committing.
 - Either report opens with what was run: set id, version, hash and purpose; the
   reviewers it covers; models by alias and as reported; repetitions; dates; tool
   versions; judge identity and whether it was checked; failed units.
@@ -523,24 +525,24 @@ the maintainer's five reviewers against the baseline, which stays local and priv
 - A set whose purpose is `proof-of-concept` puts a fixed caution at the top of the
   report.
 - The report states that costs are client estimates.
-- The first report is produced by running the harness on the proof-of-concept set with
+- A run and a report each cover one set. The first report is one private report per
+  proof-of-concept set, produced by running the harness on that set with
   the built-in reviewer, the four area reviewers from the maintainer's private companion
   plugin and the baseline, on the
   aliases for the newest two model tiers the maintainer named, with three repetitions.
-  Its public form covers the baseline only and is committed, with the baseline's run
-  records and scores, under `benchmark/reports/`. Its private form covers all six and
-  stays on the maintainer's machine. Running it needs a person to approve the spend and
-  to supply the private plugin locally.
+  Only the private form is produced. Each covers all six and stays on the machine that ran
+  it, with its run records and scores. Nothing from it is committed. Running it needs a
+  person to approve the spend and to supply the private plugin locally.
 
 **Acceptance Criteria**:
-- [ ] `task benchmark:report` on the fixture scores writes a Markdown file whose summary table has one row per publishable reviewer and model
+- [ ] `task benchmark:report` on fixture scores with a publishable reviewer writes a Markdown file whose summary table has one row per publishable reviewer and model
+- [ ] `task benchmark:report` without the private option, on scores with no publishable reviewer, exits non-zero, names the private option and writes nothing
 - [ ] On fixture scores that include a reviewer not marked publishable, the public report and its JSON file contain no row, id, count or number from that reviewer, and "catches alone" for a publishable reviewer equals the value computed with the other reviewer's records removed
 - [ ] The private report on the same scores lists every reviewer and the combined row, and starts with the "private, not for publication" line
-- [ ] Writing the private report, or run records or scores of a reviewer not marked publishable, to a path tracked by git exits non-zero and writes nothing
-- [ ] The files prepared for committing contain no record, id or number of a reviewer not marked publishable (test over fixture records with one such reviewer)
+- [ ] Writing a private report, run records or scores to a path inside the repository that git does not ignore exits non-zero and writes nothing
 - [ ] Each number in a summary table equals the value in the matching JSON file for the same reviewer and model (test compares both outputs)
 - [ ] A set with purpose `proof-of-concept` produces the caution line; a set with purpose `evidence` does not
-- [ ] A first report for the proof-of-concept set exists in both forms, produced from stored run records: the committed public one lists the baseline and two models; the private one lists six reviewers and two models and is in no tracked file
+- [ ] A first private report exists for each proof-of-concept set, produced from stored run records; each lists six reviewers and two models and is in no tracked file
 
 **Technical Considerations**: Keep the report a file, not a dashboard panel: the metrics
 service reads the task store, and the benchmark must run without one. The public view
@@ -621,13 +623,18 @@ from its plugin, or a change in a referenced file would go unnoticed.
   the config-docs check.
 - The repository is public. No private plugin names, client names, internal identifiers
   or figures from private repositories in code, fixtures, sets, docs or reports. The
-  committed reviewers file names public reviewers only. For now, results for the
-  maintainer's own reviewers, the built-in code reviewer included, appear in no
-  committed or published file; only the baseline's results do.
+  committed reviewers file names public reviewers only. For now no result of any
+  reviewer, the baseline included, and no data or pointers from a research bug set
+  appear in a committed or published file, a pull request included. A pull request
+  states that a manual check passed or failed, not its record.
+  Real responses and measured token, cost and time figures, the launch trial's included,
+  stay private; committed test fixtures are made up.
+- BugsInPy has no license file. It is approved for private scoring only; its data is
+  not republished or redistributed.
 - Sets contain pointers and labels, not third-party source code. Each source's license
   and citation is recorded in the set.
 - Environment variables follow `SHIPWRIGHT_BENCHMARK_<THING>` and are documented.
-- Every published number must be reproducible from stored run records plus the set at
+- Every reported number must be reproducible from stored run records plus the set at
   its recorded hash.
 
 ## Scope
@@ -639,7 +646,7 @@ from its plugin, or a change in a referenced file would go unnoticed.
 - A harness that runs any contract-meeting reviewer on a set, on chosen models, several
   times, without posting, and records answers and cost.
 - A plain baseline reviewer and a way to register and check your own reviewer.
-- Matching, scoring and a report; the first report on the proof-of-concept set.
+- Matching, scoring and a report; the first private report on the proof-of-concept sets.
 - Keeping every run and comparing two of them, so a reviewer author can change
   instructions, rerun the same test and see the difference.
 
@@ -714,8 +721,7 @@ and waits on a person approving the run's cost.
 
 Human steps, kept to the minimum: giving the building agent an OAuth token its commands can
 read, for the launch trial and smoke runs (Feature 3), approving the spend for the first report run
-and supplying the private reviewers locally (Feature 6), and confirming the Python set's
-license before its cases are committed (Feature 2).
+and supplying the private reviewers locally (Feature 6).
 
 ## Testing Strategy
 
@@ -786,11 +792,10 @@ Decided by the maintainer:
   sample of those calls by hand and the agreement rate is printed. — Rationale:
   location alone over-credits a reviewer that points at the right line for the wrong
   reason.
-- **What is public, for now**: the benchmark, the baseline and the baseline's reports
-  are part of the Shipwright repository. Results for the maintainer's own reviewers are
-  not public for now: that covers the built-in code reviewer as well as the four from
-  the private companion plugin. All five run locally through the harness and their
-  results stay with the maintainer. — Rationale: the maintainer's choice.
+- **What is public, for now**: the benchmark code, the baseline and the made-up fixtures.
+  No result and no research-set data or pointers are published; sets and results stay
+  private. — Rationale: the maintainer's choice, while the aim is only to validate that
+  the harness works.
 - **Rerun and compare**: anyone can run a reviewer locally, get the results, tweak the
   reviewer's instructions, run the exact same test again and see the difference. Every
   run's results are kept and identified by the reviewer's prompt version.
@@ -826,21 +831,20 @@ Proposed defaults, accepted as written at planning time and open to revisiting.
   whole, not each reviewer inside it. Scoring against it, or importing its public set as
   a third proof-of-concept source, can be a follow-up.
 
-External blockers: none. The Python set's license must be confirmed before its cases
-are committed (Feature 2); the import can be built without it.
+External blockers: none. The Python set has no license file, so it is used for private
+scoring only.
 
 ## Success Criteria
 
-- From a fresh clone and a model key, an outside team can validate the proof-of-concept
-  set, run the built-in reviewer and the baseline on it, and get a report in the same
-  shape as the maintainer's.
+- From a fresh clone and a model key, an outside team can import the sets locally, run
+  the built-in reviewer and the baseline on them, and get a report in the same shape as
+  the maintainer's.
 - A reviewer author can register a contract-meeting subagent, check it and see it in the
   same table, without changing Shipwright's code.
-- The first report exists in two forms, each with catch rate, catches alone, false
-  alarms and cost per reviewer and model over two models and three runs, and every
-  number traceable to stored records and the set's hash: a public one with the baseline
-  only, committed to the repository, and a private one with all five reviewers and the
-  baseline that stays with the maintainer.
+- The first report exists, with catch rate, catches alone, false alarms and cost per
+  reviewer and model over two models and three runs, and every number traceable to
+  stored records and the set's hash. It is private, with all five reviewers and the
+  baseline.
 - The report says plainly what it cannot show: that the proof-of-concept set is probably
   in training data, and where a reviewer had too few cases in its area to judge.
 - A reviewer author can change a reviewer's instructions, rerun the same cases on the
