@@ -1,0 +1,8 @@
+{
+  "total_count": 3,
+  "workflow_runs": [
+    { "id": 903, "name": "CI", "event": "pull_request", "status": "completed", "conclusion": "failure", "head_branch": "main", "path": ".github/workflows/ci.yml", "created_at": "2026-11-27T11:00:00Z" },
+    { "id": 902, "name": "CI", "event": "push", "status": "completed", "conclusion": "success", "head_branch": "main", "path": ".github/workflows/ci.yml", "created_at": "2026-11-27T10:00:00Z" },
+    { "id": 901, "name": "CI", "event": "push", "status": "completed", "conclusion": "success", "head_branch": "main", "path": ".github/workflows/ci.yml", "created_at": "2026-11-26T10:00:00Z" }
+  ]
+}

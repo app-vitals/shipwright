@@ -76,6 +76,9 @@ function depsFor(
       getDefaultBranch: broken ? boom : async () => "main",
       getBranch: async () => d.branch,
       getBranchRules: async () => d.rules,
+      listCompletedRuns: boom,
+      listRunJobs: boom,
+      listMergedPulls: boom,
     },
     taskStore: {
       latestRun: broken

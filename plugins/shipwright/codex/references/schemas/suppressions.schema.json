@@ -21,7 +21,7 @@
             ]
           },
           "match": { "type": "object" },
-          "status": { "enum": ["false_positive", "accepted_risk"] },
+          "status": { "enum": ["false_positive", "accepted_risk", "met"] },
           "reason": { "type": "string", "pattern": "\\S" },
           "addedBy": { "type": "string", "pattern": "\\S" },
           "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -153,6 +153,48 @@
               "properties": { "status": { "const": "false_positive" } }
             },
             "then": { "properties": { "expires": { "type": "null" } } }
+          },
+          {
+            "if": {
+              "required": ["status"],
+              "properties": { "status": { "const": "met" } }
+            },
+            "then": {
+              "required": ["proof"],
+              "properties": {
+                "rule": { "const": "environment" },
+                "match": {
+                  "properties": {
+                    "check": {
+                      "enum": [
+                        "preview-environment",
+                        "structured-logging",
+                        "error-tracking",
+                        "tracing-metrics",
+                        "staged-canary"
+                      ]
+                    }
+                  }
+                },
+                "reason": { "pattern": "^\\s*\\S[^\\r\\n]*\\s*$" },
+                "proof": {
+                  "type": "object",
+                  "required": ["workflow", "job"],
+                  "properties": {
+                    "workflow": {
+                      "type": "string",
+                      "pattern": "^\\.github/workflows/[^/]+\\.ya?ml$"
+                    },
+                    "job": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "expires": { "type": "null" }
+              }
+            }
           }
         ]
       }

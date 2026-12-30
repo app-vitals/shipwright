@@ -52,6 +52,10 @@ not count) is not scored: the run is `no_op`, no snapshot is posted and the scri
 checks rather than aborting. It exits non-zero, after recording a `failed` run, if a post fails.
 Scoring one repo stays under five minutes, excluding the clone.
 
+Environment checks follow the repo's `rule: environment` entries in `.shipwright/suppressions.yml`, as
+in the environments scan: an active waiver is `n/a`, a `met` entry passes while its CI job does
+([docs/readiness.md](../../../../docs/readiness.md#waived-checks-and-goals-met-another-way)).
+
 ## Step 3: Report
 
 Print the script's one-line JSON (`level`, `passing`, `failing`, `unknown`) and the level name from the

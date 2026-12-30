@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { dirReader } from "./agent-readiness-scorer.ts";
 import { scanBaseline } from "./entropy-baseline.ts";
+import { ENV_CHECKS, MET_CHECK_IDS } from "./environments-checks.ts";
 import { dirIO, scanRepo } from "./environments-scan.ts";
 import {
   type CronRun,
@@ -393,17 +394,11 @@ describe("scorer and patrols agree on shared checks", () => {
         scored["pre-commit-configured"] === "fail",
       );
       // The five shared environments checks file a finding for anything but a pass.
-      const shared: Array<[string, string]> = [
-        ["preview-environment", "preview-environment"],
-        ["structured-logging", "structured-logging"],
-        ["error-tracking", "error-tracking-configured"],
-        ["tracing-metrics", "tracing-metrics-instrumented"],
-        ["staged-canary", "staged-canary-deploy"],
-      ];
+      const shared = MET_CHECK_IDS.map(
+        (id) => [id, ENV_CHECKS[id].readinessId] as const,
+      );
       for (const [findingId, checkId] of shared) {
-        expect(env.includes(findingId as never)).toBe(
-          scored[checkId] !== "pass",
-        );
+        expect(env.includes(findingId)).toBe(scored[checkId] !== "pass");
       }
       // The security patrol's contract and SAST posture rules are the same
       // predicates the two readiness checks use.

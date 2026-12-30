@@ -55,11 +55,13 @@ three routes.
 `originKind: "cron"`, `originRef: "environments"` and `repo`. The scan already planned the
 tasks (`tasks` in the handoff) with ids `environments-{check}-{repo-slug}-{YYYY-Www}`.
 
-Every task description (and every finding in `docs/patrols/environments.md`) carries four sections
-from the guidance table in `scripts/environments-guidance.ts`: **Why** (the outcome the check
+Every task description (and every finding in `docs/patrols/environments.md`) carries these
+sections from the guidance table in `scripts/environments-guidance.ts`: **Goal** (what must be true,
+whatever the method), **Why** (the outcome the check
 protects), **To pass** (the exact criteria the detector accepts), **Fit to this repo** (choose the
-smallest option that suits the repo's stack; do not force a fixed setup) and **Waiver** (how to
-waive the check). The `preview-environment` task names no specific repo: any bring-up entry point
+smallest option that suits the repo's stack; do not force a fixed setup), **Met another way**
+(how to record that CI already proves the goal; not for lockfile and tool-versions) and **Waiver**
+(how to waive the check). The `preview-environment` task names no specific repo: any bring-up entry point
 that starts the stack from the PR's source plus a CI workflow that runs it and the smoke/e2e layer
 passes.
 
@@ -69,6 +71,10 @@ check does not apply, `accepted_risk` with `expires` to defer it. Waived checks 
 handoff, so no finding or task is created for them; they are listed with their reason under "Waived
 checks" in `docs/patrols/environments.md`. See the environments-scan skill, "Waiving a check". An
 invalid suppressions file fails the scan. Cancelling a task is not a waiver.
+
+**Goals met another way:** a `status: met` entry names the CI job that proves the goal. While the job
+holds up there is no finding or task. When it does not, the task's reason names the job: fix the job
+or the entry first. See the environments-scan skill, "A goal met another way".
 
 ## Step 3: Dedup and queue
 
@@ -100,11 +106,12 @@ temp files and count the accepted tasks per route.
 
 Skip under `--dry-run`, and skip unless `/environments-scan` completed in this same session and
 wrote this handoff (a `--summary` or failed scan writes none). The handoff's `findings` list every
-check still open, so a check missing from it passed or was waived this run. Build the scan report
+check still open, so a check missing from it passed, was met another way or was waived this run.
+The exception is `unknown`: those checks could not be read, so they go in `skipped` and their tasks stay open. Build the scan report
 and run the shared close rule, which cancels only an environments task nobody has started:
 
 ```bash
-jq '{scan: "environments-scan", outcome: "ok", reported: [.findings[].id], skipped: []}' \
+jq '{scan: "environments-scan", outcome: "ok", reported: [.findings[].id], skipped: [.unknown[]?.check]}' \
   .environments-patrol/findings.json > /tmp/environments-close.json
 bun "{% plugin_root %}/scripts/patrol-close.ts" --patrol environments --repo {org}/{repo} \
   --report /tmp/environments-close.json

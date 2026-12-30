@@ -1,13 +1,16 @@
 import { describe, expect, it } from "bun:test";
 import { SystemClock } from "./clock.ts";
 import {
+  ENV_CHECK_IDS,
+  type EnvCheckId,
+  MET_CHECK_IDS,
+} from "./environments-checks.ts";
+import {
   ENV_GUIDANCE,
   guidanceDetails,
   renderGuidance,
 } from "./environments-guidance.ts";
 import {
-  ENV_CHECK_IDS,
-  type EnvCheckId,
   planTasks,
   type RepoIO,
   renderEnvironmentsDoc,
@@ -107,6 +110,33 @@ describe("environments guidance", () => {
       expect(ids(CASES[id].reject)).toContain(id);
     });
   }
+
+  it("states each check's goal in one sentence", () => {
+    for (const id of ENV_CHECK_IDS) {
+      const { goal } = ENV_GUIDANCE[id];
+      expect(goal.length).toBeGreaterThan(20);
+      expect(goal).not.toMatch(/[.\n]/);
+      expect(guidanceDetails(id)[0]).toBe(`**Goal:** ${goal}`);
+    }
+    expect(ENV_GUIDANCE["preview-environment"].goal).toBe(
+      "a PR that breaks the running app fails CI",
+    );
+  });
+
+  it("explains a valid met entry for every check that accepts one, and for no other", () => {
+    for (const id of ENV_CHECK_IDS) {
+      const line = guidanceDetails(id).find((l) =>
+        l.startsWith("**Met another way:**"),
+      );
+      expect(line !== undefined).toBe(MET_CHECK_IDS.includes(id));
+      if (!line) continue;
+      const snippet = line
+        .match(/`(- \{[^`]+\})`/)?.[1]
+        ?.replace("date: YYYY-MM-DD", "date: 2026-01-01");
+      const [entry] = parseSuppressions(`suppressions:\n  ${snippet}\n`);
+      expect(entry).toMatchObject({ status: "met", match: { check: id } });
+    }
+  });
 
   it("renders all four sections in every doc entry and planned task", () => {
     const bare = scanRepo(io(NODE));
