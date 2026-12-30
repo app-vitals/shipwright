@@ -24,6 +24,17 @@ function section(title: string): string {
   return content.slice(start, end === -1 ? undefined : end);
 }
 
+/** The cells of one row of the refile table, by its first cell. */
+function refileRow(patrol: string): { ifClosed: string; prevent: string } {
+  const row = section("Would it be filed again?")
+    .split("\n")
+    .find((line) => line.startsWith(`| ${patrol} |`));
+  const [, , ifClosed = "", prevent = ""] = (row ?? "")
+    .split("|")
+    .map((cell) => cell.trim());
+  return { ifClosed, prevent };
+}
+
 describe("SKILL.md — file and frontmatter", () => {
   it("has name and description frontmatter", () => {
     expect(content).toMatch(/^---\nname: system-cron-triage\n/);
@@ -77,11 +88,44 @@ describe("SKILL.md — release and close", () => {
   });
 
   it("lists how to prevent a refile for every patrol", () => {
-    const table = section("Would it be filed again?");
     for (const patrol of [...BUILT_IN_PATROLS, ...AGENT_PATROLS]) {
-      expect(table).toContain(`| \`${patrol}\``);
+      const { ifClosed, prevent } = refileRow(`\`${patrol}\``);
+      expect(ifClosed).not.toBe("");
+      expect(prevent).not.toBe("");
     }
-    expect(table).toContain("custom cron");
+    expect(refileRow("a custom cron").prevent).not.toBe("");
+  });
+
+  it("names the suppression that stops a refile", () => {
+    for (const patrol of [
+      "security-patrol",
+      "entropy-patrol",
+      "duplication-patrol",
+    ]) {
+      expect(refileRow(`\`${patrol}\``).prevent).toContain("suppression");
+    }
+    expect(refileRow("`environments`").prevent).toContain("waiver");
+    expect(refileRow("`test-readiness`").prevent).toContain("decision entry");
+  });
+
+  it("says a duplication chain is filed again once all of it is closed", () => {
+    expect(refileRow("`duplication-patrol`").ifClosed).toMatch(
+      /^yes, as a new chain, once every task in the chain is closed/,
+    );
+  });
+
+  it("says a live error is not filed again after a close", () => {
+    const { ifClosed, prevent } = refileRow("`error-patrol`");
+    expect(ifClosed).toMatch(/^no, not while the issue keeps occurring/);
+    expect(ifClosed).toContain("14 days");
+    expect(prevent).toContain("do not close");
+  });
+
+  it("checks the keys a leak task does not list before offering Close", () => {
+    const check = section("2. Check before asking");
+    expect(check).toMatch(/jq '[^']*\bkeyCount\b/);
+    expect(check).toContain("do not offer Close until the rest are checked");
+    expect(check).toContain("gitleaks dir --redact");
   });
 });
 

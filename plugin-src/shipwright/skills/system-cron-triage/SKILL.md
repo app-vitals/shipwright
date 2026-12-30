@@ -60,7 +60,16 @@ read only these fields, and show kind, source and last characters only:
 
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks/$ID" |
-  jq '{status, hitl, leak: (.metadata.leakPatrol | {envVar, rule, sources, keys: [(.keys // [])[] | {kind, source, last4}]})}'
+  jq '{status, hitl, leak: (.metadata.leakPatrol | {envVar, rule, sources, keyCount, keys: [(.keys // [])[] | {kind, source, last4}]})}'
+```
+
+A leak task lists at most its 20 newest keys, but closing it judges the unlisted ones too, and a
+judged key is not filed again. When `keyCount` is higher than the number of `keys` listed, say so
+and do not offer Close until the rest are checked. On the agent the task names, this prints every
+match as a file and line with the value hidden:
+
+```bash
+gitleaks dir --redact -v --enable-rule {rule} ~/{% include transcripts-dir %}
 ```
 
 ## 3. One message
@@ -152,12 +161,13 @@ It counts once merged. An open or held task stops a second one.
 | `security-patrol` | yes, ids carry the week (a `done` task holds it back 14 days) | `osv`, `grype`, `posture` or `contract` suppression; gitleaks: `.gitleaksignore`; zizmor: `.github/zizmor.yml`; `hardcoded-credential` has none: fix and rotate |
 | `entropy-patrol` | yes, ids carry the week | `entropy` suppression (`file` + `symbol`); a `pattern:` finding takes a `patternExemptions` entry |
 | `environments` | yes, ids carry the week; cancelling is not a waiver | `environment` waiver (`false_positive`, or `accepted_risk` with `expires`) or a `met` entry |
-| `duplication-patrol` | yes, unless every task in the chain is closed, and then possibly later | `duplication` suppression (`pattern`); rejecting a chain means closing every task in it, so say how many |
-| `error-patrol` | yes, as `-r2` while the issue is unresolved | a person resolves or archives/ignores the issue in the error tracker (a resolved one returns on a new event) |
+| `duplication-patrol` | yes, as a new chain, once every task in the chain is closed (for a one-task fix, this close); nothing new while any is open | `duplication` suppression (`pattern`), always needed; rejecting a chain also means closing every task in it, so say how many |
+| `error-patrol` | no, not while the issue keeps occurring: its finding keeps the closed task and `error-fix` skips it. Only after 14 days without an event, when it is closed as quiet, does a return file it again, as `-r2` | nothing needed to stop a new task; if the error is live and still needs a fix, do not close: release or hold it |
 | `test-readiness` | it can, when a later roadmap lists the work again | a decision entry in `.shipwright/test-readiness-decisions.yml` |
 | `docs-freshness` | only if the doc or its sources change again | nothing needed |
 | `agent-readiness` | files no tasks | nothing needed |
 | `leak-patrol` | no: a key only closed tasks hold is judged (`cancelled` = false alarm, `done` = revoked). A key still in the agent's settings is filed again | close with the right status; rotate a live key through hitl |
+| `learn-dream` | yes, when a later run finds the pattern again: ids carry the week, and only an open task for the same change, in the same words, stops it | no suppression exists: release it so the learning is written down, or record the decision in the repo's `{% context_file %}` or docs (what is already written there is not proposed again) |
 | a custom cron | unknown until its prompt is read | read the prompt, then say |
 
 ## 5. Improvements

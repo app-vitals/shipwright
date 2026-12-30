@@ -312,8 +312,14 @@ describe("agent patrols", () => {
     blockedReason: null,
   });
 
-  /** A store with no system crons of its own and one leak task. */
-  async function cli(args: string[]) {
+  const learning = row("learn-1", {
+    originRef: "learn-dream",
+    status: "blocked",
+    blockedReason: "needs-review: which doc owns this?",
+  });
+
+  /** A store with no system crons of its own and one task. */
+  async function cli(args: string[], task: TaskRow = leak) {
     const patched: unknown[] = [];
     let out = "";
     const fetchFn = (async (
@@ -326,9 +332,9 @@ describe("agent patrols", () => {
         return Response.json({ systemCrons: [] });
       }
       if (url.pathname === "/tasks") {
-        return Response.json({ tasks: [leak], nextCursor: null });
+        return Response.json({ tasks: [task], nextCursor: null });
       }
-      return Response.json(leak);
+      return Response.json(task);
     }) as typeof fetch;
     const code = await main([...args, "--json"], {
       env: {
@@ -345,8 +351,13 @@ describe("agent patrols", () => {
   }
 
   it("is kept apart from the task store's built-in crons", () => {
-    expect<string[]>([...AGENT_PATROLS]).toEqual(["leak-patrol"]);
-    expect<string[]>([...BUILT_IN_PATROLS]).not.toContain("leak-patrol");
+    expect<string[]>([...AGENT_PATROLS]).toEqual([
+      "leak-patrol",
+      "learn-dream",
+    ]);
+    for (const patrol of AGENT_PATROLS) {
+      expect<string[]>([...BUILT_IN_PATROLS]).not.toContain(patrol);
+    }
   });
 
   it("lists a leak task, also when filtered to its patrol", async () => {
@@ -355,6 +366,18 @@ describe("agent patrols", () => {
       expect(r.code).toBe(0);
       expect(r.body.counts).toEqual({ "leak-patrol": 1 });
       expect(r.body.items[0]).toMatchObject({ id: "leak-1", waiting: "hitl" });
+    }
+  });
+
+  it("lists a learn-dream review task", async () => {
+    for (const args of [["list"], ["list", "--patrol", "learn-dream"]]) {
+      const r = await cli(args, learning);
+      expect(r.code).toBe(0);
+      expect(r.body.counts).toEqual({ "learn-dream": 1 });
+      expect(r.body.items[0]).toMatchObject({
+        id: "learn-1",
+        waiting: "review",
+      });
     }
   });
 

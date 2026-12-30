@@ -78,7 +78,7 @@ export const BUILT_IN_PATROLS = [
  * Patrols that are agent crons, not task-store system crons, so GET
  * /system-crons does not list them.
  */
-export const AGENT_PATROLS = ["leak-patrol"] as const;
+export const AGENT_PATROLS = ["leak-patrol", "learn-dream"] as const;
 
 /** Longest reason, improvement text, session or spec. */
 export const MAX_TEXT = 500;
