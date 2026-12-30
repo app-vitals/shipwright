@@ -181,7 +181,11 @@ what's missing.
 Hardcoded API keys, tokens, passwords, or credentials in source files. This **always
 routes to HITL** — a secret that has ever been committed is compromised and needs
 rotation, an infra/access action outside the codebase that a code edit alone cannot
-resolve. `entropy-fix` never autonomously "fixes" a hardcoded secret.
+resolve. No fix skill autonomously "fixes" a hardcoded secret.
+
+Includes what a pattern scanner misses: a credential assembled from fragments, a
+credential under an unusual name, a default password in code that ships, and a
+connection string with an inline password.
 
 **Detection:** Search source files for string literals that look like secrets: patterns
 matching `sk-[a-zA-Z0-9]{20,}`, `Bearer [a-zA-Z0-9+/]{20,}`,
@@ -203,10 +207,76 @@ has already run. A missing or misplaced authn/authz check is a security-critical
 violation: the earlier a route rejects an unauthorized caller, the smaller the blast
 radius of any bug further down the call chain.
 
+A route is protected when its own code, middleware that really runs for it, or a parent
+router that mounts it enforces the check. Read where the route is registered before
+deciding: a guard mounted later, or on another path, does not cover it.
+
+A route may be public only when the repo says so: `auth.public_routes` in
+`.shipwright/security.yml`, or the Security model in `SECURITY.md`. A probe that returns
+no data is not a problem either way.
+
+A sweep test named in `auth.sweep_tests` is evidence, not proof. It protects a route only
+if it enumerates the app's routes and asserts that each one not declared public rejects an
+unauthenticated call. A hand-kept list the route is missing from, or a skip added for the
+route, protects nothing.
+
 Judgment-only — auth requirements vary per-route (some routes are intentionally public,
 some require a session, some require a specific role or scope) and can't be mechanically
 inferred from source alone; this entry carries no Detection field and is never
 entropy-scanned.
+
+### `authorization_single_home`
+
+**Domain:** security
+**Severity:** medium
+
+An access rule (who may act on which record, by role, permission or ownership) has one
+home: the service that performs the action, or one shared guard. A handler that decides
+the rule inline protects only itself, so the next route, job or tool that calls the same
+service skips it.
+
+It is a problem only when the gap is real: another caller reaches the same action without
+the rule, or two copies of the rule disagree. Name both places. An inline role check with
+no second caller, and coarse checks in route middleware, are not problems.
+
+Judgment-only — whether a second caller exists has to be read from the code; this entry
+carries no Detection field and is never entropy-scanned.
+
+### `constant_time_secret_comparison`
+
+**Domain:** security
+**Severity:** high
+
+Code that checks a secret a caller supplied (a token, API key, password, signature or
+digest) against the expected value compares them in constant time, for example
+`crypto.timingSafeEqual` over equal-length buffers. `==`, `===` and `!==` stop at the first
+differing character, so response time reveals how much of the guess was right.
+
+It is a problem when one side comes from the caller and the other is the secret or is
+derived from it. Not problems: a presence, type or length check, comparing values that only
+sound secret (a page token, a token type, a key name), and looking a record up by the hash
+of a token.
+
+Judgment-only — a name does not say whether a value is secret or who supplies it; this
+entry carries no Detection field and is never entropy-scanned.
+
+### `credentialed_client_single_home`
+
+**Domain:** security
+**Severity:** medium
+
+Each outside service has one place that attaches its credential: a client or client
+factory. Code that builds the `Authorization` header or a credentialed client itself skips
+whatever that place does about the destination host, redirects, rotation and redaction, and
+is missed when the credential changes.
+
+It is a problem only when that one place already exists for the service and the code goes
+around it. Name both. A service with a single call site, the factory itself, and setup
+scripts are not problems. Duplicate clients that carry no credential belong to
+`duplicated_utility`.
+
+Judgment-only — finding the existing client and what it adds means reading both; this entry
+carries no Detection field and is never entropy-scanned.
 
 ### `webhook_signature_verification`
 
@@ -275,6 +345,11 @@ for repo X" should not also grant write access to unrelated repos or reach admin
 endpoints — a broader-than-needed scope turns a single leaked token into a much larger
 incident than it needed to be.
 
+The same holds for a workflow's `permissions`, a cloud or cluster role and an OAuth scope.
+Compare the grant with the calls that use it: it is a problem when it covers actions none
+of them need. A broad grant whose reason is recorded next to it is a decision, not a
+problem.
+
 Judgment-only — the correct scope boundary is a design decision made when the token is
 provisioned, not a mechanical check against source code; this entry carries no Detection
 field and is never entropy-scanned.
@@ -285,10 +360,13 @@ field and is never entropy-scanned.
 **Severity:** medium
 
 Log statements must not include secret material — tokens, passwords, API keys, or full
-request/response bodies that may carry credentials — even at `debug` level. This is a
-narrower, judgment-only sibling of `hardcoded_secrets`: it covers runtime logging rather
-than source code, where the same value that would never be hardcoded can still leak by
-being logged in full.
+request/response bodies that may carry credentials — even at `debug` level. Follow the
+value to the log call: an id, a length, a redacted form or a name that only sounds secret
+is not a problem.
+
+This is a narrower, judgment-only sibling of `hardcoded_secrets`: it covers runtime
+logging rather than source code, where the same value that would never be hardcoded can
+still leak by being logged in full.
 
 Judgment-only — flagging every log call mechanically would be extremely high-noise (most
 logged values are not secrets), and the fix is usually a redaction or field-allowlist

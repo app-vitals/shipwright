@@ -1032,3 +1032,51 @@ describe("SKILL.md — Step 5.5 contract suppression mapping", () => {
     ).not.toContain("authn/authz");
   });
 });
+
+describe("SKILL.md — Step 3.7a grype/osv overlap", () => {
+  const section = () =>
+    content.slice(content.indexOf("### 3.7a "), content.indexOf("### 3.8 "));
+
+  it("runs the overlap script and records grype-cve from the filtered report", () => {
+    expect(section()).toContain("grype-osv-overlap.ts");
+    expect(section()).toContain("grype-filtered.json");
+  });
+
+  it("never resolves a held record and leaves image-cve alone", () => {
+    expect(section()).toContain("**Never mark it resolved.**");
+    expect(section()).toContain("never `image-cve`");
+  });
+
+  it("moves held entries into this run's record, once each, across week rollovers", () => {
+    const s = section().replace(/\s+/g, " ");
+    expect(s).toContain(
+      "If this run has a `grype-cve` record, append them to it, even when they come from an older week's fingerprint, and include them in its `count`",
+    );
+    expect(s).toContain("Add each CVE + package + version once");
+    expect(s).toContain(
+      "whose held entries moved here is no longer held: Step 7 resolves it",
+    );
+    expect(s).toContain("Otherwise the older record stays held");
+  });
+
+  it("Step 7 never resolves a record Step 3.7a holds", () => {
+    const step7 = content.slice(
+      content.indexOf("## Step 7:"),
+      content.indexOf("## Step 8:"),
+    );
+    expect(step7.replace(/\s+/g, " ")).toContain(
+      "never a `grype-cve` record Step 3.7a holds",
+    );
+  });
+
+  it("Step 8.5 skips grype-cve while any entry is held, so its task stays open", () => {
+    const step85 = content.slice(
+      content.indexOf("## Step 8.5:"),
+      content.indexOf("## Step 9:"),
+    );
+    const skipped = step85
+      .slice(step85.indexOf("- `skipped`:"), step85.indexOf("```bash"))
+      .replace(/\s+/g, " ");
+    expect(skipped).toContain("Any entry held by Step 3.7a → `grype-cve`");
+  });
+});

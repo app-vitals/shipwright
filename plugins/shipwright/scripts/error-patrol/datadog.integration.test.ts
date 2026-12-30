@@ -64,8 +64,10 @@ describe("datadog provider via the ErrorProvider interface", () => {
       repo: "org/orders",
       projectRepoMap: { "orders-api": "org/orders", billing: null },
       prior: [],
+      now: () => 1671620003100,
     });
-    expect(result.metrics.new).toBe(2);
+    // The first issue is a two-hour burst (held); the third has no dates (open).
+    expect(result.metrics).toMatchObject({ new: 1, held: 1 });
     expect(result.metrics.unmapped).toBe(1);
     expect(result.findings.map((f) => f.fingerprint)).toEqual([
       "11111111-0000-0000-0000-000000000001",

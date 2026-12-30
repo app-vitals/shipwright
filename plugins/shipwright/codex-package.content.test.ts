@@ -118,6 +118,7 @@ describe("Codex skills", () => {
       "merge",
       "hitl",
       "unblock",
+      "system-cron-triage",
     ]) {
       const body = readFileSync(
         join(skillsDir, name, "agents/openai.yaml"),

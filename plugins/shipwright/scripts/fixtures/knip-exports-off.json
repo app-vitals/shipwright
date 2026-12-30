@@ -1,0 +1,5 @@
+{
+  "exitCode": 1,
+  "stdout": "{\"issues\":[{\"file\":\"src/orphan.ts\",\"binaries\":[],\"catalog\":[],\"catalogReferences\":[],\"dependencies\":[],\"devDependencies\":[],\"duplicates\":[],\"enumMembers\":[],\"files\":[{\"name\":\"src/orphan.ts\"}],\"namespaceMembers\":[],\"optionalPeerDependencies\":[],\"subpaths\":[],\"types\":[],\"unlisted\":[],\"unresolved\":[]},{\"file\":\"src/math.ts\",\"binaries\":[],\"catalog\":[],\"catalogReferences\":[],\"dependencies\":[],\"devDependencies\":[],\"duplicates\":[],\"enumMembers\":[],\"files\":[],\"namespaceMembers\":[],\"optionalPeerDependencies\":[],\"subpaths\":[],\"types\":[{\"name\":\"UnusedShape\",\"line\":3,\"col\":18,\"pos\":70}],\"unlisted\":[],\"unresolved\":[]}],\"suppressed\":[]}\n{\"report\":{\"files\":true,\"subpaths\":true,\"dependencies\":true,\"devDependencies\":true,\"optionalPeerDependencies\":true,\"unlisted\":true,\"binaries\":true,\"unresolved\":true,\"exports\":false,\"nsExports\":false,\"types\":true,\"nsTypes\":false,\"enumMembers\":true,\"namespaceMembers\":true,\"duplicates\":true,\"catalog\":true,\"catalogReferences\":true,\"cycles\":false}}\n",
+  "stderr": ""
+}

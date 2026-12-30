@@ -1,0 +1,18 @@
+export interface Order {
+  id: string;
+  total: number;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  email: string;
+  address: string;
+}
+
+const orders: Order[] = [];
+const customers: Customer[] = [];
+
+export const listOrders = async () => orders;
+export const listCustomers = async () => customers;
+export const listProducts = async () => [{ sku: "mug", price: 9 }];

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { gitleaksAvailable } from "./gitleaks.ts";
+import { delimiter, join } from "node:path";
+import { gitleaksUnusable, sweepTranscripts } from "./gitleaks.ts";
 import { runPatrol } from "./patrol.ts";
 
 // Assembled at runtime so no secret-shaped literal sits in the repo.
@@ -44,8 +44,36 @@ function server() {
   return { fetchFn, posted };
 }
 
+describe("gitleaks sweep (default runner, stub binary)", () => {
+  const path = process.env.PATH;
+  afterEach(() => {
+    process.env.PATH = path;
+  });
+
+  it("reads the version and the report from the stdout of gitleaks on PATH", () => {
+    const file = join(dir, "proj", "sess-fx.jsonl");
+    const report = JSON.stringify([
+      { RuleID: "stub-rule", Secret: FAKE, File: file, StartLine: 2 },
+    ]);
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "gitleaks"),
+      `#!/bin/sh\nif [ "$1" = version ]; then echo 8.30.1; else printf '%s' '${report}'; fi\n`,
+    );
+    chmodSync(join(bin, "gitleaks"), 0o755);
+    process.env.PATH = `${bin}${delimiter}${path}`;
+
+    const r = sweepTranscripts(dir, [file]);
+    expect(r.skipped).toBeUndefined();
+    expect(r.findings).toMatchObject([
+      { rule: "stub-rule", file, line: 2, value: FAKE },
+    ]);
+  });
+});
+
 describe("gitleaks sweep (real binary)", () => {
-  it.skipIf(!gitleaksAvailable())("reports a planted secret with rule, file, line, session and no value", async () => {
+  it.skipIf(gitleaksUnusable() !== undefined)("reports a planted secret with rule, file, line, session and no value", async () => {
     const s = server();
     const logs: string[] = [];
     const r = await runPatrol({
@@ -64,6 +92,17 @@ describe("gitleaks sweep (real binary)", () => {
     const everything = JSON.stringify(s.posted) + logs.join("\n");
     expect(everything).not.toContain(FAKE);
     expect(everything).not.toContain(FAKE.slice(4));
+  });
+
+  it.skipIf(gitleaksUnusable() !== undefined)("numbers lines from 1 across a multi-line transcript", () => {
+    const file = join(dir, "proj", "multi.jsonl");
+    const hit = JSON.stringify({ message: `export GITHUB_TOKEN=${FAKE}` });
+    const filler = JSON.stringify({ message: "nothing here" });
+    writeFileSync(file, `${[hit, filler, filler, hit, filler, hit].join("\n")}\n`);
+    const r = sweepTranscripts(dir, [file]);
+    expect(r.findings.map((f) => f.line).sort()).toEqual([1, 4, 6]);
+    expect(r.findings.every((f) => f.value === FAKE)).toBe(true);
+    expect(r.findings.every((f) => f.source === "other")).toBe(true);
   });
 
   it("prints a skip notice and still runs when gitleaks is absent", async () => {

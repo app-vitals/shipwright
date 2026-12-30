@@ -253,6 +253,7 @@ suppression rule per `references/suppressions-schema.md`:
 | `grype-cve` | `grype` | `cve` + `package` |
 | `posture-*` | `posture` | `path` |
 | `access-control-*`, `sast-finding` | `contract` | `class` + `path` |
+| `secret-weak-compare`, `secret-in-log`, `authorization-gap`, `credential-outside-client`, `over-broad-grant`, `webhook-unverified`, `injection-risk`, `untrusted-text-in-prompt`, `workflow-job-timeout`, `question-*` | `contract` | `class` (the security entry id in brackets at the end of the finding, e.g. `secrets_in_logs`) + `path` |
 | entropy-fix trailer (has `Domain:`) | `entropy` | `file` + `symbol` |
 
 - No `Rule:` line, an unmapped rule (including `gitleaks-secret` / `hardcoded-credential`, which Step 6a

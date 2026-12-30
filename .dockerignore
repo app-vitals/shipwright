@@ -27,6 +27,8 @@ playwright-report
 
 # Local review benchmark results (may score private reviewers)
 benchmark/results
+# Imported review benchmark sets (private)
+benchmark/local
 
 # Local env files — never bake secrets into an image
 .env

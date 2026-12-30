@@ -102,6 +102,7 @@ import {
 } from "./session-owner.ts";
 import { SessionService } from "./session-service.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
+import { assertTaskSize } from "./task-size.ts";
 import {
   classifyTaskState,
   isUnstartedTask,
@@ -2430,6 +2431,7 @@ export class TaskService implements TaskServiceLike {
    * table, so this is functionally unchanged for callers not using session.
    */
   private async createRow(input: Prisma.TaskCreateInput): Promise<Task> {
+    assertTaskSize(input);
     const data = this.withCronSession(
       this.withDefaultPriority(
         this.withBlockedAtOnCreate(dropOwnerInput(input)),
@@ -2602,6 +2604,8 @@ export class TaskService implements TaskServiceLike {
         `bulk insert accepts at most ${MAX_BULK_TASKS} tasks per call (received ${tasks.length}) — split the batch`,
       );
     }
+    // Every task is checked before the first row is written.
+    for (const task of tasks) assertTaskSize(task);
     if (tx) {
       const rows = await this.bulkInsert(tx, tasks);
       return { inserted: rows.length, updated: 0, skipped: [] };
@@ -2793,6 +2797,7 @@ export class TaskService implements TaskServiceLike {
     // wrapper form), so reading fields off `data` as a loose record is safe
     // here, mirroring how routes/tasks.ts already treats PATCH bodies.
     const patch = data as Record<string, unknown>;
+    assertTaskSize({ description: patch.description }, id);
     nullJsonToDbNull(data);
     let updated: Task;
     try {
@@ -2837,6 +2842,8 @@ export class TaskService implements TaskServiceLike {
               existing.metadata,
               patch.metadata,
             ) as Prisma.InputJsonObject;
+            // The merged value is what gets stored.
+            assertTaskSize({ metadata: data.metadata }, id);
           }
         }
 

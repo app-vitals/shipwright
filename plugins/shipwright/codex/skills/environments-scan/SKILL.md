@@ -53,7 +53,7 @@ it and continue with no prior state.
 
 ## Step 2: Fetch active tasks (dedup input)
 
-List this repo's active tasks (`status=pending`, `in_progress`, `pr_open`, `blocked`; `limit=1000`;
+List this repo's active tasks (`status=pending`, `in_progress`, `pr_open`, `approved`, `blocked`; `limit=1000`;
 follow `nextCursor` until null) and write `[{id, status}]` to `/tmp/environments-active.json`.
 
 ## Step 3: Detect
@@ -63,9 +63,9 @@ bun "../../../scripts/environments-scan.ts" scan --repo {org}/{repo} \
   --root . --active-tasks /tmp/environments-active.json --out /tmp/environments-result.json
 ```
 
-Detection is deterministic file inspection (no network), reusing the toolchain detection's
-lockfile and manifest recognition (`references/toolchain-patterns.md`). The output carries
-`findings`, the candidate `doc`, `materiallyChanged`, `violations`, planned `tasks` and
+Detection is deterministic file inspection, reusing the toolchain detection's lockfile and manifest
+recognition (`references/toolchain-patterns.md`). It uses the network only to check the CI job of a
+`met` entry (read-only `gh api`). The output carries `findings`, `waivers`, `met`, `unknown`, the candidate `doc`, `materiallyChanged`, `violations`, planned `tasks` and
 `metrics`. The checks are:
 
 - **lockfile** — a manifest with no committed lockfile (route: auto)
@@ -80,11 +80,11 @@ lockfile and manifest recognition (`references/toolchain-patterns.md`). The outp
   (route: plan)
 - **staged-canary** — no staged or canary deploy (route: plan)
 
-Each finding's doc entry and planned task renders the four guidance sections (Why, To pass, Fit to
-this repo, Waiver) from `scripts/environments-guidance.ts`, so the reader never has to open the
+Each finding's doc entry and planned task renders the guidance sections (Goal, Why, To pass, Fit to
+this repo, Met another way where the check accepts it, Waiver) from `scripts/environments-guidance.ts`, so the reader never has to open the
 detector to learn how to pass.
 
-Write the findings and planned tasks to `.environments-patrol/findings.json` in the worktree
+Write the findings, planned tasks and `unknown` to `.environments-patrol/findings.json` in the worktree
 (local scratch for `/environments-fix`, never committed).
 
 ## Waiving a check
@@ -122,6 +122,36 @@ doc change. An expired `accepted_risk` entry stops waiving, so the check is repo
 missing file means no waivers. An invalid suppressions file (any entry in it) or an `environment`
 entry with an unknown check id fails the scan with an error naming the file. Cancelling a fix task
 is **not** a waiver: the next weekly run files the finding again.
+
+The readiness score follows the same entries through the same function: an active waiver is `n/a`.
+
+## A goal met another way
+
+A check protects a goal; for `preview-environment` it is "a PR that breaks the running app fails CI".
+When the repo reaches the goal in a way the check does not recognise, record it with `status: met`:
+
+```yaml
+  - rule: environment
+    match: { check: preview-environment }
+    status: met
+    reason: CI builds the app image, starts it and runs the browser tests against it   # one line
+    proof: { workflow: .github/workflows/ci.yml, job: e2e }   # the job that proves it
+    addedBy: your-handle
+    date: 2027-01-01
+```
+
+- Not accepted for `lockfile` and `tool-versions`: there the method is the point.
+- It has no `expires`. Every scan checks the job instead: it must exist, its workflow must run on pull
+  requests, and its latest completed run on the default branch (or, if it does not run there, on a
+  merged pull request) must have passed.
+- **Holds:** no finding; the doc lists the check under `## Met another way` with how the goal is met.
+- **Does not hold:** the finding is reported and its reason names the job.
+- **CI status cannot be read:** the check is in `unknown` and under `## Not checked`. It is not a
+  finding and creates no task.
+
+Before filing a preview task, `$shipwright:environments-fix` reads the CI workflows and,
+when they already meet the goal, files a task to add this entry instead. That judgment is made only
+there: this scan and the readiness score stay script-only.
 
 ## Step 4: Write docs/patrols/environments.md
 

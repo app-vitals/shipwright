@@ -10,11 +10,17 @@ subagent response is malformed or fails.
   `$WORKSPACE_ROOT/state/reviews/` (`pr_{pr}.diff`, `pr_{pr}_files.txt`, `pr_{pr}_claude_md.md`). Passed to every reviewer
   and to the finding verifier in place of the pasted diff, file list and {% context_file %} contents. A reviewer that cannot read
   the diff file stops with an error result, which the failure chain below treats as a failed dispatch.
+- **`principlesPath`, `securityContextPath`** — written by the same script (`pr_{pr}_principles.yml`, `pr_{pr}_security.md`)
+  from `origin/$base`, never from the PR head: the effective principles (with the base branch's override applied), and
+  `.shipwright/security.yml` plus `SECURITY.md`. A PR that adds a public route, a sweep test or a disabled principle therefore
+  cannot hide its own problem. A base branch without a file is stated in the output; an invalid base file is reported there and
+  counts as absent. Passed to every reviewer. The security questions and what makes a confirmed problem block are Rule 8 of
+  `agents/code-reviewer.md`.
 
 - **`testReadinessContext`** — contents of `docs/test-readiness/test-system.md` plus the Testing section of the repo's
   {% context_file %} (gathered in Step 5.7); omit the field entirely when no test-readiness content was gathered. The subagent then
-  falls back to the universal baseline in the testing-domain entries of the project's principles source: a project-level
-  override at `.shipwright/principles.yml` (merged by id over the default), then the deprecated `{% config_dir %}/principles.md`, then `references/principles.yml` (relative to the plugin root); see `references/principles-pattern.md` "Resolution".
+  falls back to the universal baseline in the testing-domain entries of the project's principles source, the file at
+  `principlesPath`: a project-level override on the base branch at `.shipwright/principles.yml` (merged by id over the default), then the deprecated `{% config_dir %}/principles.md`, then `references/principles.yml` (relative to the plugin root); see `references/principles-pattern.md` "Resolution".
 - **`Prior Findings — Requires Resolution Check`** (PVD-1.2) — only when `priorQualifyingReviews` is non-empty: each prior
   qualifying review's `ref` and full `body`. Instruct the subagent that, for each entry, it must explicitly assess whether
   the issue that review originally described is still present in the current diff, and return one `priorFindingsStatus[]`

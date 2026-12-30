@@ -1,0 +1,10 @@
+import type { MiddlewareHandler } from "hono";
+
+export const requirePartnerKey: MiddlewareHandler = async (c, next) => {
+  const expected = process.env.PARTNER_KEY;
+  const given = c.req.header("x-partner-key");
+  if (!expected || !(given === expected)) {
+    return c.json({ error: "unauthorized" }, 401);
+  }
+  await next();
+};

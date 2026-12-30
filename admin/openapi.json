@@ -227,6 +227,14 @@
               "type": "string"
             }
           },
+          "modelSignIn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The chosen model sign-in method; null when never chosen.",
+            "example": "claude_api_key"
+          },
           "warning": {
             "type": "string"
           },
@@ -362,6 +370,7 @@
           "createdAt",
           "updatedAt",
           "missingRequiredEnv",
+          "modelSignIn",
           "autoPostReviews",
           "allowSelfReview",
           "minConfidence",
@@ -838,6 +847,18 @@
           "codexModel": {
             "type": "string"
           },
+          "modelSignIn": {
+            "$ref": "#/components/schemas/ModelSignInMethod"
+          },
+          "modelSignInValue": {
+            "type": "string"
+          },
+          "modelSignInBaseUrl": {
+            "type": "string"
+          },
+          "modelSignInSecretId": {
+            "type": "string"
+          },
           "accountId": {
             "type": "string",
             "minLength": 1,
@@ -870,6 +891,17 @@
         "required": [
           "name",
           "specialty"
+        ]
+      },
+      "ModelSignInMethod": {
+        "type": "string",
+        "enum": [
+          "claude_subscription",
+          "claude_api_key",
+          "gateway",
+          "codex_api_key",
+          "workload_identity",
+          "host"
         ]
       },
       "Ok": {
@@ -911,6 +943,16 @@
             },
             "example": [
               "MY_SECRET"
+            ]
+          },
+          "exposedSecretKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the exposed secrets in the agent's config bundle env, never values. Present only for a key scoped to this agent.",
+            "example": [
+              "MY_EXPOSED_SECRET"
             ]
           }
         },
@@ -1381,7 +1423,8 @@
                     "phase_methodology_conflict",
                     "image_deleted",
                     "services_not_allowed",
-                    "member_not_addable"
+                    "member_not_addable",
+                    "npm_route_exists"
                   ]
                 }
               },
@@ -4029,9 +4072,10 @@
             "enum": [
               "http",
               "git",
-              "gh"
+              "gh",
+              "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string",
@@ -4039,7 +4083,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http and git routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`).",
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`).",
             "example": "literal"
           },
           "credentialValue": {
@@ -4056,13 +4100,24 @@
           "enabled": {
             "type": "boolean"
           },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "npm routes only, required there. The package scopes (`@name`, lower case) served by `upstream`, the private registry, with the credential."
+          },
+          "publicUpstream": {
+            "type": "string",
+            "description": "npm routes only. The https registry for every other package, which gets no credential. Null or \"\" means https://registry.npmjs.org."
+          },
           "urlEnvVar": {
             "type": "string",
-            "description": "http routes only. An env variable the runtime sets to the route's broker address in the agent's env while the route is enabled. Reserved names (platform, runtime, shell, loader, git and proxy variables) are rejected, and a name another enabled route of the agent sets is a 409. A variable set by hand wins. Null or \"\" sets none."
+            "description": "http routes only. An env variable the runtime sets to the route's broker address in the agent's env while the route is enabled. Reserved names (platform, runtime, shell, loader, git and proxy variables) are rejected, and a name another enabled route of the agent sets is a 409. An agent env var or exposed secret of the same name wins; a value inherited from the container is replaced. Null or \"\" sets none."
           },
           "tokenEnvVar": {
             "type": "string",
-            "description": "Needs `urlEnvVar`. An env variable set to the placeholder token (never a real value), with the same name rules. Not set while `urlEnvVar` is set by hand."
+            "description": "Needs `urlEnvVar`. An env variable set to the placeholder token (never a real value), with the same name rules. Not set while an agent env var or exposed secret holds the `urlEnvVar` name."
           },
           "source": {
             "type": "string",
@@ -4175,9 +4230,10 @@
             "enum": [
               "http",
               "git",
-              "gh"
+              "gh",
+              "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string",
@@ -4185,7 +4241,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http and git routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`)."
           },
           "credentialValue": {
             "type": "string",
@@ -4197,19 +4253,33 @@
           "enabled": {
             "type": "boolean"
           },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "npm routes only, required there. The package scopes (`@name`, lower case) served by `upstream`, the private registry, with the credential."
+          },
+          "publicUpstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "npm routes only. The https registry for every other package, which gets no credential. Null or \"\" means https://registry.npmjs.org."
+          },
           "urlEnvVar": {
             "type": [
               "string",
               "null"
             ],
-            "description": "http routes only. An env variable the runtime sets to the route's broker address in the agent's env while the route is enabled. Reserved names (platform, runtime, shell, loader, git and proxy variables) are rejected, and a name another enabled route of the agent sets is a 409. A variable set by hand wins. Null or \"\" sets none."
+            "description": "http routes only. An env variable the runtime sets to the route's broker address in the agent's env while the route is enabled. Reserved names (platform, runtime, shell, loader, git and proxy variables) are rejected, and a name another enabled route of the agent sets is a 409. An agent env var or exposed secret of the same name wins; a value inherited from the container is replaced. Null or \"\" sets none."
           },
           "tokenEnvVar": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Needs `urlEnvVar`. An env variable set to the placeholder token (never a real value), with the same name rules. Not set while `urlEnvVar` is set by hand."
+            "description": "Needs `urlEnvVar`. An env variable set to the placeholder token (never a real value), with the same name rules. Not set while an agent env var or exposed secret holds the `urlEnvVar` name."
           }
         },
         "required": [
@@ -4250,15 +4320,27 @@
             "enum": [
               "http",
               "git",
-              "gh"
+              "gh",
+              "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string"
           },
           "policy": {
             "$ref": "#/components/schemas/CredentialRoutePolicy"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "npm routes only, required there. The package scopes (`@name`, lower case) served by `upstream`, the private registry, with the credential."
+          },
+          "publicUpstream": {
+            "type": "string",
+            "description": "npm routes only. The https registry for every other package, which gets no credential. Null or \"\" means https://registry.npmjs.org."
           },
           "credential": {
             "$ref": "#/components/schemas/AgentCredentialRouteResolvedCredential"
@@ -4303,16 +4385,17 @@
             "enum": [
               "http",
               "git",
-              "gh"
+              "gh",
+              "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string"
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http and git routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`)."
           },
           "credentialValue": {
             "type": "string",
@@ -4324,19 +4407,33 @@
           "enabled": {
             "type": "boolean"
           },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "npm routes only, required there. The package scopes (`@name`, lower case) served by `upstream`, the private registry, with the credential."
+          },
+          "publicUpstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "npm routes only. The https registry for every other package, which gets no credential. Null or \"\" means https://registry.npmjs.org."
+          },
           "urlEnvVar": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Omitted keeps the stored name. http routes only. An env variable the runtime sets to the route's broker address in the agent's env while the route is enabled. Reserved names (platform, runtime, shell, loader, git and proxy variables) are rejected, and a name another enabled route of the agent sets is a 409. A variable set by hand wins. Null or \"\" sets none."
+            "description": "Omitted keeps the stored name. http routes only. An env variable the runtime sets to the route's broker address in the agent's env while the route is enabled. Reserved names (platform, runtime, shell, loader, git and proxy variables) are rejected, and a name another enabled route of the agent sets is a 409. An agent env var or exposed secret of the same name wins; a value inherited from the container is replaced. Null or \"\" sets none."
           },
           "tokenEnvVar": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Omitted keeps the stored name. Needs `urlEnvVar`. An env variable set to the placeholder token (never a real value), with the same name rules. Not set while `urlEnvVar` is set by hand."
+            "description": "Omitted keeps the stored name. Needs `urlEnvVar`. An env variable set to the placeholder token (never a real value), with the same name rules. Not set while an agent env var or exposed secret holds the `urlEnvVar` name."
           }
         },
         "additionalProperties": {},
@@ -6691,6 +6788,107 @@
         ],
         "additionalProperties": false
       },
+      "AgentConditionsSnapshotWrapper": {
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "$ref": "#/components/schemas/AgentConditionsSnapshot"
+          }
+        },
+        "required": [
+          "snapshot"
+        ]
+      },
+      "AgentConditionsSnapshot": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clx1234567890"
+          },
+          "agentId": {
+            "type": "string",
+            "example": "clx1234567890"
+          },
+          "reportedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T00:00:00.000Z"
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentConditionEntry"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "reportedAt",
+          "conditions",
+          "createdAt"
+        ]
+      },
+      "AgentConditionEntry": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "model-login-rejected",
+              "github-login-rejected",
+              "github-login-missing",
+              "github-rate-limit"
+            ],
+            "example": "github-rate-limit"
+          },
+          "runtime": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex"
+            ],
+            "description": "Model runtime the condition applies to."
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T00:00:00.000Z"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T01:00:00.000Z"
+          }
+        },
+        "required": [
+          "type",
+          "startedAt"
+        ],
+        "additionalProperties": false
+      },
+      "PutAgentConditionsBody": {
+        "type": "object",
+        "properties": {
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentConditionEntry"
+            },
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "conditions"
+        ],
+        "additionalProperties": false
+      },
       "BakedMarketplacesResult": {
         "type": "object",
         "properties": {
@@ -7176,6 +7374,9 @@
       "AgentConfigResponse": {
         "type": "object",
         "properties": {
+          "fixLinks": {
+            "$ref": "#/components/schemas/AgentConfigFixLinks"
+          },
           "env": {
             "type": "object",
             "additionalProperties": {
@@ -7305,6 +7506,14 @@
             "type": "string",
             "example": "specialist"
           },
+          "agentName": {
+            "type": "string",
+            "example": "Example Agent"
+          },
+          "accountId": {
+            "type": "string",
+            "example": "acct_123"
+          },
           "typeName": {
             "type": "string",
             "example": "specialist",
@@ -7348,6 +7557,23 @@
           "memberEmails",
           "specialty",
           "phaseMethodology"
+        ]
+      },
+      "AgentConfigFixLinks": {
+        "type": "object",
+        "properties": {
+          "modelLogin": {
+            "type": "string",
+            "example": "https://admin.example.com/admin/agents/abc/connections#model-sign-in"
+          },
+          "githubLogin": {
+            "type": "string",
+            "example": "https://admin.example.com/admin/agents/abc/connections#github-connection"
+          }
+        },
+        "required": [
+          "modelLogin",
+          "githubLogin"
         ]
       },
       "AgentConfigPlugin": {
@@ -7809,6 +8035,185 @@
             "description": "broker (default): the agent gets a placeholder and the credential broker adds the value; exposed: the value is in the agent's env. Platform-only names (chat and voice tokens) cannot be exposed."
           }
         }
+      },
+      "ModelSignIn": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/ModelSignInMethod"
+          },
+          "secretName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "method",
+          "secretName"
+        ]
+      },
+      "SetModelSignInBody": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/ModelSignInMethod"
+          },
+          "value": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "secretId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "method"
+        ]
+      },
+      "SecretMoveItem": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "env",
+              "route",
+              "mcpHeader",
+              "runtimeCredential"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "description": "Env var, route, MCP server or record entry name."
+          },
+          "header": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "to_move",
+              "moved",
+              "env_copy",
+              "stays"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "secretName": {
+            "type": "string"
+          },
+          "credentialLike": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "state"
+        ]
+      },
+      "SecretMoveResult": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "move",
+              "rollback",
+              "discard"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "env",
+              "route",
+              "mcpHeader"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "header": {
+            "type": "string"
+          },
+          "secretName": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "account"
+            ]
+          },
+          "reused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "kind",
+          "key"
+        ]
+      },
+      "SecretMoveBody": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "move",
+              "rollback",
+              "discard"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "env",
+              "route",
+              "mcpHeader"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "header": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "account"
+            ]
+          },
+          "secretName": {
+            "type": "string"
+          },
+          "scheme": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "action",
+          "kind",
+          "key"
+        ],
+        "additionalProperties": false
       },
       "GithubEnterpriseStatus": {
         "type": "object",
@@ -8320,7 +8725,7 @@
               "string",
               "null"
             ],
-            "description": "Specialty the template applies to; null = every specialty."
+            "description": "Agent type (specialty) the template applies to. Required to create a template: null or omitted (every type) is a 422 unless the account still has an unconverted template for every type, which it then updates."
           },
           "items": {
             "type": "array",
@@ -8347,7 +8752,7 @@
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value); mcpServer: {transport, command?, args?, url?, toolAllowlist?, authType?: none|header|oauth, enabled?, credentials?, settings?, secretHeaders?, secretScope?} (key = server name; same rules as POST /agents/:id/mcp-servers, 422 otherwise; credentials only with authType header and returned masked as \"***\", sending \"***\" back keeps the stored value; oauth is http only; builtin must be named slack with no command, url or credentials; secretHeaders (http only, header name to {secret, scheme?}) need secretScope shared|agent, and no value); credentialRoute: {kind: http|git|gh, upstream, policy: {methods, paths, rules?}, enabled?, credentialSource?: literal|secret:NAME, credentialValue?, secretScope?, urlEnvVar?, tokenEnvVar?} (omitting both env variable names keeps the stored ones, null clears them; key = route name; same rules as POST /agents/:id/credential-routes, 422 otherwise; the source must be a literal or secret:NAME (agent-env:, github-app and platform: sources are rejected); secret:NAME takes secretScope shared (the account secret of that name, which the template then attaches with delivery broker; 422 when the account has none) or agent (each agent supplies its own) and never a credentialValue, the name may not be a platform-generated route name (task-store, admin, chat, git, gh); credentialValue is returned masked as \"***\", sending \"***\" back keeps the stored value).",
+            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value); mcpServer: {transport, command?, args?, url?, toolAllowlist?, authType?: none|header|oauth, enabled?, credentials?, settings?, secretHeaders?, secretScope?} (key = server name; same rules as POST /agents/:id/mcp-servers, 422 otherwise; credentials only with authType header and returned masked as \"***\", sending \"***\" back keeps the stored value; oauth is http only; builtin must be named slack with no command, url or credentials; secretHeaders (http only, header name to {secret, scheme?}) need secretScope shared|agent, and no value); credentialRoute: {kind: http|git|gh|npm, upstream, policy: {methods, paths, rules?}, enabled?, scopes? and publicUpstream? (npm only; one enabled npm item per template), credentialSource?: literal|secret:NAME, credentialValue?, secretScope?, urlEnvVar?, tokenEnvVar?} (omitting both env variable names keeps the stored ones, null clears them; key = route name; same rules as POST /agents/:id/credential-routes, 422 otherwise; the source must be a literal or secret:NAME (agent-env:, github-app and platform: sources are rejected); secret:NAME takes secretScope shared (the account secret of that name, which the template then attaches with delivery broker; 422 when the account has none) or agent (each agent supplies its own) and never a credentialValue, the name may not be a platform-generated route name (task-store, admin, chat, git, gh); credentialValue is returned masked as \"***\", sending \"***\" back keeps the stored value).",
             "example": {
               "value": "lin_abc",
               "secret": true
@@ -8358,6 +8763,110 @@
           "kind",
           "key"
         ]
+      },
+      "TemplateSecretMoveItem": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "env",
+              "credentialRoute",
+              "mcpServer"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "header": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "to_move",
+              "stays"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "credentialLike": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "state"
+        ]
+      },
+      "TemplateSecretMoveResult": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "env",
+              "credentialRoute",
+              "mcpServer"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "header": {
+            "type": "string"
+          },
+          "secretName": {
+            "type": "string"
+          },
+          "reused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "secretName",
+          "reused"
+        ]
+      },
+      "TemplateSecretMoveBody": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "env",
+              "credentialRoute",
+              "mcpServer"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "header": {
+            "type": "string",
+            "minLength": 1
+          },
+          "secretName": {
+            "type": "string"
+          },
+          "scheme": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "key"
+        ],
+        "additionalProperties": false
       },
       "PrincipalLookupResponse": {
         "type": "object",
@@ -9638,7 +10147,7 @@
     "/agents/{id}": {
       "get": {
         "summary": "Get an agent",
-        "description": "Admin or a `platform.read` / `platform.ops` key. Returns the full agent record including `selfHosted`, `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `specialty`, `accountId`, and `missingRequiredEnv` — required env entries declared by the agent's type with no corresponding AgentEnv row yet (informational only); each entry is either an env key or an `A or B` any-of group (e.g. `CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY`) satisfied when any listed key is set.",
+        "description": "Admin or a `platform.read` / `platform.ops` key. Returns the full agent record including `selfHosted`, `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `specialty`, `accountId`, and `missingRequiredEnv` — required env entries declared by the agent's type with no corresponding AgentEnv row yet (informational only); each entry is either an env key or an `A or B` any-of group (e.g. `CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY`) satisfied when any listed key is set. Model credentials are checked for the chosen sign-in method only (`modelSignIn`), and not at all for an agent whose method is inferred from what it has.",
         "parameters": [
           {
             "schema": {
@@ -10227,7 +10736,7 @@
       },
       "post": {
         "summary": "Create an agent",
-        "description": "Admin-only. Validates name/specialty, creates the Agent row, seeds AgentTool/AgentPlugin rows from the resolved type, attaches repos/allowlists/members, patches Claude credentials, and provisions Kubernetes when `runtime` is \"in-cluster\" — the same createAgent() implementation (APA-1.1) the web UI form at /admin/agents/new uses. Transactional: on any failure zero rows persist, and this route never returns a partial-success 200. Returns the created agent in the same shape as GET /agents/:id.",
+        "description": "Admin-only. Validates name/specialty, creates the Agent row, seeds AgentTool/AgentPlugin rows from the resolved type, attaches repos/allowlists/members, patches Claude credentials, and provisions Kubernetes when `runtime` is \"in-cluster\" — the same createAgent() implementation (APA-1.1) the web UI form at /admin/agents/new uses. Transactional: on any failure zero rows persist, and this route never returns a partial-success 200. Returns the created agent in the same shape as GET /agents/:id. A name managed elsewhere in `env` (a stored token, chat app value, model sign-in value or platform-minted name) is refused with 422.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -10267,6 +10776,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "A name in env is managed elsewhere",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -10274,7 +10793,7 @@
     "/agents/{id}/envs": {
       "post": {
         "summary": "Replace all env vars",
-        "description": "Bulk-replaces all env vars for the agent atomically. Values are stored encrypted (AES-256-GCM). Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret).",
+        "description": "Bulk-replaces all env vars for the agent atomically. Values are stored encrypted (AES-256-GCM). Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret). Names managed elsewhere (`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `GH_TOKEN`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY`, `SHIPWRIGHT_AGENT_API_KEY`, `SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`) are refused with 422, saying where to set them, and nothing is written. A leftover variable of such a name may be re-submitted unchanged (a secret one as `***`, and it stays secret); deleting it, including by omitting it from a bulk replace, removes only the variable.",
         "parameters": [
           {
             "schema": {
@@ -10315,12 +10834,22 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "A name is managed elsewhere",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       },
       "get": {
         "summary": "Get env vars",
-        "description": "Returns the agent's env vars. Non-secret values are decrypted; values flagged secret are masked as `***` and their keys listed in `secretKeys`.",
+        "description": "Returns the agent's env vars. Non-secret values are decrypted; values flagged secret are masked as `***` and their keys listed in `secretKeys`. For a key scoped to the agent, `exposedSecretKeys` also names (never the values) the exposed secrets in its config bundle env; a name an env var overrides, or the bundle otherwise does not deliver as that secret, is not listed.",
         "parameters": [
           {
             "schema": {
@@ -10347,7 +10876,7 @@
       },
       "patch": {
         "summary": "Update specific env vars",
-        "description": "Updates only the specified keys, leaving other existing env vars untouched. Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret).",
+        "description": "Updates only the specified keys, leaving other existing env vars untouched. Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret). Names managed elsewhere (`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `GH_TOKEN`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY`, `SHIPWRIGHT_AGENT_API_KEY`, `SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`) are refused with 422, saying where to set them, and nothing is written. A leftover variable of such a name may be re-submitted unchanged (a secret one as `***`, and it stays secret); deleting it, including by omitting it from a bulk replace, removes only the variable.",
         "parameters": [
           {
             "schema": {
@@ -10381,6 +10910,16 @@
           },
           "400": {
             "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A name is managed elsewhere",
             "content": {
               "application/json": {
                 "schema": {
@@ -15567,6 +16106,151 @@
         }
       }
     },
+    "/agents/{id}/conditions": {
+      "put": {
+        "summary": "Replace the agent's reported conditions",
+        "description": "Runtime-only report, authenticated with the agent's own key. Replaces the stored list of current conditions wholesale; `reportedAt` is set by the server. Unknown types and fields are rejected with 400. Other callers, including another agent's key, get 403.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutAgentConditionsBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Conditions replaced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentConditionsSnapshotWrapper"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — only the agent's own key may report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Agent conditions are not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Get the agent's latest reported conditions",
+        "description": "Returns the most recently reported conditions, or 404 if the agent has never reported any.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest conditions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentConditionsSnapshotWrapper"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — token does not own this agent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No conditions reported yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Agent conditions are not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/{id}/baked-marketplaces": {
       "put": {
         "summary": "Report the marketplaces baked into the agent's image",
@@ -17078,6 +17762,312 @@
         }
       }
     },
+    "/agents/{id}/model-sign-in": {
+      "put": {
+        "tags": [
+          "secrets"
+        ],
+        "summary": "Choose how an agent signs in to its model",
+        "description": "Admin, the owner of the agent's account or a member of the agent; never an agent token. Only an admin or the account owner may choose an account secret (`secretId`) or save while one is chosen. A pasted value is checked for its format (no live call) and stored as the agent's own exposed secret. Only the chosen method's credential is delivered. No value is returned.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "clx4jkl"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetModelSignInBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSignIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An agent secret hides the account secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Wrong value or method",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No encryption key is configured (writes only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/secret-moves": {
+      "get": {
+        "tags": [
+          "secrets"
+        ],
+        "summary": "List where an agent keeps credentials",
+        "description": "Anyone admitted to the agent. Env vars, credential route literals, stored MCP server credentials and runtime credential record entries, each with what can be done with it. Names and destinations only, never a value.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "clx4jkl"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Credential locations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SecretMoveItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No encryption key is configured (writes only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "secrets"
+        ],
+        "summary": "Move, restore or discard one old credential copy",
+        "description": "Server-side: no value is read back. `move` creates or reuses an identical secret, uses it and keeps the old copy unused; `rollback` returns to the old copy; `discard` removes it once the secret is delivered. Env vars: whoever may configure the agent. Routes, MCP headers and `scope: account`: admin or the account owner. For an env var an explicit `scope: agent` lets them override a shared secret that holds a different value with the agent's own, unless a route, MCP server or the model sign-in of the agent uses it. Never an agent token.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "clx4jkl"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretMoveBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretMoveResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Nothing to do, or a conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Cannot be moved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No encryption key is configured (writes only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/github-enterprise/apps": {
       "get": {
         "tags": [
@@ -17998,7 +18988,7 @@
           "templates"
         ],
         "summary": "Create or replace an agent template",
-        "description": "Creates the template for the (accountId, specialty) scope, or replaces the items of the existing one (201 / 200). Account callers may only write their own account (403 otherwise); platform admins must name an account (templates are per account, there is no deployment-wide template). 422 for a missing or unknown account, an unknown specialty, a denylisted env key (per-agent credentials: Slack tokens, GH_TOKEN, Anthropic credentials, task-store URL/token), an invalid item payload, a cron item without a name key, a marketplace item with an invalid name, source or ref (same messages as POST /agents/:id/marketplaces), or a duplicate (kind, key). Env values are encrypted at rest; a secret env item sent as `\"***\"` keeps its stored value.",
+        "description": "Creates the template for the (accountId, specialty) scope, or replaces the items of the existing one (201 / 200). Account callers may only write their own account (403 otherwise); platform admins must name an account (templates are per account, there is no deployment-wide template). 422 for a missing or unknown account, an unknown specialty, a new or changed env item under a denylisted key (names managed elsewhere, such as stored tokens and model sign-in values, and the task-store URL/token), an invalid item payload, a cron item without a name key, a marketplace item with an invalid name, source or ref (same messages as POST /agents/:id/marketplaces), or a duplicate (kind, key). Env values are encrypted at rest; a secret env item sent as `\"***\"` keeps its stored value.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -18343,6 +19333,176 @@
           },
           "404": {
             "description": "Template not found (or not in the caller's account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/templates/{id}/secret-moves": {
+      "get": {
+        "tags": [
+          "templates"
+        ],
+        "summary": "List the credentials a template stores",
+        "description": "Admin or the account owner. Env items, credential route literals and MCP server credentials by name; never a value.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TemplateSecretMoveItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (caller is not an account owner, or names another account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Template not found (or not in the caller's account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "templates"
+        ],
+        "summary": "Move a template credential into an account secret",
+        "description": "Admin or the account owner. Server-side: no value is read back. The item then references the account secret (an env item is replaced by an exposed attachment to the template) and following agents change at once. 409 when an existing secret of the name holds another value.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateSecretMoveBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Moved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateSecretMoveResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (caller is not an account owner, or names another account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Template not found (or not in the caller's account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A different value is in the way",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Cannot be moved",
             "content": {
               "application/json": {
                 "schema": {

@@ -76,7 +76,7 @@
       "stepNumber": "11b",
       "title": "Mark PullRequest Record Posted",
       "mandatory": true,
-      "proofOfRunning": "task-store PR record enriched with reviewState, reviewedCommitSha and agentId",
+      "proofOfRunning": "task-store PR record complete event (the /prs/:id/complete write) within the run window. None reads unmeasured, never skipped: staged and already-reviewed runs do not call complete",
       "measurable": true,
       "proofKind": "taskStoreState",
       "lane": "any"

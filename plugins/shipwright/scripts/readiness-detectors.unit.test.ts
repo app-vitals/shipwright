@@ -362,6 +362,30 @@ describe("individual detectors", () => {
       }),
     ).toBe("fail");
   });
+  test("preview-environment: accepts any number of compose file options before up", () => {
+    const at = (command: string) =>
+      run("preview-environment", {
+        "docker-compose.yml": "",
+        ".github/workflows/p.yml": `run: |\n  ${command}\n  bun run e2e`,
+      });
+    for (const command of [
+      "docker compose up -d",
+      "docker-compose up -d",
+      "docker compose -f a.yml up -d",
+      "docker compose --file a.yml up -d",
+      "docker compose --file=a.yml up -d",
+      "docker compose -f a.yml -f b.yml up -d",
+      "docker compose -f a.yml --file b.yml --file=c.yml up -d",
+      "docker compose \\\n    -f a.yml \\\n    -f b.yml \\\n    up -d",
+    ])
+      expect([command, at(command)]).toEqual([command, "pass"]);
+    for (const command of [
+      "docker compose -f a.yml -f b.yml build",
+      "docker compose -f up",
+      "docker compose config",
+    ])
+      expect([command, at(command)]).toEqual([command, "fail"]);
+  });
   test("staged-canary-deploy: bare 'canary' word and single-environment deploys fail", () => {
     expect(
       run("staged-canary-deploy", { "config/labels.yaml": "tags: [canary]\n" }),
@@ -491,7 +515,7 @@ describe("catalogue linkage", () => {
     for (const id of Object.keys(DETECTORS)) expect(ids.has(id)).toBe(true);
   });
   test("covers every file-answerable check, including the two security checks", () => {
-    expect(Object.keys(DETECTORS)).toHaveLength(28);
+    expect(Object.keys(DETECTORS)).toHaveLength(26);
   });
 });
 
@@ -1064,65 +1088,25 @@ describe("observability providers per category", () => {
   });
 });
 
-describe("patterns-declared", () => {
-  const own = (id: string, kind = "enforce") =>
-    `id: ${id}\nkind: ${kind}\ndescription: d\ndetector: {type: forbidden-path}\npaths: ["x/**"]\n`;
-  const at = (name: string) => `.shipwright/patterns/${name}.yml`;
-  const reasonOf = (tree: Tree) =>
-    runDetectorsWithReasons(reader(tree))["patterns-declared"]?.reason;
-
-  test("a repo with no patterns fails: shipped defaults alone do not count", () => {
-    const tree: Tree = { "src/routes/a.ts": "", ".shipwright/a.yml": "" };
-    expect(run("patterns-declared", tree)).toBe("fail");
-    expect(reasonOf(tree)).toContain("no enforce pattern declared");
-  });
-
-  test("passes on a repo's own pattern or an extended default", () => {
-    expect(run("patterns-declared", { [at("a")]: own("a") })).toBe("pass");
+describe("repo pattern files that do not load", () => {
+  test("adoption is undefined", () => {
     expect(
-      run("patterns-declared", {
-        [at("a")]: "id: a\nextends: shipwright/layering\n",
-      }),
-    ).toBe("pass");
-  });
-
-  test("disables and exemplars enforce nothing", () => {
-    expect(
-      run("patterns-declared", {
-        [at("off")]: "id: shipwright/layering\ndisabled: no transport layer\n",
-        [at("copy")]: own("copy", "exemplar"),
-      }),
-    ).toBe("fail");
-  });
-
-  test("files outside the patterns directory are not patterns", () => {
-    expect(
-      run("patterns-declared", {
-        ".shipwright/patterns/baselines/a.yml": own("a"),
-        "docs/a.yml": own("a"),
-        ".shipwright/patterns/a.md": own("a"),
-      }),
-    ).toBe("fail");
-  });
-
-  test("patterns that do not load fail with their own reason", () => {
-    const tree: Tree = { [at("a")]: own("a"), [at("b")]: "id: b\n" };
-    expect(run("patterns-declared", tree)).toBe("fail");
-    expect(reasonOf(tree)).toContain("do not load");
-    expect(patternAdoption(reader(tree))).toBeUndefined();
+      patternAdoption(reader({ ".shipwright/patterns/a.yml": "id: a\n" })),
+    ).toBeUndefined();
   });
 });
 
 describe("pattern default adoption", () => {
   test("counts applicable defaults on, extended and disabled", () => {
-    // layering, authz-in-service and the four security defaults apply to
-    // routes/; config-format to .shipwright/.
+    // layering applies to routes/, no-client-side-filtering to tools/ and
+    // config-format to .shipwright/.
     const tree: Tree = {
       "src/routes/a.ts": "",
+      "src/tools/a.ts": "",
       ".shipwright/patterns/a.yml": "id: a\nextends: shipwright/layering\n",
     };
     expect(patternAdoption(reader(tree))).toEqual({
-      on: 6,
+      on: 2,
       extended: 1,
       disabled: 0,
     });
@@ -1131,10 +1115,10 @@ describe("pattern default adoption", () => {
         reader({
           ...tree,
           ".shipwright/patterns/b.yml":
-            "id: shipwright/authz-in-service\ndisabled: handled by the gateway\n",
+            "id: shipwright/no-client-side-filtering\ndisabled: the API has no filters\n",
         }),
       ),
-    ).toEqual({ on: 5, extended: 1, disabled: 1 });
+    ).toEqual({ on: 1, extended: 1, disabled: 1 });
   });
 
   test("a default that is disabled and also extended counts once, as extended", () => {
@@ -1155,43 +1139,6 @@ describe("pattern default adoption", () => {
       extended: 0,
       disabled: 0,
     });
-  });
-});
-
-describe("pattern-gate-in-ci", () => {
-  const ci = (cmd: string): Tree => ({
-    ".github/workflows/ci.yml": `jobs:\n  a:\n    steps:\n      - run: ${cmd}\n`,
-  });
-
-  test("passes when a CI workflow runs pattern-check, else fails", () => {
-    expect(run("pattern-gate-in-ci", ci("bun x/pattern-check.ts"))).toBe(
-      "pass",
-    );
-    expect(run("pattern-gate-in-ci", ci("bun test"))).toBe("fail");
-    expect(run("pattern-gate-in-ci", {})).toBe("fail");
-  });
-
-  test("this repo's own CI step passes", () => {
-    const real = (p: string) =>
-      readFileSync(new URL(`../../../${p}`, import.meta.url), "utf8");
-    const paths = [".github/workflows/ci.yml", "scripts/pattern-check-ci.ts"];
-    expect(
-      run(
-        "pattern-gate-in-ci",
-        Object.fromEntries(paths.map((p) => [p, real(p)])),
-      ),
-    ).toBe("pass");
-  });
-});
-
-describe("pattern checks in the catalogue", () => {
-  test("both are level 4, owned by entropy-patrol", () => {
-    for (const id of ["patterns-declared", "pattern-gate-in-ci"]) {
-      expect(READINESS_CATALOGUE.find((c) => c.id === id)).toMatchObject({
-        level: 4,
-        owner: "entropy-patrol",
-      });
-    }
   });
 });
 

@@ -30,10 +30,10 @@ independently-written retry-with-backoff implementations).
 
 - **Goal:** `duplication-patrol`: each rule has one home.
 - **Scan:** `duplication-scan`. Changes no code.
-- **Fix:** `duplication-fix` queues routed task chains.
+- **Fix:** `duplication-fix` queues routed tasks.
 - **Ratchet metric:** None.
 - **Readiness check:** e.g. `patrol-coverage`, `no-stale-duplication-pattern`.
-- **Pattern flow:** Step 7b drafts a `proposed_pattern` for `.shipwright/patterns/` (not written here); `duplication-fix` adds it with its baseline.
+- **Pattern flow:** Step 7b drafts a `proposed_pattern` for `.shipwright/patterns/` (not written here); `duplication-fix` may add it in the final PR, with an empty baseline, when it is exact.
 - **Suppressions:** accepted debt (`rule: duplication`) in `.shipwright/suppressions.yml` is not promoted.
 
 ---
@@ -356,7 +356,8 @@ rule-class candidates). Derive `canonical_home` from the candidate's own
 `canonical_home`. When that home is a directory, set `detector.home` to a glob
 covering it (e.g. `src/lib/http/**`) — the default home is `canonical_home` as an
 exact glob and would not match files under it. **Never write it to the repo** — it lives only in the finding
-`detail`; the add-pattern task in `duplication-fix` is what commits a file.
+`detail`; only the final PR of a `duplication-fix` task or chain commits a file, and only
+when the rule matches the duplication exactly.
 
 Validate each draft with the pattern loader before recording it:
 

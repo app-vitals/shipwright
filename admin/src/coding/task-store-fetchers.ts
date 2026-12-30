@@ -19,6 +19,7 @@
 import { type AccountScope, scopeAccountId } from "./account-scope.ts";
 import type { StatedReason, StepRan } from "./adherence-reasons.ts";
 import type { ReviewPassRecord } from "./review-posted-comment.ts";
+import type { components } from "./task-store-types.ts";
 
 interface TaskStoreFetchersConfig {
   url: string;
@@ -98,7 +99,7 @@ export interface PrOutcome {
   commitSha?: string | null;
   /** CI-failure streak (DTA-9.3 patch guardrail); 0 = none reported. */
   consecutiveCiFailureCount?: number | null;
-  /** Review completion proof (DTA-10.2 Step 11b). */
+  /** Current review result of the record (guardrails, review-pass match). */
   reviewState?: string | null;
   reviewedCommitSha?: string | null;
   agentId?: string | null;
@@ -113,7 +114,7 @@ interface AdherenceFactsPage {
     AdherenceFactRowEvents & {
       checks?: Omit<AdherenceFactCheck, "taskId">[];
     })[];
-  prs?: (AdherenceFactPr & AdherenceFactRowEvents)[];
+  prs?: (AdherenceFactPr & AdherenceFactRowEvents & AdherenceFactPrRunFacts)[];
   nextCursor?: string | null;
 }
 
@@ -124,6 +125,20 @@ interface AdherenceFactsPage {
 interface AdherenceFactRowEvents {
   gateEvents?: AdherenceFactEvent[];
   closingEvents?: AdherenceFactClosingEvent[];
+}
+
+/**
+ * What a PR row says about its review and patch runs. A field is absent from a
+ * task store that does not return it yet: absent is unmeasured, while an empty
+ * list means nothing is recorded.
+ */
+export interface AdherenceFactPrRunFacts {
+  /** Claim, release, patch and complete writes, oldest first. */
+  lifecycleEvents?: components["schemas"]["AdherenceFactPrWrite"][];
+  /** Patch-source `resolved` findings, time only. */
+  resolvedFindings?: components["schemas"]["AdherenceFactResolvedFinding"][];
+  /** Distinct private-scan statuses of the PR's review passes. */
+  privateScanStatuses?: string[];
 }
 
 /** A task row of the bulk adherence read (GET /adherence-facts). */
@@ -191,6 +206,11 @@ export interface AdherenceFacts {
     repo: string;
     prNumber: number;
   })[];
+  /**
+   * Run facts of PR records, keyed by repo and number. A PR record with no
+   * entry, or an entry without a field, is unmeasured for it.
+   */
+  prRunFacts: (AdherenceFactPrRunFacts & { repo: string; prNumber: number })[];
 }
 
 /**
@@ -333,6 +353,7 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
         taskGateEvents: [],
         taskClosingEvents: [],
         prClosingEvents: [],
+        prRunFacts: [],
       };
       let cursor: string | null = null;
       do {
@@ -369,8 +390,27 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
               learnedFromCategory: c.learnedFromCategory,
             });
         }
-        for (const { gateEvents, closingEvents, ...pr } of body.prs ?? []) {
+        for (const row of body.prs ?? []) {
+          const {
+            gateEvents,
+            closingEvents,
+            lifecycleEvents,
+            resolvedFindings,
+            privateScanStatuses,
+            ...pr
+          } = row;
           facts.prs.push(pr as AdherenceFactPr);
+          const runFacts: AdherenceFactPrRunFacts = {
+            ...(lifecycleEvents && { lifecycleEvents }),
+            ...(resolvedFindings && { resolvedFindings }),
+            ...(privateScanStatuses && { privateScanStatuses }),
+          };
+          if (Object.keys(runFacts).length > 0)
+            facts.prRunFacts.push({
+              repo: pr.repo,
+              prNumber: pr.prNumber,
+              ...runFacts,
+            });
           for (const e of closingEvents ?? [])
             facts.prClosingEvents.push({
               repo: pr.repo,

@@ -10,14 +10,60 @@ Agents run Claude Code with every configured env var in scope. If the model read
 
 The `leak-patrol` agent cron (`0 2 * * *`, seeded disabled by the coding specialty defaults) runs `/shipwright:leak-scan --cron leak-patrol` **on the agent itself**, because the real env values and the transcripts live there. It is an agent-level cron on each coding agent's Cron Jobs card, not a per-repo system cron, so enabling it scans that agent once.
 
-- **Secret set:** the agent's env vars that `GET /agents/{id}/envs` flags in `secretKeys`, with values read from `process.env`. Short or low-entropy values are skipped.
+- **Secret set:** the agent's env vars that `GET /agents/{id}/envs` flags in `secretKeys`, secrets-store secrets delivered into its env (`exposedSecretKeys`, whatever their name; platforms without the field add none), credential-named variables and model sign-in values, read from `process.env` (a sign-in value missing there is read from parent processes). The exact name and value rules are in the [leak-scan skill](../plugins/shipwright/skills/leak-scan/SKILL.md). Short or low-entropy values are skipped, as is the credential broker's placeholder (`broker-managed` or `broker-managed:<org>`). The run logs the names it covers, never the values.
 - **Match:** exact value, in raw, base64 and URL-encoded forms. The env-var scan is exact-match only.
-- **Gitleaks sweep:** when `gitleaks` (8.19+, for the `dir` subcommand) is on PATH, the patrol also runs `gitleaks dir --redact` over the transcripts directory and keeps findings in the same since window, per line: a finding counts only if its transcript line's `timestamp` is newer than the window start (lines without one are kept), so re-scanning an appended session file does not re-report old hits. `agent/Dockerfile` does not install gitleaks, so the binary must be provided on PATH some other way (platform image, mise, or a runtime install). This catches credentials that are not configured env vars. It files one HITL task per gitleaks rule (`metadata.leakPatrol = { agentId, rule, firstSeen, sessions[], locations[] }`, deduped on rule plus location: a finding is skipped only when an active task for its rule already lists that file:line, so a new location of an already-active rule files a new task carrying only the new locations) carrying rule, file, line and session id only; the matched text is never read from the report. Without gitleaks the patrol logs `gitleaks not found on PATH; skipping the gitleaks sweep`; if gitleaks fails it logs `gitleaks sweep failed; env-var scan continues`. Either way the env-var scan runs and files as usual. `rotate-leaked-key` does not apply to these tasks, so revoke the credential at its provider.
-- **Window:** only transcript lines newer than the `startedAt` of the `leak-patrol` cron's last completed, non-skipped run (from `GET /agents/{id}/crons/{cronId}/runs`, cron resolved by the `--cron` value, matching its id or name, via `GET /agents/{id}/crons`). The first run scans everything, as does a run whose `--cron` matches no cron (it logs a warning), and a failed run does not advance the window.
-- **Output:** one HITL task per leaked env var (`hitl: true`, `source: leak-scan`, `repo: null`, `assignee` = the agent; agent tokens only see repo-less tasks assigned to them), carrying `metadata.leakPatrol = { agentId, envVar, firstSeen, sessions[] }`. Dedup reads `GET /tasks?assignee=<agent>&source=leak-scan&status=...`. An env var with an active leak task is skipped; once that task is closed, a new leak files a new task, so one task is one leak-and-rotate cycle.
-- **No secret values anywhere:** findings, task text and logs hold env var names, session ids, files, lines and timestamps only. The patrol refuses to post a payload containing a secret value.
+- **Gitleaks sweep:** when `gitleaks` 8.21.4 or newer is on PATH, the patrol also runs `gitleaks dir` over the transcripts directory and keeps findings in the same since window, per line: a finding counts only if its transcript line's `timestamp` is newer than the window start, so re-scanning an appended session file does not re-report old hits (see **Window**). `agent/Dockerfile` does not install gitleaks, so the binary must be provided on PATH some other way (platform image, mise, or a runtime install). This catches credentials that are not configured env vars. The report is read from stdout without `--redact`, so the matched values are held in memory to check, group and mask them. They are never written to disk, logged, sent or tried against a provider. An older or unreadable version is skipped, because gitleaks before 8.21.4 would write `--report-path -` to a file of that name. Matches that are not leaked keys are dropped first (see [Dropped matches](#dropped-matches)). `generic-api-key` matches are not filed, because that rule matches most transcripts; the run summary still counts them. Every other rule, and every exact match of the agent's own credential values, is filed. See [Gitleaks rule tasks](#gitleaks-rule-tasks). Without a usable gitleaks the patrol logs why, such as `gitleaks not found on PATH; skipping the gitleaks sweep`; if gitleaks fails it logs `gitleaks sweep failed; env-var scan continues`. Either way the env-var scan runs and files as usual. `rotate-leaked-key` does not apply to these tasks, so revoke the credential at its provider.
+- **Window:** only transcript lines newer than the `startedAt` of the `leak-patrol` cron's last completed, non-skipped run (from `GET /agents/{id}/crons/{cronId}/runs`, cron resolved by the `--cron` value, matching its id or name, via `GET /agents/{id}/crons`). The first run scans everything, as does a run whose `--cron` matches no cron (it logs a warning), and a failed run does not advance the window. A line without a `timestamp` takes the next timestamped line's, else the previous one's, so it is reported once; a match in a file with no timestamps at all is kept. A line added to a session after its last timestamped line is missed until a later timestamped line follows it.
+- **Output:** one HITL task per leaked env var (`hitl: true`, `source: leak-scan`, `repo: null`, `assignee` = the agent; agent tokens only see repo-less tasks assigned to them), carrying `metadata.leakPatrol = { agentId, envVar, firstSeen, lastSeen, sessionCount, sessions[], locationCount, locations[], sources[], fingerprints[] }` (`sessions` and `locations` hold the 20 most recent). The title and description name the agent (name from `GET /agents/{id}`, or the id alone if that fails; the platform currently refuses an agent token there with 403, so tasks carry the id), and the description gives the env var, where it appeared, its last 4 characters and the number of places. An env var with an open leak task gets no second one; see [Earlier tasks and judged keys](#earlier-tasks-and-judged-keys).
+- **No secret values anywhere:** task text, logs and errors never hold a full value. A value of 16 characters or more shows its last 4; a shorter one shows none. For a compound value such as `user:password`, only the password counts towards the 16. When the secret cannot be told apart from the text around it (connection strings with `;`, query strings, JSON, several words), nothing is shown. A matched gitleaks value found in text a task quotes (paths, session ids, stored keys, agent name) is replaced with `[***]`; values under 5 characters are not looked for. Each task is then checked again: if it still holds a matched value outside the patrol's own wording, all quoted text in that task is replaced and it is still filed, so a matched ordinary word cannot stop a filing. The patrol refuses to post anything when a payload contains a searched value or an encoding of it.
 
 Run `/shipwright:leak-scan --dry-run` to scan and print without filing.
+
+## Earlier tasks and judged keys
+
+Before filing, the patrol reads all of this agent's leak tasks, open and closed (`GET /tasks?assignee=<agent>&source=leak-scan&fields=status,createdAt,metadata`, every page). If a read fails, reports a degraded agent scope (`scopeDegraded: true`), returns no task list, repeats a cursor or returns fewer tasks than the reported total, the run stops and writes nothing.
+
+Each task remembers its keys as `fingerprints[]`: a SHA-256 of the value, never the value, and only when the secret part has 16 characters or more.
+
+| Earlier state | A new match of the same key |
+|---|---|
+| Open task | Updates that task |
+| Closed task, `cancelled` (false alarm) or `done` (revoked), or any other closed status | Not filed; counted as `already judged` |
+| Closed task, and the exact value is still in the agent's settings | Filed again, and the task says it was not replaced, naming the closed task |
+
+- **A different value is always reported**, even for the same env var, rule and provider.
+- **Across kinds:** env-var and gitleaks tasks share one memory, so a rotated-away env value that gitleaks later finds in an old transcript stays closed.
+- **Env-var tasks:** an open one is updated when there are new places or a new value. An env-var match is always a value still in settings, so a closed task never suppresses it.
+- **Closing judges every key:** that includes keys a task holds but does not list among its 20. Check them all with `gitleaks dir --redact` before closing.
+- **Unknown keys are reported again:** a short value or one whose secret cannot be isolated (connection strings with `;`, query strings, JSON) has no fingerprint, and tasks filed before fingerprints existed have none. A rule task from that time that lists `keys[]` with fingerprints is remembered by those.
+- **Limit:** a task keeps the newest 400 fingerprints. Older ones drop out, become unknown and can be filed again. A task at the limit no longer treats an unlisted key at an already counted place as new.
+
+## Dropped matches
+
+A gitleaks match is not filed when its value is one of these; when unsure it is kept. The run summary counts them by reason, for example `3 dropped (example 1, masked 1, placeholder 1)`. Env var values are not classified this way.
+
+A value is split into fields at whitespace and characters such as `:`, `,`, `@` and `=`, and is dropped only when every field is one of these or a neutral word such as `admin` or `token`. So `changeme:<real password>`, `fake:<real password>` and `${USER}:<real password>` are filed.
+
+| Reason | Value |
+|---|---|
+| `example` | A published vendor example, such as the AWS documentation keys, anything ending `EXAMPLE`, or the jwt.io sample |
+| `masked` | Runs of `*`, bullets, ellipses or `x`, or `REDACTED`, with at most 12 other telling characters still showing |
+| `placeholder` | The broker placeholder, `<...>`, `${VAR}` or `{{...}}`, `your-...-here`, `changeme` or `replace_me` with nothing but neutral words around it, or one to three characters repeated |
+| `fixture` | The word `fake`, `dummy`, `fixture`, `synthetic` or `mock`, or a run like `abcdefghij`, anywhere in the field (`ghp_fake_...`). `test` is kept: test-mode keys are real |
+| `feature_name` | A dated API feature name (`oauth-2025-04-20`, `context-1m-2025-08-07`) on an `api-request` line |
+
+## Gitleaks rule tasks
+
+There is at most one open task per agent and gitleaks rule, with `metadata.leakPatrol = { agentId, rule, firstSeen, lastSeen, sessionCount, sessions[], locationCount, locations[], keyCount, keys[], fingerprints[] }`. The matched value itself is never recorded.
+
+- **One entry per key:** `keys[]` holds `{ kind, source, last4?, fingerprint?, count, example }`, one per distinct value, newest first, and the description lists one line for each. `source` is where it appeared (command output, file read, message, request log and so on), `count` is the number of file:line places and `example` is one of them. `fingerprint` (SHA-256) and `last4` exist only for values whose secret part has 16 characters or more. A value matched by two rules belongs to one of them.
+
+- **Bounded size:** `locationCount` (unique file:line) and `sessionCount` are totals. `locations`, `sessions` and `keys` hold at most 20 entries each, newest first, in the metadata and the description. To list every match, run `gitleaks dir --redact` over the transcripts.
+- **Updates:** while the task is open, new matches update its totals, keys (merged by fingerprint), examples and `lastSeen` with `PATCH /tasks/{id}`. A changed total is the sign that something new was found. A match is new when its file:line is not among the stored examples and its line is newer than `lastSeen`; an untimestamped match is timed as under **Window**. A key missing from the task's fingerprints is also added, even at a counted place, but only when that list is complete. A rescan after a failed run therefore does not count the same lines twice.
+- **Approximations:** a session already counted but no longer among the 20 stored ones is counted again, and so is an unstored match in a file with no timestamps. `keyCount` is approximate the same way, and a key without a fingerprint is listed again.
+- **After closing:** its keys are not filed again (see [Earlier tasks and judged keys](#earlier-tasks-and-judged-keys)); a new key of the same type files a new task.
+- **Env-var updates:** an open env-var task is updated by the same rules. One filed before this change has no place count, so its total reads `at least N`.
+- **Older tasks:** if several tasks for one rule are open, only the newest is updated. A task that stored every location is cut to the bounded form on its first update.
 
 ## Retention
 
@@ -32,6 +78,8 @@ Each task's description has a **Human steps** section. Run the task through `/sh
 ```bash
 rotate-leaked-key <task-id>
 ```
+
+This applies when the name is an env var on the agent; the helper refuses any other name, and any task marked `exposed`, before prompting. It also refuses names the platform manages outside env vars, such as `GH_TOKEN`, the Slack and voice tokens and the model sign-in values (the admin API rejects env writes of them, see [platform 18.0.0](./migration.md)), and says where to set them; the task's steps name the same place. For an exposed secret, set the new value on the secret in the secrets store (Connections tab, or Settings > Secrets for an account secret) and set no env var of that name, which would override it. Otherwise the task's steps name where to change it: the agent's **Model sign-in** card or secrets (Connections tab), an account secret (Settings > Secrets), or the deployment's own environment.
 
 The helper reads `agentId` and `envVar` from the task, prompts for the new value with echo disabled (it is never accepted as an argument, so it stays out of shell history and transcripts), updates only that key with `PATCH /agents/{id}/envs`, and releases the task. It needs `SHIPWRIGHT_TASK_STORE_URL`, `SHIPWRIGHT_TASK_STORE_TOKEN`, `SHIPWRIGHT_API_URL` and `SHIPWRIGHT_ADMIN_API_KEY` in the local environment.
 

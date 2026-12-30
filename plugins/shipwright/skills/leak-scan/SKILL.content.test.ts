@@ -57,9 +57,19 @@ describe("SKILL.md — task filing and dedup", () => {
     expect(content).toContain("rotate-leaked-key <task-id>");
   });
 
-  it("dedups on active tasks and refiles after closed/done/cancelled", () => {
+  it("says where to rotate each kind of value", () => {
+    expect(content).toContain("### Where to rotate");
+    expect(content).toContain("**Model sign-in** card");
+    expect(content).toContain("Settings > Secrets");
+    expect(content).toContain("deployment's own environment");
+  });
+
+  it("dedups on active tasks and remembers judged keys", () => {
     expect(content).toContain("already active");
-    expect(content).toMatch(/`closed`, `done` or `cancelled`/);
+    expect(content).toContain("already judged");
+    expect(content).toContain("`cancelled` (false alarm) or\n  `done` (revoked)");
+    expect(content).toContain("still in the agent's settings");
+    expect(content).toContain("stops the run before anything is written");
   });
 });
 

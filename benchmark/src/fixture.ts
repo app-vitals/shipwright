@@ -5,10 +5,10 @@
  *
  *   bun benchmark/src/fixture.ts <repo-dir> [set-dir]
  */
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { type Case, generatedTitle, SET_FILE, type SetInfo } from "./format.ts";
-import { contentHash } from "./hash.ts";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { type Case, generatedTitle } from "./format.ts";
+import { writeSet } from "./set-writer.ts";
 
 /** Never fetched: tests and runs point it at the built repository. */
 export const FIXTURE_REPO_URL = "https://example.com/benchmark/parcel-shop.git";
@@ -75,10 +75,11 @@ function isolatedEnv(base: NodeJS.ProcessEnv, date: string) {
   };
 }
 
-const dateOf = (day: number) => `2026-01-0${day}T12:00:00Z`;
+const dateOf = (day: number) =>
+  `2026-01-${String(day).padStart(2, "0")}T12:00:00Z`;
 
 /** Writes commits with plumbing only: no working tree, hooks or filters. */
-function repository(dir: string, env: NodeJS.ProcessEnv) {
+export function repository(dir: string, env: NodeJS.ProcessEnv) {
   const git = (args: string[], input = "", date = dateOf(1)) => {
     const result = Bun.spawnSync(
       ["git", "-c", "core.attributesFile=/dev/null", ...args],
@@ -247,27 +248,6 @@ function buildRepo(dir: string, env: NodeJS.ProcessEnv): Case[] {
   ];
 }
 
-const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
-
-function writeSet(dir: string, cases: Case[]): void {
-  const files = cases.map((c) => ({
-    name: `${c.id}.json`,
-    bytes: new TextEncoder().encode(json(c)),
-  }));
-  const set: SetInfo = {
-    id: "fixture",
-    version: "1",
-    description: "A made-up set for testing the harness.",
-    purpose: "proof-of-concept",
-    titles: "generated",
-    sources: [{ name: "parcel-shop", license: "MIT" }],
-    contentHash: contentHash(files),
-  };
-  mkdirSync(dir, { recursive: true });
-  for (const { name, bytes } of files) writeFileSync(join(dir, name), bytes);
-  writeFileSync(join(dir, SET_FILE), json(set));
-}
-
 /** `repoDir` becomes a bare repository; `setDir`, when given, gets the set. */
 export function buildFixture(
   repoDir: string,
@@ -275,7 +255,19 @@ export function buildFixture(
   env: NodeJS.ProcessEnv = process.env,
 ): void {
   const cases = buildRepo(repoDir, env);
-  if (setDir) writeSet(setDir, cases);
+  if (setDir)
+    writeSet(
+      setDir,
+      {
+        id: "fixture",
+        version: "1",
+        description: "A made-up set for testing the harness.",
+        purpose: "proof-of-concept",
+        titles: "generated",
+        sources: [{ name: "parcel-shop", license: "MIT" }],
+      },
+      cases,
+    );
 }
 
 if (import.meta.main) {

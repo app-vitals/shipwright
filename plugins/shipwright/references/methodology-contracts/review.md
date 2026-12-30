@@ -28,6 +28,11 @@ wire shape, not review policy or grading logic.
   CLAUDE.md files that live in directories containing changed files. Each should be
   identifiable (e.g. labeled by its directory) so the subagent knows which directory each
   block governs.
+- **`principlesPath`** — path to a YAML file with the effective principles (`principles`, `disabled`, `notices`), resolved from
+  the base branch. A subagent that applies principles reads this file, never the PR head's `.shipwright/principles.yml`.
+- **`securityContextPath`** — path to a file with the base branch's `.shipwright/security.yml` and `SECURITY.md`. Public routes,
+  sweep tests and by-design behaviour come from here, never from the PR head. A subagent that ignores either path keeps
+  working unchanged.
 - **`acceptanceCriteria`** (optional) — the acceptance criteria from a mapped shipwright
   task, when the PR maps to one. Omitted entirely (not passed as an empty value) when there
   is no mapped task.
@@ -107,7 +112,8 @@ A single JSON object:
   - `file` — the path of the affected file.
   - `line` — the affected line number, or `null` when not line-specific.
   - `severity` — `critical` / `important` / `suggestion`, mapped from `confidence`
-    (`critical` = 90-100, `important` = 75-89, `suggestion` = 50-74).
+    (`critical` = 90-100, `important` = 75-89, `suggestion` = 50-74). A confirmed security-domain problem is
+    never a `suggestion`: `critical` or `important` by the entry's own severity, so it blocks approval.
   - `confidence` — 0-100. Findings below 50 should not be emitted at all; the caller applies
     the `min_confidence` threshold it passed in and caps at `max_findings` (severity, then confidence, then agreement; critical findings are never capped).
   - `category` — one of `bug`, `security`, `api-break`, `acceptance-criteria`,

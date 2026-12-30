@@ -1,0 +1,3 @@
+principles:
+  - id: constant_time_secret_comparison
+    disabled: The partner key is low risk

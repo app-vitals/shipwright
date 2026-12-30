@@ -43,6 +43,11 @@ import {
   MAX_PATCH_BY_PR_NUMBERS,
   UNBLOCK_TARGETS,
 } from "./task-service.ts";
+import {
+  MAX_TASK_DESCRIPTION_CHARS,
+  MAX_TASK_METADATA_CHARS,
+  TASK_SIZE_LIMITS_DESCRIPTION,
+} from "./task-size.ts";
 
 /** PrOrigin enum values (POM-1.1), mirrored here rather than imported from
  * the generated Prisma client so this file stays a pure Zod-schema module. */
@@ -146,7 +151,10 @@ export const TaskSchema = z
       .string()
       .nullable()
       .optional()
-      .openapi({ example: "Task description" }),
+      .openapi({
+        example: "Task description",
+        description: `At most ${MAX_TASK_DESCRIPTION_CHARS} characters; a write over it is a 413.`,
+      }),
     acceptanceCriteria: z
       .array(z.string())
       .optional()
@@ -425,7 +433,8 @@ export const TaskSchema = z
       .optional()
       .openapi({
         description:
-          "Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key.",
+          "Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key. " +
+          `At most ${MAX_TASK_METADATA_CHARS} characters as compact JSON (on PATCH, measured after the merge); a write over it is a 413.`,
         example: { customKey: "customValue" },
       }),
     createdAt: z
@@ -1634,7 +1643,10 @@ export const CreateTaskBodySchema = z
     status: z.string().min(1).optional().openapi({ example: "pending" }),
     repo: z.string().nullable().optional().openapi({ example: "org/repo" }),
     session: z.string().optional().openapi({ example: "session-123" }),
-    description: z.string().optional().openapi({ example: "Task description" }),
+    description: z.string().optional().openapi({
+      example: "Task description",
+      description: TASK_SIZE_LIMITS_DESCRIPTION,
+    }),
     layer: z.string().optional().openapi({ example: "service" }),
     branch: z.string().optional().openapi({ example: "feat/feature-x" }),
     pr: PrInputSchema,
@@ -5299,6 +5311,29 @@ export const AdherenceFactTaskSchema = z
   })
   .openapi("AdherenceFactTask");
 
+export const AdherenceFactPrWriteSchema = z
+  .object({
+    method: z
+      .enum(["claim", "claimNext", "release", "patch", "complete"])
+      .openapi({ description: "The service method that wrote." }),
+    at: z.string(),
+    claimPhase: z.enum(["review", "patch", "merge"]).nullable().openapi({
+      description:
+        "Claims only: the pipeline phase claimed. Null on other methods, or when nothing stored says what it was.",
+    }),
+    commitChanged: z
+      .boolean()
+      .openapi({ description: "True when a patch changed the commit." }),
+    ciFailureChanged: z.boolean().openapi({
+      description: "True when a patch changed the CI failure fields.",
+    }),
+  })
+  .openapi("AdherenceFactPrWrite");
+
+export const AdherenceFactResolvedFindingSchema = z
+  .object({ at: z.string() })
+  .openapi("AdherenceFactResolvedFinding");
+
 export const AdherenceFactPrSchema = z
   .object({
     id: z.string(),
@@ -5321,6 +5356,18 @@ export const AdherenceFactPrSchema = z
       description: "The PR's gate events, oldest first.",
     }),
     closingEvents: adherenceFactClosingEvents,
+    lifecycleEvents: z.array(AdherenceFactPrWriteSchema).openapi({
+      description:
+        "One entry per claim, release, patch and complete write, oldest first. A write that changed no audited field, and the claim that created the record, have none.",
+    }),
+    resolvedFindings: z.array(AdherenceFactResolvedFindingSchema).openapi({
+      description:
+        "Patch-source findings with disposition resolved, oldest first: time only.",
+    }),
+    privateScanStatuses: z.array(z.string()).openapi({
+      description:
+        "Distinct non-empty private-detail scan statuses of the PR's review passes.",
+    }),
   })
   .openapi("AdherenceFactPr");
 

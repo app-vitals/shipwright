@@ -29,3 +29,20 @@ describe("error-resolve — resolving statuses (MPD-1.6)", () => {
     expect(skill).toMatch(/`merged`, `released` and `pr_open` never/);
   });
 });
+
+describe("error-resolve SKILL.md — quiet close (system-cron-improvements-3.1)", () => {
+  it("runs the quiet-close script, also on a dry run", () => {
+    expect(skill).toContain('cli.ts" quiet --repo "$REPO" --cron "$CRON_ID"');
+    expect(skill).toContain('--cron "$CRON_ID" --dry-run');
+  });
+
+  it("states the one exception to resolving only after a deployed fix", () => {
+    expect(skill).toContain("one exception");
+    expect(skill).toContain("went quiet");
+    expect(skill).toContain("never as fixed");
+  });
+
+  it("counts quiet closes apart from fixed ones", () => {
+    expect(skill).toContain('"quiet_closed":N');
+  });
+});

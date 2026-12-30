@@ -1,0 +1,5 @@
+[
+  { "number": 43, "state": "closed", "merged_at": null, "updated_at": "2026-11-27T09:00:00Z", "base": { "ref": "main" }, "head": { "ref": "wip", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
+  { "number": 40, "state": "closed", "merged_at": "2026-11-20T10:30:00Z", "updated_at": "2026-11-26T09:00:00Z", "base": { "ref": "main" }, "head": { "ref": "fix/old", "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } },
+  { "number": 42, "state": "closed", "merged_at": "2026-11-25T10:30:00Z", "updated_at": "2026-11-25T10:30:00Z", "base": { "ref": "main" }, "head": { "ref": "feat/widgets", "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e" } }
+]

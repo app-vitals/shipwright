@@ -13,7 +13,10 @@ import {
   type Violation,
 } from "./format.ts";
 
+/** The committed sets: the made-up fixture and nothing else. */
 export const SETS_DIR = join(import.meta.dir, "../sets");
+/** Where imports are written. Imported sets are private: this is git-ignored. */
+export const LOCAL_SETS_DIR = join(import.meta.dir, "../local/sets");
 const SET_ID = new RegExp(setSchema.properties.id.pattern);
 
 export type LoadedSet =

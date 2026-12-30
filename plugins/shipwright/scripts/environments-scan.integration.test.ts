@@ -9,8 +9,16 @@ import {
   renderEnvironmentsDoc,
   runEnvironmentsScan,
 } from "./environments-scan.ts";
+import type { GitHubActionsClient } from "./readiness-api-detectors.ts";
 
 const clock = { now: () => new Date("2026-11-28T03:00:00Z") };
+const unused = () => Promise.reject(new Error("GitHub is not needed here"));
+const github: GitHubActionsClient = {
+  getDefaultBranch: unused,
+  listCompletedRuns: unused,
+  listRunJobs: unused,
+  listMergedPulls: unused,
+};
 let root: string;
 
 function put(rel: string, content: string): void {
@@ -37,14 +45,15 @@ const run = (currentDoc: string | null, active: ActiveTask[] = []) =>
     repo: "acme/widgets",
     io: dirIO(root),
     clock,
+    github,
     currentDoc,
     activeTasks: active,
   });
 
 describe("environments-scan on fixture repos", () => {
-  it("reports a missing preview environment for plan and error tracking for review", () => {
+  it("reports a missing preview environment for plan and error tracking for review", async () => {
     bareRepo();
-    const r = run(null);
+    const r = await run(null);
     const preview = r.findings.find((f) => f.id === "preview-environment");
     const errors = r.findings.find((f) => f.id === "error-tracking");
     expect(preview?.route).toBe("plan");
@@ -63,7 +72,7 @@ describe("environments-scan on fixture repos", () => {
     expect(r.materiallyChanged).toBe(true);
   });
 
-  it("passes a fully equipped repo", () => {
+  it("passes a fully equipped repo", async () => {
     put(
       "package.json",
       JSON.stringify({
@@ -82,19 +91,19 @@ describe("environments-scan on fixture repos", () => {
       ".github/workflows/ci.yml",
       "jobs:\n  e2e:\n    steps:\n      - run: docker compose up -d\n      - run: bun run e2e\n  staging:\n    environment: staging\n    steps:\n      - run: deploy staging\n  prod:\n    environment: production\n    steps:\n      - run: deploy production\n",
     );
-    const r = run(renderEnvironmentsDoc([]));
+    const r = await run(renderEnvironmentsDoc([]));
     expect(r.findings).toEqual([]);
     expect(r.metrics.outcome).toBe("no_op");
   });
 
-  it("opens no PR and queues no duplicate tasks on an unchanged repo", () => {
+  it("opens no PR and queues no duplicate tasks on an unchanged repo", async () => {
     bareRepo();
-    const first = run(null);
+    const first = await run(null);
     const active: ActiveTask[] = first.tasks.map((t) => ({
       id: t.id,
       status: t.status,
     }));
-    const second = run(first.doc, active);
+    const second = await run(first.doc, active);
     expect(second.materiallyChanged).toBe(false);
     expect(second.tasks).toEqual([]);
     expect(second.metrics.outcome).toBe("no_op");
@@ -107,9 +116,9 @@ describe("environments-scan on fixture repos", () => {
 });
 
 describe("environments-fix routing (planned tasks)", () => {
-  it("queues the preview plan task as prd + hitl with guidance and no repo-specific reference", () => {
+  it("queues the preview plan task as prd + hitl with guidance and no repo-specific reference", async () => {
     bareRepo();
-    const t = run(null).tasks.find((x) =>
+    const t = (await run(null)).tasks.find((x) =>
       x.id.startsWith("environments-preview-environment-"),
     );
     expect(t?.kind).toBe("prd");
@@ -151,17 +160,17 @@ describe("environments waivers", () => {
         )
         .join("")}`,
     );
-  const has = (r: ReturnType<typeof run>, check: string) => ({
+  const has = (r: Awaited<ReturnType<typeof run>>, check: string) => ({
     finding: r.findings.some((f) => f.id === check),
     task: r.tasks.some((t) => t.id.startsWith(`environments-${check}-`)),
   });
   const gone = { finding: false, task: false };
   const present = { finding: true, task: true };
 
-  it("does not create a waived finding, and creates it again once the waiver is removed", () => {
+  it("does not create a waived finding, and creates it again once the waiver is removed", async () => {
     bareRepo();
     waive(["preview-environment", "error-tracking"]);
-    const waived = run(null);
+    const waived = await run(null);
     expect(has(waived, "preview-environment")).toEqual(gone);
     expect(has(waived, "error-tracking")).toEqual(gone);
     expect(has(waived, "lockfile")).toEqual(present);
@@ -170,19 +179,20 @@ describe("environments waivers", () => {
     expect(waived.violations).toEqual([]);
 
     rmSync(join(root, FILE));
-    const after = run(waived.doc);
+    const after = await run(waived.doc);
     expect(after.materiallyChanged).toBe(true);
     expect(has(after, "error-tracking")).toEqual(present);
     expect(after.findings.length).toBe(waived.findings.length + 2);
   });
 
-  it("keeps a false_positive waiver for good", () => {
+  it("keeps a false_positive waiver for good", async () => {
     bareRepo();
     waive(["error-tracking"]);
-    const r = runEnvironmentsScan({
+    const r = await runEnvironmentsScan({
       repo: "acme/widgets",
       io: dirIO(root),
       clock: { now: () => new Date("2040-01-01T00:00:00Z") },
+      github,
       currentDoc: null,
       activeTasks: [],
     });
@@ -190,44 +200,44 @@ describe("environments waivers", () => {
     expect(r.doc).toContain(`- **error-tracking** — ${REASON}`);
   });
 
-  it("waives an accepted_risk check while it has not expired", () => {
+  it("waives an accepted_risk check while it has not expired", async () => {
     bareRepo();
     waive(["error-tracking"], deferred("2026-11-28"));
-    const r = run(null);
+    const r = await run(null);
     expect(has(r, "error-tracking")).toEqual(gone);
     expect(r.waivers).toEqual([{ check: "error-tracking", reason: REASON }]);
   });
 
-  it("shows the check again once an accepted_risk waiver has expired", () => {
+  it("shows the check again once an accepted_risk waiver has expired", async () => {
     bareRepo();
     waive(["error-tracking"], deferred("2026-11-28"));
-    const waived = run(null);
+    const waived = await run(null);
     waive(["error-tracking"], deferred("2026-11-27"));
-    const r = run(waived.doc);
+    const r = await run(waived.doc);
     expect(has(r, "error-tracking")).toEqual(present);
     expect(r.waivers).toEqual([]);
     expect(r.doc).not.toContain("## Waived checks");
     expect(r.materiallyChanged).toBe(true);
   });
 
-  it("changing only the waiver list is a material change", () => {
+  it("changing only the waiver list is a material change", async () => {
     bareRepo();
     waive(["error-tracking"]);
-    const first = run(null);
+    const first = await run(null);
     waive(["error-tracking", "staged-canary"]);
-    expect(run(first.doc).materiallyChanged).toBe(true);
+    expect((await run(first.doc)).materiallyChanged).toBe(true);
   });
 
-  it("fails the scan on an invalid suppressions file", () => {
+  it("fails the scan on an invalid suppressions file", async () => {
     bareRepo();
     put(FILE, "suppressions: [");
-    expect(() => run(null)).toThrow(/\.shipwright\/suppressions\.yml/);
+    await expect(run(null)).rejects.toThrow(/\.shipwright\/suppressions\.yml/);
   });
 
-  it("fails the scan on an unknown check id", () => {
+  it("fails the scan on an unknown check id", async () => {
     bareRepo();
     waive(["no-such-check"]);
-    expect(() => run(null)).toThrow(
+    await expect(run(null)).rejects.toThrow(
       /\.shipwright\/suppressions\.yml: suppressions\[0\]: unknown environment check "no-such-check"/,
     );
   });

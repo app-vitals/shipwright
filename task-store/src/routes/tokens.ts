@@ -9,12 +9,11 @@
  * Routes:
  *   GET    /tokens       list (hash + metadata, never raw values)
  *   POST   /tokens       create — returns the raw token once
- *   PATCH  /tokens/:id   update label and/or agentId
+ *   PATCH  /tokens/:id   update label and/or agentId; omitted fields are kept
  *   DELETE /tokens/:id   revoke
  */
 
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import type { Context } from "hono";
 import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError, NotFoundError } from "../errors.ts";
@@ -74,7 +73,7 @@ const createTokenRoute = createRoute({
   tags: ["tokens"],
   summary: "Create a new token — raw value returned exactly once",
   description:
-    "Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token limited to GET/HEAD/OPTIONS that also cannot call any `/tokens` route (`403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.",
+    "Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token limited to GET/HEAD/OPTIONS that also cannot call any `/tokens` route (`403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Returns `400` for a body that is not a JSON object, a wrongly typed field, or a blank `agentId`. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.",
   security: [{ bearerAuth: [] }],
   request: {
     body: {
@@ -86,6 +85,10 @@ const createTokenRoute = createRoute({
     201: {
       description: "Created token including the one-time raw value",
       content: { "application/json": { schema: TaskTokenWithRawSchema } },
+    },
+    400: {
+      description: "Bad request — invalid body",
+      content: { "application/json": { schema: ErrorSchema } },
     },
     403: {
       description: "Forbidden — writable admin token required",
@@ -100,7 +103,7 @@ const updateTokenRoute = createRoute({
   tags: ["tokens"],
   summary: "Update token label and/or agentId",
   description:
-    "Admin-only. Body: `{ label?, agentId? }`. Returns `400` if the target token has already been revoked.",
+    "Admin-only. Body: `{ label?, agentId? }`. Only the fields sent are changed; an omitted field keeps its value and an empty body changes nothing. `agentId` cannot be cleared: an admin token is only made by creating one. Returns `400` for an invalid body (not a JSON object, a wrongly typed field, `null` or blank `agentId`) or if the target token has already been revoked.",
   security: [{ bearerAuth: [] }],
   request: {
     params: TokenIdParamSchema,
@@ -115,7 +118,7 @@ const updateTokenRoute = createRoute({
       content: { "application/json": { schema: TaskTokenSchema } },
     },
     400: {
-      description: "Bad request — token is revoked",
+      description: "Bad request — invalid body, or token is revoked",
       content: { "application/json": { schema: ErrorSchema } },
     },
     403: {
@@ -161,7 +164,12 @@ const revokeTokenRoute = createRoute({
 export function createTokensRoutes(
   tokenService: TokenServiceLike,
 ): OpenAPIHono<TaskStoreAuthEnv> {
-  const app = new OpenAPIHono<TaskStoreAuthEnv>();
+  const app = new OpenAPIHono<TaskStoreAuthEnv>({
+    // Schema failures use the service's standard error shape.
+    defaultHook: (result) => {
+      if (!result.success) throw new BadRequestError("invalid request body");
+    },
+  });
 
   // Token management is admin-only and closed to read-only tokens.
   // Gate before zod-openapi body validation so a denied caller gets 403, not 400.
@@ -178,24 +186,9 @@ export function createTokensRoutes(
 
   // ─── Create ────────────────────────────────────────────────────────────────
   app.openapi(createTokenRoute, async (c) => {
-    let label: string | undefined;
-    let agentId: string | undefined;
-    let readOnly: boolean | undefined;
-    try {
-      const body = (await c.req.json()) as {
-        label?: unknown;
-        agentId?: unknown;
-        readOnly?: unknown;
-      };
-      if (typeof body.label === "string") label = body.label;
-      if (typeof body.agentId === "string") agentId = body.agentId;
-      if (typeof body.readOnly === "boolean") readOnly = body.readOnly;
-      // Note: `repos` field is intentionally not validated here — repo-scoped
-      // tokens are not yet persisted (no TaskToken.repos column). The field is
-      // silently ignored until persistence is implemented.
-    } catch (_err) {
-      // No body / invalid JSON → create an unlabeled admin token.
-    }
+    // `repos` is ignored: repo-scoped tokens are not yet persisted (no
+    // TaskToken.repos column).
+    const { label, agentId, readOnly } = c.req.valid("json");
     const { token, rawToken } = await tokenService.create(
       principalFromContext(c),
       label,
@@ -208,18 +201,7 @@ export function createTokensRoutes(
 
   // ─── Update ────────────────────────────────────────────────────────────────
   app.openapi(updateTokenRoute, async (c) => {
-    let label: string | undefined;
-    let agentId: string | undefined;
-    try {
-      const body = (await c.req.json()) as {
-        label?: unknown;
-        agentId?: unknown;
-      };
-      if (typeof body.label === "string") label = body.label;
-      if (typeof body.agentId === "string") agentId = body.agentId;
-    } catch (_err) {
-      // Invalid JSON — proceed with undefined fields
-    }
+    const { label, agentId } = c.req.valid("json");
 
     const tokenId = c.req.param("id");
     try {

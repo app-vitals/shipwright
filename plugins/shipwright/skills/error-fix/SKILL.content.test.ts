@@ -33,6 +33,13 @@ describe("error-fix — SKILL.md exists", () => {
 });
 
 describe("error-fix — per-repo contract (PCR-3.4)", () => {
+  it("files a returned error under a new id when an earlier task holds the first", () => {
+    const skill = readSkill();
+    expect(skill).toContain("GET /tasks/error-{issue-id}");
+    expect(skill).toContain("`error-{issue-id}-r2`");
+    expect(skill).toContain("Only a 404 means an id is free");
+  });
+
   it("requires --repo with a usage error", () => {
     const skill = readSkill();
     expect(skill).toContain("Usage: /error-fix --repo org/repo");
@@ -155,7 +162,9 @@ describe("error-fix — cluster confirm (error-clustering-2.2)", () => {
     const skill = readSkill();
     expect(skill).toContain("including the survivor's own");
     expect(skill).toContain("original issue id");
-    expect(skill).toContain("removing the confirmed ids from `relatedIssueIds`");
+    expect(skill).toContain(
+      "removing the confirmed ids from `relatedIssueIds`",
+    );
   });
 
   it("cancels absorbed tasks with a Merged into pointer", () => {
@@ -204,5 +213,91 @@ describe("error-fix SKILL.md — provider-neutral (datadog-observability-2.2)", 
   it("routes provider calls through the provider interface", () => {
     expect(readSkill()).toContain("scripts/error-patrol/provider.ts");
     expect(readSkill()).toContain("getIssueDetail");
+  });
+});
+
+describe("error-fix — decides who can fix an error (system-cron-improvements-3.2)", () => {
+  const section = () =>
+    readSkill().match(/## Step 3c: Decide Who Can Fix It[\s\S]*?\n---/)?.[0] ??
+    "";
+  const flat = () => section().replace(/\s+/g, " ");
+
+  it("routes this repo's code as before, before routing", () => {
+    const skill = readSkill();
+    expect(flat()).toContain("**This repo's code**");
+    expect(skill.indexOf("## Step 3c")).toBeLessThan(
+      skill.indexOf("## Step 4:"),
+    );
+  });
+
+  it("holds the account owner's error with a reason, agent and account", () => {
+    expect(flat()).toContain("**The account owner**");
+    for (const text of [
+      "rejected login",
+      "expired subscription",
+      "missing or wrong setting",
+    ]) {
+      expect(flat()).toContain(text);
+    }
+    expect(flat()).toContain("file no task");
+    expect(flat()).toContain('cli.ts" hold');
+    for (const field of [
+      '"kind"',
+      '"reason"',
+      '"errorKey"',
+      '"agent"',
+      '"account"',
+    ]) {
+      expect(section()).toContain(field);
+    }
+  });
+
+  it("files about the handling only when an outside failure is handled badly", () => {
+    expect(flat()).toContain("**An outside service**");
+    expect(flat()).toContain("provider outage");
+    expect(flat()).toContain("rate limit");
+    expect(flat()).toContain("no retry");
+    expect(flat()).toContain("raw error shown to a person");
+    expect(flat()).toContain("the task is about the handling");
+  });
+
+  it("files one task for a configuration error on many accounts", () => {
+    expect(flat()).toContain("10 or more separate accounts");
+    expect(flat()).toContain("product problem");
+    expect(flat()).toContain("one task");
+    expect(flat()).toContain("many_accounts");
+    expect(flat()).toContain("memberIssueIds");
+  });
+
+  it("looks for the error key on tasks in every status before the fix is live", () => {
+    expect(flat()).toContain(
+      "also for `pr_open`, `approved`, `merged` and `released`",
+    );
+    expect(flat()).toContain("with its pagination guard");
+    expect(flat()).toContain("link those findings to it");
+  });
+
+  it("files a task when it is unclear who can fix it", () => {
+    expect(flat()).toContain(
+      "When it is unclear who can fix an error, file a task",
+    );
+  });
+
+  it("requires a recommendation on every needs-review and needs-plan reason", () => {
+    const skill = readSkill();
+    expect(skill).toContain("Recommendation: <what I would do> because <why>");
+    expect(skill.replace(/\s+/g, " ")).toContain("answer yes or no");
+    // One line can hold both templates, so each occurrence is checked.
+    for (const template of [
+      /needs-review: <question>/g,
+      /needs-plan: <why>/g,
+    ]) {
+      const found = [...skill.matchAll(template)];
+      expect(found.length).toBeGreaterThan(0);
+      for (const m of found)
+        expect(skill.slice(m.index + m[0].length)).toStartWith(
+          " Recommendation: <what I would do> because <why>.",
+        );
+    }
   });
 });

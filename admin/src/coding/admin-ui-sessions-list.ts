@@ -55,6 +55,7 @@ import {
 import { type OwnerView, resolveOwnerView } from "./session-documents.ts";
 import {
   accountIdFromCallerScope,
+  accountWideSessionAccountId,
   agentIdScopeFromCallerScope,
   isSessionVisible,
   type VisibilityScope,
@@ -196,13 +197,12 @@ export async function resolveVisibilityScope(
   // sessions — account membership, not agent/repo overlap, decides — so
   // they keep access even before their account has any agents.
   const accountId = accountIdFromCallerScope(callerScope);
-  const isMember =
-    callerScope.kind === "scoped" && callerScope.role === "member";
-  if (accountId !== null && !isMember) {
+  const accountWideId = accountWideSessionAccountId(callerScope);
+  if (accountWideId !== null) {
     return {
       agentIds: agentIdScope === "all" ? [] : agentIdScope,
       repos: [],
-      accountId,
+      accountId: accountWideId,
     };
   }
   if (agentIdScope === "all" || agentIdScope.length === 0) {
@@ -306,7 +306,8 @@ function sessionRow(
     ? `\n    <td style="font-size:12px">${waitingStatusBadge(session.waitingTasks)}</td>`
     : "";
   return `<tr>
-    <td><a href="/admin/sessions/${encodeURIComponent(session.slug)}${accountQuery}" style="color:var(--vos-brand, #6366f1);text-decoration:none;font-weight:500">${escapeHtml(title)}</a>${slugHtml}</td>${accountCell}
+    <td><a href="/admin/sessions/${encodeURIComponent(session.slug)}${accountQuery}" style="color:var(--vos-brand, #6366f1);text-decoration:none;font-weight:500">${escapeHtml(title)}</a>${slugHtml}</td>
+    <td style="font-size:12px">${session.counts.open}/${session.counts.total}</td>${statusCell}${accountCell}
     <td style="font-size:12px">${(() => {
       const owner = ownerCellText(session.ownerId, session.owner, ownerEmails);
       return owner
@@ -315,8 +316,7 @@ function sessionRow(
     })()}</td>
     <td style="font-size:12px">${badgeList(agentLabels, "badge-gray")}</td>
     <td style="font-size:12px">${badgeList(session.repos, "badge-purple")}</td>
-    <td style="font-size:12px">${session.counts.open}/${session.counts.total}</td>
-    <td style="font-size:12px">${formatTimestamp(session.waitingSince, timezone)}</td>${statusCell}
+    <td style="font-size:12px">${formatTimestamp(session.waitingSince, timezone)}</td>
     <td style="font-size:12px">${formatTimestamp(session.lastActivityAt, timezone)}</td>
   </tr>`;
 }
@@ -357,12 +357,12 @@ function renderSection(
       <table class="data-table">
         <thead>
           <tr>
-            <th>Session</th>${showAccount ? "\n            <th>Account</th>" : ""}
+            <th>Session</th>
+            <th>Open/Total${openTotalTip}</th>${showStatus ? `\n            <th>Status${statusTip}</th>` : ""}${showAccount ? "\n            <th>Account</th>" : ""}
             <th>Owner</th>
             <th>Agents</th>
             <th>Repos</th>
-            <th>Open/Total${openTotalTip}</th>
-            <th>Waiting since${waitingSinceTip}</th>${showStatus ? `\n            <th>Status${statusTip}</th>` : ""}
+            <th>Waiting since${waitingSinceTip}</th>
             <th>Last activity</th>
           </tr>
         </thead>

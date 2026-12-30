@@ -72,6 +72,26 @@ describe("benchmark validate", () => {
     },
   );
 
+  test("reads another directory named by --sets-dir", () => {
+    const setsDir = copyFixture("flagged");
+    appendFileSync(join(setsDir, "fixture", "case-001.json"), " ");
+    const flag = ["--sets-dir", setsDir];
+    for (const args of [
+      ["fixture", ...flag],
+      [...flag, "fixture"],
+    ]) {
+      const { code, err } = run(args);
+      expect(code).toBe(1);
+      expect(err).toContain("fixture/set.json: contentHash: ");
+    }
+  });
+
+  test("refuses --sets-dir without a directory, and unknown options", () => {
+    expect(run(["fixture", "--sets-dir"]).code).toBe(2);
+    expect(run(["fixture", "--sets-dir="]).code).toBe(2);
+    expect(run(["fixture", "--nope"]).code).toBe(2);
+  });
+
   test("reports an unknown set and a missing argument", () => {
     expect(run(["nope"]).err).toContain("no such set");
     expect(run([]).code).toBe(2);

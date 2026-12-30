@@ -807,3 +807,125 @@ describe("parseSuppressions beside patternExemptions", () => {
     expect(parseSuppressions(text)).toEqual(parseSuppressions(VALID));
   });
 });
+
+describe("status met", () => {
+  const met = (over: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      suppressions: [
+        {
+          rule: "environment",
+          match: { check: "preview-environment" },
+          status: "met",
+          reason: "CI boots the app and runs the browser tests",
+          proof: { workflow: ".github/workflows/ci.yml", job: "e2e" },
+          addedBy: "dan",
+          date: "2026-01-01",
+          ...over,
+        },
+      ],
+    });
+
+  test("parses the statement and the job that proves it, and never expires", () => {
+    const [entry] = parseSuppressions(met());
+    expect(entry).toEqual({
+      rule: "environment",
+      match: { check: "preview-environment" },
+      status: "met",
+      reason: "CI boots the app and runs the browser tests",
+      proof: { workflow: ".github/workflows/ci.yml", job: "e2e" },
+      addedBy: "dan",
+      date: "2026-01-01",
+    });
+    expect(evaluateExpiry(entry, clockAt("2040-01-01T00:00:00Z"))).toEqual({
+      expired: false,
+      daysRemaining: null,
+    });
+  });
+
+  test("is rejected for checks where the method is the point", () => {
+    for (const check of ["lockfile", "tool-versions"])
+      expect(errorsOf(met({ match: { check } })).join()).toContain(
+        `suppressions[0]: status met is not allowed for check "${check}"`,
+      );
+  });
+
+  test("is rejected for an unknown check", () => {
+    expect(errorsOf(met({ match: { check: "nope" } })).join()).toContain(
+      'status met is not allowed for check "nope"',
+    );
+  });
+
+  test("is rejected for every other rule and for pattern exemptions", () => {
+    const match: Record<string, Record<string, string>> = {
+      osv: { cve: "CVE-1", package: "a" },
+      grype: { cve: "CVE-1", package: "a" },
+      entropy: { file: "a", symbol: "b" },
+      posture: { path: "a" },
+      duplication: { pattern: "a" },
+      contract: { class: "c", path: "a" },
+    };
+    for (const [rule, m] of Object.entries(match))
+      expect(errorsOf(met({ rule, match: m }))).toContain(
+        'suppressions[0]: status met is only allowed for rule "environment"',
+      );
+    expect(() =>
+      parsePatternExemptions(
+        'patternExemptions: [{pattern: a, file: b, snippet: c, status: met, reason: r, addedBy: d, date: "2026-01-01"}]',
+      ),
+    ).toThrow('status met is only allowed for rule "environment"');
+  });
+
+  test("needs a one-line reason, a workflow path and a job id, and no expires", () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ reason: "one\ntwo" }, "reason must be one line"],
+      [{ proof: undefined }, "proof is required"],
+      [{ proof: "ci" }, "proof is required"],
+      [{ proof: { job: "e2e" } }, "proof.workflow"],
+      [{ proof: { workflow: "../ci.yml", job: "e2e" } }, "proof.workflow"],
+      [{ proof: { workflow: ".github/workflows/ci.yml" } }, "proof.job"],
+      [
+        { proof: { workflow: ".github/workflows/ci.yml", job: "a b" } },
+        "proof.job",
+      ],
+      [
+        {
+          proof: { workflow: ".github/workflows/ci.yml", job: "a", run: "1" },
+        },
+        "unexpected proof.run",
+      ],
+      [{ expires: "2026-04-01" }, "met entries never expire"],
+    ];
+    for (const [over, message] of cases)
+      expect(errorsOf(met(over)).join()).toContain(message);
+  });
+
+  test("a stray proof key on another entry is still ignored", () => {
+    const [entry] = parseSuppressions(
+      met({ status: "false_positive", proof: "see ADR-1" }),
+    );
+    expect(entry).not.toHaveProperty("proof");
+  });
+
+  test("never suppresses a finding by itself: its job has to be checked", () => {
+    const entries = parseSuppressions(met());
+    const finding = { rule: "environment", check: "preview-environment" };
+    expect(findSuppression(entries, finding)).toBeUndefined();
+    expect(filterFindings(entries, [finding])).toEqual({
+      kept: [finding],
+      suppressed: [],
+      expired: [],
+    });
+  });
+
+  test("changes nothing for the findings other scans filter", () => {
+    const findings = [
+      { rule: "osv", cve: "CVE-2024-1234", package: "lodash" },
+      { rule: "entropy", file: "src/a.ts", symbol: "doThing" },
+      { rule: "posture", path: "SECURITY.md" },
+    ];
+    const clock = clockAt("2026-02-01T00:00:00Z");
+    const without = filterFindings(parseSuppressions(VALID), findings, clock);
+    const both = parseSuppressions(VALID).concat(parseSuppressions(met()));
+    expect(filterFindings(both, findings, clock)).toEqual(without);
+  });
+});

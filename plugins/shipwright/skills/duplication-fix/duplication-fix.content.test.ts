@@ -255,35 +255,54 @@ describe("duplication-fix — merged command wrapper", () => {
   });
 });
 
-// ── Pattern-first task chain ─────────────────────────────────────────────────
+// ── One task or a chain ──────────────────────────────────────────────────────
 
-describe("duplication-fix — queues the add-pattern task first", () => {
+describe("duplication-fix — one task for a small fix, a chain for a large one", () => {
   it("builds the tasks with the duplication-tasks script, not by hand", () => {
     expect(readSkill()).toContain("/scripts/duplication-tasks.ts");
   });
 
+  it("has the skill set the size, and the helper for a small fix", () => {
+    const s = readSkill();
+    expect(s).toContain('"size": "small | large"');
+    expect(s).toContain('"helper"');
+    expect(s).toContain("Always set `size`");
+    expect(s).toMatch(/small.{0,40}one `fix` task/);
+  });
+
   it("documents the chain order and its dependency edges", () => {
-    expect(readSkill()).toMatch(
-      /pattern.{0,20}->.{0,20}build.{0,20}->.{0,20}coexist.{0,20}->.{0,20}eliminate/,
-    );
+    expect(readSkill()).toMatch(/`build -> coexist-1\.\.N -> eliminate`/);
     expect(readSkill()).toContain("dependencies");
   });
 
-  it("adds the proposed pattern plus its baseline, without plugin defaults", () => {
+  it("adds the pattern last, only when exact, with an empty baseline", () => {
     const s = readSkill();
     expect(s).toContain("proposed_pattern");
     expect(s).toContain("--init-baseline --no-defaults");
+    expect(s).toContain("keys on a name alone is not exact");
+    expect(s).toContain('"entries": []');
+    expect(s).toContain("baseline is empty");
+    expect(s).toContain("after all violations are gone");
+    expect(s).toMatch(
+      /before any call site moved.*flags every moved call site/s,
+    );
   });
 
-  it("completes Eliminate only when the pattern's baseline is empty", () => {
-    const s = readSkill();
-    expect(s).toContain('"entries": []');
-    expect(s.toLowerCase()).toContain("baseline is empty");
+  it("does not make a missing pattern force review", () => {
+    expect(readSkill()).toContain(
+      "A missing `proposed_pattern` does not prevent auto",
+    );
+  });
+
+  it("continues a chain that has a pattern step", () => {
+    expect(readSkill()).toContain(
+      "`pattern -> build -> coexist-1..N -> eliminate`",
+    );
   });
 
   it("queues no task at all for a suppressed candidate", () => {
     expect(readSkill()).toMatch(
-      /queues no task at all.{0,80}neither.{0,40}pattern.{0,40}migration/s,
+      /queues no task at all.{0,80}neither.{0,40}fix.{0,40}migration/s,
     );
   });
 

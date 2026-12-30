@@ -9,7 +9,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { assertAdminForbidden, type Principal } from "./access-policy.ts";
 import { type Clock, SystemClock } from "./clock.ts";
-import { ForbiddenError } from "./errors.ts";
+import { BadRequestError, ForbiddenError } from "./errors.ts";
 import type { PrismaClient, TaskToken } from "./index.ts";
 
 export type { TaskToken };
@@ -97,6 +97,17 @@ export function callerIdentity(
   return { readOnly, agentId: principal.agentId };
 }
 
+/**
+ * A given agentId must be a non-blank string: null or "" must never be stored.
+ * Omit it (undefined) for an admin token on create, or to keep it on update.
+ */
+function assertAgentId(agentId: unknown): void {
+  if (agentId === undefined) return;
+  if (typeof agentId !== "string" || agentId.trim() === "") {
+    throw new BadRequestError("agentId must be a non-empty string");
+  }
+}
+
 function hashToken(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
@@ -122,6 +133,7 @@ export class TaskTokenService implements TokenServiceLike {
     readOnly?: boolean,
   ): Promise<{ token: TaskToken; rawToken: string }> {
     assertTokenAdmin(principal);
+    assertAgentId(agentId);
     const rawToken = generateRawToken();
     const hashed = hashToken(rawToken);
     const token = await this.prisma.taskToken.create({
@@ -182,6 +194,7 @@ export class TaskTokenService implements TokenServiceLike {
 
   /**
    * Update a token's label and/or agentId. Returns the updated record, or null if not found.
+   * An omitted (undefined) field is left unchanged; agentId cannot be cleared.
    * Throws an error if the token is already revoked.
    * Re-throws all errors other than Prisma's "record not found" (P2025).
    */
@@ -191,6 +204,7 @@ export class TaskTokenService implements TokenServiceLike {
     data: { label?: string; agentId?: string },
   ): Promise<TaskToken | null> {
     assertTokenAdmin(principal);
+    assertAgentId(data.agentId);
     try {
       // Fetch the token first to check if it's revoked.
       const existing = await this.prisma.taskToken.findUnique({
@@ -207,13 +221,9 @@ export class TaskTokenService implements TokenServiceLike {
       }
 
       // Build the update data from provided fields only
-      const updateData: { label?: string | null; agentId?: string | null } = {};
-      if ("label" in data) {
-        updateData.label = data.label ?? null;
-      }
-      if ("agentId" in data) {
-        updateData.agentId = data.agentId ?? null;
-      }
+      const updateData: { label?: string; agentId?: string } = {};
+      if (data.label !== undefined) updateData.label = data.label;
+      if (data.agentId !== undefined) updateData.agentId = data.agentId;
 
       // Update only the provided fields
       return await this.prisma.taskToken.update({

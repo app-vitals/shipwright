@@ -64,48 +64,38 @@ describe("validateProposedPattern", () => {
     expect(neither.valid).toBe(false);
   });
 
+  test("rejects a proposal whose exclude is not a list", () => {
+    const r = validateProposedPattern({
+      ...SAMPLE,
+      detector: { ...SAMPLE.detector, exclude: 4 },
+    });
+    expect(r.valid).toBe(false);
+    expect(r.errors.join("\n")).toContain("exclude");
+  });
+
+  test("rejects a retired detector type and a retired default, naming each", () => {
+    const type = validateProposedPattern({
+      ...SAMPLE,
+      detector: { type: "route-auth" },
+    });
+    expect(type.valid).toBe(false);
+    expect(type.errors.join("\n")).toContain("route-auth is retired");
+    const base = validateProposedPattern({
+      id: "x",
+      extends: "shipwright/client-factory",
+    });
+    expect(base.valid).toBe(false);
+    expect(base.errors.join("\n")).toContain(
+      "shipwright/client-factory is retired",
+    );
+  });
+
   test("rejects an invalid shape regex", () => {
     const r = validateProposedPattern({
       ...SAMPLE,
       detector: { type: "single-home", shape: "(" },
     });
     expect(r.valid).toBe(false);
-  });
-});
-
-describe("validateProposedPattern: security detectors", () => {
-  const ROUTE_AUTH = {
-    id: "proposed-route-auth",
-    kind: "enforce",
-    description: "Routes carry an auth guard or are declared public",
-    canonical_home: "middleware/",
-    detector: { type: "route-auth", public: ["GET /health"] },
-    paths: ["src/**"],
-  };
-
-  test("accepts a route-auth proposal with a public allowlist", () => {
-    expect(validateProposedPattern(ROUTE_AUTH)).toEqual({
-      valid: true,
-      errors: [],
-    });
-  });
-
-  test("rejects a route-auth proposal whose public is not a list", () => {
-    const r = validateProposedPattern({
-      ...ROUTE_AUTH,
-      detector: { type: "route-auth", public: 3 },
-    });
-    expect(r.valid).toBe(false);
-    expect(r.errors.join("\n")).toContain("public");
-  });
-
-  test("rejects a proposal whose exclude is not a list", () => {
-    const r = validateProposedPattern({
-      ...ROUTE_AUTH,
-      detector: { type: "route-auth", public: ["GET /health"], exclude: 4 },
-    });
-    expect(r.valid).toBe(false);
-    expect(r.errors.join("\n")).toContain("exclude");
   });
 });
 

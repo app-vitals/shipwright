@@ -27,7 +27,7 @@ chains the two for you).
 - **Scan:** `entropy-scan`. Changes no code.
 - **Fix:** `entropy-fix` queues routed tasks.
 - **Ratchet metric:** `patternBaselineTotal` (may only shrink).
-- **Readiness check:** e.g. `pattern-baselines-shrinking`, `patterns-declared`, `pattern-gate-in-ci`, `no-high-entropy-findings`.
+- **Readiness check:** e.g. `no-high-entropy-findings`, `large-files-within-limit`.
 - **Pattern flow:** one task per violated `.shipwright/patterns/` or default pattern, routed by its `route`; acceptance criteria require the baseline to shrink.
 - **Suppressions:** Step 3.5 re-checks `.shipwright/suppressions.yml` before queueing.
 
@@ -100,7 +100,7 @@ the summary and carry on; it never fails the run.
 
 Load the same principles file that the scan used, filtered the same way:
 
-1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `.claude/shipwright/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.yml`. Run the loader from the repo worktree: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --default "${CLAUDE_PLUGIN_ROOT}/references/principles.yml" --legacy-dir ".claude/shipwright" "$PWD"` (JSON: `source`, `notices`, `principles`, `disabled`). Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
+1. Resolve principles per `references/principles-pattern.md` ("Resolution"): `.shipwright/principles.yml` merged by id over the plugin default, else the deprecated `.claude/shipwright/principles.md` in full (print the deprecation notice), else the plugin default `references/principles.yml`. Run the loader from the repo worktree: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/principles.ts" --default "${CLAUDE_PLUGIN_ROOT}/references/principles.yml" --legacy-dir ".claude/shipwright" "$PWD" --entropy` (JSON: `source`, `notices`, `principles`, `disabled`, `ownedBySecurity`). A finding for an id in `ownedBySecurity` belongs to the security patrol: drop it. Print each `notices` entry (its `Deprecated:` line); if it exits non-zero, print its stderr and stop.
 2. Disabled principles are not routed.
 3. Read each entry's `pr_worthy` and `hitl` fields; do not
    hardcode a duplicate classification table here; principles.yml is the single source of truth.
@@ -554,8 +554,8 @@ found nothing and nothing was queued, and `failed` when the run errored (include
 in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per route, and
 `capped` is the cap script's `heldCount`.
 When the handoff has `patternMetrics`, copy every key into `metrics` unchanged (each
-`patternBaseline.{id}` baseline size and `patternBaselineTotal`, all plain numbers) so readiness
-can trend them. Never nest an object in `metrics`: the run-record API rejects non-numbers.
+`patternBaseline.{id}` baseline size and `patternBaselineTotal`, all plain numbers) so the run
+history keeps their trend. Never nest an object in `metrics`: the run-record API rejects non-numbers.
 Then:
 
 ```bash

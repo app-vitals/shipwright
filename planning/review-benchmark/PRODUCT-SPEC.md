@@ -302,9 +302,11 @@ its cost. Nothing is posted anywhere and no task store is needed.
 - A run is resumable: finished units are skipped on restart, and two runs can never
   write the same unit twice.
 - Results are written under a directory the caller names (default git-ignored).
-- The model key is read from `SHIPWRIGHT_BENCHMARK_API_KEY` when set, else
-  `ANTHROPIC_API_KEY`, and is handed only to the headless run. A person or agent can so
-  give the benchmark its own spend-capped key without changing what their other work uses.
+- The model credential is `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN` when set (an OAuth token,
+  for example from `claude setup-token`, handed to the run as `CLAUDE_CODE_OAUTH_TOKEN`),
+  else `ANTHROPIC_API_KEY`. The run gets exactly one of the two, only in its environment,
+  never in its command line, logs or records. No separate spend-capped key is required;
+  a run on the token counts against the same account as other work.
 
 **Acceptance Criteria**:
 - [ ] `task benchmark:plan` on the fixture set with 2 reviewers, 2 models and 3 repetitions prints 12 units per case and makes no model call
@@ -332,10 +334,9 @@ working directory's hooks and MCP servers without a trust prompt, so the runner 
 start runs so that nothing from the benchmarked checkout is loaded. Live review
 dispatches each reviewer as a subagent inside the review run, where it gets its own
 context and the contract's inputs; the benchmark gives each review a whole fresh
-headless run instead, so that nothing from the operator's own setup can reach it. Per
-the model client's documentation, its bare headless mode skips instruction files, auto
-memory, hooks and discovered agents, and takes the plugin and agent to load from
-flags. Whether a reviewer runs as the session's own agent or is dispatched by a
+headless run instead, so that nothing from the operator's own setup can reach it. Bare
+headless mode is not used: it does not read an OAuth token, and in the launch trial it
+could not load a plugin's agent. The run is hardened by flags and environment instead. Whether a reviewer runs as the session's own agent or is dispatched by a
 one-line wrapper is for the plan session to settle by trial; the requirement is that
 the reviewer definition is used as shipped and the wrapper's tokens are small and
 reported. Costs reported by the client
@@ -711,8 +712,8 @@ Feature 5 (scoring) then Feature 6's report renderer follow the harness, and Fea
 (compare) follows scoring. The first report (end of Feature 6) needs Features 1 to 6
 and waits on a person approving the run's cost.
 
-Human steps, kept to the minimum: giving the building agent a spend-capped model key for
-the launch trial and smoke runs (Feature 3), approving the spend for the first report run
+Human steps, kept to the minimum: giving the building agent an OAuth token its commands can
+read, for the launch trial and smoke runs (Feature 3), approving the spend for the first report run
 and supplying the private reviewers locally (Feature 6), and confirming the Python set's
 license before its cases are committed (Feature 2).
 

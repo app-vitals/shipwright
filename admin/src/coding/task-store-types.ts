@@ -112,7 +112,7 @@ export interface paths {
     put?: never;
     /**
      * Create a task
-     * @description Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account; admin tokens get `?accountId=`, else the deployment's only account, else the one account the task's repo resolves to (account lookup by repo) — otherwise `422` listing the choices, or `503` when the lookup fails (never the default account). A task may be created blocked (`status: "blocked"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller's account or another.
+     * @description Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account; admin tokens get `?accountId=`, else the deployment's only account, else the one account the task's repo resolves to (account lookup by repo) — otherwise `422` listing the choices, or `503` when the lookup fails (never the default account). A task may be created blocked (`status: "blocked"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points). Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller's account or another.
      */
     post: {
       parameters: {
@@ -175,6 +175,15 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description Payload too large — a description or metadata is over its size limit (the message names the field, the limit and the size); nothing was written */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
         /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written */
         422: {
           headers: {
@@ -212,7 +221,7 @@ export interface paths {
     put?: never;
     /**
      * Bulk insert tasks
-     * @description Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. At most 500 tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's `accountId` is stamped from the caller exactly as for `POST /tasks` — for an admin token without `?accountId=`, every repo in the batch must resolve to the same one account, else `422` naming the repos; an agent token's id collision returns the generic `task id unavailable` 409 body. Tasks created with `status: "blocked"` get `blockedAt` stamped by the server when none is supplied (a supplied value wins), same as `POST /tasks`.
+     * @description Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. At most 500 tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's `accountId` is stamped from the caller exactly as for `POST /tasks` — for an admin token without `?accountId=`, every repo in the batch must resolve to the same one account, else `422` naming the repos; an agent token's id collision returns the generic `task id unavailable` 409 body. Tasks created with `status: "blocked"` get `blockedAt` stamped by the server when none is supplied (a supplied value wins), same as `POST /tasks`. Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points). One oversized task rejects the whole batch.
      */
     post: {
       parameters: {
@@ -268,6 +277,15 @@ export interface paths {
         };
         /** @description Conflict — a task id in the batch is unavailable; the entire batch was rolled back */
         409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Payload too large — a description or metadata is over its size limit (the message names the field, the limit and the size); nothing was written */
+        413: {
           headers: {
             [name: string]: unknown;
           };
@@ -577,7 +595,7 @@ export interface paths {
     head?: never;
     /**
      * Update a task
-     * @description Applies partial task fields. Agent tokens can only update tasks within their ownership/repo scope (by `assignee`, `claimedBy`, or a `repo` in the token's scoped repos) and cannot set `claimedBy`, `claimedAt`, `heartbeatAt`, or `status: 'pending'` via this route — those are managed exclusively by `/claim` and `/release` so a generic PATCH can never bypass the atomic claim protocol. Admin tokens may set any field. A common use is setting `status: 'blocked'` alongside `blockedReason` when an agent hits an unrecoverable dead end. A PATCH that moves a task into `blocked` stamps `blockedAt` with the current time unless the body supplies one; a task that is already blocked keeps its `blockedAt`.
+     * @description Applies partial task fields. Agent tokens can only update tasks within their ownership/repo scope (by `assignee`, `claimedBy`, or a `repo` in the token's scoped repos) and cannot set `claimedBy`, `claimedAt`, `heartbeatAt`, or `status: 'pending'` via this route — those are managed exclusively by `/claim` and `/release` so a generic PATCH can never bypass the atomic claim protocol. Admin tokens may set any field. A common use is setting `status: 'blocked'` alongside `blockedReason` when an agent hits an unrecoverable dead end. A PATCH that moves a task into `blocked` stamps `blockedAt` with the current time unless the body supplies one; a task that is already blocked keeps its `blockedAt`. Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points). Only the fields being written are checked (metadata as merged), so an already-oversized task can still change status.
      */
     patch: {
       parameters: {
@@ -632,6 +650,15 @@ export interface paths {
         };
         /** @description Not found */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Payload too large — a description or metadata is over its size limit (the message names the field, the limit and the size); nothing was written */
+        413: {
           headers: {
             [name: string]: unknown;
           };
@@ -1607,7 +1634,7 @@ export interface paths {
     put?: never;
     /**
      * Create a new token — raw value returned exactly once
-     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token limited to GET/HEAD/OPTIONS that also cannot call any `/tokens` route (`403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
+     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token limited to GET/HEAD/OPTIONS that also cannot call any `/tokens` route (`403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Returns `400` for a body that is not a JSON object, a wrongly typed field, or a blank `agentId`. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
      */
     post: {
       parameters: {
@@ -1629,6 +1656,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["TaskTokenWithRaw"];
+          };
+        };
+        /** @description Bad request — invalid body */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
           };
         };
         /** @description Forbidden — writable admin token required */
@@ -1706,7 +1742,7 @@ export interface paths {
     head?: never;
     /**
      * Update token label and/or agentId
-     * @description Admin-only. Body: `{ label?, agentId? }`. Returns `400` if the target token has already been revoked.
+     * @description Admin-only. Body: `{ label?, agentId? }`. Only the fields sent are changed; an omitted field keeps its value and an empty body changes nothing. `agentId` cannot be cleared: an admin token is only made by creating one. Returns `400` for an invalid body (not a JSON object, a wrongly typed field, `null` or blank `agentId`) or if the target token has already been revoked.
      */
     patch: {
       parameters: {
@@ -1732,7 +1768,7 @@ export interface paths {
             "application/json": components["schemas"]["TaskToken"];
           };
         };
-        /** @description Bad request — token is revoked */
+        /** @description Bad request — invalid body, or token is revoked */
         400: {
           headers: {
             [name: string]: unknown;
@@ -3571,7 +3607,7 @@ export interface paths {
     put?: never;
     /**
      * Write a session's plan document, tasks and planned specs atomically
-     * @description One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. When the plan lists exactly one spec, a task that names neither `specNumber` nor `specDocumentId` is linked to that spec by default; with several specs only explicitly named tasks are linked, and an explicit link is kept. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one (a spec registered with `originTaskId` has already closed that task, so the later `closes` only adds the plan link); anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=`; without it the plan goes to the deployment's only account, else to the one account every repo involved (plan `repo` and `repos`, every task `repo`) resolves to — repos spanning accounts are a `422` naming them, and a failed account lookup a `503` (never the default account).
+     * @description One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. When the plan lists exactly one spec, a task that names neither `specNumber` nor `specDocumentId` is linked to that spec by default; with several specs only explicitly named tasks are linked, and an explicit link is kept. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one (a spec registered with `originTaskId` has already closed that task, so the later `closes` only adds the plan link); anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=`; without it the plan goes to the deployment's only account, else to the one account every repo involved (plan `repo` and `repos`, every task `repo`) resolves to — repos spanning accounts are a `422` naming them, and a failed account lookup a `503` (never the default account). Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points). One oversized task rejects the whole plan.
      */
     post: {
       parameters: {
@@ -3634,6 +3670,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["SessionLockConflict"];
+          };
+        };
+        /** @description Payload too large — a description or metadata is over its size limit (the message names the field, the limit and the size); nothing was written */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
           };
         };
         /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written */
@@ -5187,7 +5232,7 @@ export interface paths {
     };
     /**
      * List the joined facts the adherence report scores runs against
-     * @description Returns `{ phase, tasks, prs, limit, nextCursor }`. Each task carries its verification `checks`, and each task and PR record its `gateEvents` and `closingEvents` (`{ runId, statedReasons, stepsRan }` per recorded closing message, including those with no stated line; the message text is never returned), joined server-side, so one walk replaces separate task, PR, check and event reads. A page holds rows of one `phase`: `tasks` pages first, then `prs` pages, each oldest first by `updatedAt` then `id` (default `limit=200`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching row and nothing is dropped; a page may be empty while `nextCursor` is set (the step from tasks to prs). Selection: `since` (inclusive ISO timestamp on `updatedAt`); `taskIds` limits the tasks to those ids and adds the PR records they point at; `prRefs` (`org/repo#N`) adds PR records directly, for review and patch runs that have no task. With neither, every task and PR record updated since `since` is returned. A bad timestamp, `limit`, `prRefs` entry, cursor or more than 500 selectors is a 400. Agent tokens only see their own account's rows, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Read-only; used by the admin adherence report. Not part of the public MCP tool surface.
+     * @description Returns `{ phase, tasks, prs, limit, nextCursor }`. Each task carries its verification `checks`, and each task and PR record its `gateEvents` and `closingEvents` (`{ runId, statedReasons, stepsRan }` per recorded closing message, including those with no stated line; the message text is never returned), joined server-side, so one walk replaces separate task, PR, check and event reads. Each PR record also carries `lifecycleEvents` (one entry per claim, release, patch and complete write: `{ method, at, claimPhase, commitChanged, ciFailureChanged }`), `resolvedFindings` (patch-source `resolved` findings, time only) and `privateScanStatuses` (distinct non-empty scan statuses of its review passes). A page holds rows of one `phase`: `tasks` pages first, then `prs` pages, each oldest first by `updatedAt` then `id` (default `limit=200`, at most 1000). Follow `nextCursor` (pass it back as `?cursor=`) until it is `null`: a full walk returns every matching row and nothing is dropped; a page may be empty while `nextCursor` is set (the step from tasks to prs). Selection: `since` (inclusive ISO timestamp on `updatedAt`); `taskIds` limits the tasks to those ids and adds the PR records they point at; `prRefs` (`org/repo#N`) adds PR records directly, for review and patch runs that have no task. With neither, every task and PR record updated since `since` is returned. A bad timestamp, `limit`, `prRefs` entry, cursor or more than 500 selectors is a 400. Agent tokens only see their own account's rows, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Read-only; used by the admin adherence report. Not part of the public MCP tool surface.
      */
     get: {
       parameters: {
@@ -5536,7 +5581,7 @@ export interface paths {
     put?: never;
     /**
      * Batch-upsert patrol findings for one cron + repo
-     * @description Upserts findings keyed by `(account, cronId, repo, fingerprint)`. New fingerprints are created (`occurrenceCount` 1, `firstSeen = lastSeen = observedAt`). Continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and a new `history` entry appended — earlier history entries are never rewritten. A finding whose `lastSeen` is already >= `observedAt` is a replay and is returned unchanged, so retrying an identical request does not corrupt history. `detail` / `taskId`, when omitted, keep their existing values. `400` when `repo` is not `owner/repo`, `cronId`/`fingerprint` is empty, `status` is not one of `tracking | ready_to_propose | open | resolved | suppressed`, `observedAt` is not ISO, fingerprints repeat, or more than 500 findings are sent. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).
+     * @description Upserts findings keyed by `(account, cronId, repo, fingerprint)`. New fingerprints are created (`occurrenceCount` 1, `firstSeen = lastSeen = observedAt`). Continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and a new `history` entry appended — earlier history entries are never rewritten. A finding whose `lastSeen` is already >= `observedAt` is a replay and is returned unchanged, so retrying an identical request does not corrupt history. `detail` / `taskId`, when omitted, keep their existing values; an explicit `taskId: null` clears the link. `400` when `repo` is not `owner/repo`, `cronId`/`fingerprint` is empty, `status` is not one of `tracking | ready_to_propose | open | resolved | suppressed`, `observedAt` is not ISO, fingerprints repeat, or more than 500 findings are sent. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).
      */
     post: {
       parameters: {
@@ -6075,7 +6120,7 @@ export interface paths {
     put?: never;
     /**
      * Fire one slot of a system cron, exactly once — admin-only
-     * @description Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending` or `in_progress`; a blocked scan task does not hold the repo and stays as the failure notice until a later scan task for it succeeds, which cancels it, or fails, which replaces it; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. An empty `repos` list is accepted: the slot is claimed with no tasks (`201`, `taskIds: []`). When every repo already has a pending or in-progress scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.
+     * @description Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending` or `in_progress`; a blocked scan task does not hold the repo and stays as the failure notice until a later scan task for it succeeds, which cancels it, or fails, which replaces it; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. An empty `repos` list is accepted: the slot is claimed with no tasks (`201`, `taskIds: []`). When every repo already has a pending or in-progress scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`. A rendered description over the task size limit is a `413`.
      */
     post: {
       parameters: {
@@ -6142,6 +6187,15 @@ export interface paths {
         };
         /** @description Conflict — the definition is disabled */
         409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Payload too large — a description or metadata is over its size limit (the message names the field, the limit and the size); nothing was written */
+        413: {
           headers: {
             [name: string]: unknown;
           };
@@ -6354,7 +6408,10 @@ export interface components {
       session?: string | null;
       /** @example org/repo */
       repo?: string | null;
-      /** @example Task description */
+      /**
+       * @description At most 50000 characters; a write over it is a 413.
+       * @example Task description
+       */
       description?: string | null;
       /**
        * @example [
@@ -6577,7 +6634,7 @@ export interface components {
       /** @example 0.02 */
       costUsd?: number | null;
       /**
-       * @description Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key.
+       * @description Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key. At most 50000 characters as compact JSON (on PATCH, measured after the merge); a write over it is a 413.
        * @example {
        *       "customKey": "customValue"
        *     }
@@ -6640,7 +6697,10 @@ export interface components {
       repo?: string | null;
       /** @example session-123 */
       session?: string;
-      /** @example Task description */
+      /**
+       * @description Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points).
+       * @example Task description
+       */
       description?: string;
       /** @example service */
       layer?: string;
@@ -7656,7 +7716,10 @@ export interface components {
         session?: string | null;
         /** @example org/repo */
         repo?: string | null;
-        /** @example Task description */
+        /**
+         * @description At most 50000 characters; a write over it is a 413.
+         * @example Task description
+         */
         description?: string | null;
         /**
          * @example [
@@ -7879,7 +7942,7 @@ export interface components {
         /** @example 0.02 */
         costUsd?: number | null;
         /**
-         * @description Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key.
+         * @description Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key. At most 50000 characters as compact JSON (on PATCH, measured after the merge); a write over it is a 413.
          * @example {
          *       "customKey": "customValue"
          *     }
@@ -9913,6 +9976,32 @@ export interface components {
       gateEvents: components["schemas"]["AdherenceFactGateEvent"][];
       /** @description One entry per recorded closing message, oldest first, including those with no stated line. The message text is not returned. */
       closingEvents: components["schemas"]["AdherenceFactClosingEvent"][];
+      /** @description One entry per claim, release, patch and complete write, oldest first. A write that changed no audited field, and the claim that created the record, have none. */
+      lifecycleEvents: components["schemas"]["AdherenceFactPrWrite"][];
+      /** @description Patch-source findings with disposition resolved, oldest first: time only. */
+      resolvedFindings: components["schemas"]["AdherenceFactResolvedFinding"][];
+      /** @description Distinct non-empty private-detail scan statuses of the PR's review passes. */
+      privateScanStatuses: string[];
+    };
+    AdherenceFactPrWrite: {
+      /**
+       * @description The service method that wrote.
+       * @enum {string}
+       */
+      method: "claim" | "claimNext" | "release" | "patch" | "complete";
+      at: string;
+      /**
+       * @description Claims only: the pipeline phase claimed. Null on other methods, or when nothing stored says what it was.
+       * @enum {string|null}
+       */
+      claimPhase: "review" | "patch" | "merge" | null;
+      /** @description True when a patch changed the commit. */
+      commitChanged: boolean;
+      /** @description True when a patch changed the CI failure fields. */
+      ciFailureChanged: boolean;
+    };
+    AdherenceFactResolvedFinding: {
+      at: string;
     };
     BlockedSummaryResponse: {
       totals: {

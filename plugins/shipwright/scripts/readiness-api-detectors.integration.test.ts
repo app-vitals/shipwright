@@ -76,6 +76,9 @@ function depsFor(
       getDefaultBranch: broken ? boom : async () => "main",
       getBranch: async () => d.branch,
       getBranchRules: async () => d.rules,
+      listCompletedRuns: boom,
+      listRunJobs: boom,
+      listMergedPulls: boom,
     },
     taskStore: {
       latestRun: broken
@@ -85,9 +88,6 @@ function depsFor(
               .filter((x) => x.outcome !== "failed")
               .at(-1) ?? null,
       newestRun: async (c, r) => runsFor(c, r).at(-1) ?? null,
-      recentRuns: broken
-        ? boom
-        : async (c, r, limit) => runsFor(c, r).reverse().slice(0, limit),
       listCronTasks: async (c, r) =>
         d.tasks.filter(
           (t) =>

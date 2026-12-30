@@ -84,6 +84,7 @@ import {
   systemCronTaskId,
 } from "./system-cron-template.ts";
 import { bulkTxTimeoutMs, MAX_BULK_TASKS } from "./task-service.ts";
+import { assertTaskSize } from "./task-size.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
 
 /** Max repos per fire — the same cap (and tx budget) as POST /tasks/bulk. */
@@ -936,6 +937,9 @@ export class SystemCronService implements SystemCronServiceLike {
           const tasks = allTasks.filter(
             (t) => !openRepos.has(t.repo as string),
           );
+
+          // Before the claim: an oversized template writes nothing.
+          for (const t of tasks) assertTaskSize(t);
 
           const claim = await tx.systemCronTrigger.createMany({
             data: [

@@ -1,0 +1,14 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { MiddlewareHandler } from "hono";
+
+const digest = (value: string) => createHash("sha256").update(value).digest();
+
+export const requireToken: MiddlewareHandler = async (c, next) => {
+  const expected = process.env.SHOP_API_TOKEN;
+  const header = c.req.header("authorization") ?? "";
+  const given = header.replace(/^Bearer /, "");
+  if (!expected || !timingSafeEqual(digest(given), digest(expected))) {
+    return c.json({ error: "unauthorized" }, 401);
+  }
+  await next();
+};

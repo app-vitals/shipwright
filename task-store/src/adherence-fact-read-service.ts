@@ -7,7 +7,9 @@
  *
  * The page rows are tasks first, then PR records; each task carries its
  * verification checks, and each task and PR its gate events and closing-message
- * events (parsed: never the message text), joined here by id. A page
+ * events (parsed: never the message text), joined here by id. Each PR row
+ * also carries its claim/release/patch/complete writes, patch-source resolved
+ * findings and the private-scan statuses of its review passes. A page
  * holds rows of ONE phase (`tasks` or `prs`), so the walk is two keyset
  * sequences on (updatedAt, id), oldest first. `nextCursor` is non-null until
  * the PR phase is exhausted, and it moves from the last task page to the start
@@ -23,7 +25,14 @@
  * Scope: the Principal's account (a string restricts, including the empty
  * no-access sentinel; null = unrestricted) and repos (null = every repo; an
  * array restricts; [] matches nothing) apply to tasks and PR records alike.
- * Checks and events are joined only for rows already in scope.
+ * Checks, events, findings and scan statuses are joined only for rows already
+ * in scope. Each join is one bulk read per page, over all of a row's history
+ * (`since` selects rows only).
+ *
+ * Write entries are rebuilt from PullRequestEvent, which holds one row per
+ * CHANGED field. So a write that changes nothing audited has no entry, and
+ * neither does the claim() that creates a record. See buildWrites() for how a
+ * claim's phase is found when the claim did not change it.
  */
 
 import type { Principal } from "./access-policy.ts";
@@ -35,7 +44,7 @@ import {
 } from "./closing-message.ts";
 import { BadRequestError } from "./errors.ts";
 import { GATE_EVENT_FIELD, GATE_EVENT_METHOD } from "./gate.ts";
-import type { PrismaClient } from "./index.ts";
+import type { PrismaClient, PrPhase } from "./index.ts";
 
 export const DEFAULT_ADHERENCE_FACT_LIMIT = 200;
 export const MAX_ADHERENCE_FACT_LIMIT = 1000;
@@ -96,7 +105,35 @@ export interface AdherenceFactTask extends AdherenceFactEvents {
   checks: AdherenceFactCheck[];
 }
 
-/** The PR columns the adherence report reads, plus its joined events. */
+/** The service methods whose writes are returned on a PR row. */
+export const ADHERENCE_FACT_WRITE_METHODS = [
+  "claim",
+  "claimNext",
+  "release",
+  "patch",
+  "complete",
+] as const;
+export type AdherenceFactWriteMethod =
+  (typeof ADHERENCE_FACT_WRITE_METHODS)[number];
+
+/** One claim, release, patch or complete write on a PR record. */
+export interface AdherenceFactPrWrite {
+  method: AdherenceFactWriteMethod;
+  at: string;
+  /** Claims only; null on other methods, or when nothing stored says it. */
+  claimPhase: PrPhase | null;
+  /** True when a patch changed `commitSha`. */
+  commitChanged: boolean;
+  /** True when a patch changed the CI failure signature or count. */
+  ciFailureChanged: boolean;
+}
+
+/** A patch-source finding recorded `resolved`: its time, never its evidence. */
+export interface AdherenceFactResolvedFinding {
+  at: string;
+}
+
+/** The PR columns the adherence report reads, plus its joined rows. */
 export interface AdherenceFactPr extends AdherenceFactEvents {
   id: string;
   repo: string;
@@ -114,6 +151,12 @@ export interface AdherenceFactPr extends AdherenceFactEvents {
   reviewState: string;
   reviewedCommitSha: string | null;
   agentId: string | null;
+  /** Oldest first. */
+  lifecycleEvents: AdherenceFactPrWrite[];
+  /** Oldest first. */
+  resolvedFindings: AdherenceFactResolvedFinding[];
+  /** Distinct non-empty statuses across all review passes, sorted. */
+  privateScanStatuses: string[];
 }
 
 export interface AdherenceFactResult {
@@ -242,6 +285,92 @@ function joinEvents<E extends AdherenceFactGateEvent>(
     byOwner.set(ownerOf(e), joined);
   }
   return (ownerId) => byOwner.get(ownerId) ?? none();
+}
+
+function groupBy<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = out.get(keyOf(row));
+    if (list) list.push(row);
+    else out.set(keyOf(row), [row]);
+  }
+  return out;
+}
+
+interface WriteRow {
+  field: string;
+  oldValue: string | null;
+  newValue: string | null;
+  actor: string | null;
+  method: string;
+  at: string;
+}
+
+const CI_FAILURE_FIELDS = [
+  "lastCiFailureSignature",
+  "consecutiveCiFailureCount",
+];
+
+/**
+ * Fold one PR's event rows (oldest first) into one entry per write: the rows
+ * of a write share `at`, `method` and `actor`.
+ *
+ * A claim that leaves `phase` as it was writes no phase row (release() does
+ * not clear the phase). It is then `review` when the claim's own rows set
+ * `reviewState` to `in_progress`, which only a review claim does. Otherwise it
+ * is the value the previous phase row set; failing that (the record was
+ * created with it), the old value of the next phase row; failing that, the
+ * record's current phase. Writers that clear the phase without events
+ * (update(), the stale-claim reaper) can only leave this null: a claim after
+ * them changes the phase and so writes a row.
+ */
+function buildWrites(
+  rows: WriteRow[],
+  currentPhase: PrPhase | null,
+): AdherenceFactPrWrite[] {
+  const writes = [
+    ...groupBy(rows, (r) => JSON.stringify([r.at, r.method, r.actor])).values(),
+  ].map((fields) => ({
+    fields,
+    phaseRow: fields.find((r) => r.field === "phase"),
+  }));
+
+  // nextOld[i]: old value of the first phase row after write i; undefined when
+  // there is none.
+  const nextOld: (string | null | undefined)[] = [];
+  let following: string | null | undefined;
+  for (let i = writes.length - 1; i >= 0; i--) {
+    nextOld[i] = following;
+    const row = writes[i]?.phaseRow;
+    if (row) following = row.oldValue;
+  }
+
+  let phase: string | null = null;
+  return writes.map(({ fields, phaseRow }, i) => {
+    const { method, at } = fields[0] as WriteRow;
+    const isClaim = method === "claim" || method === "claimNext";
+    const changed = (names: string[]) =>
+      method === "patch" && fields.some((r) => names.includes(r.field));
+    if (phaseRow) phase = phaseRow.newValue;
+    else if (
+      isClaim &&
+      fields.some(
+        (r) => r.field === "reviewState" && r.newValue === "in_progress",
+      )
+    )
+      phase = "review";
+    const after = nextOld[i];
+    return {
+      method: method as AdherenceFactWriteMethod,
+      at,
+      claimPhase: isClaim
+        ? ((phase ??
+            (after === undefined ? currentPhase : after)) as PrPhase | null)
+        : null,
+      commitChanged: changed(["commitSha"]),
+      ciFailureChanged: changed(CI_FAILURE_FIELDS),
+    };
+  });
 }
 
 export class AdherenceFactReadService implements AdherenceFactReadServiceLike {
@@ -453,6 +582,7 @@ export class AdherenceFactReadService implements AdherenceFactReadServiceLike {
         })
       : [];
     const eventsOf = joinEvents(events, (e) => e.prRecordId);
+    const factsOf = await this.prRunFacts(page);
     const lastRow = page[page.length - 1];
     return {
       rows: page.map(
@@ -474,10 +604,49 @@ export class AdherenceFactReadService implements AdherenceFactReadServiceLike {
           reviewedCommitSha: p.reviewedCommitSha,
           agentId: p.agentId,
           ...eventsOf(p.id),
+          ...factsOf(p),
         }),
       ),
       hasMore,
       last: lastRow ? { updatedAt: lastRow.updatedAt, id: lastRow.id } : null,
     };
+  }
+
+  /** Bulk-read the writes, resolved findings and scan statuses of a PR page. */
+  private async prRunFacts(page: { id: string }[]) {
+    const prRecordId = { in: page.map((p) => p.id) };
+    const [writes, findings, outcomes] = page.length
+      ? await Promise.all([
+          this.prisma.pullRequestEvent.findMany({
+            where: {
+              prRecordId,
+              method: { in: [...ADHERENCE_FACT_WRITE_METHODS] },
+            },
+            orderBy: [{ at: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+          }),
+          this.prisma.prFinding.findMany({
+            where: { prRecordId, source: "patch", disposition: "resolved" },
+            orderBy: [{ at: "asc" }, { id: "asc" }],
+            select: { prRecordId: true, at: true },
+          }),
+          this.prisma.reviewerOutcome.findMany({
+            where: { prRecordId, privateScanStatus: { not: null } },
+            distinct: ["prRecordId", "privateScanStatus"],
+            select: { prRecordId: true, privateScanStatus: true },
+          }),
+        ])
+      : [[], [], []];
+    const writesOf = groupBy(writes, (e) => e.prRecordId);
+    const findingsOf = groupBy(findings, (f) => f.prRecordId);
+    const outcomesOf = groupBy(outcomes, (o) => o.prRecordId);
+    return (pr: { id: string; phase: PrPhase | null }) => ({
+      lifecycleEvents: buildWrites(writesOf.get(pr.id) ?? [], pr.phase),
+      resolvedFindings: (findingsOf.get(pr.id) ?? []).map((f) => ({
+        at: f.at,
+      })),
+      privateScanStatuses: (outcomesOf.get(pr.id) ?? [])
+        .flatMap((o) => (o.privateScanStatus ? [o.privateScanStatus] : []))
+        .sort(),
+    });
   }
 }

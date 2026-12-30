@@ -23,33 +23,11 @@
             "enum": [
               "exclude",
               "allow",
-              "public",
-              "mounted_behind_auth",
-              "guard_names",
-              "secret_names",
-              "logger_names",
-              "safe_callees",
               "from",
               "home",
               "function"
             ]
           }
-        },
-        "guard_names": {
-          "type": "array",
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "secret_names": {
-          "type": "array",
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "logger_names": {
-          "type": "array",
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "safe_callees": {
-          "type": "array",
-          "items": { "type": "string", "pattern": "\\S" }
         }
       }
     },
