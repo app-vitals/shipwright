@@ -43,6 +43,11 @@ import {
   MAX_PATCH_BY_PR_NUMBERS,
   UNBLOCK_TARGETS,
 } from "./task-service.ts";
+import {
+  MAX_TASK_DESCRIPTION_CHARS,
+  MAX_TASK_METADATA_CHARS,
+  TASK_SIZE_LIMITS_DESCRIPTION,
+} from "./task-size.ts";
 
 /** PrOrigin enum values (POM-1.1), mirrored here rather than imported from
  * the generated Prisma client so this file stays a pure Zod-schema module. */
@@ -146,7 +151,10 @@ export const TaskSchema = z
       .string()
       .nullable()
       .optional()
-      .openapi({ example: "Task description" }),
+      .openapi({
+        example: "Task description",
+        description: `At most ${MAX_TASK_DESCRIPTION_CHARS} characters; a write over it is a 413.`,
+      }),
     acceptanceCriteria: z
       .array(z.string())
       .optional()
@@ -425,7 +433,8 @@ export const TaskSchema = z
       .optional()
       .openapi({
         description:
-          "Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key.",
+          "Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key. " +
+          `At most ${MAX_TASK_METADATA_CHARS} characters as compact JSON (on PATCH, measured after the merge); a write over it is a 413.`,
         example: { customKey: "customValue" },
       }),
     createdAt: z
@@ -1634,7 +1643,10 @@ export const CreateTaskBodySchema = z
     status: z.string().min(1).optional().openapi({ example: "pending" }),
     repo: z.string().nullable().optional().openapi({ example: "org/repo" }),
     session: z.string().optional().openapi({ example: "session-123" }),
-    description: z.string().optional().openapi({ example: "Task description" }),
+    description: z.string().optional().openapi({
+      example: "Task description",
+      description: TASK_SIZE_LIMITS_DESCRIPTION,
+    }),
     layer: z.string().optional().openapi({ example: "service" }),
     branch: z.string().optional().openapi({ example: "feat/feature-x" }),
     pr: PrInputSchema,
