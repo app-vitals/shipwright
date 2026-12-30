@@ -238,7 +238,7 @@ task, resolved and recorded as went quiet.
 ### leak-scan
 
 Per-agent patrol that runs on the agent itself. Builds the secret map from the agent's own env
-(limited to `secretKeys` from `GET /agents/{id}/envs`), scans Claude Code transcripts since the
+(`secretKeys` from `GET /agents/{id}/envs`, credential-named variables and model sign-in values), scans Claude Code transcripts since the
 last run for exact values (raw, base64, URL-encoded), and files one HITL rotation task per leaked
 env var, deduped against active leak tasks. Never prints a secret value.
 

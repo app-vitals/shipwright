@@ -2,8 +2,9 @@
 /**
  * plugins/shipwright/scripts/leak-scan/patrol.ts
  *
- * Leak-patrol runner. Builds the secret map from process.env (limited to the
- * agent's `secretKeys`), scans Claude Code transcripts since the last run, and
+ * Leak-patrol runner. Builds the secret map from process.env (the agent's
+ * `secretKeys`, credential-named variables and model sign-in values), scans
+ * Claude Code transcripts since the last run, and
  * files ONE HITL task per leaked env var, plus one per gitleaks rule; both are
  * updated while they stay open. A key whose task was closed is remembered by
  * fingerprint and not filed again, unless its value is still in the agent's
@@ -23,6 +24,7 @@
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { readAncestorEnv, SIGN_IN_NAMES } from "./ancestor-env.ts";
 import {
   classify,
   type DropReason,
@@ -39,6 +41,7 @@ import {
   type RunCmd,
 } from "./gitleaks.ts";
 import {
+  buildForms,
   type Finding,
   isScannableSecret,
   listTranscripts,
@@ -160,19 +163,53 @@ export function pickSince(runs: CronRun[]): string | undefined {
   return best?.at;
 }
 
+const CREDENTIAL_SEGMENTS = new Set(["TOKEN", "KEY", "SECRET", "PASSWORD"]);
+/** Name endings that say the value identifies or locates something. */
+const LOCATOR_NAME = /_(IDS?|URL|URI|PATH|FILE|DIR|NAME|HOST|ENDPOINT)$/i;
+const URL_VALUE = /^[a-z][a-z0-9+.-]*:\/\//i;
 /**
- * name -> value for secret keys only; short or low-entropy values and the
- * credential broker's placeholder are dropped.
+ * A path under a usual top-level directory. Any slash-separated text is not
+ * enough: an encoded value can start with "/" and hold more of them.
+ */
+const PATH_VALUE =
+  /^\/(app|data|dev|etc|home|mnt|opt|private|proc|root|run|secrets|srv|tmp|usr|var|workspace|Users)\/[^\s]+$/;
+
+/** Whether a whole underscore-separated part of the name marks a credential. */
+export function isCredentialName(name: string): boolean {
+  const upper = name.toUpperCase();
+  return (
+    upper.includes("PASSWORD") ||
+    upper.split("_").some((part) => CREDENTIAL_SEGMENTS.has(part))
+  );
+}
+
+/** Whether a variable that is not flagged secret is searched for anyway. */
+function isUnflaggedCredential(name: string, value: string): boolean {
+  if (SIGN_IN_NAMES.includes(name)) return true;
+  return (
+    isCredentialName(name) &&
+    !LOCATOR_NAME.test(name) &&
+    !URL_VALUE.test(value) &&
+    !PATH_VALUE.test(value)
+  );
+}
+
+/**
+ * name -> value for secret keys, credential-named variables and model sign-in
+ * values; short or low-entropy values and the credential broker's placeholder
+ * are dropped.
  */
 export function buildSecretMap(
   env: Record<string, string | undefined>,
   secretKeys: string[],
 ): Record<string, string> {
+  const flagged = new Set(secretKeys);
   const out: Record<string, string> = {};
-  for (const key of secretKeys) {
+  for (const key of new Set([...secretKeys, ...Object.keys(env)])) {
     const v = env[key];
     if (
       typeof v === "string" &&
+      (flagged.has(key) || isUnflaggedCredential(key, v)) &&
       isScannableSecret(v) &&
       !isBrokerPlaceholder(v)
     )
@@ -374,11 +411,14 @@ function notReplacedBy(
     : {};
 }
 
-function notReplacedLines(ids: string[] | undefined): string[] {
+function notReplacedLines(
+  ids: string[] | undefined,
+  where = "in the agent's settings",
+): string[] {
   if (!ids?.length) return [];
   const tasks = ids.map((id) => `\`${id}\``).join(", ");
   return [
-    `A key here was not replaced: it is still in the agent's settings, although its earlier leak task was closed (${tasks}).`,
+    `A key here was not replaced: it is still ${where}, although its earlier leak task was closed (${tasks}).`,
   ];
 }
 
@@ -490,13 +530,48 @@ interface EnvTaskOptions {
   /** Last 4 characters of the value; unset when it is too short. */
   last4?: string;
   clean?: Clean;
+  /** False when the agent's env vars do not list the name. Default true. */
+  inEnvSettings?: boolean;
+}
+
+/** How to replace the value, which depends on where it is held. */
+function envHumanSteps(
+  envVar: string,
+  id: string,
+  inEnvSettings: boolean,
+): string[] {
+  const done =
+    "3. Confirm the agent picked up the new value, then mark this task done.";
+  if (inEnvSettings)
+    return [
+      `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old key.`,
+      `2. Run \`${ROTATE_COMMAND} ${id}\` locally and paste the new value at the no-echo prompt.`,
+      "   It updates only that key on the agent and releases this task.",
+      done,
+    ];
+  const place = SIGN_IN_NAMES.includes(envVar)
+    ? [
+        "2. Set the new value on the agent's **Model sign-in** card (Connections tab). If it comes from",
+        "   an account secret, update that secret under Settings > Secrets instead.",
+        "   For a self-hosted agent, also check the environment of the agent's own deployment.",
+      ]
+    : [
+        "2. Update the value where it is set: the agent's secrets (Connections tab), an account secret",
+        "   (Settings > Secrets), or the environment of the agent's own deployment.",
+      ];
+  return [
+    `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old value.`,
+    ...place,
+    `   \`${ROTATE_COMMAND}\` does not apply: it writes an env var on the agent, and this value is not held as one.`,
+    done,
+  ];
 }
 
 /** The bounded metadata and description of an env-var task. */
 function envTaskContent(
   raw: LeakMetadata & { envVar: string },
   id: string,
-  { agentName, last4, clean = String }: EnvTaskOptions,
+  { agentName, last4, clean = String, inEnvSettings = true }: EnvTaskOptions,
 ): { description: string; metadata: { leakPatrol: LeakMetadata } } {
   const { agentId, envVar } = raw;
   // Hashes are not quoted text, and cutting into one would forget its key.
@@ -511,7 +586,10 @@ function envTaskContent(
   const atLeast = leakPatrol.partialPlaces ? "at least " : "";
   const description = [
     `Env var \`${envVar}\` on agent ${agentText(agentId, agentName)} appeared in Claude Code session transcripts.`,
-    ...notReplacedLines(leakPatrol.notReplaced),
+    ...notReplacedLines(
+      leakPatrol.notReplaced,
+      inEnvSettings ? undefined : "in use by the agent",
+    ),
     "",
     `Kind: env var \`${envVar}\``,
     `Source: ${sources.join(", ")}`,
@@ -524,10 +602,7 @@ function envTaskContent(
     "",
     "## Human steps",
     "",
-    `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old key.`,
-    `2. Run \`${ROTATE_COMMAND} ${id}\` locally and paste the new value at the no-echo prompt.`,
-    "   It updates only that key on the agent and releases this task.",
-    "3. Confirm the agent picked up the new value, then mark this task done.",
+    ...envHumanSteps(envVar, id, inEnvSettings),
   ].join("\n");
   return { description, metadata: { leakPatrol } };
 }
@@ -1041,6 +1116,8 @@ export interface PatrolDeps {
   log?: (msg: string) => void;
   /** Command runner for the gitleaks sweep (tests inject a fake). */
   runCmd?: RunCmd;
+  /** Sign-in variables held by parent processes; `env` wins over them. */
+  ancestorEnv?: () => Record<string, string>;
 }
 
 export interface PatrolResult {
@@ -1214,14 +1291,24 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     deps.fetchFn,
     `${apiUrl}/agents/${encodeURIComponent(agentId)}/envs`,
     apiKey,
-  )) as { secretKeys?: unknown };
+  )) as { env?: unknown; secretKeys?: unknown };
+  // Names only: the values in this response are masked or not needed.
+  const envNames = new Set(
+    envs.env && typeof envs.env === "object" ? Object.keys(envs.env) : [],
+  );
   const secretKeys = Array.isArray(envs.secretKeys)
     ? envs.secretKeys.filter((k): k is string => typeof k === "string")
     : [];
-  const secrets = buildSecretMap(deps.env, secretKeys);
+  const env: PatrolDeps["env"] = { ...deps.ancestorEnv?.() };
+  for (const [name, value] of Object.entries(deps.env))
+    if (value) env[name] = value;
+  const secrets = buildSecretMap(env, secretKeys);
   const zero = { secrets_scanned: Object.keys(secrets).length };
   const hasSecrets = Object.keys(secrets).length > 0;
-  if (!hasSecrets) log("no scannable secret env vars; skipping env-var scan");
+  if (hasSecrets) {
+    const names = Object.keys(secrets).sort();
+    log(`env-var scan covers ${names.length} variable(s): ${names.join(", ")}`);
+  } else log("no scannable credential env vars; skipping env-var scan");
 
   const since =
     deps.since ??
@@ -1320,10 +1407,14 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     clean,
     memory,
   };
+  const envOptions = (name: string) => ({
+    ...masks.get(name),
+    inEnvSettings: envNames.has(name),
+  });
   const payloads = [
     ...toFile.map((g) =>
       withoutMatches(
-        (o) => buildTaskPayload(g, { ...o, ...masks.get(g.envVar) }),
+        (o) => buildTaskPayload(g, { ...o, ...envOptions(g.envVar) }),
         task,
         matched,
       ),
@@ -1338,7 +1429,10 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
       body: JSON.stringify(
         withoutMatches(
           (o) =>
-            buildEnvTaskUpdate(open, group, { ...o, ...masks.get(group.envVar) }),
+            buildEnvTaskUpdate(open, group, {
+              ...o,
+              ...envOptions(group.envVar),
+            }),
           task,
           matched,
         ),
@@ -1357,7 +1451,10 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   ];
   const body = JSON.stringify(payloads);
   // Every body is checked before the first write.
-  const forbidden = forbiddenForms(Object.values(secrets), MIN_SECRET_LENGTH);
+  const forbidden = forbiddenForms(
+    Object.values(secrets).flatMap(buildForms),
+    MIN_SECRET_LENGTH,
+  );
   for (const v of forbidden) {
     if (body.includes(v) || updates.some((u) => u.body.includes(v)))
       throw new Error("refusing to post: payload contains a secret value");
@@ -1422,6 +1519,7 @@ if (import.meta.main) {
     const result = await runPatrol({
       env: process.env,
       fetchFn: fetch,
+      ancestorEnv: readAncestorEnv,
       projectsDir: arg("--projects") ?? join(homedir(), ".claude", "projects"),
       since: arg("--since"),
       dryRun: argv.includes("--dry-run"),
