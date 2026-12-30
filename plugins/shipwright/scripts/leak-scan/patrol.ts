@@ -8,8 +8,9 @@
  * updated while it stays open. Agent-scoped: tasks carry no repo and
  * are assigned to the agent. Gitleaks matches that are examples, placeholders,
  * masked, fixtures or API feature names are dropped and counted. Never prints,
- * logs or persists a secret value: matched values live in memory only, and
- * every task body is checked against them and the secret map before writing.
+ * logs or persists a secret value: matched values live in memory only and are
+ * cut out of any text a task quotes, and every task body is checked against the
+ * secret map before writing.
  *
  * CLI (called by skills/leak-scan/SKILL.md):
  *   bun patrol.ts [--since ISO] [--projects DIR] [--cron NAME] [--dry-run]
@@ -67,6 +68,8 @@ export const IGNORED_RULES = new Set(["generic-api-key"]);
 export const MAX_EXAMPLES = 20;
 
 const MAX_NAME_LENGTH = 80;
+/** Stands in for a matched value; too short to be one itself. */
+const HIDDEN = "[***]";
 const DROP_REASONS: DropReason[] = [
   "example",
   "masked",
@@ -258,6 +261,20 @@ function endsIn(last4: string | undefined): string {
   return last4 ? `ends in \`${last4}\`` : "too short to show any characters";
 }
 
+/** Cuts matched values out of text that does not come from this script. */
+type Clean = (text: string) => string;
+
+function cleanStrings<T>(value: T, clean: Clean): T {
+  if (typeof value === "string") return clean(value) as T;
+  if (Array.isArray(value))
+    return value.map((v) => cleanStrings(v, clean)) as T;
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, cleanStrings(v, clean)]),
+    ) as T;
+  return value;
+}
+
 export function buildTaskPayload(
   group: LeakGroup,
   opts: {
@@ -267,15 +284,22 @@ export function buildTaskPayload(
     agentName?: string;
     /** Last 4 characters of the value; unset when it is too short. */
     last4?: string;
+    clean?: Clean;
   },
 ): Record<string, unknown> {
   const stamp = opts.now.replace(/[^0-9]/g, "").slice(0, 14);
   const id = `leak-${slug(opts.agentId)}-${slug(group.envVar)}-${stamp}`;
-  const sessions = group.sessions.slice(0, MAX_EXAMPLES);
+  const { sessions, firstSeen } = cleanStrings(
+    {
+      sessions: group.sessions.slice(0, MAX_EXAMPLES),
+      firstSeen: group.firstSeen,
+    },
+    opts.clean ?? String,
+  );
   const leakPatrol: LeakMetadata = {
     agentId: opts.agentId,
     envVar: group.envVar,
-    firstSeen: group.firstSeen,
+    firstSeen,
     sessionCount: group.sessions.length,
     sessions,
   };
@@ -286,7 +310,7 @@ export function buildTaskPayload(
     `Source: ${group.sources.join(", ")}`,
     `Key: ${endsIn(opts.last4)}`,
     `Places (file:line): ${group.places}`,
-    `First seen: ${group.firstSeen}`,
+    `First seen: ${firstSeen}`,
     sessionLine(group.sessions.length, sessions),
     "",
     "Treat the key as compromised. The value is deliberately not recorded here.",
@@ -410,10 +434,12 @@ function keyLine(k: LeakKey): string {
 
 /** The bounded metadata and description of a rule task. */
 function ruleTaskContent(
-  leakPatrol: LeakMetadata & { rule: string },
-  agentName?: string,
+  raw: LeakMetadata & { rule: string },
+  { agentName, clean = String }: { agentName?: string; clean?: Clean },
 ): { description: string; metadata: { leakPatrol: LeakMetadata } } {
-  const { agentId, rule, sessions } = leakPatrol;
+  const { agentId, rule } = raw;
+  const leakPatrol = { ...cleanStrings(raw, clean), agentId, rule };
+  const { sessions } = leakPatrol;
   const locations = leakPatrol.locations ?? [];
   const total = leakPatrol.locationCount ?? locations.length;
   const keys = leakPatrol.keys ?? [];
@@ -483,7 +509,13 @@ function mergeKeys(
 
 export function buildRuleTaskPayload(
   group: GitleaksGroup,
-  opts: { agentId: string; cronId: string; now: string; agentName?: string },
+  opts: {
+    agentId: string;
+    cronId: string;
+    now: string;
+    agentName?: string;
+    clean?: Clean;
+  },
 ): Record<string, unknown> {
   const stamp = opts.now.replace(/[^0-9]/g, "").slice(0, 14);
   const id = `leak-${slug(opts.agentId)}-gitleaks-${slug(group.rule)}-${stamp}`;
@@ -512,7 +544,7 @@ export function buildRuleTaskPayload(
         keyCount: group.keys.length,
         keys: group.keys.slice(0, MAX_EXAMPLES),
       },
-      opts.agentName,
+      opts,
     ),
   };
 }
@@ -526,7 +558,7 @@ export function buildRuleTaskPayload(
 export function buildRuleTaskUpdate(
   task: StoreTask,
   group: GitleaksGroup,
-  opts: { agentId: string; now: string; agentName?: string },
+  opts: { agentId: string; now: string; agentName?: string; clean?: Clean },
 ): Record<string, unknown> {
   const m = task.metadata?.leakPatrol ?? {};
   const locations = storedLocations(task);
@@ -552,7 +584,7 @@ export function buildRuleTaskUpdate(
       keyCount: (m.keyCount ?? oldKeys.length) + newKeys,
       keys: keys.slice(0, MAX_EXAMPLES),
     },
-    opts.agentName,
+    opts,
   );
 }
 
@@ -592,7 +624,7 @@ export function dropFalseMatches(findings: GitleaksFinding[]): {
   return { kept, dropped };
 }
 
-/** Every form of the given values that a task body must not contain. */
+/** Every form of the given values that a task must not contain. */
 function forbiddenForms(values: string[]): Set<string> {
   const out = new Set<string>();
   for (const value of values)
@@ -600,6 +632,21 @@ function forbiddenForms(values: string[]): Set<string> {
       for (const form of [v, JSON.stringify(v).slice(1, -1)])
         if (form.length >= MIN_SECRET_LENGTH) out.add(form);
   return out;
+}
+
+/**
+ * Matched values come from untrusted transcripts and can be ordinary words, so
+ * they are cut out rather than failing the run, which would stop all filing.
+ */
+function hideValues(values: string[]): Clean {
+  const forms = [...forbiddenForms(values)].sort((a, b) => b.length - a.length);
+  return (text) => {
+    let out = text;
+    for (const form of forms) out = out.replaceAll(form, HIDDEN);
+    // A value as escaped in the transcript shows up only once serialized.
+    const json = JSON.stringify(out);
+    return forms.some((form) => json.includes(form)) ? HIDDEN : out;
+  };
 }
 
 export function formatSummary(result: PatrolResult): string {
@@ -850,7 +897,16 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     toFile.length + ruleToFile.length + toUpdate.length > 0
       ? await fetchAgentName(deps.fetchFn, apiUrl, agentId, apiKey, log)
       : undefined;
-  const task = { agentId, cronId, now, agentName };
+  const clean = hideValues(
+    ruleFindings.flatMap((f) => (f.value === undefined ? [] : [f.value])),
+  );
+  const task = {
+    agentId,
+    cronId,
+    now,
+    agentName: agentName && clean(agentName),
+    clean,
+  };
   const payloads = [
     ...toFile.map((g) =>
       buildTaskPayload(g, {
@@ -866,10 +922,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   }));
   const body = JSON.stringify(payloads);
   // Every body is checked before the first write.
-  const forbidden = forbiddenForms([
-    ...Object.values(secrets),
-    ...ruleFindings.flatMap((f) => (f.value === undefined ? [] : [f.value])),
-  ]);
+  const forbidden = forbiddenForms(Object.values(secrets));
   for (const v of forbidden) {
     if (body.includes(v) || updates.some((u) => u.body.includes(v)))
       throw new Error("refusing to post: payload contains a secret value");

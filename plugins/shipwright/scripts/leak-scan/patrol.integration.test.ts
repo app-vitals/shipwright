@@ -800,22 +800,108 @@ describe("runPatrol verifies matches before filing", () => {
     expect(second.outcome).toBe("no_op");
   });
 
-  it("refuses to post a body holding a matched value, raw or escaped", async () => {
-    for (const value of [MATCHED, `${MATCHED}"q`]) {
+  /** Files the given rule/value pairs, all on line 1 of s1. */
+  const matches = (...pairs: [string, string][]) =>
+    fakeGitleaks((root) =>
+      pairs.map(([RuleID, Secret]) => ({
+        RuleID,
+        Secret,
+        File: join(root, "proj", "s1.jsonl"),
+        StartLine: 1,
+      })),
+    ).runCmd;
+
+  it("cuts a matched value out of stored text, raw or escaped", async () => {
+    const quoted = `${MATCHED}"q`;
+    for (const [value, stored] of [
+      [MATCHED, MATCHED],
+      [quoted, quoted],
+      // As gitleaks reads it from the file, and as the text it stands for.
+      [JSON.stringify(quoted).slice(1, -1), quoted],
+    ] as const) {
       const task = {
         id: "leak-open",
         status: "pending",
-        metadata: { leakPatrol: { agentId: "agent-1", rule: "github-pat", sessions: [value] } },
+        metadata: {
+          leakPatrol: {
+            agentId: "agent-1",
+            rule: "github-pat",
+            sessions: [`x-${stored}`],
+            locations: [{ file: `/t/${stored}.jsonl`, line: 9 }],
+            keys: [
+              { kind: "k", source: stored, count: 1, example: `/t/${stored}:9` },
+            ],
+          },
+        },
       };
       const s = fakeServer([task], [], []);
-      const g = fakeGitleaks((root) => [
-        { RuleID: "github-pat", Secret: value, File: join(root, "proj", "s1.jsonl"), StartLine: 1 },
-      ]);
-      await expect(run(s.fetchFn, { runCmd: g.runCmd })).rejects.toThrow(
-        /^refusing to post: payload contains a secret value$/,
-      );
-      expect(s.patched).toEqual([]);
+      const r = await run(s.fetchFn, { runCmd: matches(["github-pat", value]) });
+      expect(r.updated).toEqual(["leak-open"]);
+      const body = JSON.stringify(s.patched);
+      expect(body).toContain("[***]");
+      expect(body).not.toContain(MATCHED);
     }
+  });
+
+  it("cuts a matched value out of the agent name", async () => {
+    const s = fakeServer();
+    const f = ((url: string | URL | Request, init?: RequestInit) =>
+      new URL(String(url)).pathname === "/agents/agent-1"
+        ? Promise.resolve(new Response(JSON.stringify({ name: `Bot ${MATCHED}` })))
+        : s.fetchFn(url, init)) as typeof fetch;
+    await run(f, { runCmd: matches(["github-pat", MATCHED]) });
+    expect(s.posted).toHaveLength(3);
+    for (const p of s.posted) expect(p.title).toContain("(Bot [***], agent-1)");
+    expect(JSON.stringify(s.posted)).not.toContain(MATCHED);
+  });
+
+  it("still files every task when a matched value is an ordinary word", async () => {
+    // Words from the metadata keys, the fixed text, the paths and a rule id.
+    for (const word of ["sessionCount", "compromised", "leak-patrol", "github-pat"]) {
+      const s = fakeServer();
+      await run(s.fetchFn, {
+        runCmd: matches(["curl-auth-header", word], ["github-pat", MATCHED]),
+      });
+      expect(s.posted.map((p) => meta(p).envVar ?? meta(p).rule)).toEqual([
+        "KEY_A",
+        "KEY_B",
+        "curl-auth-header",
+        "github-pat",
+      ]);
+      expect(meta(s.posted[0] as Record<string, unknown>).sessionCount).toBe(2);
+    }
+  });
+
+  it("is a no-op that still counts drops when every match is dropped", async () => {
+    const s = fakeServer([], [], []);
+    const r = await run(s.fetchFn, {
+      runCmd: matches(
+        ["aws-access-token", EXAMPLE],
+        ["github-pat", PLACEHOLDER],
+        ["github-pat", MASKED],
+        ["gitlab-pat", MASKED],
+      ),
+    });
+    expect(r.outcome).toBe("no_op");
+    expect(r.metrics).toMatchObject({
+      rules: 0,
+      filed: 0,
+      dropped: 4,
+      dropped_example: 1,
+      dropped_placeholder: 1,
+      dropped_masked: 2,
+    });
+    expect(s.posted).toEqual([]);
+    expect(s.patched).toEqual([]);
+  });
+
+  it("files a key under its specific rule when generic-api-key matches it too", async () => {
+    const s = fakeServer([], [], []);
+    const r = await run(s.fetchFn, {
+      runCmd: matches(["generic-api-key", MATCHED], ["github-pat", MATCHED]),
+    });
+    expect(s.posted.map((p) => meta(p).rule)).toEqual(["github-pat"]);
+    expect(r.metrics.ignored).toBe(1);
   });
 
   it("skips the sweep on a gitleaks too old to report to stdout", async () => {

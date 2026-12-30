@@ -43,6 +43,8 @@ describe("classify", () => {
       "<your-token>",
       "${API_KEY}",
       "{{ secrets.token }}",
+      "${API_USER}:${API_PASSWORD}",
+      "{{ user }}:<your-password>",
       "$API_KEY",
       "your-api-key-here",
       "please-changeme",
@@ -51,6 +53,18 @@ describe("classify", () => {
       j("gh", "p_", "ababab".repeat(6)),
     ])
       expect(why(v)).toBe("placeholder");
+  });
+
+  it("keeps a real value next to a placeholder", () => {
+    const real = "Q7w2E9r4T1y6U3i8";
+    for (const v of [
+      `\${API_USER}:${real}`,
+      `{{ user }}:${real}`,
+      `<api-key-id>:${real}`,
+      `${real}\${SUFFIX}`,
+      "${API_USER}:pw7Q",
+    ])
+      expect(why(v)).toBeNull();
   });
 
   it("drops masked values", () => {
@@ -77,12 +91,19 @@ describe("classify", () => {
   });
 
   it("drops API feature names only in api-request lines", () => {
-    for (const v of ["oauth-2025-04-20", "claude-code-20250219"]) {
+    for (const v of [
+      "oauth-2025-04-20",
+      "claude-code-20250219",
+      "context-1m-2025-08-07",
+      "output-128k-2025-02-19",
+    ]) {
       expect(why(v, "api-request")).toBe("feature_name");
       expect(why(v, "user")).toBeNull();
       expect(why(v)).toBeNull();
     }
     expect(why(REAL, "api-request")).toBeNull();
+    for (const v of ["key-a1b2-c3d4-e5f6-2025-08-07", "key-q7w2e9r4t1y6-20250807"])
+      expect(why(v, "api-request")).toBeNull();
   });
 });
 

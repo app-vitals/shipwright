@@ -26,18 +26,19 @@ const EXAMPLE_JWT_SIGNATURE = [
   "fwpMeJf36POk6yJV_adQssw5c",
 ].join("");
 
+/** `<...>`, `${VAR}` or `{{...}}`. */
+const TEMPLATE_PART = /<[^<>]+>|\$\{[A-Za-z_]\w*\}|\{\{[^{}]*\}\}/g;
+const SEPARATORS = /^[\s:;,.@/_=&?"'-]*$/;
 const PLACEHOLDERS = [
-  /^<[^<>]+>$/,
-  /<[^<>]*(token|key|secret|password|your)[^<>]*>/i,
-  /\$\{[A-Za-z_]\w*\}/,
-  /\{\{[^{}]*\}\}/,
   /^\$([A-Z_][A-Z0-9_]*|[a-z_]+)$/,
   /(^|[-_])your[-_].*[-_]here($|[-_])/i,
   /(^|[^a-z])(change[-_]?me|replace[-_]?me)($|[^a-z])/i,
 ];
 const MASKED = /\*{3,}|•{3,}|…|\.{3,}|[xX]{8,}|redacted/i;
 const FIXTURE_WORD = /(^|[^a-z])(fake|dummy|fixture|synthetic|mock)($|[^a-z])/i;
-const FEATURE_NAME = /^[a-z]+(-[a-z]+)*-\d{4}-?\d{2}-?\d{2}$/;
+/** Digits only in short version-like segments (`1m`, `v2`), unlike a key's. */
+const FEATURE_NAME =
+  /^[a-z]+(-([a-z]+|v?\d{1,3}[a-z]?))*-\d{4}-?\d{2}-?\d{2}$/;
 const SEQUENCE_LENGTH = 10;
 
 export function isBrokerPlaceholder(value: string): boolean {
@@ -51,6 +52,12 @@ export function normalizeValue(value: string): string {
     .replace(/\\+[nrt"']/g, "")
     .replace(/-----(BEGIN|END)[A-Z0-9 ]*-----/g, "")
     .replace(/\s+/g, "");
+}
+
+/** Template parts and separators only: `${USER}:<real password>` is kept. */
+function isTemplate(value: string): boolean {
+  const rest = value.replace(TEMPLATE_PART, "");
+  return rest !== value && SEPARATORS.test(rest);
 }
 
 /** The token without its type prefix is one or two characters repeated. */
@@ -94,7 +101,9 @@ export function classify(
   // `value` too: stripping whitespace would break `{{ a }}`.
   if (
     isBrokerPlaceholder(v) ||
-    PLACEHOLDERS.some((p) => p.test(v) || p.test(value)) ||
+    [v, value].some(
+      (s) => isTemplate(s) || PLACEHOLDERS.some((p) => p.test(s)),
+    ) ||
     lowVariety(v)
   )
     return "placeholder";

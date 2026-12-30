@@ -74,7 +74,9 @@ The script:
 4. Groups findings per env var (earliest `firstSeen`, unique `sessions`) and gitleaks matches per distinct value, so one key is listed once with its count of places. Reads the agent's name from `GET /agents/{id}` (falls back to the id).
 5. Dedups against active leak tasks (see below).
 6. Files the survivors with `POST /tasks/bulk`, then sends the rule updates with
-   `PATCH /tasks/{id}`. It writes nothing if any of those bodies contains a secret or matched value.
+   `PATCH /tasks/{id}`. It writes nothing if any of those bodies contains an env
+   secret value, and replaces a matched gitleaks value in quoted text (paths, session ids, stored
+   keys, agent name) with `[***]`.
 
 ### Dedup
 
