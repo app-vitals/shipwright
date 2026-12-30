@@ -9,8 +9,13 @@ export interface LaunchParams {
   claudePath: string;
   /** PATH handed to the child. */
   searchPath: string;
-  /** Model key; goes into the child environment only, never into argv. */
-  apiKey: string;
+  /**
+   * OAuth token of the model sign-in. Credentials go into the child environment
+   * only, never into argv.
+   */
+  oauthToken?: string;
+  /** Model key, used only when there is no OAuth token. */
+  apiKey?: string;
   /** Checkout of the case's head; the run starts here. */
   checkoutDir: string;
   /** Holds the diff, the changed-file list and the guideline bundle. */
@@ -33,6 +38,16 @@ export interface Launch {
   argv: string[];
   env: Record<string, string>;
   cwd: string;
+}
+
+/** Exactly one credential: the OAuth token when set, else the API key. */
+function credentialEnv({
+  oauthToken,
+  apiKey,
+}: LaunchParams): Record<string, string> {
+  if (oauthToken) return { CLAUDE_CODE_OAUTH_TOKEN: oauthToken };
+  if (apiKey) return { ANTHROPIC_API_KEY: apiKey };
+  throw new Error("no model credential: give an OAuth token or an API key");
 }
 
 /**
@@ -71,7 +86,7 @@ export function buildLaunch(params: LaunchParams): Launch {
     "--verbose",
   ];
   const env = {
-    ANTHROPIC_API_KEY: params.apiKey,
+    ...credentialEnv(params),
     HOME: params.homeDir,
     CLAUDE_CONFIG_DIR: `${params.homeDir}/.claude`,
     PATH: params.searchPath,

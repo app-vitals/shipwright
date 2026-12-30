@@ -65,7 +65,7 @@ claude -p <prompt>
 Environment variable names. The child gets these and nothing else:
 
 ```text
-ANTHROPIC_API_KEY
+CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY
 HOME
 CLAUDE_CONFIG_DIR
 PATH
@@ -75,6 +75,11 @@ CLAUDE_CODE_DISABLE_CLAUDE_MDS
 CLAUDE_CODE_DISABLE_AUTO_MEMORY
 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
 ```
+
+Exactly one credential is passed. The harness reads the OAuth token from
+`SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN` and passes it as `CLAUDE_CODE_OAUTH_TOKEN`; `ANTHROPIC_API_KEY`
+is used only when the token is unset. The recorded checks below used a fake API key, so sign-in by
+OAuth token under these flags is not yet tried.
 
 ## Folder layout
 
@@ -176,7 +181,7 @@ The layers overlap: removing any one of `--restricted`, `--setting-sources ""` o
 
 ## Still to run
 
-With a working key, from a small made-up review input:
+With a working credential (the OAuth token first), from a small made-up review input:
 
 1. The chosen argv and the wrapper, twice each, to fill the table and show cache variance.
 2. One containment run where a real model attempts the outside reads.
