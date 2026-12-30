@@ -179,6 +179,19 @@ describe("maskValue", () => {
     expect(maskValue("Q7w2E9r4T1y6U3i\\n\\n")).toEqual({});
     expect(maskValue("Q7w2E9r4T1y6U3i8").last4).toBe("U3i8");
   });
+  it("measures only the password of a compound value", () => {
+    for (const v of [
+      "administrator:pw7Qz9x",
+      "administrator:pw7Qz9x\\n",
+      "administrator:pw7Qz9x@db.internal.example.org",
+      "https://administrator:pw7Qz9x@db.internal.example.org/path",
+    ])
+      expect([v, maskValue(v)]).toEqual([v, {}]);
+    expect(maskValue("administrator:Q7w2E9r4T1y6U3i8")).toEqual({
+      last4: "U3i8",
+      fingerprint: expect.any(String),
+    });
+  });
 });
 
 describe("kindLabel", () => {

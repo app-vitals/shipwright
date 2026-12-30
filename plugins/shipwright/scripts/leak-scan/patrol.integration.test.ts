@@ -903,6 +903,57 @@ describe("runPatrol verifies matches before filing", () => {
     }
   });
 
+  it("hides all quoted text of only the task a matched value still shows in", async () => {
+    // Spans two quoted parts, so cleaning each part alone does not find it.
+    const spanning = "k-one, from src-one";
+    const open = (id: string, rule: string, kind: string, source: string) => ({
+      id,
+      status: "pending",
+      metadata: {
+        leakPatrol: {
+          agentId: "agent-1",
+          rule,
+          sessions: ["old-session"],
+          keys: [{ kind, source, count: 1, example: "/t/old.jsonl:9" }],
+        },
+      },
+    });
+    const s = fakeServer(
+      [
+        open("leak-hit", "curl-auth-header", "k-one", "src-one"),
+        open("leak-other", "github-pat", "k-two", "src-two"),
+      ],
+      [],
+      ["KEY_A"],
+    );
+    const r = await run(s.fetchFn, {
+      runCmd: matches(["curl-auth-header", spanning], ["github-pat", MATCHED]),
+    });
+    expect(r.updated).toEqual(["leak-hit", "leak-other"]);
+    expect(r.filed).toHaveLength(1);
+    const [hit, other] = s.patched.map((p) => JSON.stringify(p.body));
+    expect(hit).not.toContain(spanning);
+    expect(hit).not.toContain("old-session");
+    expect(hit).toContain("- [***], from [***], ");
+    expect(hit).toContain("curl-auth-header");
+    expect(other).toContain("- k-two, from src-two, ");
+    expect(other).toContain("old-session");
+  });
+
+  it("cuts a matched value under 8 characters out of quoted text", async () => {
+    const short = "pw7Qz9x";
+    const file = join(dir, "proj", `${short}.jsonl`);
+    writeFileSync(file, JSON.stringify({ message: "x" }));
+    const s = fakeServer([], [], []);
+    await run(s.fetchFn, {
+      runCmd: fakeGitleaks(() => [
+        { RuleID: "curl-auth-header", Secret: short, File: file, StartLine: 1 },
+      ]).runCmd,
+    });
+    expect(s.posted).toHaveLength(1);
+    expect(JSON.stringify(s.posted)).not.toContain(short);
+  });
+
   it("is a no-op that still counts drops when every match is dropped", async () => {
     const s = fakeServer([], [], []);
     const r = await run(s.fetchFn, {

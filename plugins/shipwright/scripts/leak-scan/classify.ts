@@ -20,7 +20,7 @@ const REASON_ORDER: DropReason[] = [
   "fixture",
 ];
 
-/** Shorter values show no characters and get no fingerprint. */
+/** Shorter secrets show no characters and get no fingerprint. */
 export const MIN_MASKABLE_LENGTH = 16;
 
 /** Vendor documentation values, assembled so no scanner flags this file. */
@@ -154,13 +154,18 @@ export function classify(
   return REASON_ORDER.find((r) => reasons.has(r)) ?? null;
 }
 
-/** What may be shown and stored for a value: nothing when it is short. */
+/** The password of `user:password` or `user:password@host`, else the value. */
+function secretPart(value: string): string {
+  return value.slice(value.lastIndexOf(":") + 1).split("@")[0] as string;
+}
+
+/** What may be shown and stored for a value: nothing when its secret is short. */
 export function maskValue(value: string): {
   last4?: string;
   fingerprint?: string;
 } {
   const v = normalizeValue(value);
-  if (v.length < MIN_MASKABLE_LENGTH) return {};
+  if (secretPart(v).length < MIN_MASKABLE_LENGTH) return {};
   return {
     // Backticks and control characters would break the task's markdown.
     last4: v.slice(-4).replace(/[`\p{Cc}]/gu, "?"),

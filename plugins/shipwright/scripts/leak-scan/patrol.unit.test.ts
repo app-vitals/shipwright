@@ -299,6 +299,20 @@ const ruleTask = (
     leakPatrol: { agentId: "agent-1", rule: "github-pat", ...leakPatrol },
   },
 });
+/** `count` distinct keys ending in their number, each a minute newer. */
+const manyKeys = (count: number, from: number) =>
+  Array.from({ length: count }, (_, i) =>
+    finding(
+      "github-pat",
+      `s${from + i}.jsonl`,
+      1,
+      new Date(Date.UTC(2026, 1, 20, 0, from + i)).toISOString(),
+      tokenFor(`K${100 + from + i}`),
+    ),
+  );
+/** last4 of the 20 newest of `total` keys from manyKeys, newest first. */
+const newestKeys = (total: number) =>
+  Array.from({ length: 20 }, (_, i) => `K${100 + total - 1 - i}`);
 const metaOf = (p: Record<string, unknown>) =>
   (p.metadata as { leakPatrol: LeakMetadata }).leakPatrol;
 
@@ -547,6 +561,18 @@ describe("buildRuleTaskUpdate", () => {
     expect(fresh.description as string).toContain("Helper Bot (`agent-1`)");
   });
 
+  it("keeps the 20 newest of 20 stored and 5 new keys and counts all 25", () => {
+    const { keys } = groupOf(manyKeys(20, 0));
+    const patch = buildRuleTaskUpdate(
+      ruleTask({ keys, keyCount: 20 }),
+      groupOf(manyKeys(5, 20)),
+      OPTS,
+    );
+    expect(metaOf(patch).keyCount).toBe(25);
+    expect(metaOf(patch).keys?.map((k) => k.last4)).toEqual(newestKeys(25));
+    expect(patch.description as string).toContain("Keys (25, 20 newest shown):");
+  });
+
   it("bounds a huge stored session list and keeps the new session first", () => {
     const sessions = Array.from({ length: 100_000 }, (_, i) => `old-${i}`);
     const patch = buildRuleTaskUpdate(
@@ -562,6 +588,16 @@ describe("buildRuleTaskUpdate", () => {
 });
 
 describe("buildRuleTaskPayload", () => {
+  it("keeps the 20 newest of 25 keys and counts all 25", () => {
+    const [group] = groupByRule(manyKeys(25, 0));
+    const payload = buildRuleTaskPayload(group as never, OPTS);
+    expect(metaOf(payload).keyCount).toBe(25);
+    expect(metaOf(payload).keys?.map((k) => k.last4)).toEqual(newestKeys(25));
+    expect(payload.description as string).toContain(
+      "Keys (25, 20 newest shown):",
+    );
+  });
+
   it("stays bounded with 100,000 matches and keeps the newest", () => {
     const findings = Array.from({ length: 100_000 }, (_, i) =>
       finding(

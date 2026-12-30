@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { gitleaksUnusable, sweepTranscripts } from "./gitleaks.ts";
 import { runPatrol } from "./patrol.ts";
 
@@ -43,6 +43,34 @@ function server() {
   }) as typeof fetch;
   return { fetchFn, posted };
 }
+
+describe("gitleaks sweep (default runner, stub binary)", () => {
+  const path = process.env.PATH;
+  afterEach(() => {
+    process.env.PATH = path;
+  });
+
+  it("reads the version and the report from the stdout of gitleaks on PATH", () => {
+    const file = join(dir, "proj", "sess-fx.jsonl");
+    const report = JSON.stringify([
+      { RuleID: "stub-rule", Secret: FAKE, File: file, StartLine: 2 },
+    ]);
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "gitleaks"),
+      `#!/bin/sh\nif [ "$1" = version ]; then echo 8.30.1; else printf '%s' '${report}'; fi\n`,
+    );
+    chmodSync(join(bin, "gitleaks"), 0o755);
+    process.env.PATH = `${bin}${delimiter}${path}`;
+
+    const r = sweepTranscripts(dir, [file]);
+    expect(r.skipped).toBeUndefined();
+    expect(r.findings).toMatchObject([
+      { rule: "stub-rule", file, line: 2, value: FAKE },
+    ]);
+  });
+});
 
 describe("gitleaks sweep (real binary)", () => {
   it.skipIf(gitleaksUnusable() !== undefined)("reports a planted secret with rule, file, line, session and no value", async () => {

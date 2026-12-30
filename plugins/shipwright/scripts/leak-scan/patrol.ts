@@ -9,8 +9,8 @@
  * are assigned to the agent. Gitleaks matches that are examples, placeholders,
  * masked, fixtures or API feature names are dropped and counted. Never prints,
  * logs or persists a secret value: matched values live in memory only and are
- * cut out of any text a task quotes, and every task body is checked against the
- * secret map before writing.
+ * cut out of any text a task quotes, and every task body is checked against them
+ * and the secret map before writing.
  *
  * CLI (called by skills/leak-scan/SKILL.md):
  *   bun patrol.ts [--since ISO] [--projects DIR] [--cron NAME] [--dry-run]
@@ -68,8 +68,10 @@ export const IGNORED_RULES = new Set(["generic-api-key"]);
 export const MAX_EXAMPLES = 20;
 
 const MAX_NAME_LENGTH = 80;
-/** Stands in for a matched value; too short to be one itself. */
+/** Stands in for a matched value. */
 const HIDDEN = "[***]";
+/** Shorter matched values are not looked for: they occur in any text. */
+const MIN_HIDDEN_LENGTH = 5;
 const DROP_REASONS: DropReason[] = [
   "example",
   "masked",
@@ -625,12 +627,12 @@ export function dropFalseMatches(findings: GitleaksFinding[]): {
 }
 
 /** Every form of the given values that a task must not contain. */
-function forbiddenForms(values: string[]): Set<string> {
+function forbiddenForms(values: string[], minLength: number): Set<string> {
   const out = new Set<string>();
   for (const value of values)
     for (const v of [value, normalizeValue(value)])
       for (const form of [v, JSON.stringify(v).slice(1, -1)])
-        if (form.length >= MIN_SECRET_LENGTH) out.add(form);
+        if (form.length >= minLength) out.add(form);
   return out;
 }
 
@@ -638,8 +640,8 @@ function forbiddenForms(values: string[]): Set<string> {
  * Matched values come from untrusted transcripts and can be ordinary words, so
  * they are cut out rather than failing the run, which would stop all filing.
  */
-function hideValues(values: string[]): Clean {
-  const forms = [...forbiddenForms(values)].sort((a, b) => b.length - a.length);
+function hideValues(matched: Set<string>): Clean {
+  const forms = [...matched].sort((a, b) => b.length - a.length);
   return (text) => {
     let out = text;
     for (const form of forms) out = out.replaceAll(form, HIDDEN);
@@ -647,6 +649,29 @@ function hideValues(values: string[]): Clean {
     const json = JSON.stringify(out);
     return forms.some((form) => json.includes(form)) ? HIDDEN : out;
   };
+}
+
+/**
+ * The per-task check behind hideValues. A body that still holds a matched value
+ * is replaced by one with all quoted text hidden, so the leak is still filed.
+ * Words of this script's own text are in both versions and do not count.
+ */
+function withoutMatches<O extends { agentName?: string; clean: Clean }, T>(
+  render: (opts: O) => T,
+  opts: O,
+  matched: Set<string>,
+): T {
+  const body = render(opts);
+  const bare = render({
+    ...opts,
+    agentName: opts.agentName && HIDDEN,
+    clean: () => HIDDEN,
+  });
+  const text = JSON.stringify(body);
+  const ownText = JSON.stringify(bare);
+  for (const form of matched)
+    if (text.includes(form) && !ownText.includes(form)) return bare;
+  return body;
 }
 
 export function formatSummary(result: PatrolResult): string {
@@ -897,9 +922,11 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     toFile.length + ruleToFile.length + toUpdate.length > 0
       ? await fetchAgentName(deps.fetchFn, apiUrl, agentId, apiKey, log)
       : undefined;
-  const clean = hideValues(
+  const matched = forbiddenForms(
     ruleFindings.flatMap((f) => (f.value === undefined ? [] : [f.value])),
+    MIN_HIDDEN_LENGTH,
   );
+  const clean = hideValues(matched);
   const task = {
     agentId,
     cronId,
@@ -908,21 +935,30 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     clean,
   };
   const payloads = [
-    ...toFile.map((g) =>
-      buildTaskPayload(g, {
-        ...task,
-        last4: maskValue(secrets[g.envVar] as string).last4,
-      }),
+    ...toFile.map((g) => {
+      const { last4 } = maskValue(secrets[g.envVar] as string);
+      return withoutMatches(
+        (o) => buildTaskPayload(g, { ...o, last4 }),
+        task,
+        matched,
+      );
+    }),
+    ...ruleToFile.map((g) =>
+      withoutMatches((o) => buildRuleTaskPayload(g, o), task, matched),
     ),
-    ...ruleToFile.map((g) => buildRuleTaskPayload(g, task)),
   ];
   const updates = toUpdate.map(({ task: open, group }) => ({
     id: open.id as string,
-    body: JSON.stringify(buildRuleTaskUpdate(open, group, task)),
+    body: JSON.stringify(
+      withoutMatches((o) => buildRuleTaskUpdate(open, group, o), task, matched),
+    ),
   }));
   const body = JSON.stringify(payloads);
   // Every body is checked before the first write.
-  const forbidden = forbiddenForms(Object.values(secrets));
+  const forbidden = forbiddenForms(
+    Object.values(secrets),
+    MIN_SECRET_LENGTH,
+  );
   for (const v of forbidden) {
     if (body.includes(v) || updates.some((u) => u.body.includes(v)))
       throw new Error("refusing to post: payload contains a secret value");
@@ -930,6 +966,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   // The matched values are not needed past this point.
   for (const f of ruleFindings) delete f.value;
   forbidden.clear();
+  matched.clear();
   if (!deps.dryRun) {
     const write = async (method: string, path: string, json: string) => {
       const res = await deps.fetchFn(`${storeUrl}${path}`, {

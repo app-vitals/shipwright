@@ -18,7 +18,7 @@ The ledger is task metadata: each task carries `metadata.leakPatrol = { agentId,
 firstSeen, sessionCount, sessions[] }`, or for a gitleaks task `{ agentId, rule, firstSeen,
 lastSeen, sessionCount, sessions[], locationCount, locations[], keyCount, keys[] }`, where each
 key is `{ kind, source, last4?, fingerprint?, count, example }` (`last4` and `fingerprint` only for
-values of 16+ characters). The lists hold at most 20 entries, newest first; the counts are totals. There are no PatrolFinding rows.
+values whose secret part, such as the password in `user:password`, has 16+ characters). The lists hold at most 20 entries, newest first; the counts are totals. There are no PatrolFinding rows.
 
 ## Patrol contract
 
@@ -76,7 +76,8 @@ The script:
 6. Files the survivors with `POST /tasks/bulk`, then sends the rule updates with
    `PATCH /tasks/{id}`. It writes nothing if any of those bodies contains an env
    secret value, and replaces a matched gitleaks value in quoted text (paths, session ids, stored
-   keys, agent name) with `[***]`.
+   keys, agent name) with `[***]`. If a body still holds a matched value outside the script's own
+   wording, all quoted text in that one task is replaced and the task is still filed.
 
 ### Dedup
 
@@ -91,7 +92,7 @@ one leak-and-rotate cycle.
 `id` `leak-{agent}-{env-var}-{timestamp}`, `source: "leak-scan"`, `originKind: "cron"`,
 `originRef: CRON_ID`, `repo: null`, `assignee: $SHIPWRIGHT_AGENT_ID` (agent tokens only see repo-less tasks assigned to them), `kind: dev`, `status: pending`,
 **`hitl: true`**, and `metadata.leakPatrol`. The title and description name the agent; the description gives the env var, sources, last 4
-characters (none under 16), place count and sessions (never the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
+characters (none when the secret part is under 16), place count and sessions (never the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
 reads the agent and env var from the task, prompts for the new value without echo, updates only
 that key and releases the task. Humans run it through `{% cmd shipwright:hitl %}`.
 
