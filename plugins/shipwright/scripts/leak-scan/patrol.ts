@@ -25,7 +25,7 @@
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readAncestorEnv, SIGN_IN_NAMES } from "./ancestor-env.ts";
+import { readAncestorEnv } from "./ancestor-env.ts";
 import {
   classify,
   type DropReason,
@@ -41,6 +41,7 @@ import {
   sweepTranscripts,
   type RunCmd,
 } from "./gitleaks.ts";
+import { managedPlace } from "./managed-names.ts";
 import {
   buildForms,
   type Finding,
@@ -574,6 +575,15 @@ function envHumanSteps(
       `   \`${ROTATE_COMMAND}\` does not apply: it writes an env var on the agent.`,
       done,
     ];
+  const mint = `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old value.`;
+  const managed = managedPlace(envVar);
+  if (managed)
+    return [
+      mint,
+      ...managed.map((line, i) => `${i === 0 ? "2." : "  "} ${line}`),
+      `   \`${ROTATE_COMMAND}\` does not apply: the platform refuses this name as an env var.`,
+      done,
+    ];
   if (inEnvSettings)
     return [
       `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old key.`,
@@ -581,19 +591,10 @@ function envHumanSteps(
       "   It updates only that key on the agent and releases this task.",
       done,
     ];
-  const place = SIGN_IN_NAMES.includes(envVar)
-    ? [
-        "2. Set the new value on the agent's **Model sign-in** card (Connections tab). If it comes from",
-        "   an account secret, update that secret under Settings > Secrets instead.",
-        "   For a self-hosted agent, also check the environment of the agent's own deployment.",
-      ]
-    : [
-        "2. Update the value where it is set: the agent's secrets (Connections tab), an account secret",
-        "   (Settings > Secrets), or the environment of the agent's own deployment.",
-      ];
   return [
-    `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old value.`,
-    ...place,
+    mint,
+    "2. Update the value where it is set: the agent's secrets (Connections tab), an account secret",
+    "   (Settings > Secrets), or the environment of the agent's own deployment.",
     `   \`${ROTATE_COMMAND}\` does not apply: it writes an env var on the agent, and this value is not held as one.`,
     done,
   ];

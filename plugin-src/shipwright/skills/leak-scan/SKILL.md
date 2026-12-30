@@ -120,7 +120,8 @@ following `nextCursor`. A failed or partial read stops the run before anything i
 characters (none when the secret part is under 16 or cannot be isolated), place count and sessions (never the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
 reads the agent and env var from the task, prompts for the new value without echo, updates only
 that key and releases the task. Humans run it through `{% cmd shipwright:hitl %}`. That applies only
-when the name is in the `env` response and not in `exposedSecretKeys`; otherwise the Human steps
+when the name is in the `env` response, not in `exposedSecretKeys` and not a managed or model
+sign-in name; otherwise the Human steps
 say where else to rotate it.
 
 ### Where to rotate
@@ -130,13 +131,14 @@ Always mint a replacement and revoke the old value at the provider, then:
 | The value is | Set the new value |
 |---|---|
 | An exposed secret (listed in `exposedSecretKeys`, even if also in `env`) | On the secret in the secrets store: the agent's secrets (Connections tab), or Settings > Secrets for an account secret. Do not set an env var of that name: it would override the secret |
+| Otherwise, a name the platform manages (stored Slack, voice, GitHub and platform tokens, Slack app details), listed in `env` or not | The place its Human steps name; the env routes refuse these names |
+| Otherwise, a model sign-in value, listed in `env` or not | The agent's **Model sign-in** card (Connections tab); if it comes from an account secret, update that secret under Settings > Secrets |
 | Otherwise, an env var on the agent (listed in `env`) | `rotate-leaked-key <task-id>` |
-| A model sign-in value not listed in `env` | The agent's **Model sign-in** card (Connections tab); if it comes from an account secret, update that secret under Settings > Secrets |
 | Any other value not listed in `env` | Where it is set: the agent's secrets (Connections tab), an account secret (Settings > Secrets), or the deployment's own environment |
 
 A self-hosted agent can also get either kind from its own deployment's environment.
-`rotate-leaked-key` writes an env var, so it applies only to the env var row, and refuses a name
-that is not in `env` or whose task has `metadata.leakPatrol.exposed`.
+`rotate-leaked-key` writes an env var, so it applies only to the env var row, and refuses a
+managed or model sign-in name, a name that is not in `env`, or one whose task has `metadata.leakPatrol.exposed`.
 
 ## Step 2: Print Summary
 

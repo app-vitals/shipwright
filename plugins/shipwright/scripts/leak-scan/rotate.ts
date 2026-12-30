@@ -3,9 +3,10 @@
  * plugins/shipwright/scripts/leak-scan/rotate.ts
  *
  * `rotate-leaked-key <task-id>` — local helper for leak-patrol HITL tasks.
- * Refuses a task marked as a secrets-store secret, and any name the agent does
- * not hold as an env var, so it
- * never creates one that would override a secret of the same name. Then reads
+ * Refuses a name the platform manages outside env vars (saying where to set it),
+ * a task marked as a secrets-store secret, and any name the agent does not hold
+ * as an env var, so it never creates one that would override a secret of the
+ * same name. Then reads
  * the replacement value from a no-echo TTY prompt, updates ONLY the leaked env
  * var on the agent via the admin API, and releases the task.
  * The value is never accepted as an argument and never printed, logged or
@@ -14,6 +15,8 @@
  * Env: SHIPWRIGHT_TASK_STORE_URL, SHIPWRIGHT_TASK_STORE_TOKEN,
  *      SHIPWRIGHT_API_URL, SHIPWRIGHT_ADMIN_API_KEY
  */
+
+import { managedPlace } from "./managed-names.ts";
 
 export interface RotateDeps {
   /** Arguments after the script name; must be exactly [taskId]. */
@@ -68,6 +71,14 @@ export async function runRotate(deps: RotateDeps): Promise<void> {
     );
   }
   const { agentId, envVar } = m;
+  // The env PATCH refuses these, so stop before asking for a value.
+  const place = m.exposed === true ? null : managedPlace(envVar);
+  if (place) {
+    throw new Error(
+      `${envVar} is managed by the platform, not as an env var, so nothing was changed on agent ${agentId}. ` +
+        place.join(" ").replaceAll("**", ""),
+    );
+  }
 
   const envsPath = `/agents/${encodeURIComponent(agentId)}/envs`;
   const current = await deps.fetchFn(`${apiUrl}${envsPath}`, {

@@ -4,6 +4,25 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: platform 18.0.0 refuses managed names as variables
+
+**Version**: `@app-vitals/agent-*` 18.0.0
+
+**Who this affects**: anything that writes `GH_TOKEN`, the Slack tokens or app details, the
+voice keys, the model sign-in values (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`,
+`ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`), `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN` or the
+platform-set tokens as an env var, through the env routes, `POST /agents` or a template item.
+A new or changed value under these names is now a 422, and writing or deleting such a variable
+no longer changes a stored token or Slack app detail. A template that holds `CODEX_API_KEY` no
+longer gives it to new agents. `rotate-leaked-key` refuses these names and says where to set
+them.
+
+**Upgrade step**: stop sending these names as variables, and move any template
+`CODEX_API_KEY` item into an account secret. See
+[upgrade-secrets-and-connections.md](./platform/upgrade-secrets-and-connections.md#breaking-change-managed-names-are-no-longer-variables).
+
+---
+
 ## Upgrade: environment waivers count in the readiness score, and `status: met` _(system-cron-improvements-2.1)_
 
 **Version**: next (system-cron-improvements-2.1)
