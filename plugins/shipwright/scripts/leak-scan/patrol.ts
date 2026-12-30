@@ -60,6 +60,9 @@ export const TERMINAL_STATUSES = new Set([
   "merged",
 ]);
 
+/** All that is read of an earlier task. */
+const TASK_FIELDS = "status,createdAt,metadata";
+
 /**
  * Gitleaks rules this sweep does not file: `generic-api-key` matches most
  * transcripts. Its matches are only counted.
@@ -1086,7 +1089,7 @@ async function fetchLeakTasks(
     const q = new URLSearchParams({
       assignee: agentId,
       source: TASK_SOURCE,
-      fields: "status,createdAt,metadata",
+      fields: TASK_FIELDS,
       limit: "1000",
     });
     if (cursor) q.set("cursor", cursor);
