@@ -95,6 +95,7 @@ export async function applyPreviewVerdict(
 ): Promise<PlannedTask> {
   // The planned description is the finding, then the guidance from **Goal:** on.
   const at = task.description.indexOf("**Goal:**");
+  if (at === -1) throw new Error(`${task.id} has no guidance section`);
   const finding = task.description.slice(0, at);
   if (verdict.verdict === "gap")
     return {
