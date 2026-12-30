@@ -12,7 +12,7 @@ import { type StepRan, statedIdMatchesStep } from "./adherence-reasons.ts";
 import type { AdherenceFactPrRunFacts } from "./task-store-fetchers.ts";
 
 /** When one run row ran; null `endedAt` = no known end. */
-export interface PatchRunWindow {
+interface PatchRunWindow {
   startedAt: Date | null;
   endedAt: Date | null;
 }
@@ -23,7 +23,7 @@ export interface PatchEvidence {
   facts?: AdherenceFactPrRunFacts;
 }
 
-export interface PatchPath {
+interface PatchPath {
   review: boolean;
   ci: boolean;
   /** A patch write falls in the run window. */
@@ -32,7 +32,7 @@ export interface PatchPath {
   pushed: boolean;
 }
 
-export type PatchStepStatus = "ran" | "skipped" | "unmeasured";
+type PatchStepStatus = "ran" | "skipped" | "unmeasured";
 
 /**
  * Windows of `runs`. A run that never completed ends where the item's next run
