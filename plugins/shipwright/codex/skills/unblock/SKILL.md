@@ -14,6 +14,10 @@ Unlike `dev-task`/`review`/`patch`/`merge`, this command is **not** dispatched b
 the Shipwright plugin's Design Constitution) — it self-discovers its own targets because it is a
 human-facing triage tool, not an autonomous pipeline phase. It never runs unattended.
 
+For system cron items (patrol findings waiting for a person: `needs-review:`, `needs-plan:` or
+`hitl`), use `$shipwright:system-cron-triage`: it checks each item first and says whether the
+patrol would file it again.
+
 **This command runs interactively. Present each blocked item and wait for the human's
 decision before acting on it — do not batch-act or assume a default choice.**
 

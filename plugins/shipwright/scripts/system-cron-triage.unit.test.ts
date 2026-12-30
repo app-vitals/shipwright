@@ -5,11 +5,13 @@
 import { describe, expect, it } from "bun:test";
 import { DEFAULT_SYSTEM_CRONS } from "../../../task-store/src/system-cron-service.ts";
 import {
+  AGENT_PATROLS,
   BUILT_IN_PATROLS,
   countByPatrol,
   improvementId,
   MAX_IMPROVEMENTS,
   MAX_TEXT,
+  main,
   mergeEntry,
   movedOn,
   parseImprovement,
@@ -298,5 +300,97 @@ describe("unplanned", () => {
       row("b"),
     ];
     expect(unplanned(rows).map((i) => i.ref)).toEqual(["a#open"]);
+  });
+});
+
+describe("agent patrols", () => {
+  const leak = row("leak-1", {
+    originRef: "leak-patrol",
+    repo: null,
+    status: "pending",
+    hitl: true,
+    blockedReason: null,
+  });
+
+  const learning = row("learn-1", {
+    originRef: "learn-dream",
+    status: "blocked",
+    blockedReason: "needs-review: which doc owns this?",
+  });
+
+  /** A store with no system crons of its own and one task. */
+  async function cli(args: string[], task: TaskRow = leak) {
+    const patched: unknown[] = [];
+    let out = "";
+    const fetchFn = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = new URL(String(input));
+      if (init?.method === "PATCH") patched.push(JSON.parse(String(init.body)));
+      if (url.pathname === "/system-crons") {
+        return Response.json({ systemCrons: [] });
+      }
+      if (url.pathname === "/tasks") {
+        return Response.json({ tasks: [task], nextCursor: null });
+      }
+      return Response.json(task);
+    }) as typeof fetch;
+    const code = await main([...args, "--json"], {
+      env: {
+        SHIPWRIGHT_TASK_STORE_URL: "http://store.test",
+        SHIPWRIGHT_TASK_STORE_TOKEN: "t",
+      },
+      stdout: (text) => {
+        out += text;
+      },
+      stderr: () => {},
+      fetchFn,
+    });
+    return { code, body: out ? JSON.parse(out) : null, patched };
+  }
+
+  it("is kept apart from the task store's built-in crons", () => {
+    expect<string[]>([...AGENT_PATROLS]).toEqual([
+      "leak-patrol",
+      "learn-dream",
+    ]);
+    for (const patrol of AGENT_PATROLS) {
+      expect<string[]>([...BUILT_IN_PATROLS]).not.toContain(patrol);
+    }
+  });
+
+  it("lists a leak task, also when filtered to its patrol", async () => {
+    for (const args of [["list"], ["list", "--patrol", "leak-patrol"]]) {
+      const r = await cli(args);
+      expect(r.code).toBe(0);
+      expect(r.body.counts).toEqual({ "leak-patrol": 1 });
+      expect(r.body.items[0]).toMatchObject({ id: "leak-1", waiting: "hitl" });
+    }
+  });
+
+  it("lists a learn-dream review task", async () => {
+    for (const args of [["list"], ["list", "--patrol", "learn-dream"]]) {
+      const r = await cli(args, learning);
+      expect(r.code).toBe(0);
+      expect(r.body.counts).toEqual({ "learn-dream": 1 });
+      expect(r.body.items[0]).toMatchObject({
+        id: "learn-1",
+        waiting: "review",
+      });
+    }
+  });
+
+  it("accepts a miss by the leak patrol", async () => {
+    const r = await cli([
+      "missed",
+      "leak-1",
+      "--patrol",
+      "leak-patrol",
+      "--text",
+      "a key was not reported",
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.patched).toHaveLength(1);
   });
 });

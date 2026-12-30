@@ -15,6 +15,9 @@
  * or `hitl` with no unmet dependency. A task with a claim, a start or a PR is
  * left out.
  *
+ * Patrols are the task store's system crons plus AGENT_PATROLS, the agent crons
+ * whose tasks also wait for a person.
+ *
  * Improvement areas (closed list): detection (the patrol missed or misreported
  * a problem), task-text, routing, fix-step, skill (triage itself), platform
  * (task store, scheduler or admin).
@@ -70,6 +73,12 @@ export const BUILT_IN_PATROLS = [
   "duplication-patrol",
   "error-patrol",
 ] as const;
+
+/**
+ * Patrols that are agent crons, not task-store system crons, so GET
+ * /system-crons does not list them.
+ */
+export const AGENT_PATROLS = ["leak-patrol", "learn-dream"] as const;
 
 /** Longest reason, improvement text, session or spec. */
 export const MAX_TEXT = 500;
@@ -445,12 +454,12 @@ async function saveEntry(
   });
 }
 
-/** Built-in crons plus the custom ones the token can see. */
+/** Built-in and agent crons plus the custom ones the token can see. */
 async function readPatrols(
   o: StoreOpts,
   account?: string,
 ): Promise<{ patrols: Set<string>; incomplete: string | null }> {
-  const patrols = new Set<string>(BUILT_IN_PATROLS);
+  const patrols = new Set<string>([...BUILT_IN_PATROLS, ...AGENT_PATROLS]);
   const qs = account
     ? `?${new URLSearchParams({ accountId: account }).toString()}`
     : "";
@@ -888,6 +897,7 @@ export interface CliDeps {
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   clock?: Clock;
+  fetchFn?: StoreOpts["fetchFn"];
 }
 
 /** Runs one command and returns its exit code. */
@@ -898,6 +908,7 @@ export async function main(
     stdout = (text) => process.stdout.write(text),
     stderr = (text) => process.stderr.write(text),
     clock = SystemClock(),
+    fetchFn,
   }: CliDeps = {},
 ): Promise<number> {
   const [name = "", ...rest] = args;
@@ -935,7 +946,7 @@ export async function main(
   }
   try {
     const result = await command.run(
-      { baseUrl: baseUrl.replace(/\/+$/, ""), token },
+      { baseUrl: baseUrl.replace(/\/+$/, ""), token, fetchFn },
       ids,
       flags,
       clock,

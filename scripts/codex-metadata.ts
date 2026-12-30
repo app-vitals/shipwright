@@ -32,6 +32,7 @@ export const EXPLICIT_ONLY_SKILLS: ReadonlySet<string> = new Set([
   "merge-lean",
   "hitl",
   "unblock",
+  "system-cron-triage",
   "investigate-stuck",
   // planning entry points that need a session argument
   "plan-session",
