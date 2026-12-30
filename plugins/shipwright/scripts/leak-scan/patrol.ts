@@ -249,7 +249,7 @@ export function isActiveLeakTask(
     m.agentId !== agentId
   )
     return false;
-  return !TERMINAL_STATUSES.has(task.status ?? "");
+  return !isClosed(task);
 }
 
 /**
@@ -382,7 +382,7 @@ function notReplacedLines(ids: string[] | undefined): string[] {
   ];
 }
 
-export interface EnvUpdate {
+interface EnvUpdate {
   task: StoreTask;
   /** Only the places the task has not counted yet. */
   group: LeakGroup;
@@ -399,7 +399,7 @@ function dedupEnvFindings(
   findings: Finding[],
   tasks: StoreTask[],
   agentId: string,
-  prints: Map<string, string | undefined>,
+  masks: Map<string, { fingerprint?: string }>,
   now: string,
 ): { toUpdate: EnvUpdate[]; skipped: LeakGroup[] } {
   const toUpdate: EnvUpdate[] = [];
@@ -426,7 +426,7 @@ function dedupEnvFindings(
       ),
       now,
     );
-    const print = prints.get(g.envVar);
+    const print = masks.get(g.envVar)?.fingerprint;
     const unheld = !!print && !open.flatMap(storedFingerprints).includes(print);
     if (!fresh && !unheld) {
       skipped.push(g);
@@ -633,7 +633,7 @@ export function isActiveRuleTask(
 ): boolean {
   const m = task.metadata?.leakPatrol;
   if (!m || m.rule !== rule || m.agentId !== agentId) return false;
-  return !TERMINAL_STATUSES.has(task.status ?? "");
+  return !isClosed(task);
 }
 
 /** Drop matches of IGNORED_RULES, counting them. */
@@ -1282,11 +1282,8 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const memory = leakMemory(tasks, agentId);
   const unjudged = dropJudged(ruleFindings, memory, Object.values(secrets));
   const rules = new Set(unjudged.kept.map((f) => f.rule)).size;
-  const prints = new Map(
-    groups.map((g) => [
-      g.envVar,
-      maskValue(secrets[g.envVar] as string).fingerprint,
-    ]),
+  const masks = new Map(
+    groups.map((g) => [g.envVar, maskValue(secrets[g.envVar] as string)]),
   );
   const { toFile, skipped: held } = dedup(groups, tasks, agentId);
   const { toUpdate: envToUpdate, skipped } = dedupEnvFindings(
@@ -1294,7 +1291,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     findings,
     tasks,
     agentId,
-    prints,
+    masks,
     now,
   );
   const {
@@ -1319,14 +1316,10 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     clean,
     memory,
   };
-  const envOpts = (envVar: string) => ({
-    last4: maskValue(secrets[envVar] as string).last4,
-    fingerprint: prints.get(envVar),
-  });
   const payloads = [
     ...toFile.map((g) =>
       withoutMatches(
-        (o) => buildTaskPayload(g, { ...o, ...envOpts(g.envVar) }),
+        (o) => buildTaskPayload(g, { ...o, ...masks.get(g.envVar) }),
         task,
         matched,
       ),
@@ -1341,7 +1334,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
       body: JSON.stringify(
         withoutMatches(
           (o) =>
-            buildEnvTaskUpdate(open, group, { ...o, ...envOpts(group.envVar) }),
+            buildEnvTaskUpdate(open, group, { ...o, ...masks.get(group.envVar) }),
           task,
           matched,
         ),
