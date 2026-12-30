@@ -80,7 +80,7 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
       "Two parts, both required. (1) A bring-up entry point that starts the stack from the checked-out source: a compose file (docker-compose*.yml, compose.yml), Tiltfile or skaffold.yaml, a preview/ directory, or a preview, up or stack target in a Makefile, Taskfile or package.json scripts. (2) One CI workflow that runs that entry point (docker compose up, tilt ci, skaffold run, or make/task/npm run preview|up|stack) and also runs the smoke or e2e layer (e2e, smoke, playwright or cypress).",
     criteria: ["bring-up", "compose", "preview", "CI workflow", "smoke", "e2e"],
     fitToRepo:
-      "Choose the smallest setup that brings this repo's stack up from the PR's source: a compose file or a task target, plus a CI workflow that runs it and then the smoke or e2e tests. Any shape that does this passes; do not copy another project's setup.",
+      "Choose the smallest setup that brings this repo's stack up from the PR's source: a compose file or a task target, plus a CI workflow that runs it and then the smoke or e2e tests. Extend an existing CI job before adding a new one, because CI minutes cost money. Any shape that does this passes; do not copy another project's setup.",
     waiver: waiver("preview-environment"),
   },
   "structured-logging": {

@@ -101,7 +101,7 @@ const RUNNER_FILE_RE =
 const BRINGUP_TARGET_RE =
   /["']?(preview|stack|up|dev:up|dev-up|start:all|bootstrap)[\w:-]*["']?\s*:/i;
 
-function readerOf(io: RepoIO): ReadinessReader {
+export function readerOf(io: RepoIO): ReadinessReader {
   const files = io.listFiles();
   return {
     listFiles: () => files,
@@ -289,7 +289,13 @@ export function isoWeekSuffix(d: Date): string {
   return `${t.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 
-const ACTIVE = new Set(["pending", "in_progress", "blocked", "pr_open"]);
+const ACTIVE = new Set([
+  "pending",
+  "in_progress",
+  "blocked",
+  "pr_open",
+  "approved",
+]);
 
 /** One task per finding; skips findings that already have an active task. */
 export function planTasks(

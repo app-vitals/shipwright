@@ -54,7 +54,7 @@ it and continue with no prior state.
 
 ## Step 2: Fetch active tasks (dedup input)
 
-List this repo's active tasks (`status=pending`, `in_progress`, `pr_open`, `blocked`; `limit=1000`;
+List this repo's active tasks (`status=pending`, `in_progress`, `pr_open`, `approved`, `blocked`; `limit=1000`;
 follow `nextCursor` until null) and write `[{id, status}]` to `/tmp/environments-active.json`.
 
 ## Step 3: Detect
@@ -149,6 +149,10 @@ When the repo reaches the goal in a way the check does not recognise, record it 
 - **Does not hold:** the finding is reported and its reason names the job.
 - **CI status cannot be read:** the check is in `unknown` and under `## Not checked`. It is not a
   finding and creates no task.
+
+Before filing a preview task, `/shipwright:environments-fix` reads the CI workflows and,
+when they already meet the goal, files a task to add this entry instead. That judgment is made only
+there: this scan and the readiness score stay script-only.
 
 ## Step 4: Write docs/patrols/environments.md
 
