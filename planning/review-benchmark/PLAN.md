@@ -32,7 +32,7 @@ Test layers follow the spec's Testing Strategy: unit for schemas, argv builders,
 
 - The Python set's repository shows no license file. Task 3.3 may end in a Java-only set.
 - Cloning an outside public repository through the building agent's default git setup was refused. The benchmark's own git uses no credentials and is expected to fetch directly; this is not yet verified.
-- Sign-in with an OAuth token under the hardening flags is not yet verified, nor is confinement with a real model. Task 1.4 blocks if either cannot be met.
+- OAuth token sign-in worked in one minimal hardened run with no tools or plugin. The full reviewer argv and confinement with a real model are not yet verified. Task 1.4 blocks if either cannot be met.
 - A token in the building agent's environment is readable by every command that agent runs.
 - Cost under an OAuth token is the client's estimate, not a bill.
 - Some Java projects in the research set are not in public git and are skipped.
