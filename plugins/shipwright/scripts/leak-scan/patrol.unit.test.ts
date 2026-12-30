@@ -25,6 +25,7 @@ import {
   leakMemory,
   MAX_FINGERPRINTS,
   pickSince,
+  secretNames,
 } from "./patrol.ts";
 import { maskValue } from "./classify.ts";
 
@@ -42,6 +43,36 @@ describe("buildSecretMap", () => {
     expect(buildSecretMap(env, ["KEY_A", "KEY_B", "KEY_C", "NOPE"])).toEqual({
       KEY_A: A,
     });
+  });
+});
+
+describe("secretNames", () => {
+  it("merges exposed names into the flagged ones without repeats", () => {
+    expect(
+      secretNames({
+        secretKeys: ["KEY_A", "BOTH"],
+        exposedSecretKeys: ["GADGET", "BOTH"],
+      }),
+    ).toEqual({
+      flagged: ["KEY_A", "BOTH", "GADGET"],
+      exposed: new Set(["GADGET", "BOTH"]),
+    });
+  });
+
+  it("treats an absent or malformed field as empty and keeps strings only", () => {
+    for (const exposedSecretKeys of [undefined, null, "GADGET", { a: 1 }])
+      expect(secretNames({ secretKeys: ["KEY_A"], exposedSecretKeys })).toEqual(
+        { flagged: ["KEY_A"], exposed: new Set() },
+      );
+    expect(
+      secretNames({ exposedSecretKeys: [1, null, "GADGET"] }).flagged,
+    ).toEqual(["GADGET"]);
+  });
+
+  it("leaves the value filters in place for exposed names", () => {
+    const env = { GADGET: A, TINY: "abc", BROKERED: "broker-managed:some-org" };
+    const { flagged } = secretNames({ exposedSecretKeys: Object.keys(env) });
+    expect(buildSecretMap(env, flagged)).toEqual({ GADGET: A });
   });
 });
 
