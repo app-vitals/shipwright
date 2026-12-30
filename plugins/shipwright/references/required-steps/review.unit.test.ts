@@ -53,11 +53,12 @@ describe("review.json — measurable steps", () => {
     expect(step?.proofOfRunning.toLowerCase()).toContain("agent dispatch");
   });
 
-  it("Step 11b is measurable via PR-record enrichment fields", () => {
+  it("Step 11b is measurable from a complete event in the run window", () => {
     const step = byNumber("11b");
     expect(step?.measurable).toBe(true);
-    for (const field of ["reviewState", "reviewedCommitSha", "agentId"]) {
-      expect(step?.proofOfRunning).toContain(field);
+    expect(step?.mandatory).toBe(true);
+    for (const text of ["complete", "run window", "never skipped"]) {
+      expect(step?.proofOfRunning).toContain(text);
     }
   });
 });

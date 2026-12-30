@@ -423,23 +423,24 @@ describe("cut-off run on the per-run list", () => {
         commitsCiFix: null,
       }),
     };
-    for (const [command, step] of [
-      ["review", "11b"],
-      ["patch", "4c.5"],
-    ] as const) {
-      const cut = await itemRuns(
-        command,
-        [inSession(partial("a", "o/r#1", [SKILL]), "s1")],
-        fetchers,
-      );
-      expect(cut.a[step].status).toBe("unmeasured");
-      // A lost run scores as before.
-      const gone = await itemRuns(
-        command,
-        [inSession(lost("a", "o/r#1"), "s1")],
-        fetchers,
-      );
-      expect(gone.a[step].status).toBe("skipped");
+    const patch = "4c.5";
+    const cut = await itemRuns(
+      "patch",
+      [inSession(partial("a", "o/r#1", [SKILL]), "s1")],
+      fetchers,
+    );
+    expect(cut.a[patch].status).toBe("unmeasured");
+    // A lost run scores as before.
+    const gone = await itemRuns(
+      "patch",
+      [inSession(lost("a", "o/r#1"), "s1")],
+      fetchers,
+    );
+    expect(gone.a[patch].status).toBe("skipped");
+    // Review 11b is never skipped: no complete write reads unmeasured.
+    for (const run of [partial("a", "o/r#1", [SKILL]), lost("a", "o/r#1")]) {
+      const got = await itemRuns("review", [inSession(run, "s1")], fetchers);
+      expect(got.a["11b"].status).toBe("unmeasured");
     }
   });
 });

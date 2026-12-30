@@ -193,6 +193,8 @@ describeOrSkip("adherence summary over long ranges (integration)", () => {
           "general-purpose",
           "shipwright:spec-compliance-reviewer",
           "shipwright:docs-refresher",
+          // Without it a review run's step 7 is unmeasured and it is not judged.
+          ...(command === "review" ? ["shipwright:code-reviewer"] : []),
         ]) {
           usage.push({ cronRunId: id, kind: "agent", name, invocations: 1 });
         }
