@@ -133,6 +133,11 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 - **error-patrol** — new or regressed errors left untriaged
 - **duplication-patrol** — long-ready duplication patterns, partition coverage
 
+The untriaged-error checks count only `open` error findings with no task, from the day each was
+last opened. The error patrol holds a single burst (first and last events less than 24 hours
+apart) and a quiet error (no event for 14 days) as `tracking`, which is not untriaged; see
+[observability.md](./observability.md#when-an-error-is-filed-and-closed).
+
 ## Waived checks and goals met another way
 
 The seven `environments` checks other than `environments-self-maintaining` follow the repo's `rule: environment` entries in `.shipwright/suppressions.yml`, exactly as the environments scan does ([suppressions](./suppressions.md#a-goal-met-another-way)):

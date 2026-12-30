@@ -9,9 +9,12 @@ import {
   type DetectorDeps,
   daysBetween,
   detectNoStaleDuplicationPattern,
+  detectNoUntriagedError2d,
+  detectNoUntriagedError7d,
   detectorCheckIds,
   detectPatrolCoverage,
   OWNER_CRON_IDS,
+  openSince,
   type PatrolFinding,
   readySince,
 } from "./readiness-api-detectors.ts";
@@ -128,6 +131,67 @@ describe("readySince", () => {
   });
   test("falls back to firstSeen without history", () => {
     expect(readySince(base)).toBe(base.firstSeen);
+  });
+});
+
+describe("openSince", () => {
+  const base: PatrolFinding = {
+    cronId: "error-patrol",
+    repo: "o/r",
+    fingerprint: "f",
+    status: "open",
+    firstSeen: "2026-01-01T00:00:00.000Z",
+    lastSeen: "2026-11-01T00:00:00.000Z",
+    detail: null,
+    history: [],
+  };
+  test("counts from when a held or resolved finding was last opened", () => {
+    const f = {
+      ...base,
+      history: [
+        { at: "2026-01-01T00:00:00.000Z", status: "tracking" as const },
+        { at: "2026-10-01T00:00:00.000Z", status: "open" as const },
+        { at: "2026-11-01T00:00:00.000Z", status: "open" as const },
+      ],
+    };
+    expect(openSince(f)).toBe("2026-10-01T00:00:00.000Z");
+  });
+  test("falls back to firstSeen without history", () => {
+    expect(openSince(base)).toBe(base.firstSeen);
+  });
+});
+
+describe("no-untriaged-error with a held error", () => {
+  const held: PatrolFinding = {
+    cronId: "error-patrol",
+    repo: REPO,
+    fingerprint: "f",
+    status: "tracking",
+    firstSeen: before(30 * DAY_MS),
+    lastSeen: before(30 * DAY_MS),
+    detail: null,
+    history: [{ at: before(30 * DAY_MS), status: "tracking" }],
+  };
+  test("a held finding, however old, does not fail either check", async () => {
+    const deps = depsWith({
+      latestRun: async () => cronRun("error-patrol", {}),
+      listFindings: async () => [held],
+    });
+    for (const detect of [detectNoUntriagedError2d, detectNoUntriagedError7d])
+      expect((await detect(REPO, deps)).result).toBe("pass");
+  });
+  test("an old finding opened a day ago does not fail either check", async () => {
+    const opened: PatrolFinding = {
+      ...held,
+      status: "open",
+      history: [...held.history, { at: before(DAY_MS), status: "open" }],
+    };
+    const deps = depsWith({
+      latestRun: async () => cronRun("error-patrol", {}),
+      listFindings: async () => [opened],
+    });
+    for (const detect of [detectNoUntriagedError2d, detectNoUntriagedError7d])
+      expect((await detect(REPO, deps)).result).toBe("pass");
   });
 });
 

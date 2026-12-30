@@ -263,18 +263,28 @@ async function guarded(
 }
 
 /**
- * Date the finding most recently became `ready_to_propose`: the start of the
- * trailing run of ready entries in its history (firstSeen when no history).
+ * Start of the trailing run of `status` entries in the finding's history
+ * (firstSeen when no history).
  */
-export function readySince(f: PatrolFinding): string {
+function streakStart(f: PatrolFinding, status: PatrolFindingStatus): string {
   let since: string | null = null;
   for (let i = f.history.length - 1; i >= 0; i--) {
     const h = f.history[i];
-    if (h?.status !== "ready_to_propose") break;
+    if (h?.status !== status) break;
     since = h.at;
   }
   return since ?? f.firstSeen;
 }
+
+/** Date the finding most recently became `ready_to_propose`. */
+export const readySince = (f: PatrolFinding): string =>
+  streakStart(f, "ready_to_propose");
+
+/**
+ * Date the finding most recently became `open`, so time spent held
+ * (`tracking`) or resolved does not count as untriaged.
+ */
+export const openSince = (f: PatrolFinding): string => streakStart(f, "open");
 
 // ─── Detectors ───────────────────────────────────────────────────────────────
 
@@ -543,7 +553,7 @@ export function detectPatrolCoverage(
 }
 
 /**
- * Fails when an open error-patrol finding with no linked task was first seen
+ * Fails when an open error-patrol finding with no linked task was opened
  * more than `days` ago. A non-finite age (unparseable date) fails closed.
  */
 function detectUntriagedError(
@@ -565,7 +575,7 @@ function detectUntriagedError(
     const now = deps.clock.now();
     const stale = open.filter((f) => {
       if (f.status !== "open" || f.taskId) return false;
-      const age = daysBetween(f.firstSeen, now);
+      const age = daysBetween(openSince(f), now);
       return !Number.isFinite(age) || age > days;
     });
     return stale.length > 0

@@ -11,7 +11,8 @@ task-store task. Findings are never turned into direct PRs, and the scan-to-fix 
 store: this skill reads no report file and writes no finding to any repo path.
 
 Only issues already mapped to this repo exist as findings (`/error-scan` drops unmapped ones
-before recording), so there is no unmapped group here and no guessed repo.
+before recording), so there is no unmapped group here and no guessed repo. Only `open` findings
+are read: a single burst or a quiet error that `/error-scan` holds as `tracking` is never filed.
 
 **Prerequisites:**
 - Run `/error-scan --repo org/repo` first so open PatrolFindings exist.
@@ -242,6 +243,13 @@ site}`, branch `fix/{companion-id-lowercased}`. The primary id is the finding's
 fingerprint prefixed `error-`. `repo` is `--repo` verbatim (already `org/repo`). `slug`:
 lowercase, hyphens, max 5 words. Plan tasks omit `branch`; omit `blockedReason` unless the route
 is review or plan.
+
+**Filing an error again.** A cancelled or finished task keeps its id, and the store files nothing
+under an id it already holds. Before building the task, `GET /tasks/error-{issue-id}` and
+`GET /tasks/error-{issue-id}-obs`. If either is found (Step 3 already ruled out an active one), use
+`error-{issue-id}-r2` and `error-{issue-id}-r2-obs`, or the next free number (`-r3`, ...), for the
+ids and branches. `capGroup` stays `error-{issue-id}`. Only a 404 means an id is free; on any other
+failure skip the issue this run and list it in the summary.
 
 ### 7.2 Description
 

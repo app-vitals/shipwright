@@ -306,6 +306,13 @@ describe("PATROLS — task id to finding keys", () => {
     ]);
   });
 
+  test("error: a task filed again (-r{n}) still names its issue", () => {
+    for (const id of ["error-4711-r2", "error-4711-r12-obs"])
+      expect(PATROLS.error.keysOf({ id, status: "pending" }, "widget")).toEqual(
+        ["4711"],
+      );
+  });
+
   test("error: the issue id of a primary or companion task, plus cluster members", () => {
     expect(
       PATROLS.error.keysOf({ id: "error-4711", status: "pending" }, "widget"),

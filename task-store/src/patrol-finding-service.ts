@@ -46,7 +46,7 @@ export interface PatrolFindingInput {
   status: string;
   /** Patrol-specific fields; omitted on a continued finding = keep existing. */
   detail?: unknown;
-  /** Fix task id once filed; omitted = keep existing. */
+  /** Fix task id once filed; omitted = keep existing, null = clear the link. */
   taskId?: string | null;
 }
 
@@ -228,7 +228,7 @@ export class PatrolFindingService implements PatrolFindingServiceLike {
                 { at, status: f.status, occurrenceCount },
               ],
               ...(f.detail ? { detail: f.detail } : {}),
-              ...(f.taskId ? { taskId: f.taskId } : {}),
+              ...(f.taskId || f.taskId === null ? { taskId: f.taskId } : {}),
             } as never,
           }),
         ) - 1
