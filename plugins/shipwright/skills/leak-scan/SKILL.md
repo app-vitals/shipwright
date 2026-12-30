@@ -1,6 +1,6 @@
 ---
 name: leak-scan
-description: "Scan this agent's Claude Code transcripts for the exact values of its own secret env vars and file one HITL rotation task per leaked variable. Agent-scoped (repo-less tasks assigned to the agent); never prints a secret value. Flags: --cron ID, --dry-run (scan and report, file nothing)."
+description: "Scan this agent's Claude Code transcripts for the exact values of its own secret, credential-named and model sign-in variables and file one HITL rotation task per leaked variable. Agent-scoped (repo-less tasks assigned to the agent); never prints a secret value. Flags: --cron ID, --dry-run (scan and report, file nothing)."
 ---
 
 # Leak Scan
@@ -8,7 +8,7 @@ description: "Scan this agent's Claude Code transcripts for the exact values of 
 Agents run Claude Code with every configured env var in scope, so a secret can end up in a
 session transcript. This patrol runs **on the agent itself** (the real values and
 `~/.claude/projects` live there), finds transcript lines containing the exact value of one of the
-agent's secret env vars (raw, base64 or URL-encoded), and files **one HITL task per leaked env
+agent's credential variables (raw, base64 or URL-encoded), and files **one HITL task per leaked env
 var** so a human rotates the key. A gitleaks sweep also keeps one open HITL task per matched
 credential type. A key whose task was closed is not filed again, unless its value is still in the
 agent's settings. It is a per-agent patrol, not a per-repo scan, and makes no code
@@ -66,8 +66,18 @@ bun "${CLAUDE_PLUGIN_ROOT}/scripts/leak-scan/patrol.ts" --cron "$CRON_ID" ${DRY_
 The script:
 
 1. Calls `GET $SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/envs` (bearer
-   `$SHIPWRIGHT_AGENT_API_KEY`) and reads `secretKeys`. The response is masked; values come from
-   `process.env`, and short or low-entropy values and the broker placeholder (`broker-managed`,
+   `$SHIPWRIGHT_AGENT_API_KEY`) and reads `secretKeys` and the names in `env`. The response is masked;
+   values come from `process.env`. It searches for:
+   - every variable in `secretKeys`;
+   - credential-named variables: a whole `_`-separated part of the name is `TOKEN`, `KEY` or
+     `SECRET`, or the name contains `PASSWORD`. Unless flagged, names ending in `_ID`, `_IDS`,
+     `_URL`, `_URI`, `_PATH`, `_FILE`, `_DIR`, `_NAME`, `_HOST` or `_ENDPOINT`, and values that are
+     URLs or filesystem paths, are left out;
+   - model sign-in values: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`
+     and `CODEX_API_KEY`. When one is not in `process.env`, it is read from the environment of the
+     script's parent processes (those names only).
+
+   It logs the names it covers, never the values. Short or low-entropy values and the broker placeholder (`broker-managed`,
    `broker-managed:<org>`) are skipped. Credentials served by the
    credential broker (`GH_TOKEN`, `SHIPWRIGHT_AGENT_API_KEY`, `SHIPWRIGHT_TASK_STORE_TOKEN`,
    `SHIPWRIGHT_CHAT_SERVICE_TOKEN`) hold a placeholder in the session env, so the scan cannot
@@ -77,8 +87,8 @@ The script:
 4. Groups findings per env var (earliest `firstSeen`, unique `sessions`) and gitleaks matches per distinct value, so one key is listed once with its count of places. Reads the agent's name from `GET /agents/{id}` (falls back to the id; an agent token currently gets 403).
 5. Dedups against all of the agent's leak tasks, open and closed (see below).
 6. Files the survivors with `POST /tasks/bulk`, then sends the updates of open tasks with
-   `PATCH /tasks/{id}`. It writes nothing if any of those bodies contains an env
-   secret value, and replaces a matched gitleaks value in quoted text (paths, session ids, stored
+   `PATCH /tasks/{id}`. It writes nothing if any of those bodies contains a
+   searched value or an encoding of it, and replaces a matched gitleaks value in quoted text (paths, session ids, stored
    keys, agent name) with `[***]`. If a body still holds a matched value outside the script's own
    wording, all quoted text in that one task is replaced and the task is still filed.
 
@@ -107,7 +117,21 @@ following `nextCursor`. A failed or partial read stops the run before anything i
 **`hitl: true`**, and `metadata.leakPatrol`. The title and description name the agent; the description gives the env var, sources, last 4
 characters (none when the secret part is under 16 or cannot be isolated), place count and sessions (never the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
 reads the agent and env var from the task, prompts for the new value without echo, updates only
-that key and releases the task. Humans run it through `/shipwright:hitl`.
+that key and releases the task. Humans run it through `/shipwright:hitl`. That applies only
+when the name is in the `env` response; otherwise the Human steps say where else to rotate it.
+
+### Where to rotate
+
+Always mint a replacement and revoke the old value at the provider, then:
+
+| The value is | Set the new value |
+|---|---|
+| An env var on the agent (listed in `env`) | `rotate-leaked-key <task-id>` |
+| A model sign-in value not listed in `env` | The agent's **Model sign-in** card (Connections tab); if it comes from an account secret, update that secret under Settings > Secrets |
+| Any other value not listed in `env` | Where it is set: the agent's secrets (Connections tab), an account secret (Settings > Secrets), or the deployment's own environment |
+
+A self-hosted agent can also get either kind from its own deployment's environment.
+`rotate-leaked-key` writes an env var, so it does not apply to the last two rows.
 
 ## Step 2: Print Summary
 
@@ -132,6 +156,6 @@ LEAK SCAN COMPLETE — agent {id}: {N} leaked var(s), {R} gitleaks rule(s), {F} 
 - **Never file without reading the earlier tasks in full.**
 - **Never store a value, or a hash of a short one**; only fingerprints from `maskValue`.
 - **Use the Shipwright API** (`SHIPWRIGHT_API_URL` + agent key) for `secretKeys`, not any other
-  admin surface.
+  admin surface. Which names are searched also follows the rules in Step 1.
 - **No code changes, no repo writes, no git operations** at all.
 - **`--dry-run` files nothing.**

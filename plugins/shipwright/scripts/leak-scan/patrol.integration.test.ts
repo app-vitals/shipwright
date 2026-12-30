@@ -21,13 +21,13 @@ const MATCHED = key("aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6");
 const ENV = {
   SHIPWRIGHT_API_URL: "https://api.test",
   SHIPWRIGHT_AGENT_ID: "agent-1",
-  SHIPWRIGHT_AGENT_API_KEY: "agent-key-0000",
+  SHIPWRIGHT_AGENT_API_KEY: "broker-managed",
   SHIPWRIGHT_TASK_STORE_URL: "https://store.test",
-  SHIPWRIGHT_TASK_STORE_TOKEN: "store-token-0000",
-  KEY_A: SECRET_A,
-  KEY_B: SECRET_B,
-  KEY_C: SECRET_C,
-  NOT_SECRET: "synthetic-plain-Value-5555555555",
+  SHIPWRIGHT_TASK_STORE_TOKEN: "broker-managed",
+  VAR_A: SECRET_A,
+  VAR_B: SECRET_B,
+  VAR_C: SECRET_C,
+  PLAIN_VALUE: "synthetic-plain-Value-5555555555",
 };
 
 let dir: string;
@@ -52,7 +52,7 @@ beforeEach(() => {
       j({
         sessionId: "s1",
         timestamp: "2026-02-01T00:06:00Z",
-        message: `plain ${ENV.NOT_SECRET}`,
+        message: `plain ${ENV.PLAIN_VALUE}`,
       }),
     ].join("\n"),
   );
@@ -66,8 +66,10 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function fakeServer(
   activeTasks: unknown[] = [],
   runs: unknown[] = [],
-  secretKeys: string[] = ["KEY_A", "KEY_B", "KEY_C"],
+  secretKeys: string[] = ["VAR_A", "VAR_B", "VAR_C"],
   agentName?: string,
+  // Names held as env vars on the agent; by default, every flagged key.
+  envNames: string[] = secretKeys,
 ) {
   const taskQueries: URLSearchParams[] = [];
   const posted: Record<string, unknown>[] = [];
@@ -84,7 +86,10 @@ function fakeServer(
         ? json({ id: "agent-1", name: agentName })
         : json({ error: "forbidden" }, 403);
     if (u.pathname === "/agents/agent-1/envs")
-      return json({ env: {}, secretKeys });
+      return json({
+        env: Object.fromEntries(envNames.map((k) => [k, "***"])),
+        secretKeys,
+      });
     if (u.pathname === "/agents/agent-1/crons")
       return json([
         { id: "c-other", name: "other" },
@@ -160,7 +165,7 @@ describe("runPatrol", () => {
         (p) =>
           (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
       ),
-    ).toEqual(["KEY_A", "KEY_B"]);
+    ).toEqual(["VAR_A", "VAR_B"]);
     const a = s.posted[0] as {
       hitl: boolean;
       metadata: { leakPatrol: { sessions: string[]; firstSeen: string } };
@@ -175,7 +180,7 @@ describe("runPatrol", () => {
       SECRET_A,
       SECRET_B,
       SECRET_C,
-      ENV.NOT_SECRET,
+      ENV.PLAIN_VALUE,
       encodeURIComponent(SECRET_B),
     ])
       expect(blob).not.toContain(v);
@@ -201,21 +206,21 @@ describe("runPatrol", () => {
       },
     });
     const s = fakeServer([
-      { id: "t1", status: "pending", metadata: meta("KEY_B", []) },
+      { id: "t1", status: "pending", metadata: meta("VAR_B", []) },
       {
         id: "t2",
         status: "done",
-        metadata: meta("KEY_A", [printOf(SECRET_A)]),
+        metadata: meta("VAR_A", [printOf(SECRET_A)]),
       },
     ]);
     const r = await run(s.fetchFn);
-    expect(r.skipped).toEqual(["KEY_B"]);
+    expect(r.skipped).toEqual(["VAR_B"]);
     expect(
       s.posted.map(
         (p) =>
           (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
       ),
-    ).toEqual(["KEY_A"]);
+    ).toEqual(["VAR_A"]);
     expect(s.posted[0]?.description).toContain("not replaced");
     expect(s.posted[0]?.description).toContain("`t2`");
     expect(s.patched).toEqual([]);
@@ -229,7 +234,7 @@ describe("runPatrol", () => {
         (p) =>
           (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
       ),
-    ).toEqual(["KEY_A"]);
+    ).toEqual(["VAR_A"]);
     expect(r.outcome).toBe("ok");
   });
 
@@ -240,7 +245,7 @@ describe("runPatrol", () => {
         status: "in_progress",
         repo: null,
         assignee: "agent-1",
-        metadata: { leakPatrol: { agentId: "agent-1", envVar: "KEY_A" } },
+        metadata: { leakPatrol: { agentId: "agent-1", envVar: "VAR_A" } },
       },
     ]);
     const r = await run(s.fetchFn);
@@ -270,13 +275,13 @@ describe("runPatrol", () => {
       ],
     );
     await run(s.fetchFn);
-    // KEY_B's only hit is before the completed run's startedAt; KEY_A has s2.
+    // VAR_B's only hit is before the completed run's startedAt; VAR_A has s2.
     expect(
       s.posted.map(
         (p) =>
           (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
       ),
-    ).toEqual(["KEY_A"]);
+    ).toEqual(["VAR_A"]);
     expect(s.calls).toContain("GET /agents/agent-1/crons/c-leak/runs");
   });
 
@@ -336,7 +341,7 @@ describe("runPatrol", () => {
             (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol
               .envVar,
         ),
-      ).toEqual(["KEY_A"]);
+      ).toEqual(["VAR_A"]);
     }
   });
 
@@ -393,8 +398,8 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
       (p) => (p.metadata as { leakPatrol: Record<string, unknown> }).leakPatrol,
     );
     expect(meta.map((m) => m.envVar ?? m.rule)).toEqual([
-      "KEY_A",
-      "KEY_B",
+      "VAR_A",
+      "VAR_B",
       "aws-access-token",
       "github-pat",
     ]);
@@ -429,7 +434,7 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
         metadata: {
           leakPatrol: {
             agentId: "agent-1",
-            envVar: "KEY_A",
+            envVar: "VAR_A",
             lastSeen: "2026-02-28T00:00:00Z",
             fingerprints: [printOf(SECRET_A)],
           },
@@ -440,7 +445,7 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
         metadata: {
           leakPatrol: {
             agentId: "agent-1",
-            envVar: "KEY_B",
+            envVar: "VAR_B",
             lastSeen: "2026-02-28T00:00:00Z",
             fingerprints: [],
           },
@@ -462,8 +467,8 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
       runCmd: fakeGitleaks(twoRules).runCmd,
     });
     expect(r.skipped).toEqual([
-      "KEY_A",
-      "KEY_B",
+      "VAR_A",
+      "VAR_B",
       "aws-access-token",
       "github-pat",
     ]);
@@ -531,12 +536,12 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
         },
       ],
       [],
-      ["KEY_C"],
+      ["VAR_C"],
     );
     const report = (root: string) =>
       twoPats(root).map((f) => ({ ...f, Secret: value }));
     const r = await run(s.fetchFn, {
-      env: { ...ENV, KEY_C: value },
+      env: { ...ENV, VAR_C: value },
       runCmd: fakeGitleaks(report).runCmd,
     });
     expect(s.patched).toEqual([]);
@@ -560,6 +565,21 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
   it("writes nothing when a patch body contains a secret value", async () => {
     const task = openPat();
     task.metadata.leakPatrol.sessions = [SECRET_C];
+    const s = fakeServer([task]);
+    await expect(
+      run(s.fetchFn, { runCmd: fakeGitleaks(twoPats).runCmd }),
+    ).rejects.toThrow("refusing to post: payload contains a secret value");
+    expect(s.posted).toEqual([]);
+    expect(s.patched).toEqual([]);
+  });
+
+  it.each([
+    ["base64", Buffer.from(SECRET_B).toString("base64")],
+    ["URL-encoded", encodeURIComponent(SECRET_B)],
+  ])("writes nothing when a patch body contains a %s secret value", async (_form, encoded) => {
+    expect(encoded).not.toContain(SECRET_B);
+    const task = openPat();
+    task.metadata.leakPatrol.sessions = [encoded];
     const s = fakeServer([task]);
     await expect(
       run(s.fetchFn, { runCmd: fakeGitleaks(twoPats).runCmd }),
@@ -654,7 +674,7 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
         (p) =>
           (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
       ),
-    ).toEqual(["KEY_A", "KEY_B"]);
+    ).toEqual(["VAR_A", "VAR_B"]);
     expect(
       logs.some((l) =>
         l.startsWith("gitleaks sweep failed; env-var scan continues"),
@@ -748,7 +768,7 @@ describe("runPatrol verifies matches before filing", () => {
   }
 
   const scan = (s: ReturnType<typeof fakeServer>, extra = {}) =>
-    run(s.fetchFn, { env: { ...ENV, KEY_A: "broker-managed" }, ...extra });
+    run(s.fetchFn, { env: { ...ENV, VAR_A: "broker-managed" }, ...extra });
   const meta = (p: Record<string, unknown>) =>
     (p.metadata as { leakPatrol: Record<string, any> }).leakPatrol;
 
@@ -820,7 +840,7 @@ describe("runPatrol verifies matches before filing", () => {
           : s.fetchFn(url, init)) as typeof fetch;
       const logs: string[] = [];
       await run(f, { log: (m: string) => logs.push(m) });
-      expect(s.posted[0]?.title).toBe("Rotate leaked key: KEY_A (agent-1)");
+      expect(s.posted[0]?.title).toBe("Rotate leaked key: VAR_A (agent-1)");
       expect(s.posted[0]?.description as string).toContain("`agent-1`");
       expect(
         logs.filter((l) => l.startsWith("warning: agent name lookup failed")),
@@ -860,8 +880,8 @@ describe("runPatrol verifies matches before filing", () => {
         join(dir, "proj", "s1.jsonl"),
         JSON.stringify({ message: `env: ${value}` }),
       );
-      const s = fakeServer([], [], ["KEY_A"]);
-      await run(s.fetchFn, { env: { ...ENV, KEY_A: value } });
+      const s = fakeServer([], [], ["VAR_A"]);
+      await run(s.fetchFn, { env: { ...ENV, VAR_A: value } });
       expect(s.posted).toHaveLength(1);
       expect(s.posted[0]?.description).toContain(
         "Key: no characters can be shown safely",
@@ -973,12 +993,12 @@ describe("runPatrol verifies matches before filing", () => {
     }
   });
 
-  /** An open KEY_A task that a run updates, as its value is not held yet. */
+  /** An open VAR_A task that a run updates, as its value is not held yet. */
   const openEnv = (leakPatrol: object) => ({
     id: "env-open",
     status: "pending",
     metadata: {
-      leakPatrol: { agentId: "agent-1", envVar: "KEY_A", ...leakPatrol },
+      leakPatrol: { agentId: "agent-1", envVar: "VAR_A", ...leakPatrol },
     },
   });
 
@@ -995,7 +1015,7 @@ describe("runPatrol verifies matches before filing", () => {
       [{ sources: [`src ${MATCHED}`] }, { sources: ["other", "src [***]"] }],
       [{ notReplaced: [`t-${MATCHED}`] }, { notReplaced: ["t-[***]"] }],
     ]) {
-      const s = fakeServer([openEnv(stored as object)], [], ["KEY_A"]);
+      const s = fakeServer([openEnv(stored as object)], [], ["VAR_A"]);
       const r = await run(s.fetchFn, {
         runCmd: matches(["github-pat", MATCHED]),
       });
@@ -1028,7 +1048,7 @@ describe("runPatrol verifies matches before filing", () => {
       })),
     ).runCmd;
     for (const open of [[], [openEnv({ sessions: ["old-session"] })]]) {
-      const s = fakeServer(open, [], ["KEY_A"]);
+      const s = fakeServer(open, [], ["VAR_A"]);
       const r = await run(s.fetchFn, { runCmd: report });
       expect(r.updated).toHaveLength(open.length);
       expect(r.filed).toHaveLength(2 - open.length);
@@ -1041,7 +1061,7 @@ describe("runPatrol verifies matches before filing", () => {
   });
 
   it("never cuts a matched value out of a fingerprint", async () => {
-    const s = fakeServer([], [], ["KEY_A"]);
+    const s = fakeServer([], [], ["VAR_A"]);
     await run(s.fetchFn, {
       runCmd: matches(
         ["curl-auth-header", printOf(SECRET_A).slice(0, 12)],
@@ -1065,7 +1085,7 @@ describe("runPatrol verifies matches before filing", () => {
         message: SECRET_A,
       }),
     );
-    const s = fakeServer([], [], ["KEY_A"]);
+    const s = fakeServer([], [], ["VAR_A"]);
     await run(s.fetchFn, {
       runCmd: fakeGitleaks(() => [
         { RuleID: "github-pat", Secret: MATCHED, File: file, StartLine: 1 },
@@ -1073,7 +1093,7 @@ describe("runPatrol verifies matches before filing", () => {
     });
     expect(s.patched).toEqual([]);
     expect(s.posted.map((p) => meta(p).envVar ?? meta(p).rule)).toEqual([
-      "KEY_A",
+      "VAR_A",
       "github-pat",
     ]);
     const [envVar, rule] = s.posted.map(meta);
@@ -1113,8 +1133,8 @@ describe("runPatrol verifies matches before filing", () => {
         runCmd: matches(["curl-auth-header", word], ["github-pat", MATCHED]),
       });
       expect(s.posted.map((p) => meta(p).envVar ?? meta(p).rule)).toEqual([
-        "KEY_A",
-        "KEY_B",
+        "VAR_A",
+        "VAR_B",
         "curl-auth-header",
         "github-pat",
       ]);
@@ -1143,7 +1163,7 @@ describe("runPatrol verifies matches before filing", () => {
         open("leak-other", "github-pat", "k-two", "src-two"),
       ],
       [],
-      ["KEY_A"],
+      ["VAR_A"],
     );
     const r = await run(s.fetchFn, {
       runCmd: matches(["curl-auth-header", spanning], ["github-pat", MATCHED]),
@@ -1289,7 +1309,7 @@ describe("runPatrol remembers judged keys", () => {
   });
 
   it("refiles a closed env-var key still in settings and says so", async () => {
-    const s = store(["KEY_A"]);
+    const s = store(["VAR_A"]);
     await run(s.fetchFn);
     const first = s.rows[0] as Row;
     expect(
@@ -1323,11 +1343,11 @@ describe("runPatrol remembers judged keys", () => {
   });
 
   it("updates an open env-var task once per new match", async () => {
-    const s = store(["KEY_A"]);
+    const s = store(["VAR_A"]);
     await run(s.fetchFn);
     const id = (s.rows[0] as Row).id;
     const rescan = await run(s.fetchFn, { now: later });
-    expect(rescan.skipped).toEqual(["KEY_A"]);
+    expect(rescan.skipped).toEqual(["VAR_A"]);
     expect(s.bodies).toHaveLength(1);
 
     writeFileSync(
@@ -1374,13 +1394,13 @@ describe("runPatrol remembers judged keys", () => {
         StartLine: 1,
       })),
     ).runCmd;
-    const s = store(["KEY_A"]);
+    const s = store(["VAR_A"]);
     const counts = () => s.rows.map((r) => metaOf(r).locationCount);
     expect((await run(s.fetchFn, { runCmd })).filed).toHaveLength(2);
     expect(counts()).toEqual([2, 2]);
 
     const again = await run(s.fetchFn, { runCmd, now: later });
-    expect(again.skipped).toEqual(["KEY_A", "github-pat"]);
+    expect(again.skipped).toEqual(["VAR_A", "github-pat"]);
     expect(s.bodies).toHaveLength(1);
     expect(counts()).toEqual([2, 2]);
 
@@ -1403,7 +1423,7 @@ describe("runPatrol remembers judged keys", () => {
       j({ sessionId: "s1", message: `${SECRET_A} ${MATCHED}` }),
     );
     writeFileSync(join(dir, "proj", "s2.jsonl"), "");
-    const s = store(["KEY_A"]);
+    const s = store(["VAR_A"]);
     await run(s.fetchFn, { runCmd });
     for (const row of [...s.rows])
       s.rows.push({
@@ -1414,19 +1434,19 @@ describe("runPatrol remembers judged keys", () => {
       });
     const r = await run(s.fetchFn, { runCmd, now: later });
     expect(r.updated).toEqual([]);
-    expect(r.skipped).toEqual(["KEY_A", "github-pat"]);
+    expect(r.skipped).toEqual(["VAR_A", "github-pat"]);
   });
 
   it("bounds an env-var update to the 20 newest but keeps every fingerprint", async () => {
     const old = Array.from({ length: 25 }, (_, i) => `${i}`.padStart(64, "0"));
-    const s = store(["KEY_A"]);
+    const s = store(["VAR_A"]);
     s.rows.push({
       id: "open",
       status: "pending",
       metadata: {
         leakPatrol: {
           agentId: "agent-1",
-          envVar: "KEY_A",
+          envVar: "VAR_A",
           lastSeen: "2026-02-28T00:00:00Z",
           sessionCount: 25,
           sessions: old.map((_, i) => `old-${i}`),
@@ -1470,7 +1490,7 @@ describe("runPatrol remembers judged keys", () => {
   });
 
   it("adds a new value to a task filed before fingerprints, once", async () => {
-    const s = store(["KEY_A"]);
+    const s = store(["VAR_A"]);
     s.rows.push({
       id: "old",
       status: "blocked",
@@ -1478,7 +1498,7 @@ describe("runPatrol remembers judged keys", () => {
       metadata: {
         leakPatrol: {
           agentId: "agent-1",
-          envVar: "KEY_A",
+          envVar: "VAR_A",
           sessionCount: 1,
           sessions: ["s1"],
         },
@@ -1495,23 +1515,23 @@ describe("runPatrol remembers judged keys", () => {
       },
     });
     expect((s.rows[0] as Row).description).toContain("at least 2");
-    expect((await run(s.fetchFn, { now: later })).skipped).toEqual(["KEY_A"]);
+    expect((await run(s.fetchFn, { now: later })).skipped).toEqual(["VAR_A"]);
   });
 
   it("keeps the old value of a changed env var as judged", async () => {
-    const s = store(["KEY_A"]);
+    const s = store(["VAR_A"]);
     const write = (file: string, timestamp: string, message: string) =>
       writeFileSync(
         join(dir, "proj", file),
         j({ sessionId: file, timestamp, message }),
       );
     write("s1.jsonl", "2026-02-01T00:00:00Z", MATCHED);
-    await run(s.fetchFn, { env: { ...ENV, KEY_A: MATCHED } });
+    await run(s.fetchFn, { env: { ...ENV, VAR_A: MATCHED } });
     expect(s.rows).toHaveLength(1);
     const task = s.rows[0] as Row;
 
     write("s3.jsonl", "2026-03-01T12:00:00Z", SECRET_C);
-    const changed = { ...ENV, KEY_A: SECRET_C };
+    const changed = { ...ENV, VAR_A: SECRET_C };
     const r = await run(s.fetchFn, { env: changed, now: later });
     expect(r.updated).toEqual([task.id]);
     expect(task.metadata).toMatchObject({
@@ -1529,14 +1549,14 @@ describe("runPatrol remembers judged keys", () => {
   });
 
   it("adds a value an open task lacks without counting its places again", async () => {
-    const s = store(["KEY_A"]);
+    const s = store(["VAR_A"]);
     s.rows.push({
       id: "open",
       status: "pending",
       metadata: {
         leakPatrol: {
           agentId: "agent-1",
-          envVar: "KEY_A",
+          envVar: "VAR_A",
           lastSeen: "2026-02-28T00:00:00Z",
           sessionCount: 2,
           sessions: ["s2", "s1"],
@@ -1554,11 +1574,11 @@ describe("runPatrol remembers judged keys", () => {
         fingerprints: [printOf(SECRET_A), printOf(SECRET_C)],
       },
     });
-    expect((await run(s.fetchFn, { now: later })).skipped).toEqual(["KEY_A"]);
+    expect((await run(s.fetchFn, { now: later })).skipped).toEqual(["VAR_A"]);
   });
 
   it("says a closed key in an open rule task was not replaced", async () => {
-    const s = store(["KEY_C"]);
+    const s = store(["VAR_C"]);
     const closed = (id: string, status: string, fingerprints: string[]) => ({
       id,
       status,
@@ -1569,7 +1589,7 @@ describe("runPatrol remembers judged keys", () => {
     s.rows.push(closed("was-done", "done", [printOf(MATCHED)]));
     s.rows.push(closed("still-open", "pending", []));
     const r = await run(s.fetchFn, {
-      env: { ...ENV, KEY_C: MATCHED },
+      env: { ...ENV, VAR_C: MATCHED },
       runCmd: leak(MATCHED),
     });
     expect(r.updated).toEqual(["still-open"]);
@@ -1579,14 +1599,14 @@ describe("runPatrol remembers judged keys", () => {
   });
 
   it("says a closed key in an open env-var task was not replaced", async () => {
-    const s = store(["KEY_A"]);
+    const s = store(["VAR_A"]);
     const held = (id: string, status: string, value: string) => ({
       id,
       status,
       metadata: {
         leakPatrol: {
           agentId: "agent-1",
-          envVar: "KEY_A",
+          envVar: "VAR_A",
           fingerprints: [printOf(value)],
         },
       },
@@ -1643,5 +1663,132 @@ describe("runPatrol remembers judged keys", () => {
     expect(s.taskQueries).toHaveLength(1);
     expect(s.taskQueries[0]?.has("status")).toBe(false);
     expect(s.taskQueries[0]?.get("fields")).toBe("status,createdAt,metadata");
+  });
+});
+
+describe("runPatrol credential coverage", () => {
+  const PLAIN = ["synthetic", "delta", "Value", "7777788888"].join("-");
+  const SIGN_IN = ["synthetic", "epsilon", "Value", "1231231231"].join("-");
+  const b64 = (v: string) => Buffer.from(v).toString("base64");
+
+  const transcript = (...messages: string[]) =>
+    writeFileSync(
+      join(dir, "proj", "s3.jsonl"),
+      messages
+        .map((message) =>
+          j({ sessionId: "s3", timestamp: "2026-02-03T00:00:00Z", message }),
+        )
+        .join("\n"),
+    );
+
+  const byVar = (posted: Record<string, unknown>[], name: string) =>
+    posted.find(
+      (p) =>
+        (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar ===
+        name,
+    ) as { id: string; description: string } | undefined;
+
+  it("files a task for an unflagged credential-named variable", async () => {
+    transcript(`value ${PLAIN}`);
+    const s = fakeServer([], [], [], undefined, ["SERVICE_TOKEN"]);
+    const logs: string[] = [];
+    const r = await run(s.fetchFn, {
+      env: { ...ENV, SERVICE_TOKEN: PLAIN },
+      log: (m: string) => logs.push(m),
+    });
+    const task = byVar(s.posted, "SERVICE_TOKEN");
+    expect(task?.description).toContain(`rotate-leaked-key ${task?.id}`);
+    const blob = JSON.stringify([s.posted, r, logs]);
+    for (const v of [PLAIN, b64(PLAIN)]) expect(blob).not.toContain(v);
+  });
+
+  it("files nothing for placeholders, URLs, identifiers and short values", async () => {
+    const env = {
+      ...ENV,
+      VAR_A: undefined,
+      VAR_B: undefined,
+      VAR_C: undefined,
+      BROKERED_TOKEN: "broker-managed:some-org",
+      CALLBACK_TOKEN: "https://svc.test/synthetic/callback",
+      SERVICE_KEY_ID: "synthetic-identifier-1234567890",
+      SHORT_SECRET: "ab12",
+    };
+    transcript(
+      env.BROKERED_TOKEN,
+      env.CALLBACK_TOKEN,
+      env.SERVICE_KEY_ID,
+      env.SHORT_SECRET,
+    );
+    const s = fakeServer([], [], []);
+    const r = await run(s.fetchFn, { env });
+    expect(r.outcome).toBe("no_op");
+    expect(r.metrics.secrets_scanned).toBe(0);
+    expect(s.posted).toEqual([]);
+  });
+
+  it("covers a sign-in value held only by a parent process", async () => {
+    transcript(`auth ${SIGN_IN}`, `enc ${b64(SIGN_IN)}`);
+    const s = fakeServer([], [], []);
+    const logs: string[] = [];
+    const r = await run(s.fetchFn, {
+      ancestorEnv: () => ({ CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }),
+      log: (m: string) => logs.push(m),
+    });
+    const task = byVar(s.posted, "CLAUDE_CODE_OAUTH_TOKEN");
+    const d = task?.description as string;
+    expect(d).toContain("**Model sign-in** card");
+    expect(d).toContain("Settings > Secrets");
+    expect(d).toContain("`rotate-leaked-key` does not apply");
+    expect(d).not.toContain(`rotate-leaked-key ${task?.id}`);
+    const blob = JSON.stringify([s.posted, r, logs]);
+    for (const v of [SIGN_IN, b64(SIGN_IN)]) expect(blob).not.toContain(v);
+  });
+
+  it("prefers the process value over a parent process value", async () => {
+    transcript(`auth ${SIGN_IN}`);
+    const s = fakeServer([], [], []);
+    await run(s.fetchFn, {
+      env: { ...ENV, ANTHROPIC_API_KEY: PLAIN },
+      ancestorEnv: () => ({ ANTHROPIC_API_KEY: SIGN_IN }),
+    });
+    expect(byVar(s.posted, "ANTHROPIC_API_KEY")).toBeUndefined();
+  });
+
+  it("updates an open task with the steps for where the value is held now", async () => {
+    transcript(`value ${PLAIN}`);
+    const s = fakeServer(
+      [
+        {
+          id: "t9",
+          status: "pending",
+          metadata: {
+            leakPatrol: { agentId: "agent-1", envVar: "SERVICE_TOKEN" },
+          },
+        },
+      ],
+      [],
+      [],
+    );
+    const r = await run(s.fetchFn, { env: { ...ENV, SERVICE_TOKEN: PLAIN } });
+    expect(r.updated).toContain("t9");
+    const d = s.patched.find((p) => p.path === "/tasks/t9")?.body
+      .description as string;
+    expect(d).toContain("Settings > Secrets");
+    expect(d).toContain("`rotate-leaked-key` does not apply");
+    expect(d).not.toContain("rotate-leaked-key t9");
+  });
+
+  it("logs the covered variable names, sorted, without values", async () => {
+    const s = fakeServer([], [], ["VAR_B", "VAR_A"]);
+    const logs: string[] = [];
+    await run(s.fetchFn, {
+      env: { ...ENV, VAR_C: undefined, ANTHROPIC_API_KEY: SIGN_IN },
+      log: (m: string) => logs.push(m),
+    });
+    expect(logs).toContain(
+      "env-var scan covers 3 variable(s): ANTHROPIC_API_KEY, VAR_A, VAR_B",
+    );
+    for (const v of [SIGN_IN, SECRET_A, SECRET_B])
+      expect(logs.join("\n")).not.toContain(v);
   });
 });

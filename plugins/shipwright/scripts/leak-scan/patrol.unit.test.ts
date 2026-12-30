@@ -19,6 +19,7 @@ import {
   formatSummary,
   groupFindings,
   isActiveRuleTask,
+  isCredentialName,
   type LeakGroup,
   type LeakMetadata,
   leakMemory,
@@ -41,6 +42,108 @@ describe("buildSecretMap", () => {
     expect(buildSecretMap(env, ["KEY_A", "KEY_B", "KEY_C", "NOPE"])).toEqual({
       KEY_A: A,
     });
+  });
+});
+
+describe("isCredentialName", () => {
+  it("matches whole name segments, in any case", () => {
+    for (const name of [
+      "SERVICE_TOKEN",
+      "api_key",
+      "TOKEN",
+      "CLIENT_SECRET_V2",
+      "DB_PASSWORD",
+      "PGPASSWORD",
+    ])
+      expect([name, isCredentialName(name)]).toEqual([name, true]);
+  });
+
+  it("does not match plurals or substrings", () => {
+    for (const name of [
+      "MAX_OUTPUT_TOKENS",
+      "MONKEY",
+      "TOKENIZER",
+      "KEYBOARD_LAYOUT",
+      "PATH",
+    ])
+      expect([name, isCredentialName(name)]).toEqual([name, false]);
+  });
+});
+
+describe("buildSecretMap unflagged names", () => {
+  it("adds credential-named and model sign-in variables", () => {
+    const env = {
+      SERVICE_TOKEN: A,
+      PGPASSWORD: A,
+      CLAUDE_CODE_OAUTH_TOKEN: A,
+      ANTHROPIC_API_KEY: A,
+      ANTHROPIC_AUTH_TOKEN: A,
+      CODEX_API_KEY: A,
+      PLAIN: A,
+    };
+    expect(Object.keys(buildSecretMap(env, [])).sort()).toEqual([
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_AUTH_TOKEN",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "CODEX_API_KEY",
+      "PGPASSWORD",
+      "SERVICE_TOKEN",
+    ]);
+  });
+
+  it("skips identifier and location names", () => {
+    const env = Object.fromEntries(
+      [
+        "ID",
+        "IDS",
+        "URL",
+        "URI",
+        "PATH",
+        "FILE",
+        "DIR",
+        "NAME",
+        "HOST",
+        "ENDPOINT",
+      ].map((suffix) => [`SERVICE_KEY_${suffix}`, A]),
+    );
+    expect(buildSecretMap(env, [])).toEqual({});
+  });
+
+  it("skips URLs, filesystem paths, placeholders and short values", () => {
+    const env = {
+      A_TOKEN: "https://svc.test/synthetic",
+      B_TOKEN: "postgres://user:synthetic@db.test/name",
+      C_KEY: "/var/run/synthetic/credential",
+      D_KEY: "/home/synthetic/.config/key.pem",
+      E_SECRET: "broker-managed",
+      F_SECRET: "broker-managed:some-org",
+      G_PASSWORD: "ab12",
+      H_PASSWORD: "aaaaaaaaaaaa",
+    };
+    expect(buildSecretMap(env, [])).toEqual({});
+  });
+
+  it("keeps an encoded value that only starts with a slash", () => {
+    const env = {
+      A_KEY: "/q7Rz+synthetic/Ab12==",
+      B_KEY: "/q7Rzsynthetic/Ab12Cd34",
+      C_KEY: "/singlesegment-synthetic",
+    };
+    expect(buildSecretMap(env, [])).toEqual(env);
+  });
+
+  it("leaves flagged keys unfiltered by name or value shape", () => {
+    const env = {
+      SERVICE_KEY_ID: A,
+      HOOK: "https://svc.test/synthetic",
+      KEY_FILE: "/var/run/synthetic/credential",
+    };
+    expect(buildSecretMap(env, Object.keys(env))).toEqual(env);
+  });
+
+  it("drops an unflagged sign-in name that holds a URL", () => {
+    const env = { ANTHROPIC_AUTH_TOKEN: "https://svc.test/synthetic" };
+    expect(buildSecretMap(env, [])).toEqual({});
   });
 });
 

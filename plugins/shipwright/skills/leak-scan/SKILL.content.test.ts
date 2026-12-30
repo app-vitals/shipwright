@@ -57,6 +57,13 @@ describe("SKILL.md — task filing and dedup", () => {
     expect(content).toContain("rotate-leaked-key <task-id>");
   });
 
+  it("says where to rotate each kind of value", () => {
+    expect(content).toContain("### Where to rotate");
+    expect(content).toContain("**Model sign-in** card");
+    expect(content).toContain("Settings > Secrets");
+    expect(content).toContain("deployment's own environment");
+  });
+
   it("dedups on active tasks and remembers judged keys", () => {
     expect(content).toContain("already active");
     expect(content).toContain("already judged");
