@@ -9,11 +9,13 @@ import {
   type DetectorDeps,
   daysBetween,
   detectNoStaleDuplicationPattern,
+  detectNoUntriagedError2d,
+  detectNoUntriagedError7d,
   detectorCheckIds,
   detectPatrolCoverage,
   OWNER_CRON_IDS,
-  type PatrolFinding,
   openSince,
+  type PatrolFinding,
   readySince,
 } from "./readiness-api-detectors.ts";
 import {
@@ -153,6 +155,27 @@ describe("openSince", () => {
   });
   test("falls back to firstSeen without history", () => {
     expect(openSince(base)).toBe(base.firstSeen);
+  });
+});
+
+describe("no-untriaged-error with a held error", () => {
+  const held: PatrolFinding = {
+    cronId: "error-patrol",
+    repo: REPO,
+    fingerprint: "f",
+    status: "tracking",
+    firstSeen: before(30 * DAY_MS),
+    lastSeen: before(30 * DAY_MS),
+    detail: null,
+    history: [{ at: before(30 * DAY_MS), status: "tracking" }],
+  };
+  test("a held finding, however old, does not fail either check", async () => {
+    const deps = depsWith({
+      latestRun: async () => cronRun("error-patrol", {}),
+      listFindings: async () => [held],
+    });
+    for (const detect of [detectNoUntriagedError2d, detectNoUntriagedError7d])
+      expect((await detect(REPO, deps)).result).toBe("pass");
   });
 });
 

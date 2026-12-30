@@ -92,7 +92,8 @@ curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
 
 ## Step 4: Decide Readiness
 
-An issue resolves only when its gating task is `deployed` or `done`. `deployed` and `done` are the only resolving statuses.
+An issue resolves only when its gating task is `deployed` or `done`. `deployed` and `done` are the only resolving statuses
+for a fix; the one exception to resolving only after a deployed fix is the Step 7.5 quiet close.
 `merged`, `released` and `pr_open` never resolve: `released` means a library was published, and a published library does not change a running service until a consumer deploys it. Every other status is also not ready.
 Every non-ready issue is
 left untouched: no provider call and no store write.
