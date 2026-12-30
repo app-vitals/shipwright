@@ -64,13 +64,13 @@ staging/production GitHub Environments, no deploy→canary→promote pipeline. S
 
 ### Speed status (Tier 1 aggregate vs. budget; Tier 2 not triggered)
 
-**Tier 1 — aggregate (CI, [run 52270983413](https://github.com/app-vitals/shipwright/actions/runs/52270983413) @ `a95ebef3d`):**
+**Tier 1 — aggregate (CI, [run 52766582642](https://github.com/app-vitals/shipwright/actions/runs/52766582642) @ `931f2f02c`):**
 
 | Aggregate wall-clock | Budget | Ratio |
 |---|---|---|
 | about 3m38s (`lint / typecheck / test`) | <15 min (Full PR pipeline) | ~24% of budget |
 
-Fully green run. The job's two main `bun test` invocations ran 18,111 tests across 947 files in 76.3s and 26.5s (plus one small single-file invocation).
+Fully green run. The job's two main `bun test` invocations ran 18,927 tests across 997 files in 86.0s and 27.0s (plus one small single-file invocation).
 
 **Tier 2 triggered:** no — ~24% of budget, far below the >7.5 min sustained-twice escalation trigger. No per-layer p95 table is populated (no fabricated numbers).
 
