@@ -8,8 +8,8 @@ import {
   isQuiet,
   isSingleBurst,
   MANY_USERS,
-  parseSerious,
   type PriorFinding,
+  parseSerious,
   type SeriousMap,
   scanRepo,
 } from "./repo-filter.ts";
