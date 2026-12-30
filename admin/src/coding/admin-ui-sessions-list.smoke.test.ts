@@ -1215,3 +1215,225 @@ describe("GET /admin/sessions — account scoping (account-consistency-2.4)", ()
     );
   });
 });
+
+// ─── Column order: key columns first ────────────────────────────────────────
+
+type RenderedSection = { label: string; headers: string[]; rows: string[][] };
+
+function cellText(inner: string): string {
+  return inner
+    .replace(/<[^>]+>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Header label is the text before the help-tip markup inside the <th>.
+function headerLabel(inner: string): string {
+  return (inner.split("<")[0] ?? "").trim();
+}
+
+// Splits the page into its sections and reads each one's header labels and
+// body cells, so assertions can check order and that body cells line up with
+// their headers.
+function renderedSections(html: string): RenderedSection[] {
+  return html
+    .split('<div class="card" style="margin-bottom:16px">')
+    .slice(1)
+    .map((chunk) => {
+      const title = /card-title[^>]*>([\s\S]*?)<\/div>/.exec(chunk)?.[1] ?? "";
+      const label = cellText(title).replace(/\s*\(\d+\).*$/, "");
+      const thead = /<thead>([\s\S]*?)<\/thead>/.exec(chunk)?.[1] ?? "";
+      const headers = [...thead.matchAll(/<th>([\s\S]*?)<\/th>/g)].map((m) =>
+        headerLabel(m[1] ?? ""),
+      );
+      const tbody = /<tbody>([\s\S]*?)<\/tbody>/.exec(chunk)?.[1] ?? "";
+      const rows = [...tbody.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) =>
+        [...(r[1] ?? "").matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) =>
+          cellText(c[1] ?? ""),
+        ),
+      );
+      return { label, headers, rows };
+    });
+}
+
+function sectionNamed(html: string, label: string): RenderedSection {
+  const found = renderedSections(html).find((s) => s.label === label);
+  if (!found) throw new Error(`no "${label}" section rendered`);
+  return found;
+}
+
+// Every body row must have one cell per header, and each key cell must hold
+// the value its header names, so a column that moved but whose cells did not
+// (or the reverse) fails here.
+function expectCellsMatchHeaders(section: RenderedSection) {
+  const at = (name: string) => section.headers.indexOf(name);
+  expect(section.rows.length).toBeGreaterThan(0);
+  for (const row of section.rows) {
+    expect(row).toHaveLength(section.headers.length);
+    expect(row[at("Session")]).toContain("Key session");
+    expect(row[at("Open/Total")]).toMatch(/^\d+\/\d+$/);
+    if (at("Status") !== -1) {
+      expect(row[at("Status")]).toMatch(/^(HITL|Blocked)$/);
+    }
+    if (at("Account") !== -1) {
+      expect(row[at("Account")]).toBe("acct-a");
+    }
+    expect(row[at("Owner")]).toBeDefined();
+    expect(row[at("Agents")]).toBeDefined();
+    expect(row[at("Repos")]).toBeDefined();
+  }
+}
+
+const KEY_WAITING = makeSession({
+  slug: "key-waiting",
+  title: "Key session waiting",
+  state: "waiting",
+  waitingSince: "2026-01-01T00:00:00.000Z",
+  waitingTasks: [{ id: "t-1", kind: "hitl" }],
+  accountId: "acct-a",
+});
+const KEY_ACTIVE = makeSession({
+  slug: "key-active",
+  title: "Key session active",
+  state: "active",
+  accountId: "acct-a",
+});
+const KEY_CLOSED = makeSession({
+  slug: "key-closed",
+  title: "Key session closed",
+  state: "closed",
+  accountId: "acct-a",
+});
+
+describe("GET /admin/sessions — key columns first", () => {
+  const ADMIN_WAITING = [
+    "Session",
+    "Open/Total",
+    "Status",
+    "Account",
+    "Owner",
+    "Agents",
+    "Repos",
+    "Waiting since",
+    "Last activity",
+  ];
+  const ADMIN_OTHER = [
+    "Session",
+    "Open/Total",
+    "Account",
+    "Owner",
+    "Agents",
+    "Repos",
+    "Waiting since",
+    "Last activity",
+  ];
+  const MEMBER_WAITING = ADMIN_WAITING.filter((h) => h !== "Account");
+  const MEMBER_OTHER = ADMIN_OTHER.filter((h) => h !== "Account");
+
+  const allSessions = [KEY_WAITING, KEY_ACTIVE, KEY_CLOSED];
+
+  it("admin: Waiting section starts Session, Open/Total, Status, then Account", async () => {
+    const app = buildApp({
+      fetchTaskStoreSessions: async () => ({
+        sessions: allSessions,
+        total: allSessions.length,
+        limit: 50,
+      }),
+    });
+    const html = await (await app.request("/admin/sessions")).text();
+    const waiting = sectionNamed(html, "Waiting on you");
+    expect(waiting.headers).toEqual(ADMIN_WAITING);
+    expect(waiting.headers.slice(0, 3)).toEqual([
+      "Session",
+      "Open/Total",
+      "Status",
+    ]);
+    expectCellsMatchHeaders(waiting);
+  });
+
+  it("admin: Active and Closed start Session, Open/Total, then Account", async () => {
+    const app = buildApp({
+      fetchTaskStoreSessions: async () => ({
+        sessions: allSessions,
+        total: allSessions.length,
+        limit: 50,
+      }),
+    });
+    const html = await (await app.request("/admin/sessions")).text();
+    for (const label of ["Active", "Closed"]) {
+      const section = sectionNamed(html, label);
+      expect(section.headers).toEqual(ADMIN_OTHER);
+      expect(section.headers.slice(0, 2)).toEqual(["Session", "Open/Total"]);
+      expectCellsMatchHeaders(section);
+    }
+  });
+
+  it("member: Waiting section starts Session, Open/Total, Status, with no Account column", async () => {
+    const memberSessions = allSessions.map((s) => ({
+      ...s,
+      agentIds: ["agent-a"],
+      repos: ["org/repo-a"],
+    }));
+    const app = buildApp({
+      agentMemberService: makeMemberService([{ agentId: "agent-a" }]),
+      agentService: makeAgentService([
+        { id: "agent-a", repos: ["org/repo-a"] },
+      ]),
+      fetchTaskStoreSessions: async () => ({
+        sessions: memberSessions,
+        total: memberSessions.length,
+        limit: 50,
+      }),
+    });
+    const html = await (
+      await app.request("/admin/sessions", {
+        headers: {
+          "x-test-is-admin": "false",
+          "x-test-user-email": "member@example.com",
+        },
+      })
+    ).text();
+    const waiting = sectionNamed(html, "Waiting on you");
+    expect(waiting.headers).toEqual(MEMBER_WAITING);
+    expect(waiting.headers.slice(0, 3)).toEqual([
+      "Session",
+      "Open/Total",
+      "Status",
+    ]);
+    expect(html).not.toContain("<th>Account</th>");
+    expectCellsMatchHeaders(waiting);
+  });
+
+  it("member: Active and Closed start Session, Open/Total with no Account column", async () => {
+    const memberSessions = [KEY_ACTIVE, KEY_CLOSED].map((s) => ({
+      ...s,
+      agentIds: ["agent-a"],
+      repos: ["org/repo-a"],
+    }));
+    const app = buildApp({
+      agentMemberService: makeMemberService([{ agentId: "agent-a" }]),
+      agentService: makeAgentService([
+        { id: "agent-a", repos: ["org/repo-a"] },
+      ]),
+      fetchTaskStoreSessions: async () => ({
+        sessions: memberSessions,
+        total: memberSessions.length,
+        limit: 50,
+      }),
+    });
+    const html = await (
+      await app.request("/admin/sessions", {
+        headers: {
+          "x-test-is-admin": "false",
+          "x-test-user-email": "member@example.com",
+        },
+      })
+    ).text();
+    for (const label of ["Active", "Closed"]) {
+      const section = sectionNamed(html, label);
+      expect(section.headers).toEqual(MEMBER_OTHER);
+      expect(section.headers.slice(0, 2)).toEqual(["Session", "Open/Total"]);
+    }
+    expect(html).not.toContain("<th>Account</th>");
+  });
+});
