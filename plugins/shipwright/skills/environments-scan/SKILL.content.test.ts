@@ -44,6 +44,13 @@ describe("environments-scan SKILL.md", () => {
     expect(scan).toContain("proof: { workflow:");
   });
 
+  it("leaves judging another way to environments-fix, not to the score", () => {
+    expect(scan).toContain(
+      "`/shipwright:environments-fix` reads the CI workflows",
+    );
+    expect(scan).toContain("readiness score stay script-only");
+  });
+
   it("writes only docs/patrols/environments.md, PR only on material change", () => {
     expect(scan).toContain("docs/patrols/environments.md");
     expect(scan).toContain("check-patrol-docs.ts");

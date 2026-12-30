@@ -207,7 +207,8 @@ async function proofProblem(
   return `has no completed run on ${branch} or on a recently merged pull request`;
 }
 
-async function decideMet(
+/** Whether a `met` entry's proof holds. */
+export async function decideMet(
   { reason, proof }: MetEntry,
   ctx: ProofContext,
 ): Promise<EnvDecision> {
