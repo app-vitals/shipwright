@@ -11,6 +11,7 @@ import {
   dropFalseMatches,
   dropJudged,
   dropIgnoredRules,
+  fetchLeakTasks,
   formatSummary,
   groupFindings,
   isActiveRuleTask,
@@ -841,5 +842,46 @@ describe("dedupRuleFindings with fingerprints", () => {
       );
       expect(r.skipped).toEqual(["github-pat"]);
     }
+  });
+});
+
+describe("fetchLeakTasks", () => {
+  const read = (...pages: Response[]) =>
+    fetchLeakTasks(
+      (async () => pages.shift() as Response) as unknown as typeof fetch,
+      "https://store.example",
+      "token",
+      "agent-1",
+    );
+  const page = (body: unknown) => Response.json(body);
+
+  it("returns every page", async () => {
+    const tasks = await read(
+      page({ tasks: [{ id: "a" }], total: 2, nextCursor: "c1" }),
+      page({ tasks: [{ id: "b" }], total: 2, nextCursor: null }),
+    );
+    expect(tasks.map((t) => t.id)).toEqual(["a", "b"]);
+  });
+
+  it("throws on a failed read, also after a good page", async () => {
+    await expect(
+      read(
+        page({ tasks: [], nextCursor: "c1" }),
+        new Response("", { status: 500 }),
+      ),
+    ).rejects.toThrow("500");
+  });
+
+  it("throws on a partial read", async () => {
+    await expect(read(page({}))).rejects.toThrow("no task list");
+    await expect(
+      read(page({ tasks: [], total: 1, nextCursor: null })),
+    ).rejects.toThrow("0 of 1");
+    await expect(
+      read(
+        page({ tasks: [], nextCursor: "c1" }),
+        page({ tasks: [], nextCursor: "c1" }),
+      ),
+    ).rejects.toThrow("repeated cursor");
   });
 });

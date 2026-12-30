@@ -1075,7 +1075,7 @@ async function getJson(
  * All of this agent's leak tasks, closed ones included. Throws unless every one
  * was read: filing without the comparison would refile judged keys.
  */
-async function fetchLeakTasks(
+export async function fetchLeakTasks(
   fetchFn: typeof fetch,
   base: string,
   token: string,
