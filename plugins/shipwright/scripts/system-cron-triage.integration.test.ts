@@ -1,7 +1,7 @@
 /**
- * system-cron-triage.ts against a real task-store app (real Postgres): the CLI
- * runs as a subprocess against createTaskStoreApp on a local Bun.serve. Every
- * command runs with --page-size 2 (or the default) over more rows than a page.
+ * system-cron-triage.ts against a real task-store app (real Postgres):
+ * createTaskStoreApp on a local Bun.serve, with every command's paged reads
+ * run over more rows than a page.
  *
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST; skips otherwise.
  */
@@ -19,6 +19,7 @@ import { SessionService } from "../../../task-store/src/session-service.ts";
 import { SystemCronService } from "../../../task-store/src/system-cron-service.ts";
 import { TaskService } from "../../../task-store/src/task-service.ts";
 import { TaskTokenService } from "../../../task-store/src/token-service.ts";
+import { main } from "./system-cron-triage.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -94,28 +95,24 @@ describeOrSkip("system-cron-triage (integration)", () => {
     });
   }
 
+  const storeEnv = () => ({
+    SHIPWRIGHT_TASK_STORE_URL: `http://localhost:${server.port}`,
+    SHIPWRIGHT_TASK_STORE_TOKEN: token,
+  });
+
+  /** One command, in this process so coverage counts it. */
   async function cli(args: string[], env: Record<string, string> = {}) {
-    const clean = Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([k]) => !k.startsWith("SHIPWRIGHT_TASK_STORE_"),
-      ),
-    );
-    // Async spawn: the server answering the CLI lives in this process.
-    const proc = Bun.spawn(["bun", "run", SCRIPT, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-      env: {
-        ...clean,
-        SHIPWRIGHT_TASK_STORE_URL: `http://localhost:${server.port}`,
-        SHIPWRIGHT_TASK_STORE_TOKEN: token,
-        ...env,
-      } as Record<string, string>,
+    let out = "";
+    let err = "";
+    const code = await main(args, {
+      env: { ...storeEnv(), ...env },
+      stdout: (text) => {
+        out += text;
+      },
+      stderr: (text) => {
+        err += text;
+      },
     });
-    const [out, err] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-    ]);
-    const code = await proc.exited;
     expect(out + err).not.toContain(token);
     return { code, out, err };
   }
@@ -423,7 +420,7 @@ describeOrSkip("system-cron-triage (integration)", () => {
       (await cli(["missed", "m1", "--patrol", "nope", "--text", "x"])).code,
     ).toBe(2);
 
-    // Each CLI run is a fresh process with nothing on disk.
+    // Each run reads the store again; the script keeps nothing itself.
     const listed = await json(["improvements", "--page-size", "2"]);
     expect(listed.code).toBe(0);
     expect(listed.body.incomplete).toBeNull();
@@ -474,6 +471,20 @@ describeOrSkip("system-cron-triage (integration)", () => {
     const partial = await json(["improvements", "--page-size", "2"]);
     expect(partial.code).toBe(1);
     expect(partial.body.incomplete).toContain("HTTP 502");
+  });
+
+  it("runs as a script", async () => {
+    await seed("t1");
+    // Async spawn: the server answering the CLI lives in this process.
+    const proc = Bun.spawn(["bun", "run", SCRIPT, "list"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, ...storeEnv() } as Record<string, string>,
+    });
+    const out = await new Response(proc.stdout).text();
+    expect(await proc.exited).toBe(0);
+    expect(out).toContain("1 waiting");
+    expect(out).not.toContain(token);
   });
 
   it("needs the store env vars", async () => {

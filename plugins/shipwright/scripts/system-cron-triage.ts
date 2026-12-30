@@ -883,14 +883,27 @@ const COMMANDS = {
   },
 } as const;
 
-async function main(
+export interface CliDeps {
+  env?: Record<string, string | undefined>;
+  stdout?: (text: string) => void;
+  stderr?: (text: string) => void;
+  clock?: Clock;
+}
+
+/** Runs one command and returns its exit code. */
+export async function main(
   args: string[],
-  clock: Clock = SystemClock(),
+  {
+    env = process.env,
+    stdout = (text) => process.stdout.write(text),
+    stderr = (text) => process.stderr.write(text),
+    clock = SystemClock(),
+  }: CliDeps = {},
 ): Promise<number> {
   const [name = "", ...rest] = args;
-  const err = (m: string) => process.stderr.write(`system-cron-triage: ${m}\n`);
+  const err = (m: string) => stderr(`system-cron-triage: ${m}\n`);
   if (!Object.hasOwn(COMMANDS, name)) {
-    process.stderr.write(`${USAGE}\n`);
+    stderr(`${USAGE}\n`);
     return 2;
   }
   const command = COMMANDS[name as keyof typeof COMMANDS];
@@ -909,11 +922,11 @@ async function main(
     }
   } catch (e) {
     err(e instanceof Error ? e.message : String(e));
-    process.stderr.write(`${USAGE}\n`);
+    stderr(`${USAGE}\n`);
     return 2;
   }
-  const baseUrl = process.env.SHIPWRIGHT_TASK_STORE_URL;
-  const token = process.env.SHIPWRIGHT_TASK_STORE_TOKEN;
+  const baseUrl = env.SHIPWRIGHT_TASK_STORE_URL;
+  const token = env.SHIPWRIGHT_TASK_STORE_TOKEN;
   if (!baseUrl || !token) {
     err(
       "SHIPWRIGHT_TASK_STORE_URL and SHIPWRIGHT_TASK_STORE_TOKEN are required",
@@ -927,7 +940,7 @@ async function main(
       flags,
       clock,
     );
-    process.stdout.write(
+    stdout(
       `${flags.json ? JSON.stringify(result.data, null, 2) : result.lines.join("\n")}\n`,
     );
     return result.code;
