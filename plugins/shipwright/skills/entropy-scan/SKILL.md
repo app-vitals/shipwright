@@ -216,7 +216,46 @@ plugin's top-level `references/patterns/`, so every rendering must resolve to th
 
 ## Step 3: Run the Scan
 
-For each active rule that Step 2.5 did not link to a pattern (in order: security first, then high → medium → low severity within each category), run the detection described in the rule's `detection_hint`. Use Read, Grep, and Glob tools to gather evidence.
+### Dead exports from knip
+
+Do this first when `dead_exports` is still active (not disabled, not linked to a pattern). Skip it
+otherwise. knip supplies `dead_exports` only; `unreferenced_files` always uses the search below.
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/knip-candidates.ts" scan .
+```
+
+It runs a pinned knip with the repo's own knip configuration, installing dependencies first (lifecycle
+scripts off) when they are missing. By `status`:
+
+- `ok` — `candidates` replace the search for `dead_exports`. They are not findings yet. First run all
+  of them through Step 3.5's suppressions filter and then Step 3.6's published-surface filter (count
+  what is suppressed here, and keep this pass's `publishedSurface` for the report and handoff). Then
+  confirm the `kept` ones in order. Drop a candidate that has any of these uses:
+  - **dynamic:** dynamic import, a path built from strings, reflection;
+  - **config:** tool config, framework convention files (framework and test-runner configs, and the
+    files they pick up by glob);
+  - **script:** `package.json` scripts, task runners, CI workflows, Dockerfiles, spawned as a
+    subprocess by path.
+
+  An export used only inside its own file is still a valid dead export (the fix is dropping `export`).
+  Only confirmed candidates become findings; nothing is stored for the dropped ones. Stop after 50
+  confirmed. If unchecked candidates remain, or confirmation cannot finish, add `dead_exports` to the
+  handoff's `skippedRules`. The 20-tool-call cap below does not apply to this confirmation.
+
+  Copy the result's own `skippedRules` into the handoff's too. It lists `dead_exports` when the repo's
+  knip configuration turns unused exports or types off: do not search for them instead, and print
+  "Dead exports not fully checked: turned off in the repo's knip configuration" in the summary.
+- `failed` — no `dead_exports` findings, and do **not** fall back to searching for them. Add
+  `dead_exports` to the handoff's `skippedRules`, set `knipError` to `error`, print it in the summary,
+  and list it in the report under one `- **Dead exports not checked** — knip failed, no tasks` bullet.
+- `not_applicable` (not a JS/TS repo) — search as below.
+
+If the script itself exits non-zero or prints something else, treat it as `failed`.
+
+### Search
+
+For each other active rule that Step 2.5 did not link to a pattern (in order: security first, then high → medium → low severity within each category), run the detection described in the rule's `detection_hint`. Use Read, Grep, and Glob tools to gather evidence.
 
 **Important:**
 - Work category by category, not rule by rule — this reduces redundant file reads
@@ -352,6 +391,7 @@ never committed:
   "expired": [{"file": "...", "symbol": "...", "expires": "YYYY-MM-DD"}],
   "publishedSurface": [{"rule_id": "dead_exports", "file": "src/api.ts", "symbol": "bar"}],
   "skippedRules": ["dead_exports", "unreferenced_files"],
+  "knipError": "<only when knip failed>",
   "findings": [
     {"ruleId": "dead_exports", "severity": "high|medium|low", "category": "dead_code",
      "file": "src/x.ts", "line": 12, "symbol": "foo",
@@ -371,7 +411,8 @@ output into the handoff unchanged, because `/entropy-fix` builds the fix task fr
 `skippedRules` lists every rule this run did not check completely, so `/entropy-fix` never reads
 its absence as "fixed" (`[]` when every rule ran fully): each rule of a category whose scan was
 capped ("Scan capped — partial results"), `pattern:*` when `pattern-check` exited 2,
-`dead_exports` and `unreferenced_files` when `publishedSurfaceError` is set, each principle linked
+`dead_exports` and `unreferenced_files` when `publishedSurfaceError` is set, `dead_exports` when
+`knipError` is set, knip's result lists it in `skippedRules` or knip candidates were left unconfirmed, each principle linked
 to a pattern in Step 2.5 (its rule id), each id in `ownedBySecurity` (this scan did not check it), and any rule whose detection could not run. When unsure,
 list the rule; `["*"]` means nothing may close.
 
@@ -459,6 +500,7 @@ ENTROPY SCAN COMPLETE — {org/repo}: {N} findings across {N} rules (suppressed:
 HIGH {N} · MEDIUM {N} · LOW {N}
 {If high-severity findings: "Next: /entropy-fix --repo {org/repo} to queue tasks."}  {If zero: "✓ No violations."}
 {If published-surface warnings or failure: "Published-surface check: {first warning or error}"}
+{If knip failed: "Dead exports not checked, knip failed: {knipError}"}  {If knip's result lists skippedRules: "Dead exports not fully checked: turned off in the repo's knip configuration"}
 {If expired suppressions: "Expired suppressions: {N} — see handoff."}  {If stale exemptions: "Stale pattern exemptions: {N} — remove them from .shipwright/suppressions.yml."}
 {--summary: "Summary only — nothing written."} {--dry-run: "Dry run — no PR, no run recorded."} {else: "Docs: docs/patrols/entropy.md ({PR url | unchanged})"}
 ```
@@ -490,7 +532,7 @@ bun run "${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts" record --cron entro
 - **Published surface is never a finding.** Every `dead_exports` / `unreferenced_files` finding goes
   through Step 3.6's script; if it fails, none of them reaches the handoff's `findings`.
 - **No task creation.** `entropy-scan` never creates tasks — routing findings into task-store tasks belongs to `/entropy-fix`.
-- **No network calls for detection.** All detection is local file inspection (the recorder and `gh` calls above are bookkeeping only).
+- **No network calls for detection.** All detection is local file inspection (the recorder and `gh` calls above are bookkeeping only). The one exception is `knip-candidates.ts`, which fetches the pinned knip and installs missing dependencies.
 - **Respect the project override.** If a project's `.shipwright/principles.yml` disables an entry (or a legacy `.claude/shipwright/principles.md` omits one) present in the plugin default, treat it as not scanned — not even "just to check."
 - **Never report a finding suppressed in `.shipwright/suppressions.yml`.** Step 3.5 drops matching findings before the docs file, handoff and summary — they must not appear in `docs/patrols/entropy.md` or the run record's counts (`findings`, `high`, `medium`, `low`). Expired entries are not suppressions: list them in the handoff and let their findings through.
 - **One scan, one picture.** Each run fully rewrites the docs file's content; resolved items drop out and previous results are not preserved in the repo (run history is in the task store).
