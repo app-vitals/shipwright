@@ -49,6 +49,9 @@ describe("classify", () => {
       "your-api-key-here",
       "please-changeme",
       "replace_me",
+      "admin:changeme",
+      "changeme:replace_me",
+      "sk-your-openai-key-here",
       j("gh", "p_", "0".repeat(36)),
       j("gh", "p_", "ababab".repeat(6)),
     ])
@@ -67,6 +70,34 @@ describe("classify", () => {
       expect(why(v)).toBeNull();
   });
 
+  it("keeps a real value next to any other drop marker", () => {
+    const real = "Q7w2E9r4T1y6U3i8";
+    for (const v of [
+      `changeme:${real}`,
+      `${real}:changeme`,
+      `replace_me:${real}`,
+      `changeme-${real}`,
+      `your-key-here:${real}`,
+      `your-${real}-here`,
+      "changeme:pw7Q",
+      "changeme:!#%^",
+      `fake:${real}`,
+      `dummy:${real}`,
+      `mock-user:${real}`,
+      `1234567890:${real}`,
+      `****:${real}`,
+      "****:pw7Q",
+      "****\\npw7Q",
+      `${real}...`,
+      `xxxxxxxx-${real}`,
+      `redacted ${real}`,
+      `${real}:MYEXAMPLE`,
+      `${real}:00000000`,
+      "Q7w2E9r4-00000000",
+    ])
+      expect([v, why(v)]).toEqual([v, null]);
+  });
+
   it("drops masked values", () => {
     for (const v of [
       j("gh", "p_", "****************"),
@@ -75,6 +106,12 @@ describe("classify", () => {
       "sk-ant-...9fQ2",
       j("AKIA", "X".repeat(16)),
       j("gh", "p_", "REDACTED"),
+      "admin:********",
+      j(
+        "https://hooks.slack",
+        ".com/services/T00000000/B00000000/",
+        "X".repeat(24),
+      ),
     ])
       expect(why(v)).toBe("masked");
   });

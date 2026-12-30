@@ -12,6 +12,14 @@ export type DropReason =
   | "fixture"
   | "feature_name";
 
+/** The reason counted when the fields of one value have different ones. */
+const REASON_ORDER: DropReason[] = [
+  "example",
+  "masked",
+  "placeholder",
+  "fixture",
+];
+
 /** Shorter values show no characters and get no fingerprint. */
 export const MIN_MASKABLE_LENGTH = 16;
 
@@ -28,13 +36,24 @@ const EXAMPLE_JWT_SIGNATURE = [
 
 /** `<...>`, `${VAR}` or `{{...}}`. */
 const TEMPLATE_PART = /<[^<>]+>|\$\{[A-Za-z_]\w*\}|\{\{[^{}]*\}\}/g;
-const SEPARATORS = /^[\s:;,.@/_=&?"'-]*$/;
-const PLACEHOLDERS = [
-  /^\$([A-Z_][A-Z0-9_]*|[a-z_]+)$/,
-  /(^|[-_])your[-_].*[-_]here($|[-_])/i,
-  /(^|[^a-z])(change[-_]?me|replace[-_]?me)($|[^a-z])/i,
-];
-const MASKED = /\*{3,}|•{3,}|…|\.{3,}|[xX]{8,}|redacted/i;
+/** Between the parts of a compound value such as `user:password`. */
+const FIELD_SEPARATORS = /[\s:;,@&=?|"']+/;
+const VARIABLE = /^\$([A-Z_][A-Z0-9_]*|[a-z_]+)$/;
+/** Letters only in the middle, so `your-<real password>-here` is kept. */
+const PLACEHOLDER_TEXT =
+  /(?<![a-z0-9])(change[-_]?me|replace[-_]?me|your([-_][a-z]{1,12}){1,5}[-_]here)(?![a-z0-9])/gi;
+/** Words that say nothing secret next to a placeholder or mask. */
+const FILLER_WORDS = new Set(
+  (
+    "a access admin api auth client id key my name pass password please pw " +
+    "root secret the this token user username value x " +
+    "ant api03 ghp github live npm pat proj sk test xoxb " +
+    "com hooks http https services slack"
+  ).split(" "),
+);
+const MASK = /\*{3,}|•{3,}|…|\.{3,}|[xX]{8,}|redacted/gi;
+/** Most characters a masked value may still show, as in `abcd…wxyz`. */
+const MAX_UNMASKED = 12;
 const FIXTURE_WORD = /(^|[^a-z])(fake|dummy|fixture|synthetic|mock)($|[^a-z])/i;
 /** Digits only in short version-like segments (`1m`, `v2`), unlike a key's. */
 const FEATURE_NAME =
@@ -54,17 +73,11 @@ export function normalizeValue(value: string): string {
     .replace(/\s+/g, "");
 }
 
-/** Template parts and separators only: `${USER}:<real password>` is kept. */
-function isTemplate(value: string): boolean {
-  const rest = value.replace(TEMPLATE_PART, "");
-  return rest !== value && SEPARATORS.test(rest);
-}
-
 /** The token without its type prefix is one or two characters repeated. */
 function lowVariety(value: string): boolean {
   const body = value
     .replace(/^(AKIA|ASIA|AIza)/, "")
-    .replace(/^([A-Za-z0-9]{1,8}[_-]){1,3}/, "");
+    .replace(/^([A-Za-z]{1,8}\d{0,2}[_-]){1,3}/, "");
   return [value, body].some((v) => v.length >= 8 && new Set(v).size <= 3);
 }
 
@@ -84,31 +97,61 @@ function hasSequence(value: string): boolean {
   return false;
 }
 
-/** Why a matched value is not a leaked key, or null to keep it. */
+/** The words of `text` that could be part of a real credential. */
+function tellingWords(text: string): string[] {
+  return text
+    .split(/[^\p{L}\p{N}!#$%^*+~]+/u)
+    .filter((w) => w && !FILLER_WORDS.has(w.toLowerCase()) && !lowVariety(w));
+}
+
+/** Why one field is not a credential, or null when it may be one. */
+function classifyField(field: string): DropReason | null {
+  if (/EXAMPLE(KEY)?$/.test(field) || field.endsWith(EXAMPLE_JWT_SIGNATURE))
+    return "example";
+  const unmasked = field.replace(MASK, " ");
+  if (
+    unmasked !== field &&
+    tellingWords(unmasked).join("").length <= MAX_UNMASKED
+  )
+    return "masked";
+  const rest = field.replace(PLACEHOLDER_TEXT, " ");
+  if (
+    isBrokerPlaceholder(field) ||
+    VARIABLE.test(field) ||
+    lowVariety(field) ||
+    (rest !== field && tellingWords(rest).length === 0)
+  )
+    return "placeholder";
+  // These label the whole token (`ghp_fake_...`), so the rest may look random.
+  if (FIXTURE_WORD.test(field) || hasSequence(field)) return "fixture";
+  return null;
+}
+
+/**
+ * Why a matched value is not a leaked key, or null to keep it. Every field must
+ * be droppable: `changeme:<real password>` is kept.
+ */
 export function classify(
   value: string,
   { lineType }: { lineType?: string } = {},
 ): DropReason | null {
   const v = normalizeValue(value);
-  if (
-    EXAMPLE_VALUES.includes(v) ||
-    /EXAMPLE(KEY)?$/.test(v) ||
-    v.endsWith(EXAMPLE_JWT_SIGNATURE)
-  )
-    return "example";
+  if (EXAMPLE_VALUES.includes(v)) return "example";
   if (lineType === "api-request" && FEATURE_NAME.test(v)) return "feature_name";
-  if (MASKED.test(v)) return "masked";
-  // `value` too: stripping whitespace would break `{{ a }}`.
-  if (
-    isBrokerPlaceholder(v) ||
-    [v, value].some(
-      (s) => isTemplate(s) || PLACEHOLDERS.some((p) => p.test(s)),
-    ) ||
-    lowVariety(v)
-  )
-    return "placeholder";
-  if (FIXTURE_WORD.test(v) || hasSequence(v)) return "fixture";
-  return null;
+  if (isBrokerPlaceholder(v)) return "placeholder";
+  // Escapes and whitespace separate fields here instead of joining them.
+  const text = value
+    .replace(/\\+[nrt"']/g, " ")
+    .replace(/-----(BEGIN|END)[A-Z0-9 ]*-----/g, " ");
+  const withoutTemplates = text.replace(TEMPLATE_PART, " ");
+  const reasons = new Set<DropReason>();
+  if (withoutTemplates !== text) reasons.add("placeholder");
+  for (const field of withoutTemplates.split(FIELD_SEPARATORS)) {
+    const why = classifyField(field);
+    if (why) reasons.add(why);
+    else if (tellingWords(field).length > 0) return null;
+  }
+  return REASON_ORDER.find((r) => reasons.has(r)) ?? null;
 }
 
 /** What may be shown and stored for a value: nothing when it is short. */

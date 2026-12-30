@@ -843,6 +843,37 @@ describe("runPatrol verifies matches before filing", () => {
     }
   });
 
+  it("cuts a matched value out of newly filed tasks", async () => {
+    const file = join(dir, "proj", `${MATCHED}.jsonl`);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        sessionId: `run-${MATCHED}`,
+        timestamp: "2026-02-03T00:00:00Z",
+        message: SECRET_A,
+      }),
+    );
+    const s = fakeServer([], [], ["KEY_A"]);
+    await run(s.fetchFn, {
+      runCmd: fakeGitleaks(() => [
+        { RuleID: "github-pat", Secret: MATCHED, File: file, StartLine: 1 },
+      ]).runCmd,
+    });
+    expect(s.patched).toEqual([]);
+    expect(s.posted.map((p) => meta(p).envVar ?? meta(p).rule)).toEqual([
+      "KEY_A",
+      "github-pat",
+    ]);
+    const [envVar, rule] = s.posted.map(meta);
+    expect(envVar?.sessions[0]).toBe("run-[***]");
+    expect(rule?.sessions).toEqual(["[***]"]);
+    expect(rule?.locations[0].file).toBe(join(dir, "proj", "[***].jsonl"));
+    for (const p of s.posted) {
+      expect(p.description as string).toContain("[***]");
+      expect(JSON.stringify(p)).not.toContain(MATCHED);
+    }
+  });
+
   it("cuts a matched value out of the agent name", async () => {
     const s = fakeServer();
     const f = ((url: string | URL | Request, init?: RequestInit) =>

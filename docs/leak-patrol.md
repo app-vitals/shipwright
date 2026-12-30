@@ -23,12 +23,14 @@ Run `/shipwright:leak-scan --dry-run` to scan and print without filing.
 
 A gitleaks match is not filed when its value is one of these; when unsure it is kept. The run summary counts them by reason, for example `3 dropped (example 1, masked 1, placeholder 1)`. Env var values are only checked for the broker placeholder.
 
+A value is split into fields at whitespace and characters such as `:`, `,`, `@` and `=`, and is dropped only when every field is one of these or a neutral word such as `admin` or `token`. So `changeme:<real password>`, `fake:<real password>` and `${USER}:<real password>` are filed.
+
 | Reason | Value |
 |---|---|
 | `example` | A published vendor example, such as the AWS documentation keys, anything ending `EXAMPLE`, or the jwt.io sample |
-| `masked` | Runs of `*`, bullets, ellipses or `x`, or `REDACTED` |
-| `placeholder` | The broker placeholder, only `<...>`, `${VAR}` or `{{...}}` parts and separators (`${USER}:<real password>` is kept), `your-...-here`, `changeme`, or one to three characters repeated |
-| `fixture` | The word `fake`, `dummy`, `fixture`, `synthetic` or `mock`, or a run like `abcdefghij`. `test` is kept: test-mode keys are real |
+| `masked` | Runs of `*`, bullets, ellipses or `x`, or `REDACTED`, with at most 12 other telling characters still showing |
+| `placeholder` | The broker placeholder, `<...>`, `${VAR}` or `{{...}}`, `your-...-here`, `changeme` or `replace_me` with nothing but neutral words around it, or one to three characters repeated |
+| `fixture` | The word `fake`, `dummy`, `fixture`, `synthetic` or `mock`, or a run like `abcdefghij`, anywhere in the field (`ghp_fake_...`). `test` is kept: test-mode keys are real |
 | `feature_name` | A dated API feature name (`oauth-2025-04-20`, `context-1m-2025-08-07`) on an `api-request` line |
 
 ## Gitleaks rule tasks
