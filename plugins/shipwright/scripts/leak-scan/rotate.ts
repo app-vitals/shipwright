@@ -3,8 +3,11 @@
  * plugins/shipwright/scripts/leak-scan/rotate.ts
  *
  * `rotate-leaked-key <task-id>` — local helper for leak-patrol HITL tasks.
- * Reads the replacement value from a no-echo TTY prompt, updates ONLY the
- * leaked env var on the agent via the admin API, then releases the task.
+ * Refuses a task marked as a secrets-store secret, and any name the agent does
+ * not hold as an env var, so it
+ * never creates one that would override a secret of the same name. Then reads
+ * the replacement value from a no-echo TTY prompt, updates ONLY the leaked env
+ * var on the agent via the admin API, and releases the task.
  * The value is never accepted as an argument and never printed, logged or
  * sent anywhere except the agent envs PATCH. Errors carry status codes only.
  *
@@ -54,7 +57,9 @@ export async function runRotate(deps: RotateDeps): Promise<void> {
   if (taskRes.status === 404) throw new Error("task not found");
   if (!taskRes.ok) throw new Error(`GET /tasks/:id -> ${taskRes.status}`);
   const task = (await taskRes.json()) as {
-    metadata?: { leakPatrol?: { agentId?: unknown; envVar?: unknown } } | null;
+    metadata?: {
+      leakPatrol?: { agentId?: unknown; envVar?: unknown; exposed?: unknown };
+    } | null;
   };
   const m = task.metadata?.leakPatrol;
   if (!m || typeof m.agentId !== "string" || typeof m.envVar !== "string") {
@@ -64,10 +69,25 @@ export async function runRotate(deps: RotateDeps): Promise<void> {
   }
   const { agentId, envVar } = m;
 
+  const envsPath = `/agents/${encodeURIComponent(agentId)}/envs`;
+  const current = await deps.fetchFn(`${apiUrl}${envsPath}`, {
+    headers: { Authorization: `Bearer ${adminKey}` },
+  });
+  if (!current.ok) throw new Error(`GET ${envsPath} -> ${current.status}`);
+  const { env } = (await current.json()) as { env?: unknown };
+  const held = !!env && typeof env === "object" && Object.hasOwn(env, envVar);
+  if (m.exposed === true || !held) {
+    throw new Error(
+      `${envVar} is a secret or is not held as an env var on agent ${agentId}, so nothing was changed: ` +
+        "writing one would override the secret. Change it where it is set: the agent's " +
+        "secrets (Connections tab), an account secret (Settings > Secrets), the Model " +
+        "sign-in card, or the deployment environment.",
+    );
+  }
+
   const value = await deps.prompt(`New value for ${envVar} on ${agentId}: `);
   if (!value.trim()) throw new Error("empty value; nothing changed");
 
-  const envsPath = `/agents/${encodeURIComponent(agentId)}/envs`;
   const patch = await deps.fetchFn(`${apiUrl}${envsPath}`, {
     method: "PATCH",
     headers: {

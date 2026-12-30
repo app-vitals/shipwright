@@ -29,6 +29,8 @@ function harness(
     taskStatus?: number;
     patchStatus?: number;
     releaseStatus?: number;
+    envsStatus?: number;
+    envs?: unknown;
     prompt?: () => Promise<string>;
   } = {},
 ) {
@@ -46,7 +48,10 @@ function harness(
     });
     let status = 200;
     let json: unknown = {};
-    if (method === "GET") {
+    if (method === "GET" && url.endsWith("/envs")) {
+      status = opts.envsStatus ?? 200;
+      json = opts.envs ?? { env: { FOO_KEY: "***" }, secretKeys: ["FOO_KEY"] };
+    } else if (method === "GET") {
       status = opts.taskStatus ?? 200;
       json = opts.task ?? TASK;
     } else if (url.endsWith("/envs")) status = opts.patchStatus ?? 200;
@@ -100,10 +105,12 @@ describe("runRotate", () => {
     const seq = h.calls.map((c) => `${c.method} ${new URL(c.url).pathname}`);
     expect(seq).toEqual([
       "GET /tasks/leak-a-1",
+      "GET /agents/agent%2Fx/envs",
       "PATCH /agents/agent%2Fx/envs",
       "POST /tasks/leak-a-1/release",
     ]);
-    expect(h.calls[2].auth).toBe("Bearer store-tok");
+    expect(h.calls[1].auth).toBe("Bearer admin-key");
+    expect(h.calls[3].auth).toBe("Bearer store-tok");
     expect(h.logs.join("\n")).toContain("agent/x");
     expect(h.logs.join("\n")).toContain("FOO_KEY");
   });
@@ -183,6 +190,42 @@ describe("runRotate", () => {
     const h = harness({ prompt: async () => "  " });
     expect(await err(h.run())).toContain("empty");
     expect(h.calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it("refuses a name the agent does not hold as an env var", async () => {
+    for (const envs of [
+      { env: {} },
+      { env: { OTHER_KEY: "***" }, secretKeys: ["FOO_KEY"] },
+      { env: Object.create({ FOO_KEY: "***" }) },
+      {},
+    ]) {
+      const h = harness({ envs });
+      const m = await err(h.run());
+      expect(m).toContain("not held as an env var");
+      expect(m).toContain("would override the secret");
+      expect(m).toContain("Connections tab");
+      expect(m).toContain("Settings > Secrets");
+      expect(m).toContain("Model sign-in");
+      expect(m).toContain("deployment");
+      expect(h.prompts()).toBe(0);
+      expect(h.calls.map((c) => c.method)).toEqual(["GET", "GET"]);
+    }
+  });
+
+  it("refuses a task marked as a secret, even if an env var has the name", async () => {
+    const leakPatrol = { ...TASK.metadata.leakPatrol, exposed: true };
+    const h = harness({ task: { ...TASK, metadata: { leakPatrol } } });
+    const m = await err(h.run());
+    expect(m).toContain("would override the secret");
+    expect(h.prompts()).toBe(0);
+    expect(h.calls.map((c) => c.method)).toEqual(["GET", "GET"]);
+  });
+
+  it("errors with the status when the envs cannot be read", async () => {
+    const h = harness({ envsStatus: 403 });
+    expect(await err(h.run())).toBe("GET /agents/agent%2Fx/envs -> 403");
+    expect(h.prompts()).toBe(0);
+    expect(h.calls.map((c) => c.method)).toEqual(["GET", "GET"]);
   });
 
   it("never leaks the value into logs, errors or store calls", async () => {

@@ -70,6 +70,8 @@ function fakeServer(
   agentName?: string,
   // Names held as env vars on the agent; by default, every flagged key.
   envNames: string[] = secretKeys,
+  // Secrets-store names; undefined leaves the field out of the response.
+  exposedSecretKeys?: string[],
 ) {
   const taskQueries: URLSearchParams[] = [];
   const posted: Record<string, unknown>[] = [];
@@ -89,6 +91,7 @@ function fakeServer(
       return json({
         env: Object.fromEntries(envNames.map((k) => [k, "***"])),
         secretKeys,
+        exposedSecretKeys,
       });
     if (u.pathname === "/agents/agent-1/crons")
       return json([
@@ -1776,6 +1779,70 @@ describe("runPatrol credential coverage", () => {
     expect(d).toContain("Settings > Secrets");
     expect(d).toContain("`rotate-leaked-key` does not apply");
     expect(d).not.toContain("rotate-leaked-key t9");
+  });
+
+  const stepsForExposed = (d: string, id: string) => {
+    expect(d).toContain("secrets store");
+    expect(d).toContain("Connections tab");
+    expect(d).toContain("Settings > Secrets");
+    expect(d).toContain("Do not set an env var named `GADGET_VALUE`");
+    expect(d).toContain("`rotate-leaked-key` does not apply");
+    expect(d).not.toContain(`rotate-leaked-key ${id}`);
+  };
+
+  it("files a task for an exposed secret whatever its name", async () => {
+    transcript(`value ${PLAIN}`, `enc ${b64(PLAIN)}`);
+    // With and without an env var of the same name.
+    for (const envNames of [[], ["GADGET_VALUE"]]) {
+      const s = fakeServer([], [], [], undefined, envNames, ["GADGET_VALUE"]);
+      const logs: string[] = [];
+      const r = await run(s.fetchFn, {
+        env: { ...ENV, GADGET_VALUE: PLAIN },
+        log: (m: string) => logs.push(m),
+      });
+      const task = byVar(s.posted, "GADGET_VALUE");
+      stepsForExposed(task?.description as string, task?.id as string);
+      expect(task).toMatchObject({
+        metadata: { leakPatrol: { exposed: true } },
+      });
+      const blob = JSON.stringify([s.posted, r, logs]);
+      for (const v of [PLAIN, b64(PLAIN), encodeURIComponent(PLAIN)])
+        expect(blob).not.toContain(v);
+    }
+  });
+
+  it("ignores that name when the platform sends no exposed field", async () => {
+    transcript(`value ${PLAIN}`);
+    const s = fakeServer([], [], [], undefined, []);
+    const r = await run(s.fetchFn, { env: { ...ENV, GADGET_VALUE: PLAIN } });
+    expect(byVar(s.posted, "GADGET_VALUE")).toBeUndefined();
+    expect(r.outcome).toBe("no_op");
+  });
+
+  it("updates an open task with the steps for an exposed secret", async () => {
+    transcript(`value ${PLAIN}`);
+    const s = fakeServer(
+      [
+        {
+          id: "t9",
+          status: "pending",
+          metadata: {
+            leakPatrol: { agentId: "agent-1", envVar: "GADGET_VALUE" },
+          },
+        },
+      ],
+      [],
+      [],
+      undefined,
+      ["GADGET_VALUE"],
+      ["GADGET_VALUE"],
+    );
+    const r = await run(s.fetchFn, { env: { ...ENV, GADGET_VALUE: PLAIN } });
+    expect(r.updated).toContain("t9");
+    stepsForExposed(
+      s.patched.find((p) => p.path === "/tasks/t9")?.body.description as string,
+      "t9",
+    );
   });
 
   it("logs the covered variable names, sorted, without values", async () => {

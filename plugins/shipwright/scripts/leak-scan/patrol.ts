@@ -3,7 +3,8 @@
  * plugins/shipwright/scripts/leak-scan/patrol.ts
  *
  * Leak-patrol runner. Builds the secret map from process.env (the agent's
- * `secretKeys`, credential-named variables and model sign-in values), scans
+ * `secretKeys` and `exposedSecretKeys`, credential-named variables and model
+ * sign-in values), scans
  * Claude Code transcripts since the last run, and
  * files ONE HITL task per leaked env var, plus one per gitleaks rule; both are
  * updated while they stay open. A key whose task was closed is remembered by
@@ -121,6 +122,8 @@ export interface LeakMetadata {
   partialFingerprints?: boolean;
   /** Ids of closed tasks whose key is still in the agent's settings. */
   notReplaced?: string[];
+  /** Env-var tasks only: the value is a secrets-store secret. */
+  exposed?: boolean;
 }
 
 export interface LeakGroup {
@@ -191,6 +194,24 @@ function isUnflaggedCredential(name: string, value: string): boolean {
     !URL_VALUE.test(value) &&
     !PATH_VALUE.test(value)
   );
+}
+
+/**
+ * The names the agent's envs response marks as secret. `exposed` holds the
+ * secrets-store secrets delivered into the env (`exposedSecretKeys`, absent on
+ * older platforms); they are flagged too, but rotated in the secrets store.
+ */
+export function secretNames(envs: {
+  secretKeys?: unknown;
+  exposedSecretKeys?: unknown;
+}): { flagged: string[]; exposed: Set<string> } {
+  const strings = (v: unknown) =>
+    Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : [];
+  const exposed = new Set(strings(envs.exposedSecretKeys));
+  return {
+    flagged: [...new Set([...strings(envs.secretKeys), ...exposed])],
+    exposed,
+  };
 }
 
 /**
@@ -531,6 +552,8 @@ interface EnvTaskOptions {
   clean?: Clean;
   /** False when the agent's env vars do not list the name. Default true. */
   inEnvSettings?: boolean;
+  /** A secrets-store secret delivered into the env. Default false. */
+  exposed?: boolean;
 }
 
 /** How to replace the value, which depends on where it is held. */
@@ -538,9 +561,19 @@ function envHumanSteps(
   envVar: string,
   id: string,
   inEnvSettings: boolean,
+  exposed: boolean,
 ): string[] {
   const done =
     "3. Confirm the agent picked up the new value, then mark this task done.";
+  if (exposed)
+    return [
+      `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old value.`,
+      "2. Set the new value on the secret in the secrets store: the agent's secrets (Connections tab), or,",
+      "   if it comes from an account secret, Settings > Secrets.",
+      `   Do not set an env var named \`${envVar}\`: it would override the secret.`,
+      `   \`${ROTATE_COMMAND}\` does not apply: it writes an env var on the agent.`,
+      done,
+    ];
   if (inEnvSettings)
     return [
       `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old key.`,
@@ -570,7 +603,13 @@ function envHumanSteps(
 function envTaskContent(
   raw: LeakMetadata & { envVar: string },
   id: string,
-  { agentName, last4, clean = String, inEnvSettings = true }: EnvTaskOptions,
+  {
+    agentName,
+    last4,
+    clean = String,
+    inEnvSettings = true,
+    exposed = false,
+  }: EnvTaskOptions,
 ): { description: string; metadata: { leakPatrol: LeakMetadata } } {
   const { agentId, envVar } = raw;
   // Hashes are not quoted text, and cutting into one would forget its key.
@@ -580,6 +619,7 @@ function envTaskContent(
     agentId,
     envVar,
     fingerprints,
+    ...(exposed ? { exposed } : {}),
   };
   const { sessions, firstSeen, sources = [] } = leakPatrol;
   const atLeast = leakPatrol.partialPlaces ? "at least " : "";
@@ -587,7 +627,7 @@ function envTaskContent(
     `Env var \`${envVar}\` on agent ${agentText(agentId, agentName)} appeared in Claude Code session transcripts.`,
     ...notReplacedLines(
       leakPatrol.notReplaced,
-      inEnvSettings ? undefined : "in use by the agent",
+      inEnvSettings && !exposed ? undefined : "in use by the agent",
     ),
     "",
     `Kind: env var \`${envVar}\``,
@@ -601,7 +641,7 @@ function envTaskContent(
     "",
     "## Human steps",
     "",
-    ...envHumanSteps(envVar, id, inEnvSettings),
+    ...envHumanSteps(envVar, id, inEnvSettings, exposed),
   ].join("\n");
   return { description, metadata: { leakPatrol } };
 }
@@ -1290,18 +1330,16 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     deps.fetchFn,
     `${apiUrl}/agents/${encodeURIComponent(agentId)}/envs`,
     apiKey,
-  )) as { env?: unknown; secretKeys?: unknown };
+  )) as { env?: unknown; secretKeys?: unknown; exposedSecretKeys?: unknown };
   // Names only: the values in this response are masked or not needed.
   const envNames = new Set(
     envs.env && typeof envs.env === "object" ? Object.keys(envs.env) : [],
   );
-  const secretKeys = Array.isArray(envs.secretKeys)
-    ? envs.secretKeys.filter((k): k is string => typeof k === "string")
-    : [];
+  const { flagged, exposed } = secretNames(envs);
   const env: PatrolDeps["env"] = { ...deps.ancestorEnv?.() };
   for (const [name, value] of Object.entries(deps.env))
     if (value) env[name] = value;
-  const secrets = buildSecretMap(env, secretKeys);
+  const secrets = buildSecretMap(env, flagged);
   const zero = { secrets_scanned: Object.keys(secrets).length };
   const hasSecrets = Object.keys(secrets).length > 0;
   if (hasSecrets) {
@@ -1409,6 +1447,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const envOptions = (name: string) => ({
     ...masks.get(name),
     inEnvSettings: envNames.has(name),
+    exposed: exposed.has(name),
   });
   const payloads = [
     ...toFile.map((g) =>

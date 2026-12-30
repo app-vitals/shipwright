@@ -66,9 +66,11 @@ bun "../../../scripts/leak-scan/patrol.ts" --cron "$CRON_ID" --projects "$HOME/.
 The script:
 
 1. Calls `GET $SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/envs` (bearer
-   `$SHIPWRIGHT_AGENT_API_KEY`) and reads `secretKeys` and the names in `env`. The response is masked;
-   values come from `process.env`. It searches for:
+   `$SHIPWRIGHT_AGENT_API_KEY`) and reads `secretKeys`, `exposedSecretKeys` and the names in
+   `env`. The response is masked; values come from `process.env`. It searches for:
    - every variable in `secretKeys`;
+   - every name in `exposedSecretKeys`: secrets-store secrets delivered into the agent's env, whatever
+     their name (platforms without the field add none);
    - credential-named variables: a whole `_`-separated part of the name is `TOKEN`, `KEY` or
      `SECRET`, or the name contains `PASSWORD`. Unless flagged, names ending in `_ID`, `_IDS`,
      `_URL`, `_URI`, `_PATH`, `_FILE`, `_DIR`, `_NAME`, `_HOST` or `_ENDPOINT`, and values that are
@@ -118,7 +120,8 @@ following `nextCursor`. A failed or partial read stops the run before anything i
 characters (none when the secret part is under 16 or cannot be isolated), place count and sessions (never the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
 reads the agent and env var from the task, prompts for the new value without echo, updates only
 that key and releases the task. Humans run it through `$shipwright:hitl`. That applies only
-when the name is in the `env` response; otherwise the Human steps say where else to rotate it.
+when the name is in the `env` response and not in `exposedSecretKeys`; otherwise the Human steps
+say where else to rotate it.
 
 ### Where to rotate
 
@@ -126,12 +129,14 @@ Always mint a replacement and revoke the old value at the provider, then:
 
 | The value is | Set the new value |
 |---|---|
-| An env var on the agent (listed in `env`) | `rotate-leaked-key <task-id>` |
+| An exposed secret (listed in `exposedSecretKeys`, even if also in `env`) | On the secret in the secrets store: the agent's secrets (Connections tab), or Settings > Secrets for an account secret. Do not set an env var of that name: it would override the secret |
+| Otherwise, an env var on the agent (listed in `env`) | `rotate-leaked-key <task-id>` |
 | A model sign-in value not listed in `env` | The agent's **Model sign-in** card (Connections tab); if it comes from an account secret, update that secret under Settings > Secrets |
 | Any other value not listed in `env` | Where it is set: the agent's secrets (Connections tab), an account secret (Settings > Secrets), or the deployment's own environment |
 
 A self-hosted agent can also get either kind from its own deployment's environment.
-`rotate-leaked-key` writes an env var, so it does not apply to the last two rows.
+`rotate-leaked-key` writes an env var, so it applies only to the env var row, and refuses a name
+that is not in `env` or whose task has `metadata.leakPatrol.exposed`.
 
 ## Step 2: Print Summary
 
