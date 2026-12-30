@@ -31,6 +31,8 @@ describeOrSkip("system-cron-triage (integration)", () => {
   let token: string;
   let server: ReturnType<typeof Bun.serve>;
   let requests: URL[];
+  /** Every PATCH body, as sent. */
+  let patches: unknown[];
   /** Return a Response to stand in for the real one (failure injection). */
   let intercept: ((url: URL) => Response | undefined) | undefined;
 
@@ -60,12 +62,14 @@ describeOrSkip("system-cron-triage (integration)", () => {
       patrolFindingService: new PatrolFindingService(prisma),
     });
     requests = [];
+    patches = [];
     intercept = undefined;
     server = Bun.serve({
       port: 0,
-      fetch: (req) => {
+      fetch: async (req) => {
         const url = new URL(req.url);
         requests.push(url);
+        if (req.method === "PATCH") patches.push(await req.clone().json());
         return intercept?.(url) ?? app.fetch(req);
       },
     });
@@ -238,6 +242,22 @@ describeOrSkip("system-cron-triage (integration)", () => {
     const unknown = await json(["list", "--me", "who@example.com"]);
     expect(unknown.body.items).toHaveLength(5);
     expect(unknown.body.warnings[0]).toContain("could not tell");
+
+    // Nor does a lookup that fails after its first page.
+    intercept = (u) =>
+      u.searchParams.has("owner") && u.searchParams.has("cursor")
+        ? new Response("boom", { status: 500 })
+        : undefined;
+    const partial = await json(["list", "--me", ME, "--page-size", "2"]);
+    expect(partial.code).toBe(0);
+    expect(partial.body.items.map((i: { id: string }) => i.id)).toEqual([
+      "mine",
+      "theirs",
+      "nobody",
+      "mine-2",
+      "mine-3",
+    ]);
+    expect(partial.body.warnings[0]).toContain("could not tell");
   });
 
   it("list: a failed page or a degraded scope is reported as incomplete", async () => {
@@ -261,6 +281,19 @@ describeOrSkip("system-cron-triage (integration)", () => {
     const degraded = await json(["list"]);
     expect(degraded.code).toBe(1);
     expect(degraded.body.incomplete).toContain("scope");
+  });
+
+  it("list: unreadable custom crons are reported as incomplete", async () => {
+    await seed("built-in");
+    await seed("custom", { originRef: "custom-cron" });
+    intercept = (u) =>
+      u.pathname === "/system-crons"
+        ? new Response("boom", { status: 500 })
+        : undefined;
+    const r = await json(["list"]);
+    expect(r.code).toBe(1);
+    expect(r.body.incomplete).toBe("GET /system-crons failed: HTTP 500");
+    expect(r.body.items.map((i: { id: string }) => i.id)).toEqual(["built-in"]);
   });
 
   it("show: the patrol, text, metadata and related finding", async () => {
@@ -332,6 +365,11 @@ describeOrSkip("system-cron-triage (integration)", () => {
     const meta = await metadataOf("t1");
     expect(meta.leakPatrol).toEqual({ a: 1 });
     expect(meta.other).toEqual([1]);
+    // Only its own key is sent: the rest could be stale by the time it lands.
+    expect(patches).toHaveLength(2);
+    expect(patches[1]).toEqual({
+      metadata: { systemCronTriage: meta.systemCronTriage },
+    });
     expect(meta.systemCronTriage.outcome).toBe("accepted-risk");
     expect(meta.systemCronTriage.reason).toBe("fine");
     expect(Date.parse(meta.systemCronTriage.at)).not.toBeNaN();

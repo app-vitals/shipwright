@@ -229,6 +229,18 @@ describe("mergeEntry", () => {
     ).toThrow(`at most ${MAX_IMPROVEMENTS} improvements`);
   });
 
+  it("counts the saved improvements towards the limit", () => {
+    const full = mergeEntry(undefined, {
+      at: at1,
+      improvements: Array.from({ length: MAX_IMPROVEMENTS }, (_, i) =>
+        add("skill", `n${i}`),
+      ),
+    });
+    expect(() =>
+      mergeEntry(full, { at: at2, improvements: [add("skill", "one more")] }),
+    ).toThrow(`at most ${MAX_IMPROVEMENTS} improvements`);
+  });
+
   it("refuses to overwrite a saved value that is not a list", () => {
     expect(() =>
       mergeEntry(
