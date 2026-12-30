@@ -125,9 +125,9 @@ describe("selectItems", () => {
 
   it("hides another person's items when it can tell whose they are", () => {
     const rows = [
-      row("mine", { ownerType: "user", ownerId: "m1" }),
-      row("theirs", { ownerType: "user", ownerId: "m2" }),
-      row("agents", { ownerType: "agent", ownerId: "ag" }),
+      row("mine", { ownerType: "user" }),
+      row("theirs", { ownerType: "user" }),
+      row("agents", { ownerType: "agent" }),
       row("nobody"),
     ];
     const mineIds = new Set(["mine"]);

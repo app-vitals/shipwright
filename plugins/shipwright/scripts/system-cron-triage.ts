@@ -38,6 +38,7 @@
  */
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
+import { type Clock, SystemClock } from "./clock.ts";
 import type { StoreOpts } from "./patrol-close.ts";
 
 export const OUTCOMES = [
@@ -120,7 +121,6 @@ export interface TaskRow {
   prUrl?: string | null;
   createdAt?: string;
   blockedBy?: Array<{ type: string }>;
-  ownerId?: string | null;
   ownerType?: string | null;
   metadata?: unknown;
 }
@@ -262,7 +262,6 @@ function waitingOn(t: TaskRow): Waiting | null {
   }
   if (!t.hitl) return null;
   if (t.blockedBy?.some((b) => b.type === "dependency")) return null;
-  // A plan-route task is a hitl PRD.
   return "hitl";
 }
 
@@ -492,7 +491,6 @@ const LIST_FIELDS = [
   "pr",
   "prUrl",
   "createdAt",
-  "ownerId",
   "ownerType",
   "metadata",
 ].join(",");
@@ -677,7 +675,12 @@ async function show(o: StoreOpts, id: string, flags: Flags): Promise<Result> {
   };
 }
 
-async function record(o: StoreOpts, id: string, flags: Flags): Promise<Result> {
+async function record(
+  o: StoreOpts,
+  id: string,
+  flags: Flags,
+  clock: Clock,
+): Promise<Result> {
   const outcome = oneOf("outcome", flags.outcome, OUTCOMES);
   const reason = boundedText("--reason", flags.reason);
   const expected = boundedText("--expect-status", flags["expect-status"]);
@@ -690,7 +693,7 @@ async function record(o: StoreOpts, id: string, flags: Flags): Promise<Result> {
   const entry = mergeEntry(entryOf(task.metadata), {
     outcome,
     reason,
-    at: new Date().toISOString(),
+    at: clock.now().toISOString(),
     improvements,
   });
   await saveEntry(o, id, entry);
@@ -703,14 +706,19 @@ async function record(o: StoreOpts, id: string, flags: Flags): Promise<Result> {
   };
 }
 
-async function missed(o: StoreOpts, id: string, flags: Flags): Promise<Result> {
+async function missed(
+  o: StoreOpts,
+  id: string,
+  flags: Flags,
+  clock: Clock,
+): Promise<Result> {
   const patrol = boundedText("--patrol", flags.patrol);
   const text = boundedText("--text", flags.text);
   const area = oneOf("area", flags.area ?? "detection", AREAS);
   await requirePatrol(o, patrol);
   const task = await getTask(o, id);
   const entry = mergeEntry(entryOf(task.metadata), {
-    at: new Date().toISOString(),
+    at: clock.now().toISOString(),
     improvements: [{ area, text, missedBy: patrol }],
   });
   await saveEntry(o, id, entry);
@@ -756,8 +764,9 @@ async function planned(
   o: StoreOpts,
   refs: string[],
   flags: Flags,
+  clock: Clock,
 ): Promise<Result> {
-  const at = new Date().toISOString();
+  const at = clock.now().toISOString();
   const planning = flags.session !== undefined || flags.spec !== undefined;
   if (planning === (flags.dropped !== undefined)) {
     throw new UsageError("give --session and --spec, or --dropped");
@@ -852,12 +861,14 @@ const COMMANDS = {
       reason: str,
       improvement: { type: "string", multiple: true },
     },
-    run: (o: StoreOpts, ids: string[], f: Flags) => record(o, ids[0] ?? "", f),
+    run: (o: StoreOpts, ids: string[], f: Flags, c: Clock) =>
+      record(o, ids[0] ?? "", f, c),
   },
   missed: {
     ids: 1,
     options: { patrol: str, text: str, area: str },
-    run: (o: StoreOpts, ids: string[], f: Flags) => missed(o, ids[0] ?? "", f),
+    run: (o: StoreOpts, ids: string[], f: Flags, c: Clock) =>
+      missed(o, ids[0] ?? "", f, c),
   },
   improvements: {
     ids: 0,
@@ -867,11 +878,15 @@ const COMMANDS = {
   planned: {
     ids: null,
     options: { session: str, spec: str, dropped: str },
-    run: (o: StoreOpts, ids: string[], f: Flags) => planned(o, ids, f),
+    run: (o: StoreOpts, ids: string[], f: Flags, c: Clock) =>
+      planned(o, ids, f, c),
   },
 } as const;
 
-async function main(args: string[]): Promise<number> {
+async function main(
+  args: string[],
+  clock: Clock = SystemClock(),
+): Promise<number> {
   const [name = "", ...rest] = args;
   const err = (m: string) => process.stderr.write(`system-cron-triage: ${m}\n`);
   if (!Object.hasOwn(COMMANDS, name)) {
@@ -910,6 +925,7 @@ async function main(args: string[]): Promise<number> {
       { baseUrl: baseUrl.replace(/\/+$/, ""), token },
       ids,
       flags,
+      clock,
     );
     process.stdout.write(
       `${flags.json ? JSON.stringify(result.data, null, 2) : result.lines.join("\n")}\n`,
