@@ -304,15 +304,13 @@ describe("unplanned", () => {
 });
 
 describe("agent patrols", () => {
-  const leak = {
-    ...row("leak-1", {
-      originRef: "leak-patrol",
-      repo: null,
-      status: "pending",
-      hitl: true,
-      blockedReason: null,
-    }),
-  };
+  const leak = row("leak-1", {
+    originRef: "leak-patrol",
+    repo: null,
+    status: "pending",
+    hitl: true,
+    blockedReason: null,
+  });
 
   /** A store with no system crons of its own and one leak task. */
   async function cli(args: string[]) {
