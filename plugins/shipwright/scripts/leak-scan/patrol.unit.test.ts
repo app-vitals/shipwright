@@ -885,3 +885,39 @@ describe("fetchLeakTasks", () => {
     ).rejects.toThrow("repeated cursor");
   });
 });
+
+describe("the not-replaced mark", () => {
+  const { fingerprint } = maskValue(A);
+  const memory = { closed: new Map([[fingerprint as string, "old-task"]]) };
+  const opts = {
+    agentId: "agent-1",
+    cronId: "leak-patrol",
+    now: "2026-01-02T00:00:00.000Z",
+    memory,
+  };
+  const [group] = groupFindings(
+    [
+      {
+        envVar: "KEY_A",
+        file: "s.jsonl",
+        line: 1,
+        sessionId: "s",
+        source: "message",
+        timestamp: opts.now,
+      } as Parameters<typeof groupFindings>[0][number],
+    ],
+    opts.now,
+  );
+  const build = (print: string | undefined) =>
+    buildTaskPayload(group as LeakGroup, { ...opts, fingerprint: print });
+
+  it("names the closed task that held the value", () => {
+    const task = build(fingerprint);
+    expect(task.description).toContain("not replaced");
+    expect(task.description).toContain("`old-task`");
+  });
+
+  it("is absent for a value no closed task held", () => {
+    expect(build("0".repeat(64)).description).not.toContain("not replaced");
+  });
+});
