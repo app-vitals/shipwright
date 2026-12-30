@@ -1382,6 +1382,28 @@ describe("runPatrol remembers judged keys", () => {
     expect(s.bodies.join()).not.toContain(MATCHED);
   });
 
+  it("says a closed key in an open env-var task was not replaced", async () => {
+    const s = store(["KEY_A"]);
+    const held = (id: string, status: string, value: string) => ({
+      id,
+      status,
+      metadata: {
+        leakPatrol: {
+          agentId: "agent-1",
+          envVar: "KEY_A",
+          fingerprints: [printOf(value)],
+        },
+      },
+    });
+    s.rows.push(held("was-done", "done", SECRET_A));
+    s.rows.push(held("still-open", "pending", SECRET_C));
+    const r = await run(s.fetchFn);
+    expect(r.updated).toEqual(["still-open"]);
+    expect((s.rows[1] as Row).description).toContain("not replaced");
+    expect((s.rows[1] as Row).description).toContain("`was-done`");
+    expect(s.bodies.join()).not.toContain(SECRET_A);
+  });
+
   it("reads every page before filing", async () => {
     const s = store([], 1);
     await run(s.fetchFn, { runCmd: leak(MATCHED) });

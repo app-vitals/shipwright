@@ -663,6 +663,20 @@ describe("buildRuleTaskUpdate", () => {
     );
   });
 
+  it("keeps the not-replaced note once the open task holds the key", () => {
+    const patch = buildRuleTaskUpdate(
+      ruleTask({
+        fingerprints: [printOf(tokenFor("Lm2Pz"))],
+        notReplaced: ["old-task"],
+      }),
+      groupOf([finding("github-pat", "s2.jsonl", 7)]),
+      { ...OPTS, memory: { closed: new Map() } },
+    );
+    expect(metaOf(patch).notReplaced).toEqual(["old-task"]);
+    expect(patch.description as string).toContain("not replaced");
+    expect(patch.description as string).toContain("`old-task`");
+  });
+
   it("bounds a huge stored session list and keeps the new session first", () => {
     const sessions = Array.from({ length: 100_000 }, (_, i) => `old-${i}`);
     const patch = buildRuleTaskUpdate(
