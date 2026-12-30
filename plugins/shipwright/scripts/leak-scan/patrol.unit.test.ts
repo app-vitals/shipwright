@@ -9,14 +9,18 @@ import {
   dedup,
   dedupRuleFindings,
   dropFalseMatches,
+  dropJudged,
   dropIgnoredRules,
   formatSummary,
   groupFindings,
   isActiveRuleTask,
   type LeakGroup,
   type LeakMetadata,
+  leakMemory,
+  MAX_FINGERPRINTS,
   pickSince,
 } from "./patrol.ts";
+import { maskValue } from "./classify.ts";
 
 const A = "synthetic-alpha-Value-9876543210";
 
@@ -64,6 +68,7 @@ describe("groupFindings", () => {
         firstSeen: "2026-03-01T00:00:00Z",
         sessions: ["s3"],
         places: 1,
+        locations: [{ file: "x", line: 1 }],
         sources: ["message"],
       },
       {
@@ -71,6 +76,7 @@ describe("groupFindings", () => {
         firstSeen: "2026-02-01T00:00:00Z",
         sessions: ["s2", "s1"],
         places: 1,
+        locations: [{ file: "x", line: 1 }],
         sources: ["message"],
       },
     ]);
@@ -79,8 +85,22 @@ describe("groupFindings", () => {
 
 describe("dedup", () => {
   const groups: LeakGroup[] = [
-    { envVar: "KEY_A", firstSeen: "t", sessions: ["s"], places: 1, sources: [] },
-    { envVar: "KEY_B", firstSeen: "t", sessions: ["s"], places: 1, sources: [] },
+    {
+      envVar: "KEY_A",
+      firstSeen: "t",
+      sessions: ["s"],
+      places: 1,
+      locations: [],
+      sources: [],
+    },
+    {
+      envVar: "KEY_B",
+      firstSeen: "t",
+      sessions: ["s"],
+      places: 1,
+      locations: [],
+      sources: [],
+    },
   ];
   const task = (envVar: string, status: string, agentId = "agent-1") => ({
     status,
@@ -95,7 +115,7 @@ describe("dedup", () => {
     }
   });
 
-  it("files a new task when the prior one is closed/done/cancelled", () => {
+  it("files again after a closed task: the value is still in settings", () => {
     for (const status of ["closed", "done", "cancelled"]) {
       const r = dedup(groups, [task("KEY_A", status)], "agent-1");
       expect(r.toFile.map((g) => g.envVar)).toEqual(["KEY_A", "KEY_B"]);
@@ -122,6 +142,7 @@ describe("buildTaskPayload", () => {
       firstSeen: "2026-02-01T00:00:00Z",
       sessions: ["s1", "s2"],
       places: 3,
+      locations: [],
       sources: ["command output"],
     },
     {
@@ -143,8 +164,13 @@ describe("buildTaskPayload", () => {
         agentId: "Agent-1",
         envVar: "KEY_A",
         firstSeen: "2026-02-01T00:00:00Z",
+        lastSeen: "2026-03-01T10:20:30.000Z",
         sessionCount: 2,
         sessions: ["s1", "s2"],
+        locationCount: 3,
+        locations: [],
+        sources: ["command output"],
+        fingerprints: [],
       },
     });
   });
@@ -181,6 +207,7 @@ describe("buildTaskPayload", () => {
         firstSeen: "t",
         sessions: ["s1"],
         places: 3,
+        locations: [],
         sources: ["command output", "file read"],
       },
       { ...OPTS, agentName: "Helper Bot", last4: "3210" },
@@ -196,7 +223,9 @@ describe("buildTaskPayload", () => {
 
   it("falls back to the id and shows no characters of a short value", () => {
     expect(p.title).toBe("Rotate leaked key: KEY_A (Agent-1)");
-    expect(p.description as string).toContain("no characters can be shown safely");
+    expect(p.description as string).toContain(
+      "no characters can be shown safely",
+    );
   });
 
   it("has a Human steps section pointing at the rotate command", () => {
@@ -246,23 +275,47 @@ describe("pickSince", () => {
 });
 
 describe("isActiveRuleTask", () => {
-  const task = (rule: string | undefined, status: string, agentId = "agent-1") => ({
+  const task = (
+    rule: string | undefined,
+    status: string,
+    agentId = "agent-1",
+  ) => ({
     status,
     metadata: { leakPatrol: { agentId, rule } },
   });
   it("is true for a pending/in_progress/blocked task of the same rule and agent", () => {
     for (const status of ["pending", "in_progress", "blocked"])
-      expect(isActiveRuleTask(task("github-pat", status), "agent-1", "github-pat")).toBe(true);
+      expect(
+        isActiveRuleTask(task("github-pat", status), "agent-1", "github-pat"),
+      ).toBe(true);
   });
   it("is false once the task is done, closed or cancelled", () => {
     for (const status of ["done", "closed", "cancelled"])
-      expect(isActiveRuleTask(task("github-pat", status), "agent-1", "github-pat")).toBe(false);
+      expect(
+        isActiveRuleTask(task("github-pat", status), "agent-1", "github-pat"),
+      ).toBe(false);
   });
   it("is false for another agent, another rule or an env-var task", () => {
-    expect(isActiveRuleTask(task("github-pat", "pending", "agent-2"), "agent-1", "github-pat")).toBe(false);
-    expect(isActiveRuleTask(task("aws-access-token", "pending"), "agent-1", "github-pat")).toBe(false);
-    expect(isActiveRuleTask(task(undefined, "pending"), "agent-1", "github-pat")).toBe(false);
-    expect(isActiveRuleTask({ status: "pending" }, "agent-1", "github-pat")).toBe(false);
+    expect(
+      isActiveRuleTask(
+        task("github-pat", "pending", "agent-2"),
+        "agent-1",
+        "github-pat",
+      ),
+    ).toBe(false);
+    expect(
+      isActiveRuleTask(
+        task("aws-access-token", "pending"),
+        "agent-1",
+        "github-pat",
+      ),
+    ).toBe(false);
+    expect(
+      isActiveRuleTask(task(undefined, "pending"), "agent-1", "github-pat"),
+    ).toBe(false);
+    expect(
+      isActiveRuleTask({ status: "pending" }, "agent-1", "github-pat"),
+    ).toBe(false);
   });
 });
 
@@ -313,6 +366,7 @@ const manyKeys = (count: number, from: number) =>
 /** last4 of the 20 newest of `total` keys from manyKeys, newest first. */
 const newestKeys = (total: number) =>
   Array.from({ length: 20 }, (_, i) => `K${100 + total - 1 - i}`);
+const printOf = (value: string) => maskValue(value).fingerprint as string;
 const metaOf = (p: Record<string, unknown>) =>
   (p.metadata as { leakPatrol: LeakMetadata }).leakPatrol;
 
@@ -351,7 +405,12 @@ describe("assignOneRule", () => {
       finding("z-rule", "s2.jsonl", 2),
       finding("z-rule", "s3.jsonl", 3, null, tokenFor("other")),
     ]);
-    expect(out.map((f) => f.rule)).toEqual(["a-rule", "a-rule", "a-rule", "z-rule"]);
+    expect(out.map((f) => f.rule)).toEqual([
+      "a-rule",
+      "a-rule",
+      "a-rule",
+      "z-rule",
+    ]);
     const [a] = groupByRule(out);
     expect(a?.keys.map((k) => k.count)).toEqual([2]);
   });
@@ -443,13 +502,20 @@ describe("dedupRuleFindings", () => {
     expect(r.toUpdate.map((u) => u.task.id)).toEqual(["new"]);
   });
 
-  it("files a new task once the previous one is closed", () => {
+  it("files a new task for a closed key only while it is still in settings", () => {
     for (const status of ["done", "closed", "cancelled"]) {
-      const r = dedupRuleFindings(
+      const tasks = [
+        ruleTask(
+          { ...stored, fingerprints: [printOf(tokenFor("Lm2Pz"))] },
+          { status },
+        ),
+      ];
+      const { kept } = dropJudged(
         [finding("github-pat", "s2.jsonl", 7)],
-        [ruleTask(stored, { status })],
-        "agent-1",
+        leakMemory(tasks, "agent-1"),
+        [tokenFor("Lm2Pz")],
       );
+      const r = dedupRuleFindings(kept, tasks, "agent-1");
       expect(r.toFile.map((g) => g.rule)).toEqual(["github-pat"]);
       expect(r.toUpdate).toEqual([]);
     }
@@ -515,6 +581,9 @@ describe("buildRuleTaskUpdate", () => {
         { file: "s1.jsonl", line: 9 },
         { file: "s1.jsonl", line: 3 },
       ],
+      fingerprints: [printOf(tokenFor("Lm2Pz"))],
+      // The task listed none, so its earlier keys are unknown.
+      partialFingerprints: true,
     });
     expect(patch.description as string).toContain("52");
     expect(patch.description as string).toContain(
@@ -549,7 +618,13 @@ describe("buildRuleTaskUpdate", () => {
       ruleTask({ keys: [oldKey], keyCount: 1 }),
       groupOf([
         finding("github-pat", "s2.jsonl", 7, "2026-02-21T00:00:00Z"),
-        finding("github-pat", "s3.jsonl", 1, "2026-02-22T00:00:00Z", tokenFor("Zk4Qm")),
+        finding(
+          "github-pat",
+          "s3.jsonl",
+          1,
+          "2026-02-22T00:00:00Z",
+          tokenFor("Zk4Qm"),
+        ),
       ]),
       { ...OPTS, agentName: "Helper Bot" },
     );
@@ -570,7 +645,9 @@ describe("buildRuleTaskUpdate", () => {
     );
     expect(metaOf(patch).keyCount).toBe(25);
     expect(metaOf(patch).keys?.map((k) => k.last4)).toEqual(newestKeys(25));
-    expect(patch.description as string).toContain("Keys (25, 20 newest shown):");
+    expect(patch.description as string).toContain(
+      "Keys (25, 20 newest shown):",
+    );
   });
 
   it("bounds a huge stored session list and keeps the new session first", () => {
@@ -625,5 +702,144 @@ describe("buildRuleTaskPayload", () => {
     expect(meta.keys).toHaveLength(1);
     expect(meta.keys?.[0]?.count).toBe(100_000);
     expect(JSON.stringify(payload).length).toBeLessThan(5_000);
+  });
+});
+
+describe("fingerprints", () => {
+  const value = tokenFor("Lm2Pz");
+
+  it("is one way, stable across escapes and unset for a short value", () => {
+    expect(printOf(value)).toMatch(/^[0-9a-f]{64}$/);
+    expect(printOf(`${value}\\n`)).toBe(printOf(value));
+    expect(printOf(tokenFor("other"))).not.toBe(printOf(value));
+    expect(maskValue("Q7w2E9r4T1").fingerprint).toBeUndefined();
+  });
+
+  it("is stored on a new rule task and never holds the value", () => {
+    const [group] = groupByRule([finding("github-pat", "s1.jsonl", 1)]);
+    const p = buildRuleTaskPayload(group as never, OPTS);
+    expect(metaOf(p).fingerprints).toEqual([printOf(value)]);
+    expect(JSON.stringify(p)).not.toContain(value);
+  });
+
+  it("keeps the newest up to the limit and stays under 50,000 characters", () => {
+    const old = Array.from({ length: MAX_FINGERPRINTS }, (_, i) =>
+      printOf(tokenFor(`old${i}`)),
+    );
+    const path = `/home/agent/.claude/projects/${"p".repeat(120)}`;
+    const [group] = groupByRule(
+      Array.from({ length: 30 }, (_, i) =>
+        finding(
+          "github-pat",
+          `${path}/s${i}.jsonl`,
+          1,
+          null,
+          tokenFor(`n${i}`),
+        ),
+      ),
+    );
+    const patch = buildRuleTaskUpdate(
+      ruleTask({ fingerprints: old }),
+      group as never,
+      OPTS,
+    );
+    const prints = metaOf(patch).fingerprints as string[];
+    expect(prints).toHaveLength(MAX_FINGERPRINTS);
+    expect(prints).toContain(printOf(tokenFor("n29")));
+    expect(prints).toContain(old[0] as string);
+    expect(prints).not.toContain(old.at(-1) as string);
+    expect(JSON.stringify(metaOf(patch)).length).toBeLessThan(50_000);
+  });
+});
+
+describe("dropJudged", () => {
+  const value = tokenFor("Lm2Pz");
+  const held = { fingerprints: [printOf(value)] };
+  const two = [
+    finding("github-pat", "s1.jsonl", 1),
+    finding("github-pat", "s2.jsonl", 2),
+  ];
+  const judge = (tasks: unknown[], settings: string[] = [], findings = two) =>
+    dropJudged(findings, leakMemory(tasks as never, "agent-1"), settings);
+
+  it("drops a value whose task was cancelled or done, counting it once", () => {
+    for (const status of ["cancelled", "done", "released"]) {
+      const r = judge([ruleTask(held, { status })]);
+      expect(r.kept).toEqual([]);
+      expect(r.judged).toBe(1);
+    }
+  });
+
+  it("remembers an env-var task and a task filed with keys only", () => {
+    const env = { rule: undefined, envVar: "KEY_A" };
+    const keys = [
+      {
+        kind: "k",
+        source: "s",
+        count: 1,
+        example: "e",
+        fingerprint: printOf(value),
+      },
+    ];
+    for (const meta of [{ ...held, ...env }, { keys }])
+      expect(judge([ruleTask(meta, { status: "done" })]).judged).toBe(1);
+  });
+
+  it("keeps a different value of the same kind", () => {
+    const other = finding("github-pat", "s3.jsonl", 1, null, tokenFor("new"));
+    const r = judge([ruleTask(held, { status: "done" })], [], [other]);
+    expect(r.kept).toEqual([other]);
+    expect(r.judged).toBe(0);
+  });
+
+  it("keeps a closed value that is still in settings, escaped or not", () => {
+    const r = judge([ruleTask(held, { status: "done" })], [`${value}\n`]);
+    expect(r.kept).toHaveLength(2);
+  });
+
+  it("keeps a value an open task holds, another agent's, or one unknown", () => {
+    const closed = ruleTask(held, { status: "done" });
+    for (const tasks of [
+      [closed, ruleTask(held, { id: "t2" })],
+      [ruleTask({ ...held, agentId: "agent-2" }, { status: "done" })],
+      [ruleTask({}, { status: "done" })],
+    ])
+      expect(judge(tasks).kept).toHaveLength(2);
+    const short = finding("r", "s1.jsonl", 1, null, "Q7w2E9r4T1");
+    expect(judge([closed], [], [short]).kept).toEqual([short]);
+  });
+});
+
+describe("dedupRuleFindings with fingerprints", () => {
+  const stored = {
+    lastSeen: "2026-02-10T00:00:00Z",
+    locations: [{ file: "s1.jsonl", line: 3 }],
+    fingerprints: [printOf(tokenFor("Lm2Pz"))],
+  };
+  const fresh = finding("github-pat", "s1.jsonl", 3, null, tokenFor("new"));
+
+  it("counts an unheld key at a known place as a new key, not a new place", () => {
+    const r = dedupRuleFindings([fresh], [ruleTask(stored)], "agent-1");
+    expect(r.toUpdate[0]?.group.keys).toHaveLength(1);
+    expect(r.toUpdate[0]?.group.locations).toEqual([]);
+    expect(r.toUpdate[0]?.group.sessions).toEqual([]);
+  });
+
+  it("does not when the task's list is missing, partial or full", () => {
+    const full = Array.from({ length: MAX_FINGERPRINTS }, (_, i) =>
+      `${i}`.padStart(64, "0"),
+    );
+    for (const meta of [
+      { fingerprints: undefined },
+      { partialFingerprints: true },
+      { fingerprints: full },
+    ]) {
+      const r = dedupRuleFindings(
+        [fresh],
+        [ruleTask({ ...stored, ...meta })],
+        "agent-1",
+      );
+      expect(r.skipped).toEqual(["github-pat"]);
+    }
   });
 });
