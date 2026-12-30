@@ -21,6 +21,10 @@
  * review, has its first task created blocked (`needs-review:`) and the
  * dependency edges hold the rest.
  *
+ * The task store rejects a description over 50,000 characters, and one such
+ * task rejects its whole bulk call. Long lists are therefore shortened, and a
+ * candidate that still cannot fit is skipped with a note.
+ *
  * Exports: buildDuplicationTasks
  * CLI:     bun duplication-tasks.ts [input.json|-] [--week YYYY-Www]
  *                                   [--existing tasks.json]
@@ -43,6 +47,8 @@ export interface DuplicationCandidate {
   description: string;
   /** Occurrences, `file:line - note`. */
   files: string[];
+  /** Total occurrences, when `files` was shortened in a recorded input. */
+  fileCount?: number;
   proposedShape: string;
   /** The finding's `detail.proposed_pattern`, when the scan recorded one. */
   proposedPattern?: Record<string, unknown> | null;
@@ -108,6 +114,9 @@ const ROUTES: readonly string[] = ["auto", "review", "plan"];
 const SIZES: readonly string[] = ["small", "large"];
 const MAX_OCCURRENCES = 20;
 const INPUT_LINE = "Chain input: ";
+/** Mirrors MAX_TASK_DESCRIPTION_CHARS in task-store/src/task-size.ts. */
+const MAX_DESCRIPTION_CHARS = 50_000;
+const MAX_COEXIST_LINE_CHARS = 2_000;
 const CLOSED_STATUSES = new Set([
   "merged",
   "done",
@@ -162,13 +171,35 @@ function usablePattern(p: DuplicationCandidate["proposedPattern"]) {
   return rest as ProposedPattern;
 }
 
-function occurrences(files: string[]): string[] {
-  const shown = files.slice(0, MAX_OCCURRENCES).map((f) => `- ${f}`);
-  if (files.length > MAX_OCCURRENCES)
+const totalFiles = (c: DuplicationCandidate) => c.fileCount ?? c.files.length;
+
+function occurrences(c: DuplicationCandidate): string[] {
+  const shown = c.files.slice(0, MAX_OCCURRENCES).map((f) => `- ${f}`);
+  if (totalFiles(c) > MAX_OCCURRENCES)
     shown.push(
-      `(+${files.length - MAX_OCCURRENCES} more — re-run duplication-scan to see all)`,
+      `(+${totalFiles(c) - MAX_OCCURRENCES} more — re-run duplication-scan to see all)`,
     );
   return shown;
+}
+
+/** Every batch, or only their size when the steps and input carry them. */
+function coexistLine(batches: string[][] | undefined): string {
+  if (!batches?.length) return "one PR per call site or small batch";
+  const all = batches.map((b) => b.join("; ")).join(" | ");
+  return all.length <= MAX_COEXIST_LINE_CHARS
+    ? all
+    : `${batches.length} PRs covering ${batches.flat().length} call sites, listed in each step`;
+}
+
+/** The candidate as later steps need it: the file list is only an example. */
+function recordable(c: DuplicationCandidate): DuplicationCandidate {
+  return c.files.length > MAX_OCCURRENCES
+    ? {
+        ...c,
+        files: c.files.slice(0, MAX_OCCURRENCES),
+        fileCount: totalFiles(c),
+      }
+    : c;
 }
 
 /** The pattern-first shape, for chains that already have a `pattern` task. */
@@ -214,7 +245,7 @@ function patternFirstSteps(
       label: "plan migration",
       kind: "prd",
       instructions: [
-        `Problem statement (draft): "${c.description}" is implemented in ${c.files.length} places instead of one. The pattern task adds ${patternId} and its baseline; the strangler-fig tasks cannot be written up front.`,
+        `Problem statement (draft): "${c.description}" is implemented in ${totalFiles(c)} places instead of one. The pattern task adds ${patternId} and its baseline; the strangler-fig tasks cannot be written up front.`,
         "Run this through the shipwright prd or plan-session skill to produce the Build, Coexist and Eliminate tasks, one PR each, in that order.",
         `The Eliminate task is complete only when the baseline is empty: ${emptyBaseline}. Give it that acceptance criterion.`,
       ].join("\n"),
@@ -346,7 +377,7 @@ function steps(
         label: "plan migration",
         kind: "prd",
         instructions: [
-          `Problem statement (draft): "${c.description}" is implemented in ${c.files.length} places instead of one. The strangler-fig tasks cannot be written up front.`,
+          `Problem statement (draft): "${c.description}" is implemented in ${totalFiles(c)} places instead of one. The strangler-fig tasks cannot be written up front.`,
           "Run this through the shipwright prd or plan-session skill to produce the Build, Coexist and Eliminate tasks, one PR each, in that order.",
           ...(pattern
             ? [
@@ -510,8 +541,8 @@ function buildChain(
   const context = [
     `Duplication patrol finding: ${c.fingerprint} — ${c.description}`,
     "",
-    `Occurrences (${c.files.length} total):`,
-    ...occurrences(c.files),
+    `Occurrences (${totalFiles(c)} total):`,
+    ...occurrences(c),
     "",
     "Proposed canonical shape:",
     c.proposedShape.trim(),
@@ -527,13 +558,13 @@ function buildChain(
             ? [`0. Pattern — add ${patternId} and its baseline`]
             : []),
           `1. Build — ${c.build?.trim() || "the canonical implementation, no call sites changed"}`,
-          `2. Coexist — ${c.coexist?.length ? c.coexist.map((b) => b.join("; ")).join(" | ") : "one PR per call site or small batch"}`,
+          `2. Coexist — ${coexistLine(c.coexist)}`,
           `3. Eliminate — remove the old implementation(s)${patternFirst ? "; complete only when the baseline is empty" : ""}`,
         ]),
     "",
     `Fingerprint: ${c.fingerprint} | First seen: ${c.firstSeen ?? "unknown"} | Last seen: ${c.lastSeen ?? "unknown"} | Route: ${route}`,
     // The pattern as used: a custom baseline path was dropped above.
-    `${INPUT_LINE}${JSON.stringify({ ...c, proposedPattern: pattern })}`,
+    `${INPUT_LINE}${JSON.stringify({ ...recordable(c), proposedPattern: pattern })}`,
   ].join("\n");
 
   let previous: string | undefined;
@@ -590,7 +621,15 @@ export function buildDuplicationTasks(
   // Finish what was started before starting something new.
   return chains
     .sort((a, b) => Number(b.filed.size > 0) - Number(a.filed.size > 0))
-    .flatMap((chain) => buildChain(chain, repo));
+    .flatMap((chain) => {
+      const tasks = buildChain(chain, repo);
+      if (tasks.every((t) => t.description.length <= MAX_DESCRIPTION_CHARS))
+        return tasks;
+      note(
+        `Skipping ${chain.candidate.fingerprint} — a task description would be over ${MAX_DESCRIPTION_CHARS} characters; split the finding`,
+      );
+      return [];
+    });
 }
 
 // ─── CLI ──────────────────────────────────────────────────────────────────────

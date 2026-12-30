@@ -511,3 +511,52 @@ describe("partly filed old-shape chain", () => {
     ]);
   });
 });
+
+describe("task store description limit", () => {
+  const LIMIT = 50_000;
+  const many = (n: number, fingerprint = "a1b2c3d4e5f6") => {
+    const sites = Array.from(
+      { length: n },
+      (_, i) => `packages/widgets/src/handlers/handler-${i}.ts:10`,
+    );
+    return cand({
+      fingerprint,
+      files: sites,
+      coexist: [sites.slice(0, n / 2), sites.slice(n / 2)],
+    });
+  };
+
+  it("keeps a chain with hundreds of occurrences under the limit", () => {
+    const tasks = build(many(400));
+    expect(tasks.map((t) => t.id)).toEqual(chainIds);
+    for (const t of tasks) {
+      expect(t.description.length).toBeLessThanOrEqual(LIMIT);
+      expect(t.description).toContain("Occurrences (400 total)");
+    }
+  });
+
+  it("keeps the total when a chain continues from its recorded input", () => {
+    const [head] = build(many(400));
+    const rest = buildDuplicationTasks([many(400)], REPO, "2026-W49", [
+      { id: head.id, status: "pending", description: head.description },
+    ]);
+    expect(rest.map((t) => t.id)).toEqual(chainIds.slice(1));
+    for (const t of rest) {
+      expect(t.description).toContain("Occurrences (400 total)");
+    }
+  });
+
+  it("skips a candidate that cannot fit and still files the others", () => {
+    const notes: string[] = [];
+    const tasks = buildDuplicationTasks(
+      [many(3000, "ffff00001111"), cand()],
+      REPO,
+      WEEK,
+      [],
+      (m) => notes.push(m),
+    );
+    expect(tasks.map((t) => t.id)).toEqual(chainIds);
+    expect(notes.join("\n")).toContain("ffff00001111");
+    expect(notes.join("\n")).toContain("50000");
+  });
+});

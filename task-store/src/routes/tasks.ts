@@ -140,6 +140,10 @@ import {
   type UnblockTarget,
 } from "../task-service.ts";
 import {
+  TASK_SIZE_LIMITS_DESCRIPTION,
+  TASK_TOO_LARGE_RESPONSE_DESCRIPTION,
+} from "../task-size.ts";
+import {
   causedByPrError,
   isOrgRepo,
   normalizeHandoffFields,
@@ -514,7 +518,9 @@ const createTaskRoute = createRoute({
   tags: ["tasks"],
   summary: "Create a task",
   description:
-    "Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account; admin tokens get `?accountId=`, else the deployment's only account, else the one account the task's repo resolves to (account lookup by repo) — otherwise `422` listing the choices, or `503` when the lookup fails (never the default account). A task may be created blocked (`status: \"blocked\"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller's account or another.",
+    "Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account; admin tokens get `?accountId=`, else the deployment's only account, else the one account the task's repo resolves to (account lookup by repo) — otherwise `422` listing the choices, or `503` when the lookup fails (never the default account). A task may be created blocked (`status: \"blocked\"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. " +
+    `${TASK_SIZE_LIMITS_DESCRIPTION} ` +
+    "Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller's account or another.",
   request: {
     query: WriteAccountQuerySchema,
     body: {
@@ -545,6 +551,10 @@ const createTaskRoute = createRoute({
         "Conflict — the task id is unavailable (agent tokens always get the generic `task id unavailable` body)",
       content: { "application/json": { schema: ErrorSchema } },
     },
+    413: {
+      description: TASK_TOO_LARGE_RESPONSE_DESCRIPTION,
+      content: { "application/json": { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -553,7 +563,7 @@ const bulkRoute = createRoute({
   path: "/bulk",
   tags: ["tasks"],
   summary: "Bulk insert tasks",
-  description: `Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. At most ${MAX_BULK_TASKS} tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's \`accountId\` is stamped from the caller exactly as for \`POST /tasks\` — for an admin token without \`?accountId=\`, every repo in the batch must resolve to the same one account, else \`422\` naming the repos; an agent token's id collision returns the generic \`task id unavailable\` 409 body. Tasks created with \`status: "blocked"\` get \`blockedAt\` stamped by the server when none is supplied (a supplied value wins), same as \`POST /tasks\`.`,
+  description: `Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. At most ${MAX_BULK_TASKS} tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's \`accountId\` is stamped from the caller exactly as for \`POST /tasks\` — for an admin token without \`?accountId=\`, every repo in the batch must resolve to the same one account, else \`422\` naming the repos; an agent token's id collision returns the generic \`task id unavailable\` 409 body. Tasks created with \`status: "blocked"\` get \`blockedAt\` stamped by the server when none is supplied (a supplied value wins), same as \`POST /tasks\`. ${TASK_SIZE_LIMITS_DESCRIPTION} One oversized task rejects the whole batch.`,
   request: {
     query: WriteAccountQuerySchema,
     body: {
@@ -586,6 +596,10 @@ const bulkRoute = createRoute({
     },
     502: {
       description: "Webhook delivery failed; the entire batch was rolled back",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    413: {
+      description: TASK_TOO_LARGE_RESPONSE_DESCRIPTION,
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -694,7 +708,8 @@ const updateRoute = createRoute({
   tags: ["tasks"],
   summary: "Update a task",
   description:
-    "Applies partial task fields. Agent tokens can only update tasks within their ownership/repo scope (by `assignee`, `claimedBy`, or a `repo` in the token's scoped repos) and cannot set `claimedBy`, `claimedAt`, `heartbeatAt`, or `status: 'pending'` via this route — those are managed exclusively by `/claim` and `/release` so a generic PATCH can never bypass the atomic claim protocol. Admin tokens may set any field. A common use is setting `status: 'blocked'` alongside `blockedReason` when an agent hits an unrecoverable dead end. A PATCH that moves a task into `blocked` stamps `blockedAt` with the current time unless the body supplies one; a task that is already blocked keeps its `blockedAt`.",
+    "Applies partial task fields. Agent tokens can only update tasks within their ownership/repo scope (by `assignee`, `claimedBy`, or a `repo` in the token's scoped repos) and cannot set `claimedBy`, `claimedAt`, `heartbeatAt`, or `status: 'pending'` via this route — those are managed exclusively by `/claim` and `/release` so a generic PATCH can never bypass the atomic claim protocol. Admin tokens may set any field. A common use is setting `status: 'blocked'` alongside `blockedReason` when an agent hits an unrecoverable dead end. A PATCH that moves a task into `blocked` stamps `blockedAt` with the current time unless the body supplies one; a task that is already blocked keeps its `blockedAt`. " +
+    `${TASK_SIZE_LIMITS_DESCRIPTION} Only the fields being written are checked (metadata as merged), so an already-oversized task can still change status.`,
   request: {
     params: TaskIdParamSchema,
     body: {
@@ -721,6 +736,10 @@ const updateRoute = createRoute({
     },
     404: {
       description: "Not found",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    413: {
+      description: TASK_TOO_LARGE_RESPONSE_DESCRIPTION,
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
