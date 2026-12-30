@@ -214,7 +214,11 @@ describeOrSkip("limit_task_size migration (integration)", () => {
     const d = t.description as string;
     expect(d.startsWith("HEAD é😀")).toBe(true);
     expect(d.endsWith("é😀 TAIL")).toBe(true);
-    expect(d).toContain("characters cut from the middle");
+    // The marker is its own paragraph: real newlines, not a literal backslash-n.
+    expect(d).toContain(
+      "é\n\n[... 151010 characters cut from the middle: this description was over the 50000 character limit ...]\n\n😀",
+    );
+    expect(d).not.toContain("\\n");
     expect(t.metadata).toEqual({ a: 1 });
     expect([t.status, t.assignee]).toEqual(["done", "agent-1"]);
   });

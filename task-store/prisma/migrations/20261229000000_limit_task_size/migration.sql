@@ -158,7 +158,7 @@ BEGIN
         || E'\n\n[... '
         || (char_length(new_description) - head_chars - tail_chars)
         || ' characters cut from the middle: this description was over the '
-        || max_chars || ' character limit ...]\n\n'
+        || max_chars || E' character limit ...]\n\n'
         || right(new_description, tail_chars);
     END IF;
 
