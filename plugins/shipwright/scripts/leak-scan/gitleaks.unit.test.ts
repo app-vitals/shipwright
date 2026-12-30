@@ -223,7 +223,7 @@ describe("groupByRule keys", () => {
     line,
     sessionId: file,
     value: v,
-    source: "message",
+    source: "message" as const,
     timestamp: ts,
   });
 

@@ -89,8 +89,7 @@ export function classify(
     v.endsWith(EXAMPLE_JWT_SIGNATURE)
   )
     return "example";
-  if (lineType === "api-request" && FEATURE_NAME.test(v))
-    return "feature_name";
+  if (lineType === "api-request" && FEATURE_NAME.test(v)) return "feature_name";
   if (MASKED.test(v)) return "masked";
   // `value` too: stripping whitespace would break `{{ a }}`.
   if (
@@ -135,5 +134,7 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 export function kindLabel(rule: string): string {
-  return Object.hasOwn(KIND_LABELS, rule) ? (KIND_LABELS[rule] as string) : rule;
+  return Object.hasOwn(KIND_LABELS, rule)
+    ? (KIND_LABELS[rule] as string)
+    : rule;
 }

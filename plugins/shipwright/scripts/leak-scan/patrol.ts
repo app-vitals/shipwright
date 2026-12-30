@@ -501,16 +501,16 @@ export function buildRuleTaskPayload(
     hitl: true,
     ...ruleTaskContent(
       {
-      agentId: opts.agentId,
-      rule: group.rule,
-      firstSeen: opts.now,
-      lastSeen: opts.now,
-      sessionCount: group.sessions.length,
-      sessions: group.sessions.slice(0, MAX_EXAMPLES),
-      locationCount: group.locations.length,
-      locations: group.locations.slice(0, MAX_EXAMPLES),
-      keyCount: group.keys.length,
-      keys: group.keys.slice(0, MAX_EXAMPLES),
+        agentId: opts.agentId,
+        rule: group.rule,
+        firstSeen: opts.now,
+        lastSeen: opts.now,
+        sessionCount: group.sessions.length,
+        sessions: group.sessions.slice(0, MAX_EXAMPLES),
+        locationCount: group.locations.length,
+        locations: group.locations.slice(0, MAX_EXAMPLES),
+        keyCount: group.keys.length,
+        keys: group.keys.slice(0, MAX_EXAMPLES),
       },
       opts.agentName,
     ),
@@ -537,20 +537,20 @@ export function buildRuleTaskUpdate(
   const { keys, added: newKeys } = mergeKeys(group.keys, oldKeys);
   return ruleTaskContent(
     {
-    agentId: opts.agentId,
-    rule: group.rule,
-    firstSeen: m.firstSeen ?? opts.now,
-    lastSeen: opts.now,
-    sessionCount: (m.sessionCount ?? sessions.length) + added.length,
-    sessions: [...new Set(group.sessions.concat(sessions))].slice(
+      agentId: opts.agentId,
+      rule: group.rule,
+      firstSeen: m.firstSeen ?? opts.now,
+      lastSeen: opts.now,
+      sessionCount: (m.sessionCount ?? sessions.length) + added.length,
+      sessions: [...new Set(group.sessions.concat(sessions))].slice(
       0,
       MAX_EXAMPLES,
-    ),
-    locationCount:
+      ),
+      locationCount:
       (m.locationCount ?? locations.length) + group.locations.length,
-    locations: group.locations.concat(locations).slice(0, MAX_EXAMPLES),
-    keyCount: (m.keyCount ?? oldKeys.length) + newKeys,
-    keys: keys.slice(0, MAX_EXAMPLES),
+      locations: group.locations.concat(locations).slice(0, MAX_EXAMPLES),
+      keyCount: (m.keyCount ?? oldKeys.length) + newKeys,
+      keys: keys.slice(0, MAX_EXAMPLES),
     },
     opts.agentName,
   );

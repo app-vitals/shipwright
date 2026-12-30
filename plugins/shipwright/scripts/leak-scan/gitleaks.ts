@@ -215,10 +215,11 @@ function timestampLookup(lines: string[]): (index: number) => string | null {
   const memo = new Map<number, string | null>();
   let last: string | null | undefined;
   const lastInFile = () => {
-    for (let i = lines.length - 1; i >= 0 && last === undefined; i--) {
-      last = lineTimestamp(lines[i] as string) ?? undefined;
-    }
-    return (last ??= null);
+    if (last !== undefined) return last;
+    last = null;
+    for (let i = lines.length - 1; i >= 0 && last === null; i--)
+      last = lineTimestamp(lines[i] as string);
+    return last;
   };
   return (index) => {
     if (index < 0) return null;

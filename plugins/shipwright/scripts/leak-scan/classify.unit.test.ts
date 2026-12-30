@@ -25,7 +25,11 @@ describe("classify", () => {
     for (const v of [
       j("AKIA", "IOSFODNN7", "EXAMPLE"),
       j("wJalrXUtnFEMI/K7MDENG/", "bPxRfiCY", "EXAMPLEKEY"),
-      j("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.", "SflKxwRJSMeKKF2QT4", "fwpMeJf36POk6yJV_adQssw5c"),
+      j(
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.",
+        "SflKxwRJSMeKKF2QT4",
+        "fwpMeJf36POk6yJV_adQssw5c",
+      ),
     ])
       expect(why(v)).toBe("example");
   });
@@ -94,8 +98,12 @@ describe("normalizeValue", () => {
     expect(normalizeValue(`${REAL}\\n`)).toBe(REAL);
     expect(normalizeValue(` ${REAL}\\\\n\n`)).toBe(REAL);
     const armor = (w: string) => `-----${w} PRIVATE ${"KEY"}-----`;
-    expect(normalizeValue(`${armor("BEGIN")}\\nQUJD\\nREVG\\n${armor("END")}`)).toBe("QUJDREVG");
-    expect(normalizeValue(`${armor("BEGIN")}\nQUJD\nREVG\n${armor("END")}\n`)).toBe("QUJDREVG");
+    expect(
+      normalizeValue(`${armor("BEGIN")}\\nQUJD\\nREVG\\n${armor("END")}`),
+    ).toBe("QUJDREVG");
+    expect(
+      normalizeValue(`${armor("BEGIN")}\nQUJD\nREVG\n${armor("END")}\n`),
+    ).toBe("QUJDREVG");
   });
 });
 
@@ -115,7 +123,9 @@ describe("maskValue", () => {
 
 describe("kindLabel", () => {
   it("labels known rules and falls back to the rule id", () => {
-    expect(kindLabel("github-fine-grained-pat")).toBe("GitHub fine-grained token");
+    expect(kindLabel("github-fine-grained-pat")).toBe(
+      "GitHub fine-grained token",
+    );
     expect(kindLabel("some-new-rule")).toBe("some-new-rule");
     expect(kindLabel("constructor")).toBe("constructor");
   });
