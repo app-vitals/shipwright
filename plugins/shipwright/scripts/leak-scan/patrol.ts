@@ -122,6 +122,8 @@ export interface LeakMetadata {
   partialFingerprints?: boolean;
   /** Ids of closed tasks whose key is still in the agent's settings. */
   notReplaced?: string[];
+  /** Env-var tasks only: the value is a secrets-store secret. */
+  exposed?: boolean;
 }
 
 export interface LeakGroup {
@@ -617,6 +619,7 @@ function envTaskContent(
     agentId,
     envVar,
     fingerprints,
+    ...(exposed ? { exposed } : {}),
   };
   const { sessions, firstSeen, sources = [] } = leakPatrol;
   const atLeast = leakPatrol.partialPlaces ? "at least " : "";

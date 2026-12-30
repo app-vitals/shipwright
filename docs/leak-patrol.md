@@ -79,7 +79,7 @@ Each task's description has a **Human steps** section. Run the task through `/sh
 rotate-leaked-key <task-id>
 ```
 
-This applies when the name is an env var on the agent; the helper refuses any other name before prompting. For an exposed secret, set the new value on the secret in the secrets store (Connections tab, or Settings > Secrets for an account secret) and set no env var of that name, which would override it. Otherwise the task's steps name where to change it: the agent's **Model sign-in** card or secrets (Connections tab), an account secret (Settings > Secrets), or the deployment's own environment.
+This applies when the name is an env var on the agent; the helper refuses any other name, and any task marked `exposed`, before prompting. For an exposed secret, set the new value on the secret in the secrets store (Connections tab, or Settings > Secrets for an account secret) and set no env var of that name, which would override it. Otherwise the task's steps name where to change it: the agent's **Model sign-in** card or secrets (Connections tab), an account secret (Settings > Secrets), or the deployment's own environment.
 
 The helper reads `agentId` and `envVar` from the task, prompts for the new value with echo disabled (it is never accepted as an argument, so it stays out of shell history and transcripts), updates only that key with `PATCH /agents/{id}/envs`, and releases the task. It needs `SHIPWRIGHT_TASK_STORE_URL`, `SHIPWRIGHT_TASK_STORE_TOKEN`, `SHIPWRIGHT_API_URL` and `SHIPWRIGHT_ADMIN_API_KEY` in the local environment.
 

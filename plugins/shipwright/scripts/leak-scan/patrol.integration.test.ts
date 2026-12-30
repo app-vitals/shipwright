@@ -1802,8 +1802,12 @@ describe("runPatrol credential coverage", () => {
       });
       const task = byVar(s.posted, "GADGET_VALUE");
       stepsForExposed(task?.description as string, task?.id as string);
+      expect(task).toMatchObject({
+        metadata: { leakPatrol: { exposed: true } },
+      });
       const blob = JSON.stringify([s.posted, r, logs]);
-      for (const v of [PLAIN, b64(PLAIN)]) expect(blob).not.toContain(v);
+      for (const v of [PLAIN, b64(PLAIN), encodeURIComponent(PLAIN)])
+        expect(blob).not.toContain(v);
     }
   });
 

@@ -212,6 +212,15 @@ describe("runRotate", () => {
     }
   });
 
+  it("refuses a task marked as a secret, even if an env var has the name", async () => {
+    const leakPatrol = { ...TASK.metadata.leakPatrol, exposed: true };
+    const h = harness({ task: { ...TASK, metadata: { leakPatrol } } });
+    const m = await err(h.run());
+    expect(m).toContain("would override the secret");
+    expect(h.prompts()).toBe(0);
+    expect(h.calls.map((c) => c.method)).toEqual(["GET", "GET"]);
+  });
+
   it("errors with the status when the envs cannot be read", async () => {
     const h = harness({ envsStatus: 403 });
     expect(await err(h.run())).toBe("GET /agents/agent%2Fx/envs -> 403");

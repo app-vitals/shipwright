@@ -136,7 +136,7 @@ Always mint a replacement and revoke the old value at the provider, then:
 
 A self-hosted agent can also get either kind from its own deployment's environment.
 `rotate-leaked-key` writes an env var, so it applies only to the env var row, and refuses a name
-that is not in `env`.
+that is not in `env` or whose task has `metadata.leakPatrol.exposed`.
 
 ## Step 2: Print Summary
 
