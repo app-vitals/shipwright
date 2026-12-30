@@ -1,0 +1,6 @@
+interface:
+  display_name: "System Cron Triage"
+  short_description: "Take a person through the tasks system crons filed that wait for a human"
+
+policy:
+  allow_implicit_invocation: false

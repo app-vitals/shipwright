@@ -50,7 +50,7 @@ test("cross-links to the commands reference page are present", async ({
   expect(await link.count()).toBeGreaterThan(0);
 });
 
-// Every one of the 24 skills under plugins/shipwright/skills/ must be
+// Catalogued skills under plugins/shipwright/skills/ must be
 // catalogued on this page.
 const allSkillNames = [
   "canary-execution",
@@ -70,6 +70,7 @@ const allSkillNames = [
   "security-fix",
   "security-scan",
   "speed-budgets",
+  "system-cron-triage",
   "task-store",
   "test-debt",
   "test-design",
@@ -80,7 +81,7 @@ const allSkillNames = [
   "test-roadmap",
 ];
 
-test("all 24 skill names appear on the agent-skills page", async ({
+test("all listed skill names appear on the agent-skills page", async ({
   page,
 }) => {
   await page.goto("/docs/agent-skills");

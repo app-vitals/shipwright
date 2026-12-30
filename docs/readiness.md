@@ -139,6 +139,8 @@ apart), a quiet error (no event for 14 days) and an error this repo's code canno
 owner's, or an outside service's) as `tracking`, which is not untriaged; see
 [observability.md](./observability.md#when-an-error-is-filed-and-closed).
 
+Items these crons filed that wait for a person are worked through with `/shipwright:system-cron-triage` ([task routing](./task-store-system-crons.md)).
+
 ## Waived checks and goals met another way
 
 The seven `environments` checks other than `environments-self-maintaining` follow the repo's `rule: environment` entries in `.shipwright/suppressions.yml`, exactly as the environments scan does ([suppressions](./suppressions.md#a-goal-met-another-way)):

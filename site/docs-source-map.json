@@ -157,6 +157,7 @@
     "plugins/shipwright/skills/environments-fix",
     "plugins/shipwright/skills/test-readiness",
     "plugins/shipwright/skills/research-docs/SKILL.md",
+    "plugins/shipwright/skills/system-cron-triage",
     "plugins/shipwright/agents/docs-refresher.md",
     "plugins/shipwright/references/doc-refresh-recipe.md",
     "docs/suppressions.md",
