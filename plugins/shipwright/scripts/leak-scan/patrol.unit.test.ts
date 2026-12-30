@@ -3,11 +3,14 @@ import { type GitleaksFinding, groupByRule } from "./gitleaks.ts";
 import {
   buildRuleTaskPayload,
   buildRuleTaskUpdate,
+  assignOneRule,
   buildSecretMap,
   buildTaskPayload,
   dedup,
   dedupRuleFindings,
+  dropFalseMatches,
   dropIgnoredRules,
+  formatSummary,
   groupFindings,
   isActiveRuleTask,
   type LeakGroup,
@@ -38,7 +41,14 @@ describe("groupFindings", () => {
       envVar: string,
       sessionId: string,
       timestamp: string | null,
-    ) => ({ envVar, sessionId, file: "x", line: 1, timestamp });
+    ) => ({
+      envVar,
+      sessionId,
+      file: "x",
+      line: 1,
+      timestamp,
+      source: "message" as const,
+    });
     const groups = groupFindings(
       [
         f("B", "s2", "2026-02-02T00:00:00Z"),
@@ -49,11 +59,19 @@ describe("groupFindings", () => {
       "2026-03-01T00:00:00Z",
     );
     expect(groups).toEqual([
-      { envVar: "A", firstSeen: "2026-03-01T00:00:00Z", sessions: ["s3"] },
+      {
+        envVar: "A",
+        firstSeen: "2026-03-01T00:00:00Z",
+        sessions: ["s3"],
+        places: 1,
+        sources: ["message"],
+      },
       {
         envVar: "B",
         firstSeen: "2026-02-01T00:00:00Z",
         sessions: ["s2", "s1"],
+        places: 1,
+        sources: ["message"],
       },
     ]);
   });
@@ -61,8 +79,8 @@ describe("groupFindings", () => {
 
 describe("dedup", () => {
   const groups: LeakGroup[] = [
-    { envVar: "KEY_A", firstSeen: "t", sessions: ["s"] },
-    { envVar: "KEY_B", firstSeen: "t", sessions: ["s"] },
+    { envVar: "KEY_A", firstSeen: "t", sessions: ["s"], places: 1, sources: [] },
+    { envVar: "KEY_B", firstSeen: "t", sessions: ["s"], places: 1, sources: [] },
   ];
   const task = (envVar: string, status: string, agentId = "agent-1") => ({
     status,
@@ -103,6 +121,8 @@ describe("buildTaskPayload", () => {
       envVar: "KEY_A",
       firstSeen: "2026-02-01T00:00:00Z",
       sessions: ["s1", "s2"],
+      places: 3,
+      sources: ["command output"],
     },
     {
       agentId: "Agent-1",
@@ -137,6 +157,7 @@ describe("buildTaskPayload", () => {
         file: "x",
         line: 1,
         timestamp: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+        source: "message" as const,
       })),
       "2026-03-01T00:00:00Z",
     );
@@ -151,6 +172,31 @@ describe("buildTaskPayload", () => {
     expect(meta.sessions[0]).toBe("sess-99999");
     expect(big.description as string).toContain("100000");
     expect(JSON.stringify(big).length).toBeLessThan(5_000);
+  });
+
+  it("names the agent, kind, source, last 4 and place count", () => {
+    const named = buildTaskPayload(
+      {
+        envVar: "KEY_A",
+        firstSeen: "t",
+        sessions: ["s1"],
+        places: 3,
+        sources: ["command output", "file read"],
+      },
+      { ...OPTS, agentName: "Helper Bot", last4: "3210" },
+    );
+    expect(named.title).toBe("Rotate leaked key: KEY_A (Helper Bot, agent-1)");
+    const d = named.description as string;
+    expect(d).toContain("Helper Bot (`agent-1`)");
+    expect(d).toContain("Kind: env var `KEY_A`");
+    expect(d).toContain("Source: command output, file read");
+    expect(d).toContain("ends in `3210`");
+    expect(d).toContain("Places (file:line): 3");
+  });
+
+  it("falls back to the id and shows no characters of a short value", () => {
+    expect(p.title).toBe("Rotate leaked key: KEY_A (Agent-1)");
+    expect(p.description as string).toContain("no characters can be shown safely");
   });
 
   it("has a Human steps section pointing at the rotate command", () => {
@@ -225,12 +271,17 @@ const OPTS = {
   cronId: "leak-patrol",
   now: "2026-03-01T00:00:00.000Z",
 };
+const tokenFor = (seed: string) =>
+  ["gh", "p_", "Q7w2E9r4T1y6U3i8O5p0A2s4", seed].join("");
 const finding = (
   rule: string,
   file: string,
   line: number,
   timestamp: string | null = null,
+  value = tokenFor("Lm2Pz"),
 ): GitleaksFinding => ({
+  value,
+  source: "message",
   rule,
   file,
   line,
@@ -248,6 +299,20 @@ const ruleTask = (
     leakPatrol: { agentId: "agent-1", rule: "github-pat", ...leakPatrol },
   },
 });
+/** `count` distinct keys ending in their number, each a minute newer. */
+const manyKeys = (count: number, from: number) =>
+  Array.from({ length: count }, (_, i) =>
+    finding(
+      "github-pat",
+      `s${from + i}.jsonl`,
+      1,
+      new Date(Date.UTC(2026, 1, 20, 0, from + i)).toISOString(),
+      tokenFor(`K${100 + from + i}`),
+    ),
+  );
+/** last4 of the 20 newest of `total` keys from manyKeys, newest first. */
+const newestKeys = (total: number) =>
+  Array.from({ length: 20 }, (_, i) => `K${100 + total - 1 - i}`);
 const metaOf = (p: Record<string, unknown>) =>
   (p.metadata as { leakPatrol: LeakMetadata }).leakPatrol;
 
@@ -260,6 +325,56 @@ describe("dropIgnoredRules", () => {
     ]);
     expect(r.ignored).toBe(2);
     expect(r.kept.map((f) => f.rule)).toEqual(["github-pat"]);
+  });
+});
+
+describe("dropFalseMatches", () => {
+  it("drops example, placeholder and masked values and counts them by reason", () => {
+    const at = (line: number, value: string) =>
+      finding("github-pat", "s1.jsonl", line, null, value);
+    const r = dropFalseMatches([
+      at(1, ["AKIA", "IOSFODNN7", "EXAMPLE"].join("")),
+      at(2, "<your-token>"),
+      at(3, ["gh", "p_", "****************"].join("")),
+      at(4, tokenFor("Lm2Pz")),
+    ]);
+    expect(r.dropped).toEqual({ example: 1, placeholder: 1, masked: 1 });
+    expect(r.kept.map((f) => f.line)).toEqual([4]);
+  });
+});
+
+describe("assignOneRule", () => {
+  it("gives a value matched by two rules one rule, so it is listed once", () => {
+    const out = assignOneRule([
+      finding("z-rule", "s1.jsonl", 1),
+      finding("a-rule", "s1.jsonl", 1),
+      finding("z-rule", "s2.jsonl", 2),
+      finding("z-rule", "s3.jsonl", 3, null, tokenFor("other")),
+    ]);
+    expect(out.map((f) => f.rule)).toEqual(["a-rule", "a-rule", "a-rule", "z-rule"]);
+    const [a] = groupByRule(out);
+    expect(a?.keys.map((k) => k.count)).toEqual([2]);
+  });
+});
+
+describe("formatSummary", () => {
+  it("counts drops by reason, also on a no_op", () => {
+    const line = formatSummary({
+      outcome: "no_op",
+      metrics: {
+        leaked: 0,
+        rules: 0,
+        ignored: 0,
+        dropped: 3,
+        dropped_placeholder: 1,
+        dropped_example: 1,
+        dropped_masked: 1,
+      },
+      filed: [],
+      updated: [],
+      skipped: [],
+    });
+    expect(line).toContain("3 dropped (example 1, masked 1, placeholder 1)");
   });
 });
 
@@ -383,6 +498,17 @@ describe("buildRuleTaskUpdate", () => {
       lastSeen: OPTS.now,
       sessionCount: 31,
       sessions: ["s2", "s1"],
+      keyCount: 1,
+      keys: [
+        {
+          kind: "GitHub personal access token",
+          source: "message",
+          last4: "Lm2Pz".slice(-4),
+          fingerprint: expect.any(String),
+          count: 2,
+          example: "s2.jsonl:7",
+        },
+      ],
       locationCount: 52,
       locations: [
         { file: "s2.jsonl", line: 7 },
@@ -391,7 +517,9 @@ describe("buildRuleTaskUpdate", () => {
       ],
     });
     expect(patch.description as string).toContain("52");
-    expect(patch.description as string).toContain("- s2.jsonl:7");
+    expect(patch.description as string).toContain(
+      "- GitHub personal access token, from message, ends in `m2Pz`, 2 places, e.g. s2.jsonl:7",
+    );
   });
 
   it("derives totals for a legacy task and bounds its huge location list", () => {
@@ -414,6 +542,37 @@ describe("buildRuleTaskUpdate", () => {
     expect(JSON.stringify(patch).length).toBeLessThan(5_000);
   });
 
+  it("merges stored keys by fingerprint and lists new ones first", () => {
+    const [old] = groupOf([finding("github-pat", "s1.jsonl", 3)]).keys;
+    const oldKey = { ...old, count: 5 } as NonNullable<typeof old>;
+    const fresh = buildRuleTaskUpdate(
+      ruleTask({ keys: [oldKey], keyCount: 1 }),
+      groupOf([
+        finding("github-pat", "s2.jsonl", 7, "2026-02-21T00:00:00Z"),
+        finding("github-pat", "s3.jsonl", 1, "2026-02-22T00:00:00Z", tokenFor("Zk4Qm")),
+      ]),
+      { ...OPTS, agentName: "Helper Bot" },
+    );
+    expect(metaOf(fresh).keyCount).toBe(2);
+    expect(metaOf(fresh).keys?.map((k) => [k.last4, k.count])).toEqual([
+      ["k4Qm", 1],
+      ["m2Pz", 6],
+    ]);
+    expect(fresh.description as string).toContain("Helper Bot (`agent-1`)");
+  });
+
+  it("keeps the 20 newest of 20 stored and 5 new keys and counts all 25", () => {
+    const { keys } = groupOf(manyKeys(20, 0));
+    const patch = buildRuleTaskUpdate(
+      ruleTask({ keys, keyCount: 20 }),
+      groupOf(manyKeys(5, 20)),
+      OPTS,
+    );
+    expect(metaOf(patch).keyCount).toBe(25);
+    expect(metaOf(patch).keys?.map((k) => k.last4)).toEqual(newestKeys(25));
+    expect(patch.description as string).toContain("Keys (25, 20 newest shown):");
+  });
+
   it("bounds a huge stored session list and keeps the new session first", () => {
     const sessions = Array.from({ length: 100_000 }, (_, i) => `old-${i}`);
     const patch = buildRuleTaskUpdate(
@@ -429,6 +588,16 @@ describe("buildRuleTaskUpdate", () => {
 });
 
 describe("buildRuleTaskPayload", () => {
+  it("keeps the 20 newest of 25 keys and counts all 25", () => {
+    const [group] = groupByRule(manyKeys(25, 0));
+    const payload = buildRuleTaskPayload(group as never, OPTS);
+    expect(metaOf(payload).keyCount).toBe(25);
+    expect(metaOf(payload).keys?.map((k) => k.last4)).toEqual(newestKeys(25));
+    expect(payload.description as string).toContain(
+      "Keys (25, 20 newest shown):",
+    );
+  });
+
   it("stays bounded with 100,000 matches and keeps the newest", () => {
     const findings = Array.from({ length: 100_000 }, (_, i) =>
       finding(
@@ -452,7 +621,9 @@ describe("buildRuleTaskPayload", () => {
     expect(meta.firstSeen).toBe(OPTS.now);
     expect(meta.lastSeen).toBe(OPTS.now);
     expect(payload.description as string).toContain("100000");
-    expect(payload.description as string).toContain("- s99999.jsonl:1");
+    expect(payload.description as string).toContain("e.g. s99999.jsonl:1");
+    expect(meta.keys).toHaveLength(1);
+    expect(meta.keys?.[0]?.count).toBe(100_000);
     expect(JSON.stringify(payload).length).toBeLessThan(5_000);
   });
 });

@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunCmd } from "./gitleaks.ts";
@@ -8,6 +14,9 @@ import { runPatrol } from "./patrol.ts";
 const SECRET_A = "synthetic-alpha-Value-9876543210";
 const SECRET_B = "fake/beta+value=zz&yy 424242";
 const SECRET_C = "synthetic-gamma-Value-1122334455";
+// Key-shaped values are assembled at runtime so no scanner flags this file.
+const key = (body: string) => ["gh", "p_", body].join("");
+const MATCHED = key("aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6");
 const ENV = {
   SHIPWRIGHT_API_URL: "https://api.test",
   SHIPWRIGHT_AGENT_ID: "agent-1",
@@ -57,6 +66,7 @@ function fakeServer(
   activeTasks: unknown[] = [],
   runs: unknown[] = [],
   secretKeys: string[] = ["KEY_A", "KEY_B", "KEY_C"],
+  agentName?: string,
 ) {
   const taskQueries: URLSearchParams[] = [];
   const posted: Record<string, unknown>[] = [];
@@ -67,6 +77,11 @@ function fakeServer(
     calls.push(`${init?.method ?? "GET"} ${u.pathname}`);
     const json = (b: unknown, status = 200) =>
       new Response(JSON.stringify(b), { status });
+    // The platform refuses an agent token here; a name is opt-in.
+    if (u.pathname === "/agents/agent-1")
+      return agentName
+        ? json({ id: "agent-1", name: agentName })
+        : json({ error: "forbidden" }, 403);
     if (u.pathname === "/agents/agent-1/envs")
       return json({ env: {}, secretKeys });
     if (u.pathname === "/agents/agent-1/crons")
@@ -105,19 +120,19 @@ function fakeServer(
 const noGitleaks: RunCmd = () => ({ status: null, error: new Error("ENOENT") });
 
 /**
- * Fake gitleaks: `version` succeeds and `dir` writes `report` (a function of
- * the scanned directory) to --report-path. Never invokes a real binary.
+ * Fake gitleaks: `version` succeeds and `dir` prints `report` (a function of
+ * the scanned directory) to stdout. Never invokes a real binary.
  */
 function fakeGitleaks(report: (root: string) => unknown[], dirStatus = 0) {
   const calls: string[][] = [];
   const runCmd: RunCmd = (_cmd, args) => {
     calls.push(args);
-    if (args[0] === "dir") {
-      const out = args[args.indexOf("--report-path") + 1] as string;
-      writeFileSync(out, JSON.stringify(report(args[1] as string)));
-      return { status: dirStatus };
-    }
-    return { status: 0 };
+    if (args[0] === "dir")
+      return {
+        status: dirStatus,
+        stdout: JSON.stringify(report(args[1] as string)),
+      };
+    return { status: 0, stdout: "8.27.2\n" };
   };
   return { runCmd, calls };
 }
@@ -334,8 +349,8 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
       RuleID: "github-pat",
       File: join(root, "proj", "s1.jsonl"),
       StartLine: 1,
-      Secret: "REDACTED",
-      Match: "token=REDACTED",
+      Secret: MATCHED,
+      Match: `token=${MATCHED}`,
     },
     {
       RuleID: "aws-access-token",
@@ -370,7 +385,7 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
     ]);
     expect(r.metrics.rules).toBe(2);
     expect(r.metrics.filed).toBe(4);
-    expect(JSON.stringify(s.posted)).not.toContain("token=REDACTED");
+    expect(JSON.stringify(s.posted)).not.toContain(MATCHED);
   });
 
   it("skips a rule whose locations are all in an active task", async () => {
@@ -589,6 +604,417 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
     expect(r.metrics.filed).toBe(2);
     expect(logs).toContain(
       "gitleaks not found on PATH; skipping the gitleaks sweep",
+    );
+  });
+});
+
+describe("runPatrol verifies matches before filing", () => {
+  const REAL_1 = key("Zk4Qm9Tn2Vx7Rb5Wc8Ld3Pf6Hs1Jg0Ya4Ue2");
+  const REAL_2 = key("Lp8Xd3Kf6Ny1Tq9Wm4Bz7Rc2Vh5Sg0Ja6Ue");
+  const SHORT = "Q7w2E9r4T1";
+  const EXAMPLE = ["AKIA", "IOSFODNN7", "EXAMPLE"].join("");
+  const PLACEHOLDER = key("0".repeat(36));
+  const MASKED = key("*".repeat(20));
+  const FEATURE = "oauth-2025-04-20";
+
+  /** A fixture transcript and the gitleaks report that goes with it. */
+  function fixture() {
+    const rows: [string, string, unknown][] = [];
+    const add = (rule: string, value: string, row: unknown) =>
+      rows.push([rule, value, row]);
+    const at = (m: number) => `2026-02-01T00:0${m}:00Z`;
+    const use = (id: string, name: string) => ({
+      type: "assistant",
+      timestamp: at(0),
+      message: { content: [{ type: "tool_use", id, name, input: {} }] },
+    });
+    const result = (id: string, content: string, m: number) => ({
+      type: "user",
+      timestamp: at(m),
+      message: { content: [{ type: "tool_result", tool_use_id: id, content }] },
+    });
+    const say = (content: string, m: number) => ({
+      type: "user",
+      timestamp: at(m),
+      message: { content },
+    });
+    add("", "", use("t1", "Bash"));
+    add("github-pat", REAL_1, result("t1", `GH=${REAL_1}`, 1));
+    add("github-pat", REAL_1, result("t1", `${REAL_1}\n`, 2));
+    add("generic-like-rule", REAL_1, say(`again ${REAL_1}`, 3));
+    add("github-pat", REAL_2, say(`other ${REAL_2}`, 4));
+    add("aws-access-token", EXAMPLE, say(EXAMPLE, 5));
+    add("github-pat", PLACEHOLDER, say(PLACEHOLDER, 5));
+    add("github-pat", MASKED, say(MASKED, 5));
+    add("some-rule", FEATURE, {
+      type: "api-request",
+      timestamp: at(6),
+      betas: `${FEATURE} ${REAL_2}`,
+    });
+    add("github-pat", REAL_2, {
+      type: "api-request",
+      timestamp: at(6),
+      betas: `${FEATURE} ${REAL_2}`,
+    });
+    add("curl-auth-header", SHORT, say(SHORT, 7));
+    const file = join(dir, "proj", "fx.jsonl");
+    writeFileSync(file, rows.map((r) => JSON.stringify(r[2])).join("\n"));
+    const report = () =>
+      rows.flatMap(([RuleID, Secret], i) =>
+        RuleID ? [{ RuleID, Secret, File: file, StartLine: i + 1 }] : [],
+      );
+    return { file, report };
+  }
+
+  const scan = (s: ReturnType<typeof fakeServer>, extra = {}) =>
+    run(s.fetchFn, { env: { ...ENV, KEY_A: "broker-managed" }, ...extra });
+  const meta = (p: Record<string, unknown>) =>
+    (p.metadata as { leakPatrol: Record<string, any> }).leakPatrol;
+
+  it("drops false matches, reports each key once and never records a value", async () => {
+    const { report } = fixture();
+    const s = fakeServer([], [], [], "Helper Bot");
+    const logs: string[] = [];
+    const r = await scan(s, {
+      runCmd: fakeGitleaks(report).runCmd,
+      log: (m: string) => logs.push(m),
+    });
+
+    expect(r.metrics).toMatchObject({
+      dropped: 4,
+      dropped_example: 1,
+      dropped_placeholder: 1,
+      dropped_masked: 1,
+      dropped_feature_name: 1,
+      rules: 3,
+    });
+    expect(s.posted.map((p) => meta(p).rule)).toEqual([
+      "curl-auth-header",
+      "generic-like-rule",
+      "github-pat",
+    ]);
+    // REAL_1 matched two rules, so it sits under one; REAL_2 is separate.
+    const [short, one, two] = s.posted.map(meta);
+    expect(one?.keys).toMatchObject([
+      { last4: REAL_1.slice(-4), count: 3, source: "message" },
+    ]);
+    expect(two?.keys).toMatchObject([
+      { last4: REAL_2.slice(-4), count: 2, source: "request log" },
+    ]);
+    expect(short?.keys).toEqual([
+      {
+        kind: "curl-auth-header",
+        source: "message",
+        count: 1,
+        example: expect.stringContaining("fx.jsonl:11"),
+      },
+    ]);
+    for (const p of s.posted) {
+      expect(p.title).toContain("(Helper Bot, agent-1)");
+      expect(p.description as string).toContain("Helper Bot (`agent-1`)");
+    }
+    const d = s.posted[1]?.description as string;
+    expect(d).toContain(`ends in \`${REAL_1.slice(-4)}\``);
+    expect(s.posted[0]?.description as string).not.toContain(SHORT.slice(-4));
+
+    const everything = JSON.stringify([s.posted, r]) + logs.join("\n");
+    for (const v of [REAL_1, REAL_2, SHORT]) {
+      expect(everything).not.toContain(v);
+      expect(everything).not.toContain(v.slice(-8));
+    }
+    for (const f of readdirSync(dir, { recursive: true }))
+      expect(String(f)).toMatch(/^proj(\/(fx|s1|s2)\.jsonl)?$/);
+  });
+
+  it("still files with the id when the name lookup fails", async () => {
+    for (const response of [
+      undefined, // the fake server's own 403
+      () => Promise.reject(new Error("socket hang up")),
+      () => Promise.resolve(new Response("{}")),
+    ]) {
+      const s = fakeServer();
+      const f = ((url: string | URL | Request, init?: RequestInit) =>
+        new URL(String(url)).pathname === "/agents/agent-1" && response
+          ? response()
+          : s.fetchFn(url, init)) as typeof fetch;
+      const logs: string[] = [];
+      await run(f, { log: (m: string) => logs.push(m) });
+      expect(s.posted[0]?.title).toBe("Rotate leaked key: KEY_A (agent-1)");
+      expect(s.posted[0]?.description as string).toContain("`agent-1`");
+      expect(logs.filter((l) => l.startsWith("warning: agent name lookup failed"))).toHaveLength(1);
+    }
+  });
+
+  it("flattens the agent name to one short line without backticks", async () => {
+    const s = fakeServer();
+    const f = ((url: string | URL | Request, init?: RequestInit) =>
+      new URL(String(url)).pathname === "/agents/agent-1"
+        ? Promise.resolve(new Response(JSON.stringify({ name: `Bot\n\`x\` ${"y".repeat(200)}` })))
+        : s.fetchFn(url, init)) as typeof fetch;
+    await run(f);
+    const title = s.posted[0]?.title as string;
+    expect(title).toContain("(Bot x yyyy");
+    expect(title).not.toMatch(/[\n`]/);
+    expect(title.length).toBeLessThan(130);
+  });
+
+  it("describes env-var leaks with source, last 4 and place count", async () => {
+    const s = fakeServer();
+    await run(s.fetchFn);
+    const d = s.posted[0]?.description as string;
+    expect(d).toContain("Source: other");
+    expect(d).toContain(`ends in \`${SECRET_A.slice(-4)}\``);
+    expect(d).toContain("Places (file:line): 2");
+  });
+
+  it("shows no characters of a short env-var secret or short password", async () => {
+    for (const value of [SHORT, `administrator:${SHORT}`]) {
+      writeFileSync(
+        join(dir, "proj", "s1.jsonl"),
+        JSON.stringify({ message: `env: ${value}` }),
+      );
+      const s = fakeServer([], [], ["KEY_A"]);
+      await run(s.fetchFn, { env: { ...ENV, KEY_A: value } });
+      expect(s.posted).toHaveLength(1);
+      expect(s.posted[0]?.description).toContain(
+        "Key: no characters can be shown safely",
+      );
+      expect(JSON.stringify(s.posted)).not.toContain(SHORT.slice(-4));
+    }
+  });
+
+  it("skips a broker placeholder but finds a real value in the same variable", async () => {
+    for (const placeholder of ["broker-managed", "broker-managed:some-org"]) {
+      writeFileSync(
+        join(dir, "proj", "s1.jsonl"),
+        JSON.stringify({ message: `GH_TOKEN=${placeholder}` }),
+      );
+      writeFileSync(join(dir, "proj", "s2.jsonl"), "");
+      const s = fakeServer([], [], ["GH_TOKEN"]);
+      const r = await run(s.fetchFn, { env: { ...ENV, GH_TOKEN: placeholder } });
+      expect(r.outcome).toBe("no_op");
+      expect(r.metrics.secrets_scanned).toBe(0);
+      expect(s.posted).toEqual([]);
+    }
+    writeFileSync(join(dir, "proj", "s1.jsonl"), JSON.stringify({ message: MATCHED }));
+    const s = fakeServer([], [], ["GH_TOKEN"]);
+    const r = await run(s.fetchFn, { env: { ...ENV, GH_TOKEN: MATCHED } });
+    expect(r.filed).toHaveLength(1);
+  });
+
+  it("reports a match on an untimestamped trailing line once, not every run", async () => {
+    writeFileSync(
+      join(dir, "proj", "s1.jsonl"),
+      [
+        JSON.stringify({ timestamp: "2026-02-01T00:00:00Z" }),
+        JSON.stringify({ message: `${SECRET_A} ${MATCHED}` }),
+      ].join("\n"),
+    );
+    writeFileSync(join(dir, "proj", "s2.jsonl"), "");
+    const g = fakeGitleaks((root) => [
+      { RuleID: "github-pat", Secret: MATCHED, File: join(root, "proj", "s1.jsonl"), StartLine: 2 },
+    ]);
+    const first = await run(fakeServer().fetchFn, { runCmd: g.runCmd, since: "2026-01-01T00:00:00Z" });
+    expect(first.filed).toHaveLength(2);
+    const second = await run(fakeServer().fetchFn, { runCmd: g.runCmd, since: "2026-02-02T00:00:00Z" });
+    expect(second.outcome).toBe("no_op");
+  });
+
+  /** Files the given rule/value pairs, all on line 1 of s1. */
+  const matches = (...pairs: [string, string][]) =>
+    fakeGitleaks((root) =>
+      pairs.map(([RuleID, Secret]) => ({
+        RuleID,
+        Secret,
+        File: join(root, "proj", "s1.jsonl"),
+        StartLine: 1,
+      })),
+    ).runCmd;
+
+  it("cuts a matched value out of stored text, raw or escaped", async () => {
+    const quoted = `${MATCHED}"q`;
+    for (const [value, stored] of [
+      [MATCHED, MATCHED],
+      [quoted, quoted],
+      // As gitleaks reads it from the file, and as the text it stands for.
+      [JSON.stringify(quoted).slice(1, -1), quoted],
+    ] as const) {
+      const task = {
+        id: "leak-open",
+        status: "pending",
+        metadata: {
+          leakPatrol: {
+            agentId: "agent-1",
+            rule: "github-pat",
+            sessions: [`x-${stored}`],
+            locations: [{ file: `/t/${stored}.jsonl`, line: 9 }],
+            keys: [
+              { kind: "k", source: stored, count: 1, example: `/t/${stored}:9` },
+            ],
+          },
+        },
+      };
+      const s = fakeServer([task], [], []);
+      const r = await run(s.fetchFn, { runCmd: matches(["github-pat", value]) });
+      expect(r.updated).toEqual(["leak-open"]);
+      const body = JSON.stringify(s.patched);
+      expect(body).toContain("[***]");
+      expect(body).not.toContain(MATCHED);
+    }
+  });
+
+  it("cuts a matched value out of newly filed tasks", async () => {
+    const file = join(dir, "proj", `${MATCHED}.jsonl`);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        sessionId: `run-${MATCHED}`,
+        timestamp: "2026-02-03T00:00:00Z",
+        message: SECRET_A,
+      }),
+    );
+    const s = fakeServer([], [], ["KEY_A"]);
+    await run(s.fetchFn, {
+      runCmd: fakeGitleaks(() => [
+        { RuleID: "github-pat", Secret: MATCHED, File: file, StartLine: 1 },
+      ]).runCmd,
+    });
+    expect(s.patched).toEqual([]);
+    expect(s.posted.map((p) => meta(p).envVar ?? meta(p).rule)).toEqual([
+      "KEY_A",
+      "github-pat",
+    ]);
+    const [envVar, rule] = s.posted.map(meta);
+    expect(envVar?.sessions[0]).toBe("run-[***]");
+    expect(rule?.sessions).toEqual(["[***]"]);
+    expect(rule?.locations[0].file).toBe(join(dir, "proj", "[***].jsonl"));
+    for (const p of s.posted) {
+      expect(p.description as string).toContain("[***]");
+      expect(JSON.stringify(p)).not.toContain(MATCHED);
+    }
+  });
+
+  it("cuts a matched value out of the agent name", async () => {
+    const s = fakeServer();
+    const f = ((url: string | URL | Request, init?: RequestInit) =>
+      new URL(String(url)).pathname === "/agents/agent-1"
+        ? Promise.resolve(new Response(JSON.stringify({ name: `Bot ${MATCHED}` })))
+        : s.fetchFn(url, init)) as typeof fetch;
+    await run(f, { runCmd: matches(["github-pat", MATCHED]) });
+    expect(s.posted).toHaveLength(3);
+    for (const p of s.posted) expect(p.title).toContain("(Bot [***], agent-1)");
+    expect(JSON.stringify(s.posted)).not.toContain(MATCHED);
+  });
+
+  it("still files every task when a matched value is an ordinary word", async () => {
+    // Words from the metadata keys, the fixed text, the paths and a rule id.
+    for (const word of ["sessionCount", "compromised", "leak-patrol", "github-pat"]) {
+      const s = fakeServer();
+      await run(s.fetchFn, {
+        runCmd: matches(["curl-auth-header", word], ["github-pat", MATCHED]),
+      });
+      expect(s.posted.map((p) => meta(p).envVar ?? meta(p).rule)).toEqual([
+        "KEY_A",
+        "KEY_B",
+        "curl-auth-header",
+        "github-pat",
+      ]);
+      expect(meta(s.posted[0] as Record<string, unknown>).sessionCount).toBe(2);
+    }
+  });
+
+  it("hides all quoted text of only the task a matched value still shows in", async () => {
+    // Spans two quoted parts, so cleaning each part alone does not find it.
+    const spanning = "k-one, from src-one";
+    const open = (id: string, rule: string, kind: string, source: string) => ({
+      id,
+      status: "pending",
+      metadata: {
+        leakPatrol: {
+          agentId: "agent-1",
+          rule,
+          sessions: ["old-session"],
+          keys: [{ kind, source, count: 1, example: "/t/old.jsonl:9" }],
+        },
+      },
+    });
+    const s = fakeServer(
+      [
+        open("leak-hit", "curl-auth-header", "k-one", "src-one"),
+        open("leak-other", "github-pat", "k-two", "src-two"),
+      ],
+      [],
+      ["KEY_A"],
+    );
+    const r = await run(s.fetchFn, {
+      runCmd: matches(["curl-auth-header", spanning], ["github-pat", MATCHED]),
+    });
+    expect(r.updated).toEqual(["leak-hit", "leak-other"]);
+    expect(r.filed).toHaveLength(1);
+    const [hit, other] = s.patched.map((p) => JSON.stringify(p.body));
+    expect(hit).not.toContain(spanning);
+    expect(hit).not.toContain("old-session");
+    expect(hit).toContain("- [***], from [***], ");
+    expect(hit).toContain("curl-auth-header");
+    expect(other).toContain("- k-two, from src-two, ");
+    expect(other).toContain("old-session");
+  });
+
+  it("cuts a matched value under 8 characters out of quoted text", async () => {
+    const short = "pw7Qz9x";
+    const file = join(dir, "proj", `${short}.jsonl`);
+    writeFileSync(file, JSON.stringify({ message: "x" }));
+    const s = fakeServer([], [], []);
+    await run(s.fetchFn, {
+      runCmd: fakeGitleaks(() => [
+        { RuleID: "curl-auth-header", Secret: short, File: file, StartLine: 1 },
+      ]).runCmd,
+    });
+    expect(s.posted).toHaveLength(1);
+    expect(JSON.stringify(s.posted)).not.toContain(short);
+  });
+
+  it("is a no-op that still counts drops when every match is dropped", async () => {
+    const s = fakeServer([], [], []);
+    const r = await run(s.fetchFn, {
+      runCmd: matches(
+        ["aws-access-token", EXAMPLE],
+        ["github-pat", PLACEHOLDER],
+        ["github-pat", MASKED],
+        ["gitlab-pat", MASKED],
+      ),
+    });
+    expect(r.outcome).toBe("no_op");
+    expect(r.metrics).toMatchObject({
+      rules: 0,
+      filed: 0,
+      dropped: 4,
+      dropped_example: 1,
+      dropped_placeholder: 1,
+      dropped_masked: 2,
+    });
+    expect(s.posted).toEqual([]);
+    expect(s.patched).toEqual([]);
+  });
+
+  it("files a key under its specific rule when generic-api-key matches it too", async () => {
+    const s = fakeServer([], [], []);
+    const r = await run(s.fetchFn, {
+      runCmd: matches(["generic-api-key", MATCHED], ["github-pat", MATCHED]),
+    });
+    expect(s.posted.map((p) => meta(p).rule)).toEqual(["github-pat"]);
+    expect(r.metrics.ignored).toBe(1);
+  });
+
+  it("skips the sweep on a gitleaks too old to report to stdout", async () => {
+    const logs: string[] = [];
+    const r = await run(fakeServer().fetchFn, {
+      runCmd: () => ({ status: 0, stdout: "8.19.2\n" }),
+      log: (m: string) => logs.push(m),
+    });
+    expect(r.metrics.filed).toBe(2);
+    expect(logs).toContain(
+      "gitleaks 8.19.2 is older than 8.21.4; skipping the gitleaks sweep",
     );
   });
 });
