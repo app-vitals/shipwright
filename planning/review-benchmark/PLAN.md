@@ -27,6 +27,7 @@ Test layers follow the spec's Testing Strategy: unit for schemas, argv builders,
 - No hidden slice in phase one. When tuning starts, unused bugs are imported as a fresh set.
 - The trial and smoke runs use an OAuth token on the same account as other work, not a separate spend-capped key. There is no account-side cap for the benchmark; each run is limited by `--max-budget-usd`. [Bare mode](https://code.claude.com/docs/en/headless) is not used, since it does not read an OAuth token.
 - Nothing the benchmark produces is published for now. Imported sets, run records, scores and reports stay in git-ignored or outside directories; only made-up fixtures are committed.
+- The import built in tasks 3.1 and 3.2 accepts any `--sets-dir`. Task 2.4 adds its refusal of a directory inside the repository that git does not ignore (spec Feature 2), with an integration test.
 - BugsInPy has no license file and is approved for private scoring only, with no republishing or redistribution.
 - The spec's other proposed defaults are accepted as written. All tasks are medium priority.
 

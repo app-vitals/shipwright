@@ -218,6 +218,7 @@ these bugs.
 - [ ] An import told to leave out an existing set produces no case for any bug that set uses
 - [ ] The locally imported proof-of-concept sets contain cases from both languages and both kinds
 - [ ] No case, label, pointer or patch link from a research bug set is in a tracked file, and the import's default output directory is git-ignored (content test)
+- [ ] `task benchmark:import` with a `--sets-dir` inside the repository that git does not ignore exits non-zero and writes nothing
 - [ ] Every report scored on this set carries the line that the set is a proof of concept and probably in the models' training data
 
 **Technical Considerations**: Per its README, the Java set (version 3.0.1 at the time of
