@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { type GitleaksFinding, groupByRule } from "./gitleaks.ts";
+import {
+  type GitleaksFinding,
+  type GitleaksGroup,
+  groupByRule,
+} from "./gitleaks.ts";
 import {
   buildRuleTaskPayload,
   buildRuleTaskUpdate,
@@ -511,14 +515,22 @@ describe("dedupRuleFindings", () => {
           { status },
         ),
       ];
+      const memory = leakMemory(tasks, "agent-1");
       const { kept } = dropJudged(
         [finding("github-pat", "s2.jsonl", 7)],
-        leakMemory(tasks, "agent-1"),
+        memory,
         [tokenFor("Lm2Pz")],
       );
       const r = dedupRuleFindings(kept, tasks, "agent-1");
       expect(r.toFile.map((g) => g.rule)).toEqual(["github-pat"]);
       expect(r.toUpdate).toEqual([]);
+      const filed = buildRuleTaskPayload(r.toFile[0] as GitleaksGroup, {
+        agentId: "agent-1",
+        cronId: "leak-patrol",
+        now: "2026-03-01T00:00:00.000Z",
+        memory,
+      });
+      expect(filed.description).toContain("not replaced");
     }
   });
 
