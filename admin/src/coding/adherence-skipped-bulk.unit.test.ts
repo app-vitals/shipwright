@@ -314,11 +314,7 @@ const FACTS: AdherenceFactRows = {
     task("T-3", "o/a", 13),
     task("T-4", "o/b", 14),
   ],
-  prs: [
-    pr("o/a", 11, { reviewedCommitSha: null }),
-    pr("o/b", 22),
-    pr("o/c", 33),
-  ],
+  prs: [pr("o/a", 11), pr("o/b", 22), pr("o/c", 33)],
   // p1 and p2: review-path runs that pushed and dispatched nothing.
   prRunFacts: [
     ["o/a", 11, 132],
@@ -415,7 +411,6 @@ describe("adherenceSkippedSteps over the bulk facts", () => {
       "d3b | 5 | unmeasured | done before the restart | self-reported | o/a | 13",
       "d4 | 6.5 | unmeasured | run did not finish; no record |  | o/b | 14",
       "r1 | 7 | skipped | tiny diff | self-reported | o/a | 11",
-      "r1 | 11b | skipped | no reason given |  | o/a | 11",
       "r3 | 7 | unmeasured | reviewer list at the time is not known |  | o/c | 33",
       "p1 | 5b | skipped | no findings to fix | self-reported | o/a | 11",
     ]) {

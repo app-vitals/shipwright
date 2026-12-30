@@ -441,7 +441,7 @@ describe("cut-off run on the per-run list", () => {
     expect(runs.a["8"].status).toBe("skipped");
   });
 
-  it("review: the PR-record step a cut-off run did not reach reads unmeasured", async () => {
+  it("patch and review: a PR-record step with no write in the run reads unmeasured", async () => {
     // A PR record with no review result and no pushed patch.
     const fetchers = {
       getPrByNumber: async () => ({
@@ -450,18 +450,16 @@ describe("cut-off run on the per-run list", () => {
         commitsCiFix: null,
       }),
     };
-    const cut = await itemRuns(
-      "review",
-      [inSession(partial("a", "o/r#1", [SKILL]), "s1")],
-      fetchers,
-    );
-    expect(cut.a["11b"].status).toBe("unmeasured");
-    // A lost run scores as before.
-    const gone = await itemRuns(
-      "review",
-      [inSession(lost("a", "o/r#1"), "s1")],
-      fetchers,
-    );
-    expect(gone.a["11b"].status).toBe("skipped");
+    // Patch 4c.5 and review 11b are never skipped: with no write in the run's
+    // window they read unmeasured, cut off or lost.
+    for (const [command, step] of [
+      ["patch", "4c.5"],
+      ["review", "11b"],
+    ] as const) {
+      for (const run of [partial("a", "o/r#1", [SKILL]), lost("a", "o/r#1")]) {
+        const got = await itemRuns(command, [inSession(run, "s1")], fetchers);
+        expect(got.a[step].status).toBe("unmeasured");
+      }
+    }
   });
 });

@@ -11,8 +11,8 @@ One new Bun workspace, `benchmark/`, run through `task benchmark:*`. The plugin 
 | Format | `set.json` plus one JSON file per case, JSON Schemas inside the workspace, following `plugins/shipwright/scripts/config-schemas.ts`. A head or base is a commit, a commit with paths from another commit, or a commit plus a published patch link. |
 | Checkout | git through an injected runner with a clean, credential-free config. Base and head are written as two new commits with one fixed message, base first, so the three-dot diff live review uses works for every case. |
 | Inputs | Reuse `buildReviewInputs` from `plugins/shipwright/scripts/build-review-inputs.ts`. |
-| Run | One fresh headless run per unit in bare mode, read-only tools, no web, confined to a temporary folder. Launch mode and confinement are settled by a real trial before the runner is built. |
-| Key | `SHIPWRIGHT_BENCHMARK_API_KEY`, else `ANTHROPIC_API_KEY`, handed only to the headless run. |
+| Run | One fresh headless run per unit, not in bare mode, hardened by flags and environment, read-only tools, no web, confined to a temporary folder. Launch mode and confinement are settled by a real trial before the runner is built. |
+| Credential | `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN` (passed as `CLAUDE_CODE_OAUTH_TOKEN`), else `ANTHROPIC_API_KEY`; exactly one, handed only to the headless run. |
 | Import | Java: defect head is the fixed commit plus its published patch. Python: defect base is the buggy commit plus its published patch. Clean cases mirror defect cases, so both change source files only. |
 | Score and report | Pure functions over stored records; a blind judge behind the same launcher. The public view is computed from publishable reviewers' records alone. |
 
@@ -25,14 +25,16 @@ Test layers follow the spec's Testing Strategy: unit for schemas, argv builders,
 - Java cases use the set's own buggy version. The published patch applied to the real buggy commit for only 10 of 22 sampled bugs; see the [set's description of its bugs](https://github.com/rjust/defects4j#the-bugs).
 - Clean cases mirror defect cases. A sample of 12 Python fix commits all changed tests, which would have told the two kinds apart.
 - No hidden slice in phase one. When tuning starts, unused bugs are imported as a fresh set.
-- The trial and smoke runs use a spend-capped key held by the building agent. [Bare mode](https://code.claude.com/docs/en/headless) reads a key, not a subscription login.
+- The trial and smoke runs use an OAuth token on the same account as other work, not a separate spend-capped key. There is no account-side cap for the benchmark; each run is limited by `--max-budget-usd`. [Bare mode](https://code.claude.com/docs/en/headless) is not used, since it does not read an OAuth token.
 - The spec's other proposed defaults are accepted as written. All tasks are medium priority.
 
 ## Risks
 
 - The Python set's repository shows no license file. Task 3.3 may end in a Java-only set.
 - Cloning an outside public repository through the building agent's default git setup was refused. The benchmark's own git uses no credentials and is expected to fetch directly; this is not yet verified.
-- Bare mode's confinement of file reads is not yet verified. Task 1.4 blocks if it cannot be met.
+- OAuth token sign-in worked in one minimal hardened run with no tools or plugin. The full reviewer argv and confinement with a real model are not yet verified. Task 1.4 blocks if either cannot be met.
+- A token in the building agent's environment is readable by every command that agent runs.
+- Cost under an OAuth token is the client's estimate, not a bill.
 - Some Java projects in the research set are not in public git and are skipped.
 
 ## Tasks

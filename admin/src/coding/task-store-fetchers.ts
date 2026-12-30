@@ -99,7 +99,7 @@ export interface PrOutcome {
   commitSha?: string | null;
   /** CI-failure streak (DTA-9.3 patch guardrail); 0 = none reported. */
   consecutiveCiFailureCount?: number | null;
-  /** Review completion proof (DTA-10.2 Step 11b). */
+  /** Current review result of the record (guardrails, review-pass match). */
   reviewState?: string | null;
   reviewedCommitSha?: string | null;
   agentId?: string | null;

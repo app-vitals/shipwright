@@ -129,7 +129,7 @@ The admin service computes the adherence figures the Quality tab shows (`admin/s
 
 - A **lost** run (no completion and no skill usage) says nothing: its missing dispatch-proven steps are not counted as skipped.
 - A **cut-off** run (recorded dispatches but no completion) counts those dispatches as ran. While it is the item's latest run (lost runs aside), missing dispatch-proven steps read unmeasured and the run is not judged, unless another mandatory step was skipped. Once a later run completes, missing steps are judged as usual across all the item's runs.
-- On the per-run list, a cut-off run's own missing dispatch-proven steps read unmeasured, as does the PR-record step it did not reach (review 11b). In the rates, that one still counts as skipped, as for a lost run. For dev-task, missing dispatch-proven steps of any later run of the same task also read unmeasured, since the unfinished run may have done them.
+- On the per-run list, a cut-off run's own missing dispatch-proven steps read unmeasured. For dev-task, missing dispatch-proven steps of any later run of the same task also read unmeasured, since the unfinished run may have done them.
 
 ## Adherence: patch steps
 
@@ -137,6 +137,13 @@ A patch run is scored by the path it took. The **review** path is a stated `5a.6
 
 - **5b** (review) and **6c** (CI) read ran when the run dispatched an agent for each path it took. They read skipped only when a run on that one path pushed a commit and dispatched none. Otherwise, including a step outside the known path, they read unmeasured.
 - **4c.5** reads ran when a patch write falls in the run window and the run is not known to be review-only or CI-only. Otherwise it reads unmeasured, never skipped.
+
+## Adherence: review steps judged from the PR record
+
+Two review steps are proven by data stored on the PR record, in the summary, trend, comparison and per-run reads alike. Neither ever reads skipped.
+
+- **11b (mark posted)** reads ran when a `complete` write (`POST /prs/:id/complete`) falls between a run's start and end, else unmeasured: staged and already-reviewed runs do not call `complete`. The record's current `reviewState` is not read, so a later patch that resets it to `pending` changes nothing. A write that also falls inside another run of the same PR counts for neither per-run row.
+- **10.4 (private-detail check)** reads ran when any review pass of the PR has a stored scan status, else unmeasured.
 
 ## Testing
 

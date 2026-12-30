@@ -819,17 +819,13 @@ describe("one row per run (adherence-reasons 3.3)", () => {
 });
 
 describe("PR-wide steps on items with several rows (adherence-reasons 3.3)", () => {
-  // A PR record that fails the PR-wide proof: no reviewedCommitSha (11b).
-  // Alone, it reads skipped.
+  // A PR record with no pushed patch cycle: the run window decides, not this.
   const prFetchers = {
     getPrById: async (id: string) =>
       id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
     getPrByNumber: async () => ({
       id: "pr-rec-7",
       commitsCiFix: null,
-      reviewState: "commented",
-      reviewedCommitSha: null,
-      agentId: "agent-a",
       patchCycles: 0,
       commitSha: "abc123",
     }),
@@ -863,35 +859,73 @@ describe("PR-wide steps on items with several rows (adherence-reasons 3.3)", () 
       ),
     ).toEqual(["unmeasured", "ran"]);
   });
+});
 
-  for (const [command, step] of [["review", "11b"]] as const) {
-    it(`${command} step ${step} is skipped on a lone row and unmeasured on every row of a multi-row item`, async () => {
-      const status = (r: { steps: { stepNumber: string; status: string }[] }) =>
-        r.steps.find((s) => s.stepNumber === step)?.status;
-      const one = await makeService(
-        [row("x1", "o/r#7", 1, { sessionId: "s1", phase: command })],
-        prFetchers,
-      ).report(undefined, undefined, undefined, command, {
-        scope: ALL_ACCOUNTS,
-        itemId: "pr-rec-7",
-      });
-      expect((one.itemRuns ?? []).map(status)).toEqual(["skipped"]);
-      const two = await makeService(
-        [
-          row("x1", "o/r#7", 1, { sessionId: "s1", phase: command }),
-          row("x2", "o/r#7", 30, { sessionId: "s2", phase: command }),
-        ],
-        prFetchers,
-      ).report(undefined, undefined, undefined, command, {
-        scope: ALL_ACCOUNTS,
-        itemId: "pr-rec-7",
-      });
-      expect((two.itemRuns ?? []).map(status)).toEqual([
-        "unmeasured",
-        "unmeasured",
-      ]);
+describe("review 11b on per-item rows: the complete write of the run's window", () => {
+  // A later patch reset the record; only the event says the review posted.
+  const fetchers = (completeAt: number[]) => ({
+    getPrById: async (id: string) =>
+      id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
+    getPrByNumber: async () => ({
+      id: "pr-rec-7",
+      commitsCiFix: null,
+      reviewState: "pending",
+      reviewedCommitSha: "abc",
+      agentId: "agent-a",
+    }),
+    getPrEvents: async () =>
+      completeAt.map((min) => ({
+        field: "reviewState",
+        method: "complete",
+        at: at(min).toISOString(),
+        newValue: "posted",
+      })),
+  });
+  const statuses = async (rows: Row[], completeAt: number[]) => {
+    const report = await makeService(rows, fetchers(completeAt)).report(
+      undefined,
+      undefined,
+      undefined,
+      "review",
+      { scope: ALL_ACCOUNTS, itemId: "pr-rec-7" },
+    );
+    const of = (r?: { steps: { stepNumber: string; status: string }[] }) =>
+      r?.steps.find((s) => s.stepNumber === "11b")?.status;
+    return {
+      items: (report.itemRuns ?? []).map(of),
+      merged: of(report.runs[0]),
+    };
+  };
+  const pass = (id: string, min: number, o: Partial<Row> = {}) =>
+    row(id, "o/r#7", min, { sessionId: id, phase: "review", ...o });
+
+  it("each row counts only the write inside its own window", async () => {
+    // Back to back: x2 starts one minute after x1 ends.
+    expect(await statuses([pass("x1", 0), pass("x2", 6)], [8])).toEqual({
+      items: ["unmeasured", "ran"],
+      merged: "ran",
     });
-  }
+    expect(await statuses([pass("x1", 0), pass("x2", 6)], [3])).toEqual({
+      items: ["ran", "unmeasured"],
+      merged: "ran",
+    });
+  });
+
+  it("an overlapping run does not take the other run's write", async () => {
+    const rows = [pass("x1", 0, { completedAt: at(30) }), pass("x2", 10)];
+    expect(await statuses(rows, [12])).toEqual({
+      items: ["unmeasured", "unmeasured"],
+      // The merged run holds both passes, so the write is its own.
+      merged: "ran",
+    });
+  });
+
+  it("no write reads unmeasured, never skipped", async () => {
+    expect(await statuses([pass("x1", 0)], [])).toEqual({
+      items: ["unmeasured"],
+      merged: "unmeasured",
+    });
+  });
 });
 
 describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
@@ -1080,6 +1114,29 @@ describe("per-item run rows: stored proof (one-shot-evidence 5.1)", () => {
       proofKind: "selfReported",
     });
     expect(stepOf(without, "7")).not.toHaveProperty("proofKind");
+  });
+
+  it("review 10.4 reads ran in bulk from the facts' scan statuses", async () => {
+    const bulk = async (privateScanStatuses: string[]) => {
+      const report = await makeService([row("r1", "o/r#7", 1)], {
+        getAdherenceFacts: async () => ({
+          tasks: [],
+          prs: [{ repo: "o/r", prNumber: 7 }],
+          checks: [],
+          prRunFacts: [{ repo: "o/r", prNumber: 7, privateScanStatuses }],
+        }),
+      }).report(undefined, undefined, undefined, "review", {
+        scope: ALL_ACCOUNTS,
+        bulk: true,
+        itemId: "o/r#7",
+      });
+      return [
+        stepOf(report, "10.4")?.status,
+        report.runs[0]?.steps.find((s) => s.stepNumber === "10.4")?.status,
+      ];
+    };
+    expect(await bulk(["clean"])).toEqual(["ran", "ran"]);
+    expect(await bulk([])).toEqual(["unmeasured", "unmeasured"]);
   });
 
   it("review 10.4 reads ran from a stored scan status on any pass, else unmeasured", async () => {

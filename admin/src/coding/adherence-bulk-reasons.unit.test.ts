@@ -8,18 +8,18 @@
 import { describe, expect, it } from "bun:test";
 import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
-  type AdherenceFactRows,
-  adherenceFactsResponse,
-} from "./adherence-facts-double.ts";
-import {
-  adherenceCompare,
   AdherenceService,
+  adherenceCompare,
   adherenceSummary,
   adherenceTrend,
   matchClosingEvent,
   matchClosingMessage,
   REQUIRED_STEPS,
 } from "./adherence.ts";
+import {
+  type AdherenceFactRows,
+  adherenceFactsResponse,
+} from "./adherence-facts-double.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 interface Run {
@@ -633,7 +633,7 @@ const CASES: Case[] = [
 
 /** One run of `command` on one item with the case's records. */
 function caseFixture(command: "dev-task" | "review", c: Case, i = 0) {
-  const step = command === "dev-task" ? "5" : "11b";
+  const step = command === "dev-task" ? "5" : "7";
   const dev = command === "dev-task";
   const runId = `${command}-${i}`;
   const owner = dev ? { taskId: `T-${i}` } : { ...PR, prNumber: 100 + i };
@@ -645,7 +645,16 @@ function caseFixture(command: "dev-task" | "review", c: Case, i = 0) {
     phase: command,
   };
   const gate = c.gate
-    ? [gateEvent(owner, runId, c.gate.outcome, stated(c.gate.line))]
+    ? [
+        gateEvent(
+          owner,
+          runId,
+          // A review gate "pass" proves step 7 ran; "exempt" leaves it judged
+          // on the dispatches, so the step is still skipped.
+          !dev && c.gate.outcome === "pass" ? "exempt" : c.gate.outcome,
+          stated(c.gate.line),
+        ),
+      ]
     : [];
   return {
     step,
@@ -773,7 +782,8 @@ describe.each(["dev-task", "review"] as const)(
         itemId: command === "dev-task" ? "T-base" : "o/r#999",
         phase: command,
         day: "2026-01-05",
-        agents: ["general-purpose"],
+        // Neither command's step is skipped on it.
+        agents: ["general-purpose", "shipwright:code-reviewer"],
       };
       const compare = await adherenceCompare(
         service([...runs, baseline], taskStore(facts)),
@@ -972,7 +982,7 @@ describe("summary: reported steps add no reads and move no rate", () => {
     expect(withLines.rates).toEqual(without.rates);
     expect(withLines.requests).toBe(without.requests);
     expect(withLines.perRun).toEqual([]);
-    // Review 10.4 is proven by a stored scan status, a per-run read.
+    // No pass stored a scan status, so review 10.4 is unmeasured.
     expect(stepOf(withLines.summary, "review", "10.4")).toMatchObject(
       UNMEASURED,
     );
