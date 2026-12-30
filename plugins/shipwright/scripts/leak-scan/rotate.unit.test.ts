@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { runRotate } from "./rotate.ts";
 
 const VALUE = "synthetic-new-Value-1122334455";
@@ -15,6 +17,18 @@ const TASK = {
     leakPatrol: { agentId: "agent/x", envVar: "FOO_KEY", firstSeen: "t" },
   },
 };
+
+/** Names the installed platform's env PATCH refuses, from the composed spec. */
+const spec = JSON.parse(
+  readFileSync(join(import.meta.dir, "../../../../admin/openapi.json"), "utf8"),
+) as { paths: Record<string, { patch?: { description?: string } }> };
+const REFUSED = [
+  ...(
+    spec.paths["/agents/{id}/envs"]?.patch?.description?.match(
+      /Names managed elsewhere \(([^)]*)\) are refused with 422/,
+    )?.[1] ?? ""
+  ).matchAll(/`([A-Z0-9_]+)`/g),
+].map((m) => m[1] as string);
 
 interface Call {
   url: string;
@@ -209,6 +223,24 @@ describe("runRotate", () => {
       expect(m).toContain("deployment");
       expect(h.prompts()).toBe(0);
       expect(h.calls.map((c) => c.method)).toEqual(["GET", "GET"]);
+    }
+  });
+
+  it("refuses every name the platform manages, before prompting", async () => {
+    expect(REFUSED).toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(REFUSED).toContain("GH_TOKEN");
+    for (const envVar of REFUSED) {
+      const leakPatrol = { ...TASK.metadata.leakPatrol, envVar };
+      const h = harness({
+        task: { ...TASK, metadata: { leakPatrol } },
+        envs: { env: { [envVar]: "***" }, secretKeys: [envVar] },
+        patchStatus: 422,
+      });
+      const m = await err(h.run());
+      expect(m).toContain(`${envVar} is managed by the platform`);
+      expect(m).toContain("nothing was changed");
+      expect(h.prompts()).toBe(0);
+      expect(h.calls.map((c) => c.method)).toEqual(["GET"]);
     }
   });
 

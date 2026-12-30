@@ -379,6 +379,24 @@ describe("buildTaskPayload", () => {
     expect(d).toContain("## Human steps");
     expect(d).toContain(`rotate-leaked-key ${p.id}`);
   });
+
+  it("points a managed name at where it is set, not at the rotate command", () => {
+    const task = buildTaskPayload(
+      {
+        envVar: "GH_TOKEN",
+        firstSeen: "t",
+        sessions: ["s1"],
+        places: 1,
+        locations: [],
+        sources: [],
+      },
+      OPTS,
+    );
+    const d = task.description as string;
+    expect(d).toContain("Replace on the Connections tab (GitHub card)");
+    expect(d).toContain("`rotate-leaked-key` does not apply");
+    expect(d).not.toContain(`rotate-leaked-key ${task.id}`);
+  });
 });
 
 describe("pickSince", () => {
