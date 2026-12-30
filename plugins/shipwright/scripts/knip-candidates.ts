@@ -1,8 +1,10 @@
 /**
  * plugins/shipwright/scripts/knip-candidates.ts
  *
- * Dead-code candidates for the entropy patrol, from a pinned knip version. They
- * are candidates only: the scan confirms each one before it becomes a finding.
+ * dead_exports candidates for the entropy patrol, from a pinned knip version.
+ * They are candidates only: the scan confirms each one before it becomes a
+ * finding. knip's unused files are ignored: they are mostly used by path or by
+ * glob, so the scan keeps its own search for unreferenced_files.
  *
  * knip loads the repo's own config files, so dependencies are installed first
  * (lifecycle scripts off) when node_modules is missing, and both commands get a
@@ -10,19 +12,22 @@
  * knip configuration is honored: no --include/--exclude is passed.
  *
  * A failed install or knip run is reported as `failed`, never as "no
- * candidates", so nothing is closed because of it.
+ * candidates", so nothing is closed because of it. For the same reason an `ok`
+ * result lists dead_exports in `skippedRules` when the repo's knip configuration
+ * turns unused exports or types off (knip-enabled-types.mjs reports which are on).
  *
  * Exports: KNIP_VERSION, parseKnipReport, hasSourceFile, runCommand, scanRepo
  * CLI:
  *   bun knip-candidates.ts scan <repoDir>
- *       → {status: "ok", version, candidates: [{rule_id, file, symbol, line?}]}
+ *       → {status: "ok", version, candidates: [{rule_id, file, symbol, line?}],
+ *          skippedRules}
  *       | {status: "not_applicable", reason}
  *       | {status: "failed", error, skippedRules}
  *   Exit 0 for all three; 2 on a usage error.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 export const KNIP_VERSION = "6.59.0";
 
@@ -31,26 +36,38 @@ const SOURCE_FILE = /\.[cm]?[jt]s$|\.[jt]sx$/;
 const ENV_KEYS = ["PATH", "HOME", "TMPDIR", "LANG"];
 /** knip issue types that mean an export nothing imports. */
 const EXPORT_TYPES = ["exports", "types", "nsExports", "nsTypes"];
+/** The ones knip reports by default; the namespace types are opt-in. */
+const DEFAULT_EXPORT_TYPES = ["exports", "types"];
+const TYPES_REPORTER = join(import.meta.dir, "knip-enabled-types.mjs");
 /** First lockfile present wins. */
 const INSTALLS: Array<[lockfile: string, command: string]> = [
-  ["bun.lock", "bun install --frozen-lockfile"],
-  ["bun.lockb", "bun install --frozen-lockfile"],
-  ["pnpm-lock.yaml", "pnpm install --frozen-lockfile"],
-  ["yarn.lock", "yarn install --frozen-lockfile"],
-  ["package-lock.json", "npm ci"],
-  ["npm-shrinkwrap.json", "npm ci"],
+  ["bun.lock", "bun install --frozen-lockfile --ignore-scripts"],
+  ["bun.lockb", "bun install --frozen-lockfile --ignore-scripts"],
+  ["pnpm-lock.yaml", "pnpm install --frozen-lockfile --ignore-scripts"],
+  ["yarn.lock", "yarn install --frozen-lockfile --ignore-scripts"],
+  ["package-lock.json", "npm ci --ignore-scripts"],
+  ["npm-shrinkwrap.json", "npm ci --ignore-scripts"],
 ];
+/** Yarn 2+ rejects --ignore-scripts; its lockfile has a __metadata entry. */
+const YARN_BERRY_INSTALL = "yarn install --immutable --mode=skip-build";
+const YARN_BERRY_LOCK = /^__metadata:/m;
 
 export interface Candidate {
-  rule_id: "dead_exports" | "unreferenced_files";
+  rule_id: "dead_exports";
   file: string;
-  /** The suppression match key: export name, or the file's basename. */
+  /** The suppression match key: the export name. */
   symbol: string;
   line?: number;
 }
 
+export interface KnipReport {
+  candidates: Candidate[];
+  /** Rules the repo's knip configuration kept knip from checking fully. */
+  skippedRules: Candidate["rule_id"][];
+}
+
 export type ScanResult =
-  | { status: "ok"; version: string; candidates: Candidate[] }
+  | ({ status: "ok"; version: string } & KnipReport)
   | { status: "not_applicable"; reason: string }
   | { status: "failed"; error: string; skippedRules: Candidate["rule_id"][] };
 
@@ -73,6 +90,8 @@ export interface ScanDeps {
   run: CommandRunner;
   /** Whether a repo-root-relative path exists. */
   exists(rel: string): boolean;
+  /** The text of a repo-root-relative file. */
+  read(rel: string): string;
   /** Whether the repo has a JS/TS source file outside node_modules. */
   hasSource(): boolean;
   env: Record<string, string | undefined>;
@@ -85,41 +104,40 @@ function entries(value: unknown): Array<{ name: string; line?: unknown }> {
   return value;
 }
 
-/** Test and index files are outside both dead-code principles. */
-function skippedFile(file: string): boolean {
-  const base = posix.basename(file);
-  return /\.(test|spec)\./.test(base) || base.startsWith("index.");
-}
-
-/** Throws on output that is not knip's JSON report. */
-export function parseKnipReport(stdout: string): Candidate[] {
-  const issues = JSON.parse(stdout)?.issues;
-  if (!Array.isArray(issues)) throw new Error("unexpected knip JSON shape");
+/**
+ * Reads the two output lines: knip's JSON report, then knip-enabled-types.mjs's.
+ * Throws on anything else.
+ */
+export function parseKnipReport(stdout: string): KnipReport {
+  const [issues, report] = stdout
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  if (
+    !Array.isArray(issues?.issues) ||
+    typeof report?.report?.exports !== "boolean"
+  )
+    throw new Error("unexpected knip JSON shape");
   const found = new Map<string, Candidate>();
-  const add = (c: Candidate) =>
-    found.set([c.rule_id, c.file, c.symbol].join("\0"), c);
-  for (const issue of issues) {
+  for (const issue of issues.issues) {
     const file = issue?.file;
     if (typeof file !== "string") throw new Error("unexpected knip JSON shape");
-    for (const { name } of entries(issue.files)) {
-      if (skippedFile(name)) continue;
-      add({
-        rule_id: "unreferenced_files",
-        file: name,
-        symbol: posix.basename(name),
-      });
-    }
     for (const type of EXPORT_TYPES)
       for (const { name, line } of entries(issue[type]))
-        add({
+        found.set([file, name].join("\0"), {
           rule_id: "dead_exports",
           file,
           symbol: name,
           ...(typeof line === "number" ? { line } : {}),
         });
   }
-  // "\0" sorts first, so this orders by rule_id, then file, then symbol.
-  return [...found.keys()].sort().map((k) => found.get(k) as Candidate);
+  return {
+    // "\0" sorts first, so this orders by file, then symbol.
+    candidates: [...found.keys()].sort().map((k) => found.get(k) as Candidate),
+    skippedRules: DEFAULT_EXPORT_TYPES.every((t) => report.report[t] === true)
+      ? []
+      : ["dead_exports"],
+  };
 }
 
 export function hasSourceFile(dir: string): boolean {
@@ -177,9 +195,20 @@ function defaultDeps(repoDir: string): ScanDeps {
   return {
     run: runCommand,
     exists: (rel) => existsSync(join(repoDir, rel)),
+    read: (rel) => readFileSync(join(repoDir, rel), "utf-8"),
     hasSource: () => hasSourceFile(repoDir),
     env: process.env,
   };
+}
+
+/** The install command for the repo's lockfile, if it has one. */
+function installCommand(deps: ScanDeps): string[] | undefined {
+  const install = INSTALLS.find(([lockfile]) => deps.exists(lockfile));
+  if (!install) return undefined;
+  const [lockfile, command] = install;
+  const berry =
+    lockfile === "yarn.lock" && YARN_BERRY_LOCK.test(deps.read(lockfile));
+  return (berry ? YARN_BERRY_INSTALL : command).split(" ");
 }
 
 export function scanRepo(
@@ -196,13 +225,21 @@ export function scanRepo(
       ENV_KEYS.flatMap((k) => (deps.env[k] ? [[k, deps.env[k]]] : [])),
     );
     const opts = { cwd: repoDir, env, timeoutMs: TIMEOUT_MS };
-    const install = INSTALLS.find(([lockfile]) => deps.exists(lockfile));
-    if (install && !deps.exists("node_modules"))
-      step([...install[1].split(" "), "--ignore-scripts"], [0], opts, deps.run);
+    const install = deps.exists("node_modules")
+      ? undefined
+      : installCommand(deps);
+    if (install) step(install, [0], opts, deps.run);
 
     // Exit 1 means knip found issues.
     const stdout = step(
-      ["bunx", `knip@${KNIP_VERSION}`, "--reporter", "json"],
+      [
+        "bunx",
+        `knip@${KNIP_VERSION}`,
+        "--reporter",
+        "json",
+        "--reporter",
+        TYPES_REPORTER,
+      ],
       [0, 1],
       opts,
       deps.run,
@@ -210,13 +247,13 @@ export function scanRepo(
     return {
       status: "ok",
       version: KNIP_VERSION,
-      candidates: parseKnipReport(stdout),
+      ...parseKnipReport(stdout),
     };
   } catch (e) {
     return {
       status: "failed",
       error: shortError(messageOf(e)),
-      skippedRules: ["dead_exports", "unreferenced_files"],
+      skippedRules: ["dead_exports"],
     };
   }
 }

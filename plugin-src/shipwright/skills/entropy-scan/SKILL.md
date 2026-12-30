@@ -216,19 +216,19 @@ plugin's top-level `references/patterns/`, so every rendering must resolve to th
 
 ## Step 3: Run the Scan
 
-### Dead code from knip
+### Dead exports from knip
 
-Do this first for whichever of `dead_exports` and `unreferenced_files` are still active (not
-disabled, not linked to a pattern). Skip it when neither is.
+Do this first when `dead_exports` is still active (not disabled, not linked to a pattern). Skip it
+otherwise. knip supplies `dead_exports` only; `unreferenced_files` always uses the search below.
 
 ```bash
 bun "{% plugin_root %}/scripts/knip-candidates.ts" scan .
 ```
 
 It runs a pinned knip with the repo's own knip configuration, installing dependencies first (lifecycle
-scripts off) when they are missing. Use only the active rules' entries. By `status`:
+scripts off) when they are missing. By `status`:
 
-- `ok` — `candidates` replace the search for those two rules. They are not findings yet. First run all
+- `ok` — `candidates` replace the search for `dead_exports`. They are not findings yet. First run all
   of them through Step 3.5's suppressions filter and then Step 3.6's published-surface filter (count
   what is suppressed here, and keep this pass's `publishedSurface` for the report and handoff). Then
   confirm the `kept` ones in order. Drop a candidate that has any of these uses:
@@ -238,14 +238,17 @@ scripts off) when they are missing. Use only the active rules' entries. By `stat
   - **script:** `package.json` scripts, task runners, CI workflows, Dockerfiles, spawned as a
     subprocess by path.
 
-  Never file a file candidate unchecked: most "unused file" candidates turn out to be used this way.
   An export used only inside its own file is still a valid dead export (the fix is dropping `export`).
   Only confirmed candidates become findings; nothing is stored for the dropped ones. Stop after 50
-  confirmed per rule. If a rule still has unchecked candidates, or confirmation cannot finish, add
-  that rule to `skippedRules`. The 20-tool-call cap below does not apply to this confirmation.
-- `failed` — no findings for those two rules, and do **not** fall back to searching. Add both to the
-  handoff's `skippedRules`, set `knipError` to `error`, print it in the summary, and list it in the
-  report under one `- **Dead code not checked** — knip failed, no tasks` bullet.
+  confirmed. If unchecked candidates remain, or confirmation cannot finish, add `dead_exports` to the
+  handoff's `skippedRules`. The 20-tool-call cap below does not apply to this confirmation.
+
+  Copy the result's own `skippedRules` into the handoff's too. It lists `dead_exports` when the repo's
+  knip configuration turns unused exports or types off: do not search for them instead, and print
+  "Dead exports not fully checked: turned off in the repo's knip configuration" in the summary.
+- `failed` — no `dead_exports` findings, and do **not** fall back to searching for them. Add
+  `dead_exports` to the handoff's `skippedRules`, set `knipError` to `error`, print it in the summary,
+  and list it in the report under one `- **Dead exports not checked** — knip failed, no tasks` bullet.
 - `not_applicable` (not a JS/TS repo) — search as below.
 
 If the script itself exits non-zero or prints something else, treat it as `failed`.
@@ -408,8 +411,8 @@ output into the handoff unchanged, because `/entropy-fix` builds the fix task fr
 `skippedRules` lists every rule this run did not check completely, so `/entropy-fix` never reads
 its absence as "fixed" (`[]` when every rule ran fully): each rule of a category whose scan was
 capped ("Scan capped — partial results"), `pattern:*` when `pattern-check` exited 2,
-`dead_exports` and `unreferenced_files` when `publishedSurfaceError` or `knipError` is set, either of
-the two with knip candidates left unconfirmed, each principle linked
+`dead_exports` and `unreferenced_files` when `publishedSurfaceError` is set, `dead_exports` when
+`knipError` is set, knip's result lists it in `skippedRules` or knip candidates were left unconfirmed, each principle linked
 to a pattern in Step 2.5 (its rule id), each id in `ownedBySecurity` (this scan did not check it), and any rule whose detection could not run. When unsure,
 list the rule; `["*"]` means nothing may close.
 
@@ -497,7 +500,7 @@ ENTROPY SCAN COMPLETE — {org/repo}: {N} findings across {N} rules (suppressed:
 HIGH {N} · MEDIUM {N} · LOW {N}
 {If high-severity findings: "Next: /entropy-fix --repo {org/repo} to queue tasks."}  {If zero: "✓ No violations."}
 {If published-surface warnings or failure: "Published-surface check: {first warning or error}"}
-{If knip failed: "Dead code not checked, knip failed: {knipError}"}
+{If knip failed: "Dead exports not checked, knip failed: {knipError}"}  {If knip's result lists skippedRules: "Dead exports not fully checked: turned off in the repo's knip configuration"}
 {If expired suppressions: "Expired suppressions: {N} — see handoff."}  {If stale exemptions: "Stale pattern exemptions: {N} — remove them from .shipwright/suppressions.yml."}
 {--summary: "Summary only — nothing written."} {--dry-run: "Dry run — no PR, no run recorded."} {else: "Docs: docs/patrols/entropy.md ({PR url | unchanged})"}
 ```

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { join } from "node:path";
 import failedRun from "./fixtures/knip-failed.json";
 import okOutput from "./fixtures/knip-ok.json";
 import {
@@ -10,9 +11,16 @@ import {
   scanRepo,
 } from "./knip-candidates";
 
+/** knip's JSON report plus the enabled-types line, as knip prints them. */
+const output = (report: unknown, off: string[] = []) => {
+  const on = { exports: true, types: true, nsExports: false, nsTypes: false };
+  const enabled = { ...on, ...Object.fromEntries(off.map((t) => [t, false])) };
+  return `${JSON.stringify(report)}\n${JSON.stringify({ report: enabled })}\n`;
+};
+
 const OK: CommandResult = {
   exitCode: 1,
-  stdout: JSON.stringify(okOutput),
+  stdout: output(okOutput),
   stderr: "",
 };
 
@@ -37,6 +45,7 @@ function deps(
       return next;
     },
     exists: (rel) => present.includes(rel),
+    read: () => "# yarn lockfile v1\n",
     hasSource: () => true,
     env,
   };
@@ -45,12 +54,12 @@ function deps(
 
 const failed = {
   status: "failed" as const,
-  skippedRules: ["dead_exports", "unreferenced_files"],
+  skippedRules: ["dead_exports"],
 };
 
 describe("parseKnipReport", () => {
-  it("maps recorded output to sorted candidates, without test or index files", () => {
-    expect(parseKnipReport(JSON.stringify(okOutput))).toEqual([
+  it("maps recorded output to sorted export candidates, ignoring unused files", () => {
+    expect(parseKnipReport(output(okOutput)).candidates).toEqual([
       {
         rule_id: "dead_exports",
         file: "src/math.ts",
@@ -62,11 +71,6 @@ describe("parseKnipReport", () => {
         file: "src/math.ts",
         symbol: "unusedValue",
         line: 2,
-      },
-      {
-        rule_id: "unreferenced_files",
-        file: "src/orphan.ts",
-        symbol: "orphan.ts",
       },
     ]);
   });
@@ -80,7 +84,7 @@ describe("parseKnipReport", () => {
         { file: "package.json", dependencies: [{ name: "left-pad" }] },
       ],
     };
-    expect(parseKnipReport(JSON.stringify(report))).toEqual([
+    expect(parseKnipReport(output(report)).candidates).toEqual([
       { rule_id: "dead_exports", file: "a.ts", symbol: "T" },
       { rule_id: "dead_exports", file: "a.ts", symbol: "x", line: 1 },
     ]);
@@ -89,13 +93,30 @@ describe("parseKnipReport", () => {
   it.each([
     ["not JSON", "bunx: network error"],
     ["empty", ""],
-    ["no issues list", "{}"],
-    ["an issue without a file", '{"issues":[{}]}'],
-    ["a non-array type", '{"issues":[{"file":"a.ts","exports":{}}]}'],
-    ["a nameless entry", '{"issues":[{"file":"a.ts","exports":[{}]}]}'],
+    ["no issues list", output({})],
+    ["an issue without a file", output({ issues: [{}] })],
+    ["a non-array type", output({ issues: [{ file: "a.ts", exports: {} }] })],
+    ["a nameless entry", output({ issues: [{ file: "a.ts", exports: [{}] }] })],
+    ["no enabled-types line", '{"issues":[]}'],
+    ["an enabled-types line without types", '{"issues":[]}\n{"report":{}}'],
   ])("throws on %s", (_label, stdout) => {
     expect(() => parseKnipReport(stdout)).toThrow();
   });
+
+  it("skips no rule when exports and types are both on", () => {
+    expect(parseKnipReport(output({ issues: [] }))).toEqual({
+      candidates: [],
+      skippedRules: [],
+    });
+  });
+
+  it.each(["exports", "types"])(
+    "skips dead_exports when the repo's knip config turns %s off",
+    (type) => {
+      const report = parseKnipReport(output({ issues: [] }, [type]));
+      expect(report.skippedRules).toEqual(["dead_exports"]);
+    },
+  );
 });
 
 describe("scanRepo", () => {
@@ -103,10 +124,17 @@ describe("scanRepo", () => {
     const { d, calls } = deps([OK]);
     const result = scanRepo("/repo", d);
     expect(result).toMatchObject({ status: "ok", version: KNIP_VERSION });
-    expect(result.status === "ok" && result.candidates).toHaveLength(3);
+    expect(result.status === "ok" && result.candidates).toHaveLength(2);
     expect(KNIP_VERSION).toBe("6.59.0");
     expect(calls.map((c) => c.cmd)).toEqual([
-      ["bunx", "knip@6.59.0", "--reporter", "json"],
+      [
+        "bunx",
+        "knip@6.59.0",
+        "--reporter",
+        "json",
+        "--reporter",
+        join(import.meta.dir, "knip-enabled-types.mjs"),
+      ],
     ]);
     expect(calls[0]?.opts).toMatchObject({
       cwd: "/repo",
@@ -115,10 +143,22 @@ describe("scanRepo", () => {
   });
 
   it("accepts exit 0 with no issues", () => {
-    const { d } = deps([{ exitCode: 0, stdout: '{"issues":[]}', stderr: "" }]);
+    const { d } = deps([
+      { exitCode: 0, stdout: output({ issues: [] }), stderr: "" },
+    ]);
     expect(scanRepo("/repo", d)).toMatchObject({
       status: "ok",
       candidates: [],
+      skippedRules: [],
+    });
+  });
+
+  it("carries a disabled check through to the ok result", () => {
+    const stdout = output({ issues: [] }, ["exports"]);
+    const { d } = deps([{ exitCode: 0, stdout, stderr: "" }]);
+    expect(scanRepo("/repo", d)).toMatchObject({
+      status: "ok",
+      skippedRules: ["dead_exports"],
     });
   });
 
@@ -186,6 +226,18 @@ describe("scanRepo", () => {
     );
     expect(scanRepo("/repo", d).status).toBe("ok");
     expect(calls[0]?.cmd.join(" ")).toBe(command);
+  });
+
+  it("installs a Yarn 2+ lockfile with Yarn 2+ flags", () => {
+    const { d, calls } = deps(
+      [{ exitCode: 0, stdout: "", stderr: "" }, OK],
+      ["package.json", "yarn.lock"],
+    );
+    d.read = () => "# generated\n\n__metadata:\n  version: 8\n";
+    expect(scanRepo("/repo", d).status).toBe("ok");
+    expect(calls[0]?.cmd.join(" ")).toBe(
+      "yarn install --immutable --mode=skip-build",
+    );
   });
 
   it("does not install without a lockfile", () => {

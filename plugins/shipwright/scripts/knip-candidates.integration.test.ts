@@ -48,6 +48,15 @@ describe("scanRepo on a real directory", () => {
   });
 });
 
+describe("knip-enabled-types.mjs", () => {
+  it("prints the enabled types as one JSON line", () => {
+    const reporter = join(import.meta.dir, "knip-enabled-types.mjs");
+    const script = `(await import(${JSON.stringify(reporter)})).default({ report: { exports: false }, issues: {} })`;
+    const r = runCommand([process.execPath, "-e", script], run);
+    expect(r.stdout).toBe('{"report":{"exports":false}}\n');
+  });
+});
+
 describe("runCommand", () => {
   it("returns the exit code and both streams", () => {
     const script = "echo out; echo err >&2; exit 3";
