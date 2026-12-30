@@ -11,7 +11,9 @@
  *     `tracking`, unless it affects many users or is judged serious;
  *   - a returned error (resolved earlier) is opened at once;
  *   - a quiet error (no event for 14 days) with no task is never opened: it
- *     waits as `tracking` for quiet-close.ts to resolve it.
+ *     waits as `tracking` for quiet-close.ts to resolve it;
+ *   - an error the fix step held (hold.ts: the account owner's, or an outside
+ *     service's) stays held until its reason no longer applies (releaseReason).
  *
  * - fetch is injected; nothing is read from or written to the filesystem.
  * - Issues whose project has no mapping are counted in `metrics.unmapped` and
@@ -32,6 +34,18 @@ export const SINGLE_BURST_MS = DAY_MS;
 export const MANY_USERS = 10;
 /** No event for this long makes an error quiet. */
 export const QUIET_MS = 14 * DAY_MS;
+
+/** Separate accounts with one configuration error that make it a product problem. */
+export const MANY_ACCOUNTS = MANY_USERS;
+
+/** Why error-fix holds an error: who can fix it, when this repo's code cannot. */
+export const HOLD_KINDS = ["owner", "outside"] as const;
+export type HoldKind = (typeof HOLD_KINDS)[number];
+
+/** Detail fields that name a held error; they outlive the hold. */
+const IDENTITY_FIELDS = ["errorKey", "agent", "account"] as const;
+/** Detail fields that exist only while the error is held. */
+const HOLD_FIELDS = ["heldReason", "heldBecause", "heldAt"] as const;
 
 export const SERIOUS_KINDS = ["data", "security", "payment"] as const;
 /** Issue id -> why the agent judged it serious. */
@@ -142,13 +156,64 @@ const toDetail = (i: ErrorIssue, repo: string): Record<string, unknown> => ({
 
 type Decision =
   | { status: "open"; openedReason?: string }
-  | { status: "tracking"; heldReason: "single_burst" | "quiet" };
+  | { status: "tracking"; heldReason: "single_burst" | "quiet" | HoldKind };
+
+const isHoldKind = (v: unknown): v is HoldKind =>
+  (HOLD_KINDS as readonly unknown[]).includes(v);
+
+const pick = (
+  from: Record<string, unknown> | null | undefined,
+  fields: readonly string[],
+): Record<string, unknown> =>
+  Object.fromEntries(
+    fields.flatMap((f) => (from?.[f] === undefined ? [] : [[f, from[f]]])),
+  );
+
+/**
+ * Separate accounts per configuration error, over the unresolved prior
+ * findings. An error that names no account is counted by its agent id.
+ */
+export function accountsByErrorKey(
+  prior: PriorFinding[],
+): Map<string, Set<string>> {
+  const byKey = new Map<string, Set<string>>();
+  for (const p of prior) {
+    const key = p.detail?.errorKey;
+    const who = p.detail?.account ?? p.detail?.agent;
+    if (p.status === "resolved" || typeof key !== "string") continue;
+    if (typeof who !== "string") continue;
+    byKey.set(key, (byKey.get(key) ?? new Set()).add(who));
+  }
+  return byKey;
+}
+
+/**
+ * Why a fix-step hold no longer applies, or undefined while it does:
+ *   - the failure now surfaces somewhere else, so it is judged again;
+ *   - an owner's error has spread: MANY_USERS affected users (the provider
+ *     carries no account count), or MANY_ACCOUNTS accounts across the holds
+ *     sharing its errorKey.
+ */
+function releaseReason(
+  issue: ErrorIssue,
+  held: Record<string, unknown>,
+  accounts: Map<string, Set<string>>,
+): "moved" | "many_accounts" | undefined {
+  if (held.culprit !== undefined && held.culprit !== issue.culprit)
+    return "moved";
+  if (held.heldReason !== "owner") return undefined;
+  const sameError = accounts.get(String(held.errorKey))?.size ?? 0;
+  if (issue.userCount >= MANY_USERS || sameError >= MANY_ACCOUNTS)
+    return "many_accounts";
+  return undefined;
+}
 
 /** The status an issue the provider lists as unresolved gets this run. */
 function decide(
   issue: ErrorIssue,
   before: PriorFinding | undefined,
   serious: SeriousMap[string] | undefined,
+  accounts: Map<string, Set<string>>,
   nowMs: number,
 ): Decision {
   const wasOpen = before?.status === "open";
@@ -159,6 +224,14 @@ function decide(
     openedReason: before?.detail?.openedReason as string | undefined,
   };
   if (wasOpen && before.taskId) return keep;
+  // Before the quiet and burst rules: neither may end or replace this hold.
+  const heldReason = before?.detail?.heldReason;
+  if (before?.status === "tracking" && isHoldKind(heldReason)) {
+    const released = releaseReason(issue, before.detail ?? {}, accounts);
+    return released
+      ? { status: "open", openedReason: released }
+      : { status: "tracking", heldReason };
+  }
   if (isQuiet(issue.lastSeen, nowMs))
     return { status: "tracking", heldReason: "quiet" };
   if (wasOpen) return keep;
@@ -208,13 +281,21 @@ export async function scanRepo(
     unmapped,
     other_repo: otherRepo,
   };
+  const accounts = accountsByErrorKey(opts.prior);
   const findings: FindingRecord[] = [];
   let newlyTracked = 0;
 
   for (const issue of kept) {
     const before = prior.get(issue.id);
-    const d = decide(issue, before, opts.serious?.[issue.id], nowMs);
-    const detail = toDetail(issue, opts.repo);
+    const serious = opts.serious?.[issue.id];
+    const d = decide(issue, before, serious, accounts, nowMs);
+    const detail = {
+      ...toDetail(issue, opts.repo),
+      ...pick(before?.detail, IDENTITY_FIELDS),
+      ...(d.status === "tracking" && isHoldKind(d.heldReason)
+        ? pick(before?.detail, HOLD_FIELDS)
+        : {}),
+    } as Record<string, unknown>;
     if (d.status === "tracking") {
       detail.heldReason = d.heldReason;
       if (d.heldReason === "quiet") metrics.awaiting_close++;

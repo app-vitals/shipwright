@@ -7,11 +7,14 @@
  * `--serious SERIOUS.json` ({"<issue id>": {kind, reason}}) opens held errors the
  * agent judged serious. `quiet --repo org/repo [--cron ID] [--dry-run]` resolves
  * quiet errors (quiet-close.ts; needs SHIPWRIGHT_TASK_STORE_URL + _TOKEN).
+ * `hold --repo org/repo --holds HOLDS.json [--cron ID] [--dry-run]` records open
+ * findings this repo's code cannot fix as held (hold.ts; same store env).
  * MAP.json = ProjectRepoMap; PRIOR.json = the `findings` array from
  * `cron-run-recorder.ts prior`. Reads SENTRY_ORG / SENTRY_AUTH_TOKEN (optional SENTRY_BASE_URL) or DD_API_KEY / DD_APP_KEY (optional DD_SITE) from env.
  */
 import { readFileSync } from "node:fs";
 import { resolveAccountId } from "../account-id.ts";
+import { parseHolds, runHold } from "./hold.ts";
 import { SKIP_MESSAGE, selectProvider } from "./provider.ts";
 import { runQuietClose } from "./quiet-close.ts";
 import { parseSerious, scanRepo } from "./repo-filter.ts";
@@ -21,12 +24,57 @@ export function arg(argv: string[], name: string): string | undefined {
   return i >= 0 ? argv[i + 1] : undefined;
 }
 
-export const SUBCOMMANDS = ["detail", "resolve", "services", "quiet"];
+export const SUBCOMMANDS = ["detail", "resolve", "services", "quiet", "hold"];
 
 export interface SubcommandResult {
   code: number;
   stdout: string;
   stderr: string;
+}
+
+const STORE_ENV_MESSAGE =
+  "SHIPWRIGHT_TASK_STORE_URL and SHIPWRIGHT_TASK_STORE_TOKEN must be set";
+
+function storeEnv(env: Record<string, string | undefined>) {
+  const baseUrl = env.SHIPWRIGHT_TASK_STORE_URL?.trim().replace(/\/$/, "");
+  const token = env.SHIPWRIGHT_TASK_STORE_TOKEN?.trim();
+  return baseUrl && token ? { baseUrl, token } : null;
+}
+
+async function runHoldCommand(
+  argv: string[],
+  env: Record<string, string | undefined>,
+  fetchFn: typeof fetch,
+): Promise<SubcommandResult> {
+  const fail = (code: number, stderr: string) => ({ code, stdout: "", stderr });
+  const repo = arg(argv, "repo");
+  const file = arg(argv, "holds");
+  if (!repo || !file)
+    return fail(
+      2,
+      "Usage: cli.ts hold --repo org/repo --holds HOLDS.json [--cron ID] [--dry-run]",
+    );
+  const store = storeEnv(env);
+  if (!store) return fail(2, `${STORE_ENV_MESSAGE}; held nothing`);
+  try {
+    const dryRun = argv.includes("--dry-run");
+    const summary = await runHold(
+      {
+        repo,
+        cronId: arg(argv, "cron") ?? "error-patrol",
+        holds: parseHolds(JSON.parse(readFileSync(file, "utf8"))),
+        dryRun,
+      },
+      {
+        ...store,
+        fetchFn,
+        accountId: dryRun ? undefined : resolveAccountId({ env }),
+      },
+    );
+    return { code: 0, stdout: JSON.stringify(summary), stderr: "" };
+  } catch (e) {
+    return fail(1, e instanceof Error ? e.message : String(e));
+  }
 }
 
 async function runQuiet(
@@ -43,13 +91,8 @@ async function runQuiet(
     );
   const provider = selectProvider(env, fetchFn);
   if (!provider) return fail(2, SKIP_MESSAGE);
-  const baseUrl = env.SHIPWRIGHT_TASK_STORE_URL?.trim().replace(/\/$/, "");
-  const token = env.SHIPWRIGHT_TASK_STORE_TOKEN?.trim();
-  if (!baseUrl || !token)
-    return fail(
-      2,
-      "SHIPWRIGHT_TASK_STORE_URL and SHIPWRIGHT_TASK_STORE_TOKEN must be set; closed nothing",
-    );
+  const store = storeEnv(env);
+  if (!store) return fail(2, `${STORE_ENV_MESSAGE}; closed nothing`);
   try {
     const dryRun = argv.includes("--dry-run");
     const summary = await runQuietClose(
@@ -60,8 +103,7 @@ async function runQuiet(
         dryRun,
       },
       {
-        baseUrl,
-        token,
+        ...store,
         fetchFn,
         accountId: dryRun ? undefined : resolveAccountId({ env }),
       },
@@ -72,7 +114,7 @@ async function runQuiet(
   }
 }
 
-/** Runs a detail/resolve/services/quiet subcommand; pure aside from the injected fetch. */
+/** Runs a detail/resolve/services/quiet/hold subcommand; pure aside from the injected fetch. */
 export async function runSubcommand(
   argv: string[],
   env: Record<string, string | undefined>,
@@ -80,6 +122,7 @@ export async function runSubcommand(
 ): Promise<SubcommandResult> {
   const cmd = argv[2];
   if (cmd === "quiet") return runQuiet(argv, env, fetchFn);
+  if (cmd === "hold") return runHoldCommand(argv, env, fetchFn);
   const issue = arg(argv, "issue");
   if (cmd !== "services" && !issue)
     return { code: 2, stdout: "", stderr: `Usage: cli.ts ${cmd} --issue ID` };

@@ -63,7 +63,8 @@ interface Page<T> {
   nextCursor?: string | null;
 }
 
-function client(o: StoreOpts) {
+/** Authorized task-store requests, with cursor paging for list reads. */
+export function client(o: StoreOpts) {
   const fetchFn = o.fetchFn ?? fetch;
   const headers = {
     Authorization: `Bearer ${o.token}`,

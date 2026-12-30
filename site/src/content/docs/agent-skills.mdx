@@ -208,7 +208,8 @@ to have run first.
 
 Scan Sentry (required `--repo`) for new/regressed unresolved issues whose project maps to that
 repo, and record them as PatrolFindings in the task store. A single burst is held, not opened, until
-it is seen a day later. Report only — no code changes.
+it is seen a day later, and an error held because the code cannot fix it stays held until that
+reason no longer applies. Report only — no code changes.
 
 *Invocation:* Backs the `/shipwright:error-scan` command — see
 [Commands Reference](/docs/commands-reference#maintenance-patrols).
@@ -216,7 +217,8 @@ it is seen a day later. Report only — no code changes.
 ### error-fix
 
 Read the repo's open error PatrolFindings (required `--repo`), fetch each issue's Sentry detail and
-stack trace, route each auto / review / plan, and queue task-store tasks (plus companion
+stack trace, decide who can fix it (an error only the account owner or an outside service can fix is
+held, not filed), route each auto / review / plan, and queue task-store tasks (plus companion
 observability-fix tasks where instrumentation gaps hinder root-causing). Requires error-scan to
 have run first.
 
