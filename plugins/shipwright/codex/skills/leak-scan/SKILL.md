@@ -69,8 +69,8 @@ The script:
    `$SHIPWRIGHT_AGENT_API_KEY`) and reads `secretKeys` and the names in `env`. The response is masked;
    values come from `process.env`. It searches for:
    - every variable in `secretKeys`;
-   - credential-named variables: a whole `_`-separated part of the name is `TOKEN`, `KEY`, `SECRET`
-     or `PASSWORD`, or the name contains `PASSWORD`. Unless flagged, names ending in `_ID`, `_IDS`,
+   - credential-named variables: a whole `_`-separated part of the name is `TOKEN`, `KEY` or
+     `SECRET`, or the name contains `PASSWORD`. Unless flagged, names ending in `_ID`, `_IDS`,
      `_URL`, `_URI`, `_PATH`, `_FILE`, `_DIR`, `_NAME`, `_HOST` or `_ENDPOINT`, and values that are
      URLs or filesystem paths, are left out;
    - model sign-in values: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`

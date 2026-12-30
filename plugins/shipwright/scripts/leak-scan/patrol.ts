@@ -163,7 +163,7 @@ export function pickSince(runs: CronRun[]): string | undefined {
   return best?.at;
 }
 
-const CREDENTIAL_SEGMENTS = new Set(["TOKEN", "KEY", "SECRET", "PASSWORD"]);
+const CREDENTIAL_SEGMENTS = new Set(["TOKEN", "KEY", "SECRET"]);
 /** Name endings that say the value identifies or locates something. */
 const LOCATOR_NAME = /_(IDS?|URL|URI|PATH|FILE|DIR|NAME|HOST|ENDPOINT)$/i;
 const URL_VALUE = /^[a-z][a-z0-9+.-]*:\/\//i;
