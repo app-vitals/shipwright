@@ -5311,6 +5311,29 @@ export const AdherenceFactTaskSchema = z
   })
   .openapi("AdherenceFactTask");
 
+export const AdherenceFactPrWriteSchema = z
+  .object({
+    method: z
+      .enum(["claim", "claimNext", "release", "patch", "complete"])
+      .openapi({ description: "The service method that wrote." }),
+    at: z.string(),
+    claimPhase: z.enum(["review", "patch", "merge"]).nullable().openapi({
+      description:
+        "Claims only: the pipeline phase claimed. Null on other methods, or when nothing stored says what it was.",
+    }),
+    commitChanged: z
+      .boolean()
+      .openapi({ description: "True when a patch changed the commit." }),
+    ciFailureChanged: z.boolean().openapi({
+      description: "True when a patch changed the CI failure fields.",
+    }),
+  })
+  .openapi("AdherenceFactPrWrite");
+
+export const AdherenceFactResolvedFindingSchema = z
+  .object({ at: z.string() })
+  .openapi("AdherenceFactResolvedFinding");
+
 export const AdherenceFactPrSchema = z
   .object({
     id: z.string(),
@@ -5333,6 +5356,18 @@ export const AdherenceFactPrSchema = z
       description: "The PR's gate events, oldest first.",
     }),
     closingEvents: adherenceFactClosingEvents,
+    lifecycleEvents: z.array(AdherenceFactPrWriteSchema).openapi({
+      description:
+        "One entry per claim, release, patch and complete write, oldest first. A write that changed no audited field, and the claim that created the record, have none.",
+    }),
+    resolvedFindings: z.array(AdherenceFactResolvedFindingSchema).openapi({
+      description:
+        "Patch-source findings with disposition resolved, oldest first: time only.",
+    }),
+    privateScanStatuses: z.array(z.string()).openapi({
+      description:
+        "Distinct non-empty private-detail scan statuses of the PR's review passes.",
+    }),
   })
   .openapi("AdherenceFactPr");
 
