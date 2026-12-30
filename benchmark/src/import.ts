@@ -35,7 +35,7 @@ import {
 import { type Counts, pickKind, selectionOrder } from "./import-selection.ts";
 import { JAVA_SOURCE_COMMIT, openJavaSource } from "./java-source.ts";
 import { openPythonSource, PYTHON_SOURCE_COMMIT } from "./python-source.ts";
-import { loadSet, SETS_DIR } from "./set-loader.ts";
+import { LOCAL_SETS_DIR, loadSet } from "./set-loader.ts";
 import { writeSet } from "./set-writer.ts";
 import type { Skip, Source } from "./source.ts";
 
@@ -50,7 +50,7 @@ const USAGE = `usage: task benchmark:import -- --source java|python [options]
   --clean N             clean cases to write (20)
   --seed TEXT           seed of the selection rule (1)
   --id SET              id of the new set (poc-java or poc-python)
-  --sets-dir DIR        where sets are read and written (benchmark/sets)
+  --sets-dir DIR        where sets are read and written (benchmark/local/sets)
   --exclude-set SET     leave out every bug this set uses; may be repeated
   --source-commit SHA   commit of the research set to read`;
 
@@ -251,7 +251,7 @@ export async function importCommand(
   {
     run = spawnGit,
     overrides,
-    setsDir = SETS_DIR,
+    setsDir = LOCAL_SETS_DIR,
     out = console.log,
     err = console.error,
   }: {
