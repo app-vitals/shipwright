@@ -1097,7 +1097,11 @@ export async function fetchLeakTasks(
       tasks?: unknown;
       total?: unknown;
       nextCursor?: unknown;
+      scopeDegraded?: unknown;
     } | null;
+    // A failed scope lookup answers 200 with an empty list and a total of 0.
+    if (data?.scopeDegraded === true)
+      throw new Error("GET /tasks returned a degraded agent scope");
     if (!Array.isArray(data?.tasks))
       throw new Error("GET /tasks returned no task list");
     out.push(...(data.tasks as StoreTask[]));

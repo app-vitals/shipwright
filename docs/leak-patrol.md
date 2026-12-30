@@ -21,7 +21,7 @@ Run `/shipwright:leak-scan --dry-run` to scan and print without filing.
 
 ## Earlier tasks and judged keys
 
-Before filing, the patrol reads all of this agent's leak tasks, open and closed (`GET /tasks?assignee=<agent>&source=leak-scan&fields=status,createdAt,metadata`, every page). If a read fails, returns no task list, repeats a cursor or returns fewer tasks than the reported total, the run stops and writes nothing.
+Before filing, the patrol reads all of this agent's leak tasks, open and closed (`GET /tasks?assignee=<agent>&source=leak-scan&fields=status,createdAt,metadata`, every page). If a read fails, reports a degraded agent scope (`scopeDegraded: true`), returns no task list, repeats a cursor or returns fewer tasks than the reported total, the run stops and writes nothing.
 
 Each task remembers its keys as `fingerprints[]`: a SHA-256 of the value, never the value, and only when the secret part has 16 characters or more.
 

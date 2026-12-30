@@ -1284,6 +1284,65 @@ describe("runPatrol remembers judged keys", () => {
     expect((await run(s.fetchFn, { now: later })).skipped).toEqual(["KEY_A"]);
   });
 
+  it("keeps the old value of a changed env var as judged", async () => {
+    const s = store(["KEY_A"]);
+    const write = (file: string, timestamp: string, message: string) =>
+      writeFileSync(
+        join(dir, "proj", file),
+        j({ sessionId: file, timestamp, message }),
+      );
+    write("s1.jsonl", "2026-02-01T00:00:00Z", MATCHED);
+    await run(s.fetchFn, { env: { ...ENV, KEY_A: MATCHED } });
+    expect(s.rows).toHaveLength(1);
+    const task = s.rows[0] as Row;
+
+    write("s3.jsonl", "2026-03-01T12:00:00Z", SECRET_C);
+    const changed = { ...ENV, KEY_A: SECRET_C };
+    const r = await run(s.fetchFn, { env: changed, now: later });
+    expect(r.updated).toEqual([task.id]);
+    expect(task.metadata).toMatchObject({
+      leakPatrol: { fingerprints: [printOf(SECRET_C), printOf(MATCHED)] },
+    });
+
+    task.status = "done";
+    const again = await run(s.fetchFn, {
+      env: changed,
+      runCmd: leak(MATCHED),
+      now: later,
+    });
+    expect(again.metrics).toMatchObject({ already_judged: 1, rules: 0 });
+    expect(s.bodies.join()).not.toContain(MATCHED);
+  });
+
+  it("adds a value an open task lacks without counting its places again", async () => {
+    const s = store(["KEY_A"]);
+    s.rows.push({
+      id: "open",
+      status: "pending",
+      metadata: {
+        leakPatrol: {
+          agentId: "agent-1",
+          envVar: "KEY_A",
+          lastSeen: "2026-02-28T00:00:00Z",
+          sessionCount: 2,
+          sessions: ["s2", "s1"],
+          locationCount: 2,
+          fingerprints: [printOf(SECRET_C)],
+        },
+      },
+    });
+    const r = await run(s.fetchFn);
+    expect(r.updated).toEqual(["open"]);
+    expect((s.rows[0] as Row).metadata).toMatchObject({
+      leakPatrol: {
+        sessionCount: 2,
+        locationCount: 2,
+        fingerprints: [printOf(SECRET_A), printOf(SECRET_C)],
+      },
+    });
+    expect((await run(s.fetchFn, { now: later })).skipped).toEqual(["KEY_A"]);
+  });
+
   it("says a closed key in an open rule task was not replaced", async () => {
     const s = store(["KEY_C"]);
     const closed = (id: string, status: string, fingerprints: string[]) => ({
@@ -1324,6 +1383,10 @@ describe("runPatrol remembers judged keys", () => {
       [respond({}), "no task list"],
       [respond({ tasks: [], nextCursor: "same" }), "repeated cursor"],
       [respond({ tasks: [], total: 2, nextCursor: null }), "0 of 2"],
+      [
+        respond({ tasks: [], total: 0, nextCursor: null, scopeDegraded: true }),
+        "degraded agent scope",
+      ],
     ] as const) {
       const s = fakeServer();
       const f = ((url: string | URL | Request, init?: RequestInit) =>

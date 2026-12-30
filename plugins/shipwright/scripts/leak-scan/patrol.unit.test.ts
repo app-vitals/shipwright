@@ -896,6 +896,15 @@ describe("fetchLeakTasks", () => {
       ),
     ).rejects.toThrow("repeated cursor");
   });
+
+  it("throws on a degraded scope, also after a good page", async () => {
+    const degraded = () =>
+      page({ tasks: [], total: 0, nextCursor: null, scopeDegraded: true });
+    await expect(read(degraded())).rejects.toThrow("degraded agent scope");
+    await expect(
+      read(page({ tasks: [], total: 0, nextCursor: "c1" }), degraded()),
+    ).rejects.toThrow("degraded agent scope");
+  });
 });
 
 describe("the not-replaced mark", () => {
