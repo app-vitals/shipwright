@@ -283,14 +283,21 @@ describe("error-fix — decides who can fix an error (system-cron-improvements-3
     );
   });
 
-  it("requires a recommendation on every needs-review reason", () => {
+  it("requires a recommendation on every needs-review and needs-plan reason", () => {
     const skill = readSkill();
     expect(skill).toContain("Recommendation: <what I would do> because <why>");
     expect(skill.replace(/\s+/g, " ")).toContain("answer yes or no");
-    const reasons = skill
-      .split("\n")
-      .filter((l) => l.includes("needs-review: <"));
-    expect(reasons.length).toBeGreaterThan(0);
-    for (const line of reasons) expect(line).toContain("Recommendation:");
+    // One line can hold both templates, so each occurrence is checked.
+    for (const template of [
+      /needs-review: <question>/g,
+      /needs-plan: <why>/g,
+    ]) {
+      const found = [...skill.matchAll(template)];
+      expect(found.length).toBeGreaterThan(0);
+      for (const m of found)
+        expect(skill.slice(m.index + m[0].length)).toStartWith(
+          " Recommendation: <what I would do> because <why>.",
+        );
+    }
   });
 });

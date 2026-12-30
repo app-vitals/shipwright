@@ -353,4 +353,32 @@ describe("the hold write", () => {
     ).toBe(2);
     rmSync(dir, { recursive: true });
   });
+
+  it("reads and writes under the given cron, repo and account", async () => {
+    const w = world();
+    await w.scan();
+    const { dir, file } = holdsFile();
+    const reads: URLSearchParams[] = [];
+    const recording = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/patrol-findings") reads.push(url.searchParams);
+      return w.fetchFn(input, init);
+    }) as unknown as typeof fetch;
+    const r = await runSubcommand(
+      [...argv, "--holds", file, "--cron", "custom-cron"],
+      { ...env, SHIPWRIGHT_AGENT_ID: undefined },
+      recording,
+    );
+    rmSync(dir, { recursive: true });
+    expect(r).toMatchObject({ code: 0, stderr: "" });
+    expect(reads.map((q) => [q.get("cronId"), q.get("repo")])).toEqual([
+      ["custom-cron", "acme/api"],
+    ]);
+    expect(w.writes).toHaveLength(1);
+    expect(w.writes[0]).toMatchObject({
+      cronId: "custom-cron",
+      repo: "acme/api",
+      accountId: "account-a",
+    });
+  });
 });
