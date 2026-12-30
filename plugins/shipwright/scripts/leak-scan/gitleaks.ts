@@ -69,11 +69,6 @@ const defaultRun: RunCmd = (cmd, args) => {
   return { status: r.status, error: r.error, stdout: r.stdout ?? "" };
 };
 
-export function gitleaksAvailable(run: RunCmd = defaultRun): boolean {
-  const r = run("gitleaks", ["version"]);
-  return !r.error && r.status === 0;
-}
-
 /** Why the sweep cannot run with this gitleaks, or undefined when it can. */
 export function gitleaksUnusable(run: RunCmd = defaultRun): string | undefined {
   const r = run("gitleaks", ["version"]);

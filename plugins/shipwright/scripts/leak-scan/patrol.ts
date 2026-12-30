@@ -543,11 +543,11 @@ export function buildRuleTaskUpdate(
       lastSeen: opts.now,
       sessionCount: (m.sessionCount ?? sessions.length) + added.length,
       sessions: [...new Set(group.sessions.concat(sessions))].slice(
-      0,
-      MAX_EXAMPLES,
+        0,
+        MAX_EXAMPLES,
       ),
       locationCount:
-      (m.locationCount ?? locations.length) + group.locations.length,
+        (m.locationCount ?? locations.length) + group.locations.length,
       locations: group.locations.concat(locations).slice(0, MAX_EXAMPLES),
       keyCount: (m.keyCount ?? oldKeys.length) + newKeys,
       keys: keys.slice(0, MAX_EXAMPLES),

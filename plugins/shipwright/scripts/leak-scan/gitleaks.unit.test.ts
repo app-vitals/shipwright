@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
   filterSince,
-  gitleaksAvailable,
   groupByRule,
   mapGitleaksReport,
   sweepTranscripts,
@@ -80,7 +79,6 @@ const fake = (stdout: string, version = "8.27.2", status = 0) => {
 describe("sweepTranscripts", () => {
   it("reports skipped when gitleaks is absent", () => {
     const run = () => ({ status: null, error: new Error("ENOENT") });
-    expect(gitleaksAvailable(run)).toBe(false);
     expect(sweepTranscripts("/nowhere", [], run)).toEqual({
       skipped: "gitleaks not found on PATH",
       findings: [],
