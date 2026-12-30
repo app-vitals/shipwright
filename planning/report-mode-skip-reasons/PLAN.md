@@ -146,3 +146,71 @@ Not carried: "No agent instruction changes" is a scope limit, held by the line a
 ### Breaking Change Safety
 
 Every change is additive. 5.2 lands and deploys before any partial record is written (5.3 depends on it). Safe to deploy standalone: yes, for all eight tasks.
+
+## Pass 3 — 2026-12-30 — specs 3
+
+Reporting only. No task changes plugin skills, prompts, gate mode, gate reactions, mandatory flags or what an agent has to do. Required-steps JSON changes are limited to proof descriptions, lanes and measurability.
+
+### Design
+
+**Data.** `GET /adherence-facts` gains, per PR row: claim, release, patch and complete events (grouped per write, with the claim phase and whether the patch changed the commit or CI failure fields), patch-source `resolved` findings, and the stored private-scan statuses of its review passes. All additive. Events carry no run id, so admin matches them to a run by time window.
+
+**Review.** 11b reads ran from a `complete` event in the run window, otherwise unmeasured. Staged and already-reviewed runs do not call `complete`, so absence is not a miss. 10.4 keeps its rule (any pass of the PR has a status) and now works in bulk reads.
+
+**Patch path.** Review path: a stated 5a.6b or 5a.7 line, or a patch-source resolved finding. CI path: a stated 6b.6 line, or a patch that changed the CI failure fields. Rejected findings do not count, because classification writes them on CI-only runs too. The merge-conflict path leaves no mark. A step outside the run's known path is not scored.
+
+**Dispatch steps.** 5b and 6c read skipped only when a run on that path pushed a commit and dispatched no agent. No push reads unmeasured: the lane may have stopped at a guard or escalation. With both paths and fewer dispatches than paths, unmeasured.
+
+**Proofs for the unmeasured steps.**
+
+| Step | Proof |
+|------|-------|
+| 5a.6, 6b.5 | patch claim event covering the run, on that path (usually the loop's claim, which the step allows) |
+| 5c.5 | patch event or patch-source resolved finding, review path |
+| 6d.5 | patch event, CI path |
+| 6c | agent dispatch record, path from the PR record |
+| 3d | none: runs only on no-op runs, which are not scored |
+| 4a.6, 4b | none: nothing identifies the merge-conflict path |
+| 6.5 | none: verifying CI writes nothing to the record |
+
+4c.5 is the conflict path's upsert, so it reads ran (a patch event, run not known to be review-only or CI-only) or unmeasured, never skipped.
+
+No web search was needed: each choice follows an existing repo pattern or is confirmed at plan review.
+
+### Known limit
+
+A missed 11b, claim or upsert is not flagged; it reads unmeasured.
+
+### Tasks
+
+All `medium` priority. No human-only steps. Ids are prefixed `report-mode-skip-reasons-`.
+
+| Task | Title | Depends on | Model | Hours |
+|------|-------|------------|-------|-------|
+| 8.1 | feat: return PR events, resolved findings and scan status in adherence facts | — | sonnet | 4 |
+| 8.2 | fix: judge review steps 11b and 10.4 from stored PR data | 8.1 | sonnet | 3 |
+| 8.3 | fix: score patch steps by the path the run took | 8.1 | sonnet | 5 |
+| 8.4 | feat: prove patch claim, upsert and CI dispatch steps | 8.3 | sonnet | 4 |
+
+### Dependency Map
+
+```
+[START]
+  └─ 8.1: facts return the data
+       ├─ 8.2: review 11b and 10.4
+       └─ 8.3: patch path
+            └─ 8.4: patch proofs
+```
+
+| Task | Depends on | Blocks | HITL |
+|------|------------|--------|------|
+| 8.1 | — | 8.2, 8.3 | |
+| 8.2 | 8.1 | — | |
+| 8.3 | 8.1 | 8.4 | |
+| 8.4 | 8.3 | — | |
+
+Not carried: the "not in" scope line is held by the statement at the top of this pass.
+
+### Breaking Change Safety
+
+Every change is additive. Admin and task store deploy separately; admin reads absent fields as unmeasured, never skipped. Safe to deploy standalone: yes, for all four tasks.
