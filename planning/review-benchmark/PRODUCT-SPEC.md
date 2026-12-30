@@ -622,6 +622,8 @@ from its plugin, or a change in a referenced file would go unnoticed.
   reviewer, the baseline included, and no data or pointers from a research bug set
   appear in a committed or published file, a pull request included. A pull request
   states that a manual check passed or failed, not its record.
+  Real responses and measured token, cost and time figures, the launch trial's included,
+  stay private; committed test fixtures are made up.
 - BugsInPy has no license file. It is approved for private scoring only; its data is
   not republished or redistributed.
 - Sets contain pointers and labels, not third-party source code. Each source's license
