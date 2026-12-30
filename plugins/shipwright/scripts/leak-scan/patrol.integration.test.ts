@@ -767,6 +767,22 @@ describe("runPatrol verifies matches before filing", () => {
     expect(d).toContain("Places (file:line): 2");
   });
 
+  it("shows no characters of a short env-var secret or short password", async () => {
+    for (const value of [SHORT, `administrator:${SHORT}`]) {
+      writeFileSync(
+        join(dir, "proj", "s1.jsonl"),
+        JSON.stringify({ message: `env: ${value}` }),
+      );
+      const s = fakeServer([], [], ["KEY_A"]);
+      await run(s.fetchFn, { env: { ...ENV, KEY_A: value } });
+      expect(s.posted).toHaveLength(1);
+      expect(s.posted[0]?.description).toContain(
+        "Key: no characters can be shown safely",
+      );
+      expect(JSON.stringify(s.posted)).not.toContain(SHORT.slice(-4));
+    }
+  });
+
   it("skips a broker placeholder but finds a real value in the same variable", async () => {
     for (const placeholder of ["broker-managed", "broker-managed:some-org"]) {
       writeFileSync(
