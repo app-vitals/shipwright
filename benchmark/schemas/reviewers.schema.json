@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Review benchmark reviewers",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reviewers"],
+  "properties": {
+    "reviewers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "plugin"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "type": {
+            "title": "Subagent type, as live review spells it: plugin:agent",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+:[A-Za-z0-9_-]+$"
+          },
+          "plugin": {
+            "title": "Where the plugin is loaded from: exactly one of the two",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "title": "Plugin folder, relative to this file",
+                "type": "string",
+                "minLength": 1
+              },
+              "installed": {
+                "title": "Installed plugin, as name@marketplace",
+                "type": "string",
+                "pattern": "^[^@\\s]+@[^@\\s]+$"
+              }
+            }
+          },
+          "areas": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\r\\n]{1,50}$"
+            }
+          },
+          "publishable": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

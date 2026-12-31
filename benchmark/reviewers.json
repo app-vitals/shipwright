@@ -1,0 +1,14 @@
+{
+  "reviewers": [
+    {
+      "id": "code-reviewer",
+      "type": "shipwright:code-reviewer",
+      "plugin": { "path": "../plugins/shipwright" }
+    },
+    {
+      "id": "baseline",
+      "type": "benchmark-baseline:reviewer",
+      "plugin": { "path": "baseline" }
+    }
+  ]
+}
