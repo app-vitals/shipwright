@@ -22,7 +22,12 @@ const NAME = "google-cloud";
 const WINDOW_SECONDS = 24 * 60 * 60;
 const MAX_PAGES = 10;
 const EVENT_PAGE_SIZE = 1000;
-const EVENT_REASONS = ["Evicted", "OOMKilling", "OOMKilled", "Unhealthy"];
+const KILL_REASONS = ["Evicted", "OOMKilling", "OOMKilled"];
+/**
+ * Of the `Unhealthy` events only liveness failures are counted, so the others
+ * are left out here and do not use up the page limit. `:` is a substring match.
+ */
+const EVENT_FILTER = `(jsonPayload.reason=(${KILL_REASONS.map((r) => `"${r}"`).join(" OR ")}) OR (jsonPayload.reason="Unhealthy" AND jsonPayload.message:"Liveness probe failed"))`;
 const PROJECT_ID = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 const LOG_VIEW =
   /^projects\/[a-z0-9-]+\/locations\/[a-z0-9-]+\/buckets\/[A-Za-z0-9_-]+\/views\/[A-Za-z0-9_-]+$/;
@@ -251,7 +256,7 @@ export function createGoogleCloudEventProvider(
         filter: [
           `logName="projects/${deps.project}/logs/events"`,
           `timestamp>="${start}"`,
-          `jsonPayload.reason=(${EVENT_REASONS.map((r) => `"${r}"`).join(" OR ")})`,
+          EVENT_FILTER,
         ].join(" AND "),
         orderBy: "timestamp desc",
         pageSize: EVENT_PAGE_SIZE,

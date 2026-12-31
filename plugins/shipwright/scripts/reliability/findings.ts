@@ -62,6 +62,13 @@ const EVENT_SIGNALS = new Map<string, Signal>([
   ["OOMKilled", "oom_kill_count"],
   ["Unhealthy", "unhealthy_count"],
 ]);
+/**
+ * The kubelet's liveness failure message, also when the cluster combined several.
+ * Readiness and startup probes fail in a normal rollout, and a startup failure
+ * that lasts restarts the container, which `restart_count` reports.
+ */
+const LIVENESS_FAILURE =
+  /^(\(combined from similar events\): )?Liveness probe failed/;
 const ERROR_SEVERITIES = new Set(["error", "fatal"]);
 
 /** The providers' read window: a fixed error's old data is in it this long. */
@@ -142,7 +149,10 @@ function observe(
       add(m.metric, m.service, m.timestamp, m.value);
   for (const e of report.events.items) {
     const signal = EVENT_SIGNALS.get(e.reason);
-    if (signal) add(signal, e.service, e.timestamp);
+    if (!signal) continue;
+    if (signal === "unhealthy_count" && !LIVENESS_FAILURE.test(e.message))
+      continue;
+    add(signal, e.service, e.timestamp);
   }
   for (const l of report.logs.items)
     if (ERROR_SEVERITIES.has(l.severity.toLowerCase()))

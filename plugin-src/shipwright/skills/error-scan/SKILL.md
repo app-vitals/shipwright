@@ -199,6 +199,7 @@ bun "{% plugin_root %}/scripts/reliability/findings.ts" --repo "$REPO" \
 It reads the signals of the services named in the checkout's `.shipwright/reliability.yml`, applies
 the default or per-repo thresholds (`references/reliability-config-schema.md`, relative to the plugin
 root) and adds one `reliability-` finding per service and signal to the result, which Step 5 records.
+`unhealthy_count` means liveness probe failures only, not readiness or startup failures.
 Without that file, or with no configured provider, the result is left as it was. A finding holds
 only structured data: no log or event message is copied into it, and you add none.
 

@@ -179,7 +179,7 @@ describe("google cloud metric provider", () => {
 });
 
 describe("google cloud event provider", () => {
-  it("returns eviction, out-of-memory and failed probe events of watched services", async () => {
+  it("returns eviction, out-of-memory and failed liveness probe events of watched services", async () => {
     const { fetchFn } = recorded();
     const result = await events(fetchFn).read(watched);
     expect(result.truncated).toBe(false);
@@ -194,7 +194,7 @@ describe("google cloud event provider", () => {
       {
         service: "worker-mailer",
         reason: "Unhealthy",
-        message: "Readiness probe failed: connection refused",
+        message: "Liveness probe failed: connection refused",
         timestamp: "2026-01-02T09:00:00Z",
       },
       {
@@ -221,7 +221,7 @@ describe("google cloud event provider", () => {
       expect(call.body?.pageSize).toBe(1000);
       // Every clause is ANDed, so nothing outside this log can match.
       expect(call.body?.filter).toBe(
-        'logName="projects/acme-prod/logs/events" AND timestamp>="2026-01-01T12:00:00.000Z" AND jsonPayload.reason=("Evicted" OR "OOMKilling" OR "OOMKilled" OR "Unhealthy")',
+        'logName="projects/acme-prod/logs/events" AND timestamp>="2026-01-01T12:00:00.000Z" AND (jsonPayload.reason=("Evicted" OR "OOMKilling" OR "OOMKilled") OR (jsonPayload.reason="Unhealthy" AND jsonPayload.message:"Liveness probe failed"))',
       );
     }
     expect(calls[1]?.body?.pageToken).toBe("events-2");

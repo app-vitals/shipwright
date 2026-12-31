@@ -21,7 +21,7 @@
         "kind": "Event",
         "type": "Warning",
         "reason": "Unhealthy",
-        "message": "Readiness probe failed: connection refused",
+        "message": "Liveness probe failed: connection refused",
         "involvedObject": {
           "apiVersion": "v1",
           "kind": "Pod",

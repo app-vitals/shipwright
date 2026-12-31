@@ -75,9 +75,12 @@ One sample per watched service and metric, across all its pods, containers, name
 
 ### Events
 
-Reasons `Evicted`, `OOMKilling`, `OOMKilled` and `Unhealthy` (a failed liveness, readiness or startup
-probe), newest first. A message is passed on as the cluster wrote it, and a probe failure message can
-quote the probe's response.
+Reasons `Evicted`, `OOMKilling`, `OOMKilled` and, for a failed liveness probe only, `Unhealthy`,
+newest first. A message is passed on as the cluster wrote it, and a probe failure message can quote
+the probe's response.
+
+Readiness and startup probe failures are normal during a rollout, so they are neither read nor
+counted. A startup probe that keeps failing restarts the container, which `restart_count` reports.
 
 **Limitation:** GKE reports most out-of-memory kills as a Node event (`OOMKilling`) that names no pod.
 It cannot be attributed to a service, so it is left out. Read `restart_count` and
@@ -104,5 +107,5 @@ and ignored.
 | `volume_utilization` | 0.85 | `volume_utilization` metric (0 to 1) |
 | `eviction_count` | 1 | `Evicted` events |
 | `oom_kill_count` | 1 | `OOMKilling` and `OOMKilled` events |
-| `unhealthy_count` | 5 | `Unhealthy` events |
+| `unhealthy_count` | 5 | `Unhealthy` events for a failed liveness probe only |
 | `error_count` | 10 | log entries of severity `error` or `fatal` |
