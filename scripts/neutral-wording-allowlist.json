@@ -30,6 +30,11 @@
       "file": "references/user-guide.md",
       "line": "ensureDotClaudeSymlink",
       "reason": "function name in this repository's agent/src/setup.ts, not wording about the target tool"
+    },
+    {
+      "file": "references/reliability-config-schema.md",
+      "line": "Cloud Monitoring API|Monitoring Viewer",
+      "reason": "Google Cloud product and IAM role names, not the target tool"
     }
   ]
 }

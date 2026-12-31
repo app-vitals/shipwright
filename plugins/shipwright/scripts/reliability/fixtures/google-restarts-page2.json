@@ -1,0 +1,63 @@
+{
+  "timeSeries": [
+    {
+      "metric": {
+        "type": "kubernetes.io/container/restart_count"
+      },
+      "resource": {
+        "type": "k8s_container",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "storefront-api-5b6d8f9c47-zz9pq",
+          "container_name": "istio-proxy"
+        }
+      },
+      "metricKind": "DELTA",
+      "valueType": "INT64",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "int64Value": "1"
+          }
+        }
+      ]
+    },
+    {
+      "metric": {
+        "type": "kubernetes.io/container/restart_count"
+      },
+      "resource": {
+        "type": "k8s_container",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "shared-backend-849d5c7b6-m4n5p",
+          "container_name": "worker-mailer"
+        }
+      },
+      "metricKind": "DELTA",
+      "valueType": "INT64",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "int64Value": "0"
+          }
+        }
+      ]
+    }
+  ],
+  "unit": "1"
+}
