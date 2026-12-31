@@ -1087,7 +1087,7 @@ describe("SKILL.md — scan report reads use default-branch runs only", () => {
     return content.slice(i, content.indexOf(end, i));
   };
   const step36 = () => sub("### 3.6 ", "### 3.7 ");
-  const step37 = () => sub("### 3.7 ", "## Step 4:");
+  const step37 = () => sub("### 3.7 ", "### 3.7a ");
   const step5 = () => sub("## Step 5: Tier 3", "## Step 5.5:");
 
   it("Step 3.6 image-scan run lookup filters on the default branch", () => {
