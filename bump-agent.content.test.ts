@@ -14,7 +14,15 @@
  * dot-directories.
  */
 import { describe, expect, it } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir);
@@ -609,6 +617,50 @@ describe("bump-agent.yml waits for the platform images (release-image-guards 1.2
       contents: "write",
       "pull-requests": "write",
     });
+  });
+
+  // Runs the real `run` script the way Actions does (bash -e), with fake
+  // `docker` and `sleep` on PATH. The fake docker fails for MISSING_IMAGE only.
+  const runWait = (missingImage: string) => {
+    const bin = mkdtempSync(join(tmpdir(), "bump-agent-wait-"));
+    try {
+      const fakes = {
+        docker: '[ "$3" != "${MISSING_IMAGE}:1.2.3" ]',
+        sleep: "exit 0",
+      };
+      for (const [name, body] of Object.entries(fakes)) {
+        writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+        chmodSync(join(bin, name), 0o755);
+      }
+      const proc = Bun.spawnSync(["bash", "-e", "-c", run], {
+        env: {
+          PATH: `${bin}:${process.env.PATH ?? ""}`,
+          VERSION: "1.2.3",
+          MISSING_IMAGE: missingImage,
+        },
+      });
+      return {
+        exitCode: proc.exitCode,
+        stdout: proc.stdout.toString(),
+        stderr: proc.stderr.toString(),
+      };
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  };
+
+  it("exits 0 when the script runs with all images present", () => {
+    const result = runWait("");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("Found all platform images at 1.2.3");
+  });
+
+  it.each(IMAGES)("exits 1 and names only %s when it is missing", (missing) => {
+    const result = runWait(missing);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.trim()).toBe(
+      `ERROR: ${missing}:1.2.3 not available on ghcr.io after ~10 minutes`,
+    );
   });
 
   it("the header documents the image wait", () => {
