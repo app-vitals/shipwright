@@ -104,6 +104,8 @@ One new folder per unit:
 | `home/` | empty `HOME` and config folder | no |
 | `tmp/` | scratch space of the run | not tested |
 
+- `benchmark/src/run-unit.ts` makes these folders, runs the review, writes the unit's record and
+  deletes the folder. A retry is a new run with a new, empty `home/` and `tmp/`.
 - The run starts in `checkout/`, so repository-relative paths resolve as they do in live review.
 - Inputs and plugin sit beside the checkout, so the checkout's tree stays the case's tree.
 - The reviewer learns the plugin folder from the client's list of additional working folders, so the

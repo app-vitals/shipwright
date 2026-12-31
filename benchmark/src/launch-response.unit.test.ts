@@ -51,4 +51,47 @@ describe("parseLaunchResponse", () => {
     const cut = STREAM.trim().split("\n").slice(0, -1).join("\n");
     expect(() => parseLaunchResponse(cut)).toThrow("incomplete event stream");
   });
+
+  it("reads how the run ended and the answer as given", () => {
+    const { answer, endedAs, isError } = parseLaunchResponse(
+      withAnswer("no review"),
+    );
+    expect({ answer, endedAs, isError }).toEqual({
+      answer: "no review",
+      endedAs: "success",
+      isError: false,
+    });
+  });
+
+  it("reads the spend of a run that ended without an answer", () => {
+    const stopped = STREAM.trim()
+      .split("\n")
+      .map((line) => {
+        const { result: _result, ...event } = JSON.parse(line);
+        if (event.type === "result") {
+          event.subtype = "error_max_budget_usd";
+          event.is_error = true;
+        }
+        return JSON.stringify(event);
+      })
+      .join("\n");
+    const response = parseLaunchResponse(stopped);
+    expect(response.answer).toBeNull();
+    expect(response.contract).toBeNull();
+    expect(response.endedAs).toBe("error_max_budget_usd");
+    expect(response.isError).toBe(true);
+    expect(response.costUsd).toBe(1.25);
+  });
+
+  it("refuses a result that does not report its spend", () => {
+    for (const field of ["usage", "total_cost_usd"])
+      expect(() =>
+        parseLaunchResponse(STREAM.replace(`"${field}"`, '"other"')),
+      ).toThrow("lacks its usage or cost");
+  });
+
+  it("skips lines that hold no event", () => {
+    const noisy = `a warning\nnull\n${STREAM}{"type":"cut`;
+    expect(parseLaunchResponse(noisy)).toEqual(parseLaunchResponse(STREAM));
+  });
 });

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reviewer answer: the review contract's fields a benchmark run depends on",
+  "type": "object",
+  "required": ["findings", "recommendation"],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "title",
+          "file",
+          "line",
+          "severity",
+          "confidence",
+          "description"
+        ],
+        "properties": {
+          "title": { "type": "string", "pattern": "\\S" },
+          "file": { "type": "string", "pattern": "\\S" },
+          "line": { "type": ["integer", "null"] },
+          "severity": { "enum": ["critical", "important", "suggestion"] },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 100 },
+          "description": { "type": "string", "pattern": "\\S" }
+        }
+      }
+    },
+    "recommendation": { "enum": ["APPROVE", "COMMENT"] }
+  }
+}

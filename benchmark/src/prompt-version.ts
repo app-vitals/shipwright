@@ -21,15 +21,15 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { contentHash, type HashedFile } from "./hash.ts";
 
 /** The folders of a plugin a run gets a copy of. */
-const PLUGIN_COPY_DIRS = [".claude-plugin", "agents", "references"];
+export const PLUGIN_COPY_DIRS = [".claude-plugin", "agents", "references"];
 /** Left out of that copy, so never part of a prompt. */
-const INSTRUCTION_FILES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"];
+export const INSTRUCTION_FILES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"];
 
 const REFERENCE =
   /(\$\{?CLAUDE_PLUGIN_ROOT\}?\/|<plugin-dir>\/)?([A-Za-z0-9_./-]+)/g;
 
 /** `path` from `root`, or undefined when it is not inside. */
-function below(root: string, path: string): string | undefined {
+export function below(root: string, path: string): string | undefined {
   const name = relative(root, path);
   const [first] = name.split(sep);
   return name === "" || first === ".." ? undefined : name.split(sep).join("/");
