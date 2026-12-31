@@ -41,12 +41,12 @@ stub(
 for (const name of ["git", "bun", "sleep"]) stub(name, "echo '{}'");
 stub(
   "gh",
-  `if [[ -n \${GH_ERROR:-} ]]; then echo "$GH_ERROR" >&2; exit 1; fi\necho '{}'`,
+  `if [[ -n \${GH_ERROR:-} ]]; then echo "$GH_ERROR" >&2; exit 1; fi\necho "\${GH_OUTPUT:?}"`,
 );
 afterAll(() => rmSync(bin, { recursive: true, force: true }));
 
 /** Runs with `set -u`, so a value left to an earlier call is an error. */
-function run(script: string, agentId = REAL_ID, ghError = "") {
+function run(script: string, agentId = REAL_ID, ghError = "", ghOutput = "{}") {
   rmSync(calls, { force: true });
   rmSync(bodies, { force: true });
   const result = spawnSync("bash", ["-u", "-c", script], {
@@ -61,6 +61,7 @@ function run(script: string, agentId = REAL_ID, ghError = "") {
       SHIPWRIGHT_AGENT_API_KEY: "test-key",
       SHIPWRIGHT_AGENT_ID: agentId,
       GH_ERROR: ghError,
+      GH_OUTPUT: ghOutput,
     },
     encoding: "utf8",
   });
@@ -179,6 +180,18 @@ describe("id-in-path snippets, run in bash", () => {
   );
 });
 
+const MERGE_SKILLS = [
+  "plugins/shipwright/skills/merge/SKILL.md",
+  "plugins/shipwright/codex/skills/merge/SKILL.md",
+];
+
+/** The one bash block of `file` that contains `marker`. */
+function onlyFence(file: string, marker: string): string {
+  const found = fences(read(file)).filter((s) => s.includes(marker));
+  expect(found).toHaveLength(1);
+  return found[0];
+}
+
 describe("merge failure reason", () => {
   it("falls back to a stated reason when no merge output was captured", () => {
     const [, snippet] =
@@ -190,40 +203,74 @@ describe("merge failure reason", () => {
     expect(snippet).toContain('MERGE_OUTPUT=$(cat "/tmp/merge_output_');
   });
 
-  describe.each([
-    "plugins/shipwright/skills/merge/SKILL.md",
-    "plugins/shipwright/codex/skills/merge/SKILL.md",
-  ])("%s: Step 3b snippets, each in its own bash", (file) => {
-    // The snippets hand over through a fixed /tmp path; a unique repo name keeps it ours.
-    const repo = basename(bin);
-    const outputFile = `/tmp/merge_output_${repo}_7.txt`;
-    afterEach(() => rmSync(outputFile, { force: true }));
+  describe.each(MERGE_SKILLS)(
+    "%s: Step 3b snippets, each in its own bash",
+    (file) => {
+      // The snippets hand over through a fixed /tmp path; a unique repo name keeps it ours.
+      const repo = basename(bin);
+      const outputFile = `/tmp/merge_output_${repo}_7.txt`;
+      afterEach(() => rmSync(outputFile, { force: true }));
 
-    const step = (marker: string, ghError: string) => {
-      const found = fences(read(file)).filter((s) => s.includes(marker));
-      expect(found).toHaveLength(1);
-      return run(fill(found[0].replaceAll("{repo}", repo)), REAL_ID, ghError);
-    };
-    const failMerge = (ghError: string) => {
-      expect(step("gh pr merge", ghError).output).toContain("MERGE_EXIT=1");
-      return step("IS_BRANCH_PROTECTION_BLOCK=true", ghError).output;
-    };
+      const step = (marker: string, ghError: string) =>
+        run(
+          fill(onlyFence(file, marker).replaceAll("{repo}", repo)),
+          REAL_ID,
+          ghError,
+        );
+      const failMerge = (ghError: string) => {
+        expect(step("gh pr merge", ghError).output).toContain("MERGE_EXIT=1");
+        return step("IS_BRANCH_PROTECTION_BLOCK=true", ghError).output;
+      };
 
-    it("classifies the branch policy message as a protection block", () => {
-      const output = failMerge(
-        "GraphQL: the base branch policy prohibits the merge. (mergePullRequest)",
-      );
-      expect(output).toContain("IS_BRANCH_PROTECTION_BLOCK=true");
-    });
-
-    it("carries any other error text into blockedReason", () => {
-      const error = 'GraphQL: "main" was modified.\nTry the merge again.';
-      expect(failMerge(error)).toContain("IS_BRANCH_PROTECTION_BLOCK=false");
-      const { body } = step("Squash merge failed", error);
-      expect(JSON.parse(body)).toEqual({
-        blocked: true,
-        blockedReason: `Squash merge failed — ${error}`,
+      it("classifies the branch policy message as a protection block", () => {
+        const output = failMerge(
+          "GraphQL: the base branch policy prohibits the merge. (mergePullRequest)",
+        );
+        expect(output).toContain("IS_BRANCH_PROTECTION_BLOCK=true");
       });
-    });
-  });
+
+      it("carries any other error text into blockedReason", () => {
+        const error = 'GraphQL: "main" was modified.\nTry the merge again.';
+        expect(failMerge(error)).toContain("IS_BRANCH_PROTECTION_BLOCK=false");
+        const { body } = step("Squash merge failed", error);
+        expect(JSON.parse(body)).toEqual({
+          blocked: true,
+          blockedReason: `Squash merge failed — ${error}`,
+        });
+      });
+    },
+  );
 });
+
+describe.each(MERGE_SKILLS)(
+  "%s: Step 4a snippets, each in its own bash",
+  (file) => {
+    // The snippets hand over through a fixed /tmp path; a unique run id keeps it ours.
+    const runId = basename(bin);
+    afterEach(() => rmSync(`/tmp/merge_run_${runId}.json`, { force: true }));
+
+    it("sends the failed job names read by the classify call", () => {
+      const step = (marker: string, ghOutput?: string) =>
+        run(
+          fill(onlyFence(file, marker).replaceAll("{id}", runId)),
+          REAL_ID,
+          "",
+          ghOutput,
+        );
+      const job = (name: string, conclusion: string) => ({
+        name,
+        conclusion,
+        steps: [{ name: "run", conclusion }],
+      });
+      step(
+        "classify-ci-failure.ts",
+        JSON.stringify({
+          conclusion: "failure",
+          jobs: [job("build", "success"), job("lint", "failure")],
+        }),
+      );
+      const { body } = step("failedJobNames:");
+      expect(JSON.parse(body).ciResults[0].failedJobNames).toEqual(["lint"]);
+    });
+  },
+);
