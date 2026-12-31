@@ -30,9 +30,12 @@ export function loadReliabilityConfig(repo: string): ReliabilityConfig | null {
     throw new Error(
       `${RELIABILITY_CONFIG}: ${errors.map((e) => `${e.field} ${e.message}`).join("; ")}`,
     );
-  const doc = yaml.load(text) as Partial<ReliabilityConfig>;
+  const doc = yaml.load(text) as {
+    services: string[];
+    thresholds?: Record<string, number>;
+  };
   return {
-    services: doc.services ?? [],
+    services: doc.services,
     thresholds: doc.thresholds ?? {},
   };
 }

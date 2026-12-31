@@ -7,6 +7,7 @@
  */
 import {
   DEFAULT_SENTRY_BASE_URL,
+  NEXT_RE,
   type SentryDeps,
 } from "../error-patrol/sentry.ts";
 import {
@@ -16,7 +17,6 @@ import {
   watches,
 } from "./provider.ts";
 
-const NEXT_RE = /<[^>]*>;\s*rel="next";\s*results="true";\s*cursor="([^"]+)"/;
 const MAX_PAGES = 10;
 const FIELDS = [
   "timestamp",
