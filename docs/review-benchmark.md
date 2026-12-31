@@ -47,6 +47,8 @@ These are the fields of the [review contract](../plugins/shipwright/references/m
 
 An attempt may take 10 minutes. A failed one is retried once, unless it timed out or reached the spend cap; the cap covers both attempts. The output says when only the retry met the contract.
 
+The command exits with the codes below. `task` reports any failure as its own code, 201, unless you call it as `task -x benchmark:check-reviewer`.
+
 | Exit code | Meaning |
 |---|---|
 | 0 | The answer meets the contract. |
