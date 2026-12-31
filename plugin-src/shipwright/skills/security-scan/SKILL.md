@@ -1,6 +1,6 @@
 ---
 name: security-scan
-description: Scan a repo (required --repo) for secrets, dependency CVEs, container CVEs/SBOM, published-image CVEs (from the image-scan artifact), GitHub Actions issues, authn/authz anti-patterns, and posture gaps across three tiers. Records PatrolFindings in the task store; no repo files, no code changes.
+description: Scan a repo (required --repo) for secrets, dependency CVEs, SBOM, published-image CVEs (from the image-scan artifact), GitHub Actions issues, authn/authz anti-patterns, and posture gaps across three tiers. Records PatrolFindings in the task store; no repo files, no code changes.
 ---
 
 # Security Scan
@@ -14,12 +14,12 @@ on the findings.
 The three tiers are:
 
 - **Tier 1 — real binaries.** Pinned-version, sha256-verified downloads of `gitleaks` (secret
-  scan, full history), `grype` + `syft` (container CVE scan +
-  SBOM generation), and `zizmor` (GitHub Actions workflow lint). Two further Tier 1 inputs are
+  scan, full history), `syft` (SBOM generation), and `zizmor` (GitHub Actions workflow lint). Two further Tier 1 inputs are
   not binaries: Step 3.6 reads the Grype reports the repo's own `image-scan.yml` workflow
   publishes as the `image-scan-report` artifact (published-image CVEs), and Step 3.7 reads the
   osv-scanner report its `dependency-scan.yml` workflow publishes as the `dependency-scan-report`
-  artifact (lockfile CVEs). This skill never runs osv-scanner itself. Each tool has an explicit
+  artifact (lockfile CVEs). This skill runs no dependency scanner itself: it never runs
+  osv-scanner or Grype and downloads no vulnerability database. Each tool has an explicit
   per-tool fallback — if its download or checksum step fails, that one tool's findings are
   skipped, the gap is noted in the summary, and the scan continues. **A single tool's download
   failure must never fail or abort the whole scan.**
@@ -32,8 +32,8 @@ The three tiers are:
 > **Trivy is deliberately excluded.** Trivy is a very common container/SBOM scanner, so its
 > absence here is intentional and worth documenting: Trivy suffered a supply-chain compromise
 > in March 2026 (advisory **GHSA-69fq-xp46-6x23**). Until that is fully resolved and
-> re-audited, this skill uses **Grype + Syft** (both Anchore projects) instead for container
-> CVE scanning and SBOM generation. Published-image CVE scanning follows the same rule: it is
+> re-audited, this skill uses **Syft** (an Anchore project) instead for SBOM generation and
+> leaves container CVE scanning to Grype in the repo's own CI. Published-image CVE scanning is
 > the Grype-based **image-scan flow** (the repo's `image-scan.yml` workflow, read in Step 3.6),
 > never Trivy. Do not reintroduce Trivy here without an explicit
 > security review.
@@ -154,30 +154,27 @@ The overall scan must **never fail** just because one tool's binary couldn't be 
 verified.
 
 **Stage tool binaries outside the scan target.** Before Step 3.1's gitleaks download, create
-one staging directory for all four tools' downloads and reuse it for the rest of Step 3:
+one staging directory for all three tools' downloads and reuse it for the rest of Step 3:
 
 ```bash
 TOOLS_DIR="$(mktemp -d)"
 ```
 
 Every tool's `curl -o`, `tar -xz -f ... -C`, `chmod +x`, and binary-invocation path below uses
-`$TOOLS_DIR` — never a bare filename in the repo root. This matters because grype's and
-syft's `dir:.` scans (Step 3.3/3.4) walk the **entire** repo-root filesystem tree. If a tool's
-own downloaded archive/binary is sitting in the repo root when `dir:.` runs, grype's binary
-classifier detects that binary's own embedded Go module info (e.g. `github.com/anchore/syft`,
-`github.com/google/osv-scalibr`, `github.com/go-git/go-git`) and reports CVEs against it as if
-it were repo code — self-pollution that has inflated raw grype match counts by 10-20x in past
-runs. Staging every tool's download in `$TOOLS_DIR` (outside the repo root, and never itself a
-scan target) fixes this at the root for all four tools at once, including gitleaks/
-zizmor's binaries, which also currently land in the repo root before grype/syft run. The
-`--exclude './node_modules/**' --exclude './worktrees/**'` flags on grype/syft (Step 3.0) are
-unrelated environment-noise fixes and stay as-is — grype/syft still scan `.` (the real repo
-root); only the tool binaries' own location moves.
+`$TOOLS_DIR` — never a bare filename in the repo root. This matters because syft's `dir:.`
+scan (Step 3.4) walks the **entire** repo-root filesystem tree. If a tool's own downloaded
+archive/binary is sitting in the repo root when `dir:.` runs, syft's binary classifier reads
+that binary's own embedded Go module info and lists those modules in the SBOM as if they were
+repo code (self-pollution). Staging every tool's download in `$TOOLS_DIR` (outside the repo
+root, and never itself a scan target) fixes this for all three tools at once, including
+gitleaks' and zizmor's binaries. The `--exclude './node_modules/**' --exclude './worktrees/**'`
+flags on syft (Step 3.0) are an unrelated environment-noise fix — syft still scans `.` (the
+real repo root); only the tool binaries' own location moves.
 
-> **Checksum provenance.** All four checksums below were independently verified — downloaded
+> **Checksum provenance.** All three checksums below were independently verified — downloaded
 > and hashed locally, then cross-checked against each vendor's published manifest
-> (`gitleaks`: `ci.yml`'s existing value; `grype` /
-> `syft`: `{tool}_{version}_checksums.txt`; `zizmor`: no vendor checksums.txt is published for
+> (`gitleaks`: `ci.yml`'s existing value;
+> `syft`: `syft_{version}_checksums.txt`; `zizmor`: no vendor checksums.txt is published for
 > this release, so its digest is GitHub's own release-asset SHA256, confirmed by an
 > independent local download+hash). Whenever a pinned version is bumped, the new checksum
 > **must** be re-verified the same way — download the asset, `sha256sum` it locally, and
@@ -187,16 +184,16 @@ root); only the tool binaries' own location moves.
 
 ### 3.0 Exclude Scan-Environment Noise (before running any tool below)
 
-Two non-codebase environment artifacts have repeatedly caused **false-positive** grype-cve /
-osv-cve noise across repeated scans: a stale `node_modules/` left over from a previously-fixed
+Two non-codebase environment artifacts have repeatedly caused **false-positive** noise from
+directory scans: a stale `node_modules/` left over from a previously-fixed
 dependency pin, and a leftover `worktrees/` side-checkout nested inside the repo root (e.g.
 from a worktree created with a relative instead of absolute target path). Neither is
 codebase content — both must be excluded from every Tier 1 scan target so environment
 staleness never masquerades as a new/regressed finding:
 
-- **grype and syft** (`dir:` mode) do not respect `.gitignore` at all — they walk the full
-  filesystem tree under the given path. Both accept repeatable `--exclude <glob>` flags
-  (verified independently by running each tool against a fixture with a lockfile nested
+- **syft** (`dir:` mode) does not respect `.gitignore` at all — it walks the full
+  filesystem tree under the given path. It accepts repeatable `--exclude <glob>` flags
+  (verified by running it against a fixture with a lockfile nested
   under `node_modules/` and `worktrees/` — the flag suppresses matches from both without
   affecting real source paths). Always pass:
   ```
@@ -228,22 +225,10 @@ Record each finding in the common finding-record shape (Step 6).
 > entries are only added when a human confirms a false-positive finding while closing a HITL
 > task via `{% cmd shipwright:hitl %}` (see GLB-2.2), never automatically.
 
-### 3.3 grype — container / filesystem CVE scan
-
-Anchore projects publish `grype_{version}_linux_amd64.tar.gz` plus a
-`grype_{version}_checksums.txt` manifest per release.
-
-```bash
-curl -sSfL "https://github.com/anchore/grype/releases/download/v0.116.0/grype_0.116.0_linux_amd64.tar.gz" -o "$TOOLS_DIR/grype.tar.gz"
-echo "40aff724297312f91ea390d003bed8d8651c74cc7f5b26732db80b3a408d2fc5  $TOOLS_DIR/grype.tar.gz" | sha256sum -c
-tar -xz -f "$TOOLS_DIR/grype.tar.gz" -C "$TOOLS_DIR" grype
-"$TOOLS_DIR/grype" dir:. --exclude './node_modules/**' --exclude './worktrees/**' -o json --file "$TOOLS_DIR/grype-report.json"
-```
-
 ### 3.4 syft — SBOM generation
 
-Syft is the second Anchore project; same asset/checksum naming as grype
-(`syft_{version}_linux_amd64.tar.gz` + `syft_{version}_checksums.txt`). Syft's SBOM output
+Syft is an Anchore project and publishes `syft_{version}_linux_amd64.tar.gz` plus a
+`syft_{version}_checksums.txt` manifest per release. Its SBOM output
 feeds Tier 3's SBOM-presence posture check.
 
 ```bash
@@ -254,9 +239,8 @@ tar -xz -f "$TOOLS_DIR/syft.tar.gz" -C "$TOOLS_DIR" syft
 ```
 
 The generated `sbom.cyclonedx.json` is the SBOM artifact Tier 3 checks for. Note: this SBOM's
-package cataloger currently produces **zero** `pkg:npm/` entries for Bun-lockfile repos (see
-the osv-cve authority note in Step 3.7) — it is complete for container/filesystem CVE-scan
-posture purposes, but is not a reliable source for enumerating npm/bun dependencies.
+package cataloger currently produces **zero** `pkg:npm/` entries for Bun-lockfile repos, so it
+is not a reliable source for enumerating npm/bun dependencies. Dependency CVEs come from Step 3.7.
 
 ### 3.5 zizmor — GitHub Actions workflow lint
 
@@ -415,48 +399,6 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
    Step 9 skipped list (`dependency-scan artifact`), set an **inconclusive** note for Step 5's
    dependency-scan posture check, and continue. A skipped read produces no entries and must
    **not** resolve existing `osv-cve` findings that only this step could confirm.
-
-> **osv-cve is authoritative for Bun-lockfile dependency CVEs.** For repos using `bun.lock`,
-> treat **`osv-cve` findings (the dependency-scan artifact) as the authoritative dependency-CVE source**, not
-> grype's `grype-cve` findings on lockfile-derived (npm/bun) packages. Confirmed root cause:
-> syft's package cataloger and grype's own embedded lockfile reader both only **partially parse**
-> this org's `bun.lock` format — a generated `sbom.cyclonedx.json` had **zero**
-> `pkg:npm/` entries despite hundreds of packages actually present in the lockfile across
-> multiple repos scanned, and grype's lockfile reader itself extracted only 2-5 packages out of
-> hundreds. osv-scanner's dedicated `bun.lock` parser is comprehensive by comparison (dozens of
-> unique CVEs found vs. grype's 1-2 packages in the same runs). Until upstream syft/grype
-> `bun.lock` support improves, any `grype-cve` finding on an npm/bun package is a narrow,
-> **non-independent subset** of osv-scanner's results — it does **not** corroborate or add
-> confidence beyond what osv-cve already reports; absence of a matching grype-cve finding
-> means nothing about a real CVE's presence, since grype is undercounting, not disagreeing.
-> So when an osv report is readable, Step 3.7a drops those grype matches.
-
-### 3.7a Skip npm/bun packages in grype when osv covers them
-
-Run this when grype ran, so one lockfile CVE does not become two tasks. It touches `grype-cve`
-only, never `image-cve`.
-
-```bash
-bun "{% plugin_root %}/scripts/cron-run-recorder.ts" prior --cron "$CRON_ID" --repo "$REPO" \
-  --legacy-shape security-patrol-ledger > "$TOOLS_DIR/prior.json"
-bun "{% plugin_root %}/scripts/grype-osv-overlap.ts" "$TOOLS_DIR/grype-report.json" \
-  "$TOOLS_DIR/dependency-scan-report/osv-report.json" "$TOOLS_DIR/prior.json" \
-  "$TOOLS_DIR/grype-filtered.json"
-```
-
-Record `grype-cve` only from `grype-filtered.json`. With no readable osv report (no workflow,
-failed download, unreadable file) it keeps every match and holds nothing. If either command
-fails, use `grype-report.json` as is and note it in the summary.
-
-It prints `{dropped, held}`. Each `held` item `{fingerprint, entries}` is an open `grype-cve`
-record with entries grype still reports but osv does not list. Held entries are Step 5.5
-candidates like any grype finding. Then, for the entries left:
-
-- If this run has a `grype-cve` record, append them to it, even when they come from an older
-  week's fingerprint, and include them in its `count`. Add each CVE + package + version once.
-  `/security-fix` files only the newest week's record, so entries left in an older one get no
-  task. An older record whose held entries moved here is no longer held: Step 7 resolves it.
-- Otherwise the older record stays held: do not send it at all. **Never mark it resolved.**
 
 ### 3.8 SAST artifact — static-analysis results (`sast-finding`)
 
@@ -723,7 +665,7 @@ the **scanned repo** (schema: `references/suppressions-schema.md`). This is in a
 not a replacement for, the tool-native handling that already ran: `.gitleaksignore`
 (gitleaks) and `.github/zizmor.yml` (Step 3.5a) are unchanged.
 
-1. **Build the candidate list.** For each finding from grype, the image-scan artifact (Step 3.6), the dependency-scan artifact (Step 3.7), the Tier 2
+1. **Build the candidate list.** For each finding from the image-scan artifact (Step 3.6), the dependency-scan artifact (Step 3.7), the Tier 2
    access-control and item 3 findings (Step 4), the Step 3.8 SAST results and the Tier 3
    posture checks, emit one object with the suppression `rule` and its match-key fields
    (never a line number):
@@ -731,7 +673,6 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
    | Scanner rule | Suppression `rule` | Match-key fields |
    |---|---|---|
    | `osv-cve` | `osv` | `cve`, `package` |
-   | `grype-cve` | `grype` | `cve`, `package` |
    | `image-cve` | `grype` | `cve`, `package` |
    | `posture-*` | `posture` | `path` |
    | `access-control-*`, `sast-finding` | `contract` | `class` (catalog class id), `path` |
@@ -742,14 +683,13 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
 
    **Aliases.** Put the advisory's other ids in each candidate's `aliases` array: osv
    `{id} ∪ aliases[]` minus the candidate's `cve` (the `id` is usually the GHSA or GO id, so
-   never drop it); grype `relatedVulnerabilities[].id` minus `cve`; for `image-cve` the same
-   related ids. For `osv` and `grype` an entry's `cve` matches the candidate's `cve` or any alias
+   never drop it); for `image-cve`, grype's `relatedVulnerabilities[].id` minus `cve`. For `osv` and `grype` an entry's `cve` matches the candidate's `cve` or any alias
    (case-insensitive), so an entry keyed on a CVE id also hides the same advisory reported
    as a GHSA or GO id, and vice versa. `package` stays an exact compare.
 
    `image-cve` has no schema of its own; the `grype` rule (same Grype CVE + package match
-   key) is reused, so one `grype` entry suppresses the CVE+package in both the filesystem
-   scan and published images. Each deduped image-cve entry (one per CVE + package + image) is its own candidate,
+   key) is reused, so one `grype` entry suppresses the CVE+package in published images and in
+   an open `grype-cve` record that `/security-fix` re-checks. Each deduped image-cve entry (one per CVE + package + image) is its own candidate,
    so suppressing one package never hides the same CVE in another package.
 
    Findings from rules with no suppression schema (gitleaks, zizmor,
@@ -786,7 +726,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   "fingerprint": "security-{rule}-{repo-slug}-{YYYY-Www}",
   "status": "open",
   "detail": {
-    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | access-control-undeclared-route | access-control-sweep-missing | access-control-custom-rule | hardcoded-credential | secret-weak-compare | secret-in-log | authorization-gap | credential-outside-client | over-broad-grant | webhook-unverified | injection-risk | untrusted-text-in-prompt | workflow-job-timeout | question-<entry> | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
+    "rule": "<gitleaks-secret | osv-cve | image-cve | zizmor-lint | authz-missing-check | access-control-undeclared-route | access-control-sweep-missing | access-control-custom-rule | hardcoded-credential | secret-weak-compare | secret-in-log | authorization-gap | credential-outside-client | over-broad-grant | webhook-unverified | injection-risk | untrusted-text-in-prompt | workflow-job-timeout | question-<entry> | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
     "tier": "1 | 2 | 3",
     "severity": "critical | high | medium | low",
     "count": 0,
@@ -795,7 +735,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
 }
 ```
 
-For CVE rules (`osv-cve`, `grype-cve`, `image-cve`) the description is
+For CVE rules (`osv-cve`, `image-cve`) the description is
 `<CVE id> (<alias>, ...) <package>@<version> (fixed in <fixed version>)`, e.g.
 `CVE-2026-139877 (GHSA-f763-mv98-7rv9) mysql2@3.24.4 (fixed in 3.25.0)`. The task store keeps
 the ids only here, and `/security-fix` Step 3.5 parses the parenthesised aliases back out. Omit
@@ -824,8 +764,15 @@ cron. Classify each Step 6 record by its `fingerprint`:
   the current `detail.count` is greater than the stored `detail.count`.
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
-  lands here too, but never a `grype-cve` record Step 3.7a holds; so does an `image-cve` record whose CVEs have all vanished from a later
+  lands here too; so does an `image-cve` record whose CVEs have all vanished from a later
   `image-scan-report`, but not when Step 3.6 was skipped; a `sast-finding` record is likewise kept when Step 3.8 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`; a `posture-cve-scan-missing` record is likewise kept when Step 5's proof check returned `unknown`). Re-send it with `status: "resolved"` so the next run can detect a regression.
+
+**Open `grype-cve` records.** They come from the local Grype scan this skill used to run, so no
+run reports them again; the dependency report replaces them. Whatever the rule above says,
+resolve an open `grype-cve` record only when Step 3.7 read the dependency report this run
+(downloaded and parsed `osv-report.json`). Otherwise it is held: do not send it at all, and
+never mark it resolved. That covers a repo with no `dependency-scan.yml`, including one waived
+by a `met` entry. `image-cve` records follow Step 3.6 and are not affected.
 
 ### One-time legacy import (the only place the legacy state files are touched)
 
@@ -884,12 +831,11 @@ outside the repo:
 - `reported`: the `detail.rule` of every Step 6 record of this run.
 - `skipped`: always `gitleaks-secret` and `hardcoded-credential` (a leaked credential still needs
   rotating after it is gone from the code), plus the rules of every check that did not run to
-  completion this run, so their tasks stay open. A Tier 1 tool in `tools_skipped`: gitleaks → `gitleaks-secret`, grype → `grype-cve`,
+  completion this run, so their tasks stay open. A Tier 1 tool in `tools_skipped`: gitleaks → `gitleaks-secret`,
   zizmor → `zizmor-lint`, syft → `posture-sbom-missing`; a skipped or unreadable artifact: Step
   3.6 → `image-cve`, `posture-image-scan-*`; Step 3.7 (including no `dependency-scan.yml`) →
-  `osv-cve`, `posture-cve-scan-stale`; Step 5's dependency-scan proof returning `unknown` →
-  `posture-cve-scan-missing`; Step 3.8 → `sast-finding`, `posture-sast-scan-*`. Any entry
-  held by Step 3.7a → `grype-cve`. A Tier 2
+  `osv-cve`, `grype-cve`, `posture-cve-scan-stale`; Step 5's dependency-scan proof returning `unknown` →
+  `posture-cve-scan-missing`; Step 3.8 → `sast-finding`, `posture-sast-scan-*`. A Tier 2
   check switched off by a principle or skipped by the contract assessor → its rules
   (`hardcoded-credential`, `authz-*`, `access-control-*`, or the entry's rule in the Step 4 item 3 table). Any posture
   check left **inconclusive** → its rule. When unsure whether a check ran fully, list its rule;
@@ -915,9 +861,10 @@ and a hint. The full detail stays in the store's PatrolFindings — never repeat
 
 ```
 SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (suppressed: {N}) (dropped: {N} of {N} candidates)
-Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped: {list})
+Tools run: {N} / 6 incl. image-scan, dependency-scan and sast artifacts (skipped: {list})
 {If tasks closed: "Closed {N} unstarted tasks whose rule no longer fires."}  {If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
 {If expired suppressions: "Expired suppressions: {N}."}
+{If Step 3.7 read no dependency report and Step 5's proof was not `waived`: "Dependencies were not checked ({no dependency-scan.yml | dependency report unreadable})."}
 {If Step 5's proof was `waived`: "Dependency scanning is covered by job {job} in {workflow}; the patrol does not read its results."}
 {If it was `unknown`: "Dependency-scan proof unreadable (job {job} in {workflow}): nothing filed."}
 {If a contract check was skipped: "Contract: {missing | incomplete | invalid}; skipped checks: {list}."}
@@ -932,7 +879,7 @@ Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped
 - **No code changes.** This skill reads, runs read-only scanners, and records to the task
   store only. It writes **no finding to any repo path** — no report file, nothing under the
   project tree. The only local files are transient tool artifacts staged under `$TOOLS_DIR` /
-  a temp dir (`gitleaks-report.json`, `grype-report.json`, `grype-filtered.json`, `prior.json`,
+  a temp dir (`gitleaks-report.json`,
   `sbom.cyclonedx.json`, `zizmor-report.json`, the downloaded `image-scan-report` artifact
   (`$TOOLS_DIR/image-scan-report/`) and `dependency-scan-report` artifact (`$TOOLS_DIR/dependency-scan-report/`), never in the repo, the Step 8 result file), never committed.
 - **Findings live in the store.** All finding detail is held in `PatrolFinding`; the
@@ -954,8 +901,8 @@ Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped
   SHA256 for the exact pinned version. An unverified-but-plausible hash defeats checksum
   verification — treat an unverifiable tool as unavailable (fallback) instead.
 - **Trivy stays excluded.** Do not reintroduce Trivy (GHSA-69fq-xp46-6x23) without an explicit
-  security review; Grype + Syft cover container CVE + SBOM, and published images are covered
-  by the Grype-based image-scan flow (Step 3.6).
+  security review; Syft covers the SBOM, and published images are covered by the Grype-based
+  image-scan flow (Step 3.6).
 - **Never record a finding already suppressed** in `.github/zizmor.yml` (Step 3.5a) or
   `.shipwright/suppressions.yml` (Step 5.5) — it is dropped before Step 6. Expired entries are
   not suppressions: report them in the summary and let their findings through.
