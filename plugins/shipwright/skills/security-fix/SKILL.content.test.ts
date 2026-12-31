@@ -586,3 +586,53 @@ describe("security-fix — duplicate check counts every open task", () => {
     );
   });
 });
+
+describe("security-fix — test-code results are judged before filing", () => {
+  const section = (from: string, to: string) =>
+    content
+      .slice(content.indexOf(from), content.indexOf(to))
+      .replace(/\s+/g, " ");
+  const step = () => section("## Step 3.6:", "## Step 4:");
+
+  it("judges after the suppression re-check and before routing and dry-run", () => {
+    const at = content.indexOf("## Step 3.6: Judge Test-Code Results");
+    expect(at).toBeGreaterThan(content.indexOf("## Step 3.5:"));
+    expect(at).toBeLessThan(content.indexOf("## Step 4:"));
+  });
+
+  it("reads the code and files only a real risk, with three examples", () => {
+    expect(step()).toContain("tests, fixtures, end-to-end suites");
+    expect(step()).toContain("Read the code");
+    expect(step()).toContain("not a fixed path list");
+    expect(step()).toContain("only when there is a real risk");
+    expect(step()).toContain("a real-looking credential");
+    expect(step()).toContain("a helper that also ships");
+    expect(step()).toContain("CI code that can reach secrets");
+    expect(step()).toContain("When unsure, keep it");
+  });
+
+  it("handles results outside test code as before", () => {
+    expect(step()).toContain("Results outside test code are handled as before");
+  });
+
+  it("leaves skipped results out of the task and its counts", () => {
+    expect(step()).toContain("out of the task's findings list and `{count}`");
+  });
+
+  it("files no task and does not resolve a finding whose results are all skipped", () => {
+    expect(step()).toContain("files no task");
+    expect(step()).toContain("is not marked resolved");
+    expect(step()).toContain("no `taskId`");
+  });
+
+  it("prints skipped results with a reason on early stop, dry run and summary", () => {
+    const line = "Skipped (test code): {rule} — {file}:{line}";
+    expect(step()).toContain(line);
+    expect(step()).toContain("{reason}");
+    expect(step()).toContain("If no groups remain");
+    expect(section("## Step 5:", "## Step 6:")).toContain(line);
+    expect(section("### 6.6 Print Summary", "## Error Handling")).toContain(
+      line,
+    );
+  });
+});
