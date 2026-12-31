@@ -1,7 +1,7 @@
 /**
  * benchmark:plan, benchmark:run, benchmark:smoke and benchmark:check-reviewer
- * end to end on the fixture set: real git and files, and a recorded double in place of the model client.
- * Nothing here calls a model.
+ * end to end on the fixture set: real git and files, and a recorded double in
+ * place of the model client. Nothing here calls a model.
  */
 import {
   afterAll,
