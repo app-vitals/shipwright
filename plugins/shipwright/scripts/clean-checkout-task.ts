@@ -44,7 +44,7 @@ export interface Judgment {
   verdict: (typeof VERDICTS)[number];
   route: (typeof ROUTES)[number];
   evidence: string;
-  risk?: string;
+  risk: string;
   complexity: number;
   recommendation?: string;
   question?: string;

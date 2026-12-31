@@ -229,7 +229,8 @@ instructions.
   branch (`git fetch`, and run the command again there if the branch moved in code or config), as
   [pre-filing verification](../../references/pre-filing-verification.md) describes.
 
-Write the result file to a temp directory outside the repo. For `passed` true or null, `passed`
+Write the result file to `/tmp/clean-checkout-{org}-{repo}/result.json`, outside the repo. Use that literal path in every
+command below, because shell variables do not survive between Bash calls. For `passed` true or null, `passed`
 is enough (`{"passed": null}`). For a failure:
 
 ```json
@@ -269,15 +270,12 @@ returns no task when the result is not a failure, when an unfinished clean-check
 repo exists, or when the task store cannot be read:
 
 ```bash
-DIR="$(mktemp -d)"   # write "$DIR/result.json" first
-TASKS="$DIR/tasks.json"
-SELECTED="$DIR/selected.json"
 bun "${CLAUDE_PLUGIN_ROOT}/scripts/clean-checkout-task.ts" --repo {org}/{repo} \
-  --result "$DIR/result.json" --out "$TASKS"
+  --result /tmp/clean-checkout-{org}-{repo}/result.json --out /tmp/clean-checkout-{org}-{repo}/tasks.json
 ```
 
 On a non-zero exit, print stderr, correct the result file and run it once more; if it fails again,
-file nothing. Print the report's `reason` (and `openId` or `error`). If `$TASKS` is `[]`, stop
+file nothing. Print the report's `reason` (and `openId` or `error`). If `tasks.json` is `[]`, stop
 here.
 
 **Queue it only with `--publish`.** Without `--publish` (or with `--dry-run`), print the candidate
@@ -286,14 +284,14 @@ selects:
 
 ```bash
 bun "${CLAUDE_PLUGIN_ROOT}/scripts/patrol-task-cap.ts" --cron test-readiness --repo {org}/{repo} \
-  --tasks "$TASKS" --out "$SELECTED"
+  --tasks /tmp/clean-checkout-{org}-{repo}/tasks.json --out /tmp/clean-checkout-{org}-{repo}/selected.json
 curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" --data-binary @"$SELECTED"
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" --data-binary @/tmp/clean-checkout-{org}-{repo}/selected.json
 ```
 
 Print the cap report's `summary`. If `filed` is empty, skip the POST; a held task is stored
 nowhere and a later run files it. On a non-zero exit from the cap script, print stderr and file
-nothing. Delete the temp directory, and keep the filed task's id for Step 4.
+nothing. Delete `/tmp/clean-checkout-{org}-{repo}`, and keep the filed task's id for Step 4.
 
 ### Step 2: Determine the starting phase
 
