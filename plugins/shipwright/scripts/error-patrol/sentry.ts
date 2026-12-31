@@ -23,8 +23,81 @@ export interface SentryDeps {
 
 export type SentryIssue = ErrorIssue;
 
-export const NEXT_RE =
-  /<[^>]*>;\s*rel="next";\s*results="true";\s*cursor="([^"]+)"/;
+const NEXT_RE = /<[^>]*>;\s*rel="next";\s*results="true";\s*cursor="([^"]+)"/;
+
+/**
+ * The one place that attaches the Sentry token. Paths are relative to `/api/0`.
+ * `fail` builds the error for a non-2xx response; its message holds the status
+ * only, never the token or the response body.
+ */
+export function createSentryClient(
+  deps: SentryDeps,
+  fail: (message: string) => Error = (message) => new Error(message),
+) {
+  const base = deps.baseUrl ?? DEFAULT_SENTRY_BASE_URL;
+  const org = encodeURIComponent(deps.org);
+  const orgPath = `/organizations/${org}`;
+
+  /** Returns the response whatever its status. */
+  function send(path: string, init: RequestInit = {}): Promise<Response> {
+    return deps.fetchFn(`${base}/api/0${path}`, {
+      ...init,
+      headers: {
+        ...(init.headers ?? {}),
+        Authorization: `Bearer ${deps.token}`,
+      },
+    });
+  }
+
+  async function call(
+    path: string,
+    what: string,
+    init?: RequestInit,
+  ): Promise<Response> {
+    const res = await send(path, init);
+    if (!res.ok) throw fail(`Sentry ${what} failed: HTTP ${res.status}`);
+    return res;
+  }
+
+  /** Follows the `Link` cursor; true when `maxPages` cut the read short. */
+  async function eachPage(
+    path: string,
+    what: string,
+    onPage: (body: unknown) => void,
+    query = new URLSearchParams(),
+    maxPages = Number.POSITIVE_INFINITY,
+  ): Promise<boolean> {
+    const params = new URLSearchParams(query);
+    for (let page = 0; page < maxPages; page++) {
+      const search = params.toString();
+      const res = await call(search ? `${path}?${search}` : path, what);
+      onPage(await res.json());
+      const cursor = NEXT_RE.exec(res.headers.get("Link") ?? "")?.[1];
+      if (!cursor) return false;
+      params.set("cursor", cursor);
+    }
+    return true;
+  }
+
+  async function listProjectSlugs(
+    maxPages?: number,
+  ): Promise<{ slugs: string[]; truncated: boolean }> {
+    const slugs: string[] = [];
+    const truncated = await eachPage(
+      `${orgPath}/projects/`,
+      "projects fetch",
+      (body) => {
+        for (const p of body as Array<{ slug?: string }>)
+          if (p.slug) slugs.push(p.slug);
+      },
+      undefined,
+      maxPages,
+    );
+    return { slugs, truncated };
+  }
+
+  return { org, orgPath, send, call, eachPage, listProjectSlugs };
+}
 
 function normalizeIssue(raw: Record<string, unknown>): ErrorIssue {
   const project = raw.project as { slug?: string } | undefined;
@@ -45,42 +118,23 @@ function normalizeIssue(raw: Record<string, unknown>): ErrorIssue {
 export async function fetchUnresolvedIssues(
   deps: SentryDeps,
 ): Promise<ErrorIssue[]> {
-  const base = deps.baseUrl ?? DEFAULT_SENTRY_BASE_URL;
+  const { orgPath, eachPage } = createSentryClient(deps);
   const issues: ErrorIssue[] = [];
-  let cursor: string | null = null;
-  do {
-    const url: string =
-      `${base}/api/0/organizations/${encodeURIComponent(deps.org)}/issues/?query=${encodeURIComponent("is:unresolved")}` +
-      (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
-    const res: Response = await deps.fetchFn(url, {
-      headers: { Authorization: `Bearer ${deps.token}` },
-    });
-    if (!res.ok)
-      throw new Error(`Sentry issues fetch failed: HTTP ${res.status}`);
-    const page = (await res.json()) as Array<Record<string, unknown>>;
-    for (const raw of page) issues.push(normalizeIssue(raw));
-    cursor = NEXT_RE.exec(res.headers.get("Link") ?? "")?.[1] ?? null;
-  } while (cursor);
+  await eachPage(
+    `${orgPath}/issues/`,
+    "issues fetch",
+    (body) => {
+      for (const raw of body as Array<Record<string, unknown>>)
+        issues.push(normalizeIssue(raw));
+    },
+    new URLSearchParams({ query: "is:unresolved" }),
+  );
   return issues;
 }
 
 export function createSentryProvider(deps: SentryDeps): ErrorProvider {
-  const base = deps.baseUrl ?? DEFAULT_SENTRY_BASE_URL;
-  const org = encodeURIComponent(deps.org);
-  const headers = { Authorization: `Bearer ${deps.token}` };
-
-  async function call(
-    path: string,
-    what: string,
-    init: RequestInit = {},
-  ): Promise<Response> {
-    const res = await deps.fetchFn(`${base}${path}`, {
-      ...init,
-      headers: { ...headers, ...(init.headers ?? {}) },
-    });
-    if (!res.ok) throw new Error(`Sentry ${what} failed: HTTP ${res.status}`);
-    return res;
-  }
+  const { org, orgPath, send, call, listProjectSlugs } =
+    createSentryClient(deps);
 
   return {
     name: "sentry",
@@ -88,11 +142,11 @@ export function createSentryProvider(deps: SentryDeps): ErrorProvider {
     async getIssueDetail(issueId): Promise<ErrorIssueDetail> {
       const id = encodeURIComponent(issueId);
       const issue = (await (
-        await call(`/api/0/organizations/${org}/issues/${id}/`, "issue fetch")
+        await call(`${orgPath}/issues/${id}/`, "issue fetch")
       ).json()) as Record<string, unknown>;
       const stackTrace = await (
         await call(
-          `/api/0/organizations/${org}/issues/${id}/events/latest/`,
+          `${orgPath}/issues/${id}/events/latest/`,
           "latest event fetch",
         )
       ).json();
@@ -100,22 +154,10 @@ export function createSentryProvider(deps: SentryDeps): ErrorProvider {
     },
     async listServiceMappingInput(): Promise<ServiceMappingInput[]> {
       const out: ServiceMappingInput[] = [];
-      let cursor: string | null = null;
-      const slugs: string[] = [];
-      do {
-        const res: Response = await call(
-          `/api/0/organizations/${org}/projects/` +
-            (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""),
-          "projects fetch",
-        );
-        for (const p of (await res.json()) as Array<{ slug?: string }>)
-          if (p.slug) slugs.push(p.slug);
-        cursor = NEXT_RE.exec(res.headers.get("Link") ?? "")?.[1] ?? null;
-      } while (cursor);
+      const { slugs } = await listProjectSlugs();
       for (const slug of slugs) {
-        const res = await deps.fetchFn(
-          `${base}/api/0/projects/${org}/${encodeURIComponent(slug)}/tags/service/values/`,
-          { headers },
+        const res = await send(
+          `/projects/${org}/${encodeURIComponent(slug)}/tags/service/values/`,
         );
         // 404 or empty is valid: the project has no `service` tag.
         const values = res.ok
@@ -130,7 +172,7 @@ export function createSentryProvider(deps: SentryDeps): ErrorProvider {
     },
     async resolveIssue(issueId): Promise<void> {
       const res = await call(
-        `/api/0/organizations/${org}/issues/${encodeURIComponent(issueId)}/`,
+        `${orgPath}/issues/${encodeURIComponent(issueId)}/`,
         "issue resolve",
         {
           method: "PUT",

@@ -23,4 +23,12 @@ skipped. A provider is configured when its credentials are in the environment. L
 log's `service` attribute or its project slug, over the last 24 hours. No provider supplies metrics or
 cluster events yet.
 
+`service` must be an attribute on the log itself. The Sentry JavaScript SDK does not copy scope tags onto
+logs, so a service that sets `service` only as a tag matches by project slug alone, and in a shared
+project it reads as `no data`. Set the attribute once where the service initialises Sentry:
+
+```ts
+Sentry.getGlobalScope().setAttribute("service", "worker-a");
+```
+
 `pattern-check` fails a file that does not match [the JSON Schema](schemas/reliability.schema.json).

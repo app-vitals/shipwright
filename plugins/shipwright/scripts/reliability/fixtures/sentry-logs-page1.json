@@ -26,6 +26,15 @@
       "trace": "aaaabbbbccccddddeeeeffff00003333",
       "project": "shared-backend",
       "service": "reports"
+    },
+    {
+      "id": "0190aaaa000000000000000000000005",
+      "timestamp": "2026-01-02T09:57:00+00:00",
+      "severity": "warn",
+      "message": "slow response",
+      "trace": "aaaabbbbccccddddeeeeffff00005555",
+      "project": "storefront-api",
+      "service": "web"
     }
   ],
   "meta": {

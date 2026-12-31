@@ -52,6 +52,8 @@ describe("sentry log provider", () => {
     expect(result.items.map((e) => [e.service, e.message])).toEqual([
       ["storefront-api", "payment intent failed"],
       ["worker-mailer", "queue depth high"],
+      // Its `service` ("web") is not watched, but its project is.
+      ["storefront-api", "slow response"],
       ["worker-images", "worker crashed"],
     ]);
     expect(result.items[0]).toEqual({
@@ -61,7 +63,7 @@ describe("sentry log provider", () => {
       message: "payment intent failed",
       traceId: "aaaabbbbccccddddeeeeffff00001111",
     });
-    expect(result.items[2]?.traceId).toBeUndefined();
+    expect(result.items[3]?.traceId).toBeUndefined();
   });
 
   it("queries the logs dataset, narrowed to watched names, with a bearer token", async () => {

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collectForRepo } from "./collect.ts";
@@ -55,5 +61,47 @@ describe("loadReliabilityConfig", () => {
     expect(message).toContain("services[0]");
     expect(message).toContain("provider");
     expect(message).not.toContain("secretvalue");
+  });
+});
+
+describe("collectForRepo", () => {
+  it("reads the watched services' logs, only from SENTRY_BASE_URL", async () => {
+    const urls: string[] = [];
+    const fixture = (name: string) =>
+      readFileSync(join(import.meta.dir, "fixtures", name), "utf8");
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      return new Response(
+        fixture(
+          url.includes("/projects/")
+            ? "sentry-projects.json"
+            : "sentry-logs-page2.json",
+        ),
+      );
+    }) as unknown as typeof fetch;
+
+    const report = await collectForRepo(
+      repo("services: [worker-*]\n"),
+      { ...env, SENTRY_BASE_URL: "https://sentry.example" },
+      fetchFn,
+    );
+
+    expect(report?.logs).toEqual({
+      provider: "sentry",
+      items: [
+        {
+          service: "worker-images",
+          timestamp: "2026-01-02T09:00:00+00:00",
+          severity: "fatal",
+          message: "worker crashed",
+        },
+      ],
+      truncated: false,
+      skipped: [],
+    });
+    expect(urls).toHaveLength(2);
+    for (const url of urls)
+      expect(url).toStartWith("https://sentry.example/api/0/organizations/o/");
   });
 });
