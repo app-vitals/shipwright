@@ -626,9 +626,10 @@ describe("security-fix — test-code results are judged before filing", () => {
   });
 
   it("prints skipped results with a reason on early stop, dry run and summary", () => {
-    const line = "Skipped (test code): {rule} — {file}:{line}";
-    expect(step()).toContain(line);
-    expect(step()).toContain("{reason}");
+    const line = "Skipped (test code): {rule} — {file}:{line} — {reason}";
+    expect(step()).toContain(
+      "Skipped (test code): {rule} — {file}:{line}[, {file}:{line}] — {reason}",
+    );
     expect(step()).toContain("If no groups remain");
     expect(section("## Step 5:", "## Step 6:")).toContain(line);
     expect(section("### 6.6 Print Summary", "## Error Handling")).toContain(
