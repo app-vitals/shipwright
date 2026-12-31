@@ -14,7 +14,7 @@
  * expired waiver, and a `met` entry for a check the repo passes as written.
  */
 
-import * as yaml from "js-yaml";
+import { type ProofContext, proofProblem } from "./ci-proof.ts";
 import type { Clock } from "./clock.ts";
 import {
   ENV_CHECK_IDS,
@@ -22,11 +22,6 @@ import {
   type EnvCheckId,
   isEnvCheckId,
 } from "./environments-checks.ts";
-import type {
-  GitHubActionsClient,
-  WorkflowJob,
-  WorkflowRun,
-} from "./readiness-api-detectors.ts";
 import { DETECTORS, type ReadinessReader } from "./readiness-detectors.ts";
 import {
   evaluateExpiry,
@@ -36,9 +31,6 @@ import {
 } from "./suppressions.ts";
 
 export const SUPPRESSIONS_PATH = ".shipwright/suppressions.yml";
-
-/** How many runs, and then merged pull requests, to search for a job result. */
-const LOOKBACK = 10;
 
 export interface EnvDecision {
   result: "pass" | "fail" | "n/a" | "unknown";
@@ -96,117 +88,6 @@ export function activeEntries(
 
 // ─── Proof ────────────────────────────────────────────────────────────────────
 
-const isMapping = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** True when the workflow's `on` runs it while a pull request is open. */
-function runsOnPullRequests(on: unknown): boolean {
-  if (typeof on === "string") return on === "pull_request";
-  if (Array.isArray(on)) return on.includes("pull_request");
-  if (!isMapping(on) || !Object.hasOwn(on, "pull_request")) return false;
-  const trigger = on.pull_request;
-  const types = isMapping(trigger) ? trigger.types : undefined;
-  return (
-    types === undefined ||
-    [types]
-      .flat()
-      .some((t) => ["opened", "synchronize", "reopened"].includes(String(t)))
-  );
-}
-
-/**
- * Matches the names GitHub shows for a job: its `name` (or id), then `(…)` for
- * a matrix leg and `/ …` for a reusable workflow's job. Null when the name is
- * only an expression, which would match every job.
- */
-function jobNamePattern(id: string, job: unknown): RegExp | null {
-  const name = isMapping(job) && job.name != null ? String(job.name) : id;
-  const parts = name.split(/\$\{\{.*?\}\}/s);
-  if (parts.join("").trim() === "") return null;
-  const literal = parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^${literal.join(".*")}( \\(.*\\))?( / .*)?$`, "s");
-}
-
-/** The job's result in one run; undefined when it was skipped or cancelled. */
-function verdict(jobs: WorkflowJob[]): "pass" | "fail" | undefined {
-  const all = jobs.map((j) => j.conclusion);
-  if (all.some((c) => c === "failure" || c === "timed_out")) return "fail";
-  const ran = all.filter((c) => c !== "skipped");
-  return ran.length > 0 && ran.every((c) => c === "success")
-    ? "pass"
-    : undefined;
-}
-
-interface ProofContext {
-  repo: string;
-  reader: ReadinessReader;
-  github: GitHubActionsClient;
-}
-
-/** The job's newest result among `runs` (newest first), if it has one. */
-async function newestResult(
-  runs: WorkflowRun[],
-  name: RegExp,
-  { repo, github }: ProofContext,
-): Promise<"pass" | "fail" | undefined> {
-  for (const run of runs.slice(0, LOOKBACK)) {
-    // GitHub could not start the workflow, so no job in it proves anything.
-    if (run.conclusion === "startup_failure") return "fail";
-    const jobs = await github.listRunJobs(repo, run.id);
-    const result = verdict(jobs.filter((j) => name.test(j.name)));
-    if (result) return result;
-  }
-  return undefined;
-}
-
-/** What is wrong with the proof, or undefined when it holds. Throws when CI status cannot be read. */
-async function proofProblem(
-  { workflow, job }: MetProof,
-  ctx: ProofContext,
-): Promise<string | undefined> {
-  const text = ctx.reader.read(workflow);
-  if (!text?.trim()) return "is missing: there is no such workflow file";
-  let doc: unknown;
-  try {
-    doc = yaml.load(text);
-  } catch {
-    return "cannot be checked: the workflow is not valid YAML";
-  }
-  const jobs = isMapping(doc) && isMapping(doc.jobs) ? doc.jobs : {};
-  if (!isMapping(doc) || !Object.hasOwn(jobs, job))
-    return "is missing: the workflow has no such job";
-  if (!runsOnPullRequests(doc.on))
-    return "proves nothing: the workflow does not run on pull requests";
-  const name = jobNamePattern(job, jobs[job]);
-  if (!name)
-    return "cannot be found in CI runs: its name is only an expression";
-
-  const { repo, github } = ctx;
-  const branch = await github.getDefaultBranch(repo);
-  // A fork's pull request can come from a branch with the same name.
-  const onBranch = (
-    await github.listCompletedRuns(repo, workflow, { branch })
-  ).filter((r) => !r.event.startsWith("pull_request"));
-  const result = await newestResult(onBranch, name, ctx);
-  if (result)
-    return result === "fail"
-      ? `failed in its latest completed run on ${branch}`
-      : undefined;
-
-  for (const headSha of (await github.listMergedPulls(repo, branch)).slice(
-    0,
-    LOOKBACK,
-  )) {
-    const runs = await github.listCompletedRuns(repo, workflow, { headSha });
-    const onPull = await newestResult(runs, name, ctx);
-    if (onPull)
-      return onPull === "fail"
-        ? "failed in its latest completed run, on the latest merged pull request it ran for"
-        : undefined;
-  }
-  return `has no completed run on ${branch} or on a recently merged pull request`;
-}
-
 /** Whether a `met` entry's proof holds. */
 export async function decideMet(
   { reason, proof }: MetEntry,
@@ -214,7 +95,7 @@ export async function decideMet(
 ): Promise<EnvDecision> {
   const job = `job ${proof.job} in ${proof.workflow}`;
   try {
-    const problem = await proofProblem(proof, ctx);
+    const problem = await proofProblem(proof, ctx, "pull_request");
     return problem
       ? {
           result: "fail",
