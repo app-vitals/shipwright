@@ -58,7 +58,7 @@ export async function trackedPathProblem(
         "check-ignore",
         "--quiet",
         "--",
-        `./${join(relative(root, target), "benchmark", probe)}`,
+        `./${join(relative(root, target), probe)}`,
       ],
       { cwd: root, home: tmpdir(), path: process.env.PATH ?? "" },
     );

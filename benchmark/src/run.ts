@@ -5,7 +5,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { delimiter, isAbsolute, join } from "node:path";
-import { readClientVersion } from "./client-command.ts";
+import { readClientVersion, spawnClient } from "./client-command.ts";
 import { readCredential } from "./credential.ts";
 import { checkResume, createRun, type Manifest } from "./manifest.ts";
 import { buildUnits, type Unit, unitLimitProblem } from "./matrix.ts";
@@ -17,8 +17,10 @@ import {
   type MatrixOptions,
   parseMatrixOptions,
 } from "./matrix-options.ts";
+import type { Case } from "./format.ts";
 import { promptVersion } from "./prompt-version.ts";
 import { RecordExistsError, type UnitRecord } from "./record.ts";
+import type { Reviewer } from "./reviewers.ts";
 import { runUnit } from "./run-unit.ts";
 import { trackedPathProblem } from "./untracked-path.ts";
 
@@ -140,15 +142,20 @@ export async function runMatrix(
   let notRun = 0;
   const name = (u: Unit) =>
     [u.caseId, u.reviewerId, u.model, u.repetition].join(" ");
-  for (const unit of units) {
+  // Whether a unit reached the model decides what its error means.
+  let calls = 0;
+  const countingClient: typeof spawnClient = (command) => {
+    calls++;
+    return (runClient ?? spawnClient)(command);
+  };
+  for (const [index, unit] of units.entries()) {
+    const before = calls;
     try {
       const done = await runUnit({
         runId,
         set,
-        testCase: cases.find((c) => c.id === unit.caseId) as (typeof cases)[0],
-        reviewer: reviewers.find(
-          (r) => r.id === unit.reviewerId,
-        ) as (typeof reviewers)[0],
+        testCase: cases.find((c) => c.id === unit.caseId) as Case,
+        reviewer: reviewers.find((r) => r.id === unit.reviewerId) as Reviewer,
         model: unit.model,
         repetition: unit.repetition,
         promptLabel: options.promptLabel,
@@ -160,7 +167,7 @@ export async function runMatrix(
         timeoutMs: TIMEOUT_MS,
         maxBudgetUsd: options.maxBudgetUsd,
         log: out,
-        runClient,
+        runClient: countingClient,
         overrides,
         parentDir,
       });
@@ -172,6 +179,12 @@ export async function runMatrix(
         notRun++;
         // The message only: runUnit keeps the credential out of it.
         err(`${name(unit)}: ${(error as Error).message}`);
+        // Paid for and not recorded: the next units would likely be lost too.
+        if (calls > before) {
+          err("stopping: a unit called the model and could not be recorded");
+          notRun += units.length - index - 1;
+          break;
+        }
       }
     }
   }

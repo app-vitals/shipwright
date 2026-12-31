@@ -398,6 +398,21 @@ describe("benchmark:run", () => {
     expect(records(runIds()[0] as string)).toHaveLength(1);
   });
 
+  test("stops when a unit that called the model cannot be recorded", async () => {
+    // The run folder turns into a file while the first unit is being reviewed.
+    const { calls, runClient } = client(() => {
+      for (const runId of runIds()) {
+        rmSync(join(resultsDir, runId), { recursive: true });
+        writeFiles(resultsDir, { [runId]: "" });
+      }
+    });
+    const { code, out, err } = await run(SMALL, { runClient });
+    expect(code).toBe(1);
+    expect(calls).toHaveLength(1);
+    expect(err).toContain("stopping");
+    expect(out).toContain("written 0, skipped 0, not run 4");
+  });
+
   test("measures a pilot's tokens, cost and time per unit", async () => {
     const { calls, runClient } = client();
     const { code, out } = await run([...TWO_BY_TWO, "--pilot"], { runClient });

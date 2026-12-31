@@ -78,7 +78,6 @@ const whole = (text: string) =>
 /** Undefined when the arguments are not a valid use. */
 export function parseMatrixOptions(args: string[]): MatrixOptions | undefined {
   const option = { type: "string" } as const;
-  let parsed: ReturnType<typeof parse>;
   const parse = () =>
     parseArgs({
       args,
@@ -96,6 +95,7 @@ export function parseMatrixOptions(args: string[]): MatrixOptions | undefined {
         "prompt-label": option,
       },
     });
+  let parsed: ReturnType<typeof parse>;
   try {
     parsed = parse();
   } catch {
