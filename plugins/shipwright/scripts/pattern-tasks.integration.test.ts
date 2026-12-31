@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { Judged } from "./entropy-task.ts";
 import { mapPatternFindings } from "./pattern-findings.ts";
 import { planPatternTasks } from "./pattern-tasks.ts";
 
@@ -327,5 +328,98 @@ describe("pattern-tasks CLI", () => {
       expect(r.code).toBe(2);
       expect(r.stderr).toContain("usage: pattern-tasks.ts");
     }
+  });
+});
+
+describe("pattern tasks — patrol task standard", () => {
+  const judgedPlan = (extra: string, judged?: Judged) =>
+    planPatternTasks(
+      findingsFor(fixture(violating(extra))).map((f) => ({ ...f, judged })),
+      REPO,
+      WEEK,
+      [],
+    )[0];
+
+  it("carries a test decision, complexity, model and the three lines", () => {
+    const task = judgedPlan("route: auto\n");
+    expect(task.acceptanceCriteria.join("\n")).toContain("Test decision:");
+    expect(task.complexity).toBe(2);
+    expect(task.model).toBe("haiku");
+    expect(task.description).toMatch(
+      /\nVerdict: real debt\nEvidence: deterministic pattern check [^\n]*2 location[^\n]*src\/a\.ts:1[^\n]*Nothing beyond the check was read or confirmed\.\nRisk: [^\n]+\n\nRule: pattern:no-eval /,
+    );
+  });
+
+  it("scales complexity with the number of files", () => {
+    const repo = fixture({
+      ".shipwright/patterns/no-eval.yml": pattern("no-eval"),
+      ...Object.fromEntries(
+        Array.from({ length: 6 }, (_, i) => [`src/f${i}.ts`, "eval(x);\n"]),
+      ),
+    });
+    const [task] = plan(repo);
+    expect(task.complexity).toBe(4);
+    expect(task.model).toBe("sonnet");
+  });
+
+  it("recommends in blockedReason for review and in the description for hitl", () => {
+    expect(judgedPlan("route: review\n").blockedReason).toMatch(
+      /^needs-review: .+Fix the listed violations now, or defer\? Recommendation: .+ because .+\.$/,
+    );
+    const hitl = judgedPlan("route: hitl\n");
+    expect(hitl.description).toMatch(
+      /\nRecommendation: .+ because .+\.\n\nRule: /,
+    );
+  });
+
+  it("escalates a judged hit and never lowers the pattern's route", () => {
+    expect(judgedPlan("route: auto\n", { route: "plan" })).toMatchObject({
+      kind: "prd",
+      hitl: true,
+    });
+    expect(judgedPlan("route: review\n", { route: "auto" }).status).toBe(
+      "blocked",
+    );
+    for (const route of ["auto", "review"] as const)
+      expect(judgedPlan("route: hitl\n", { route }).kind).toBe("prd");
+  });
+
+  it("files a false alarm for a person, without the baseline criteria", () => {
+    const task = judgedPlan("route: auto\n", {
+      verdict: "false alarm",
+      evidence: "Read src/a.ts:1.",
+      proposal: "patternExemptions: [{pattern: no-eval}]",
+    });
+    expect(task.status).toBe("blocked");
+    expect(task.description).toContain(
+      "patternExemptions: [{pattern: no-eval}]",
+    );
+    expect(task.description).toContain("Route: review");
+    expect(task.acceptanceCriteria.join("\n")).not.toContain(
+      "--update-baseline",
+    );
+  });
+
+  it("the CLI passes judged input through and exits 2 when it is invalid", () => {
+    const findings = findingsFor(fixture(violating("route: auto\n")));
+    const d = fixture({
+      "ok.json": JSON.stringify([
+        { ...findings[0], judged: { route: "review" } },
+      ]),
+      "bad.json": JSON.stringify([
+        { ...findings[0], judged: { verdict: "false alarm" } },
+      ]),
+    });
+    const spawn = (file: string) =>
+      Bun.spawnSync(["bun", PLAN, join(d, file), "--repo", REPO], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    expect(JSON.parse(spawn("ok.json").stdout.toString())[0].status).toBe(
+      "blocked",
+    );
+    const bad = spawn("bad.json");
+    expect(bad.exitCode).toBe(2);
+    expect(bad.stderr.toString()).toContain("judged");
   });
 });

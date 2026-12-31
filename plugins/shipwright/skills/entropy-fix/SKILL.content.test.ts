@@ -197,13 +197,19 @@ describe("RDY-3.1 — built-in tooling baseline routing", () => {
   it("routes config / pre-commit / CI wiring as auto and stricter mode as review", () => {
     const c = readSkill();
     expect(c).toContain("Built-in tooling baseline findings");
-    expect(c).toMatch(/\*\*auto\*\* — adding a config that matches the detected toolchain/);
-    expect(c).toMatch(/\*\*review\*\* — turning on a stricter mode that may break the build/);
+    expect(c).toMatch(
+      /\*\*auto\*\* — adding a config that matches the detected toolchain/,
+    );
+    expect(c).toMatch(
+      /\*\*review\*\* — turning on a stricter mode that may break the build/,
+    );
   });
 
   it("describes the Lefthook pre-commit standard", () => {
     const c = readSkill();
-    expect(c).toContain("`tooling_pre_commit` fix task prescribes one pre-commit standard");
+    expect(c).toContain(
+      "`tooling_pre_commit` fix task prescribes one pre-commit standard",
+    );
     expect(c).toMatch(/\*\*Tool:\*\* Lefthook/);
     expect(c).toMatch(/format and lint on staged files/);
     expect(c).toMatch(/secret scan on staged changes/);
@@ -233,7 +239,9 @@ describe("SKILL.md — task branch is derived from the task id", () => {
   });
 
   it("no longer uses the colliding description-based branch template", () => {
-    expect(readSkill()).not.toContain("fix/entropy-{rule-id}-{short-description}");
+    expect(readSkill()).not.toContain(
+      "fix/entropy-{rule-id}-{short-description}",
+    );
   });
 });
 
@@ -285,7 +293,9 @@ describe("entropy-fix SKILL.md — pattern findings and baseline metrics", () =>
     expect(step61).toContain(
       "`pattern:shipwright/layering`\nbecomes `pattern-shipwright-layering`",
     );
-    expect(step61).toContain("In the 6.2 dedup set, map each rule group's id the same");
+    expect(step61).toContain(
+      "In the 6.2 dedup set, map each rule group's id the same",
+    );
   });
 });
 
@@ -337,6 +347,56 @@ describe("entropy-fix — duplicate check counts every open task", () => {
   it("no longer lists a partial set of open statuses", () => {
     expect(readSkill()).not.toMatch(
       /status=(pending|in_progress|blocked)[,&]|pending ?\/ ?in[_-]progress|pending \+ in_progress|(two|three) active statuses/,
+    );
+  });
+});
+
+describe("entropy-fix SKILL.md — patrol task standard", () => {
+  const skill = readSkill();
+  const section = (from: string, to: string) =>
+    skill.slice(skill.indexOf(from), skill.indexOf(to));
+  const step61 = section("### 6.1 Route", "### 6.2 Dedup Check");
+  const step64 = section("### 6.4 Build Task JSON", "### 6.5 Write and Append");
+
+  it("follows the standard and lets a judged hit escalate, never lower", () => {
+    expect(step61).toContain("references/patrol-task-standard.md");
+    expect(step61).toMatch(/never\s+lower/);
+    expect(step61).toMatch(/`auto` < `review` < `plan`/);
+    expect(step61).toContain("tooling findings");
+    expect(step61).toMatch(
+      /`false alarm`[^.]*`rule weakness`[^.]*never `auto`/s,
+    );
+  });
+
+  it("passes judged input through both planner scripts", () => {
+    for (const field of [
+      "`judged`",
+      "`verdict`",
+      "`evidence`",
+      "`risk`",
+      "`route`",
+      "`recommendation`",
+      "`proposal`",
+      "`acceptanceCriteria`",
+    ])
+      expect(step64).toContain(field);
+    expect(step64).toMatch(/entropy-baseline\.ts" plan [^\n]*tooling/);
+    expect(step64).toMatch(/pattern-tasks\.ts" [^\n]*pattern-findings/);
+  });
+
+  it("hand-built tasks carry the standard's fields", () => {
+    expect(step64).toContain('"acceptanceCriteria"');
+    expect(step64).toContain('"complexity"');
+    expect(step64).toContain('"model"');
+    expect(step64).toMatch(/Test decision/);
+    expect(step64).toMatch(
+      /\nVerdict: [^\n]+\nEvidence: [^\n]+\nRisk: [^\n]+\n(.*\n){0,4}Rule: /,
+    );
+    expect(step64).toMatch(
+      /"blockedReason": "needs-review: <[^>]+> Recommendation: <what> because <why>\."/,
+    );
+    expect(step64).toMatch(
+      /`Recommendation: <what> because <why>\.`[^\n]*description|description[^\n]*`Recommendation: <what> because <why>\.`/,
     );
   });
 });

@@ -7,15 +7,27 @@
  * and type check. These are the entropy-owned checks in readiness-catalogue.ts.
  *
  * Exports: detectToolchain, scanBaseline, planBaselineTasks, hasActiveWeeklyTask,
- *          isoWeek, stripJsonc
+ *          isoWeek, stripJsonc, readPlanArgs
  * CLI:     bun entropy-baseline.ts scan <repoDir>   → prints the findings as JSON
+ *          bun entropy-baseline.ts plan <findings.json> --repo org/repo
+ *                        [--week YYYY-Www] [--active ids.json]
+ *            → prints the tasks for the `tooling_*` findings as JSON
+ *              (`judged` on a finding: see entropy-task.ts). Exit 2 on a usage
+ *              error.
  *
  * Deterministic: same repo contents → same findings, so an unchanged repo leaves
  * docs/patrols/entropy.md unchanged and queues nothing new.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { dirReader } from "./agent-readiness-scorer.ts";
+import { SystemClock } from "./clock.ts";
+import {
+  buildEntropyTask,
+  type Judged,
+  type PlannedTask,
+} from "./entropy-task.ts";
 import {
   ciRunsLint,
   ciRunsTypecheck,
@@ -46,6 +58,8 @@ export interface BaselineFinding {
   /** auto: add config / wire into CI. review: stricter mode that may break the build. */
   route: BaselineRoute;
   ecosystem: Ecosystem;
+  /** The agent's judgment, added before planning; the scan never sets it. */
+  judged?: Judged;
 }
 
 export interface Toolchain {
@@ -127,7 +141,8 @@ export function detectToolchain(dir: string): Toolchain | null {
     };
     return {
       ecosystem: "node",
-      typescript: existsSync(join(dir, "tsconfig.json")) || "typescript" in deps,
+      typescript:
+        existsSync(join(dir, "tsconfig.json")) || "typescript" in deps,
     };
   }
   if (anyExists(dir, ["pyproject.toml", "requirements.txt", "setup.py"]))
@@ -238,9 +253,8 @@ export function scanBaseline(dir: string): BaselineFinding[] {
   if (!t) return [];
   const eco = t.ecosystem;
   const out: BaselineFinding[] = [];
-  const add = (
-    f: Omit<BaselineFinding, "category" | "line" | "ecosystem">,
-  ) => out.push({ ...f, category: "tooling", line: null, ecosystem: eco });
+  const add = (f: Omit<BaselineFinding, "category" | "line" | "ecosystem">) =>
+    out.push({ ...f, category: "tooling", line: null, ecosystem: eco });
 
   const linter = hasLinter(dir, t);
   const typer = hasTypeChecker(dir, t);
@@ -318,28 +332,14 @@ export function scanBaseline(dir: string): BaselineFinding[] {
 
 /** ISO-8601 week, `YYYY-Www`, for task ids. */
 export function isoWeek(d: Date): string {
-  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const t = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
   const day = t.getUTCDay() || 7;
   t.setUTCDate(t.getUTCDate() + 4 - day);
   const yearStart = Date.UTC(t.getUTCFullYear(), 0, 1);
   const week = Math.ceil(((t.getTime() - yearStart) / 86400000 + 1) / 7);
   return `${t.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
-}
-
-export interface PlannedTask {
-  id: string;
-  title: string;
-  source: "entropy-fix";
-  originKind: "cron";
-  originRef: "entropy-patrol";
-  repo: string;
-  kind: "dev";
-  branch: string;
-  layer: "Shared";
-  status: "pending" | "blocked";
-  hitl: false;
-  blockedReason?: string;
-  description: string;
 }
 
 /**
@@ -357,6 +357,29 @@ export function hasActiveWeeklyTask(
   );
 }
 
+/** Table score per rule: config in one or two files up to a cross-file change. */
+const COMPLEXITY: Record<string, number> = {
+  tooling_linter: 2,
+  tooling_formatter: 2,
+  tooling_type_checker: 3,
+  tooling_pre_commit: 3,
+  tooling_ci_lint_typecheck: 2,
+  tooling_stricter_mode: 4,
+};
+
+function baselineCriteria(f: BaselineFinding): string[] {
+  const strict = f.ruleId === "tooling_stricter_mode";
+  return [
+    strict
+      ? "TypeScript `strict` is on and the type check passes."
+      : `The ${f.symbol} setup described in the fix guidance is in place and its command passes.`,
+    `\`<plugin-root>/scripts/entropy-baseline.ts scan .\` (<plugin-root> is the shipwright plugin directory) no longer reports \`${f.ruleId}\`.`,
+    strict
+      ? "Test decision: no test layer is added and none retired; the existing tests pass, and a fix that changes behavior adds a test for it."
+      : "Test decision: tooling configuration only, so no test is added or retired; the existing tests pass.",
+  ];
+}
+
 /**
  * One task per baseline rule. A rule whose id already appears in an active
  * (pending / in_progress / blocked) task is skipped, so re-running on an
@@ -371,46 +394,95 @@ export function planBaselineTasks(
   const slug = (repo.split("/").pop() ?? repo).toLowerCase();
   const tasks: PlannedTask[] = [];
   for (const f of findings) {
-    const id = `entropy-${f.ruleId}-${slug}-${week}`;
-    if (hasActiveWeeklyTask(`entropy-${f.ruleId}-${slug}-`, activeTaskIds))
-      continue;
-    const base = {
-      id,
-      title: `Entropy fix: ${f.description}`,
-      source: "entropy-fix" as const,
-      originKind: "cron" as const,
-      originRef: "entropy-patrol" as const,
-      repo,
-      kind: "dev" as const,
-      branch: `fix/${id.toLowerCase()}`,
-      layer: "Shared" as const,
-      hitl: false as const,
-      description:
-        `Entropy patrol finding: ${f.ruleId} — ${f.description} (${f.severity})\n\n` +
-        `Fix guidance: add the ${f.symbol} setup that matches the detected ${f.ecosystem} toolchain; ` +
-        `reuse commands the repo already has.` +
-        (f.ruleId === "tooling_pre_commit" ? ` ${PRE_COMMIT_STANDARD}` : "") +
-        `\n\n` +
-        `Rule: ${f.ruleId} | Severity: ${f.severity} | Domain: tooling | Route: ${f.route}`,
-    };
+    const prefix = `entropy-${f.ruleId}-${slug}-`;
+    if (hasActiveWeeklyTask(prefix, activeTaskIds)) continue;
+    const strict = f.ruleId === "tooling_stricter_mode";
     tasks.push(
-      f.route === "review"
-        ? {
-            ...base,
-            status: "blocked",
-            blockedReason: `needs-review: ${f.description}. Enable it now and fix the resulting errors, or defer?`,
-          }
-        : { ...base, status: "pending" },
+      buildEntropyTask({
+        id: `${prefix}${week}`,
+        repo,
+        subject: f.description,
+        ruleRoute: f.route === "auto" ? "auto" : "review",
+        judged: f.judged,
+        body:
+          `Entropy patrol finding: ${f.ruleId} — ${f.description} (${f.severity})\n\n` +
+          `Fix guidance: add the ${f.symbol} setup that matches the detected ${f.ecosystem} toolchain; ` +
+          `reuse commands the repo already has.` +
+          (f.ruleId === "tooling_pre_commit" ? ` ${PRE_COMMIT_STANDARD}` : ""),
+        ruleLine: `Rule: ${f.ruleId} | Severity: ${f.severity} | Domain: tooling`,
+        evidence:
+          `deterministic baseline scan (entropy-baseline.ts scan) reported ${f.ruleId} ` +
+          `at ${f.file}: ${f.description}. Nothing beyond the scan was read or confirmed.`,
+        risk: "a new or stricter check can fail on existing code; left alone, the problems it would catch go unchecked.",
+        question: strict
+          ? `${f.description}. Enable it now and fix the resulting errors, or defer?`
+          : `${f.description}. Add it now, or defer?`,
+        recommendation: strict
+          ? "enable it and fix the resulting errors because the current settings let type errors through"
+          : `add it because the scan found the ${f.symbol} setup missing`,
+        criteria: baselineCriteria(f),
+        complexity: COMPLEXITY[f.ruleId] ?? 3,
+      }),
     );
   }
   return tasks;
 }
 
+/** Arguments shared by the two planner CLIs. Throws on a usage error. */
+export function readPlanArgs(argv: string[]): {
+  findings: unknown[];
+  repo: string;
+  week: string;
+  active: string[];
+} {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      repo: { type: "string" },
+      week: { type: "string" },
+      active: { type: "string" },
+    },
+  });
+  const [file, ...extra] = positionals;
+  if (!file || extra.length) throw new Error("expected one findings file");
+  const repo = values.repo ?? "";
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo))
+    throw new Error("--repo org/repo is required");
+  const week = values.week ?? isoWeek(SystemClock().now());
+  if (!/^\d{4}-W\d{2}$/.test(week)) throw new Error("--week must be YYYY-Www");
+
+  const parse = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
+  const input = parse(file);
+  const findings = Array.isArray(input) ? input : input?.findings;
+  if (!Array.isArray(findings))
+    throw new Error(`${file}: expected a finding array or {findings: [...]}`);
+  const active = values.active ? parse(values.active) : [];
+  if (!Array.isArray(active))
+    throw new Error(`${values.active}: expected an array of task ids`);
+  return { findings, repo, week, active };
+}
+
+const USAGE =
+  "usage: entropy-baseline.ts scan <repoDir> | plan <findings.json> --repo org/repo [--week YYYY-Www] [--active ids.json]";
+
 if (import.meta.main) {
-  const [cmd, dir] = process.argv.slice(2);
-  if (cmd !== "scan" || !dir) {
-    console.error("Usage: bun entropy-baseline.ts scan <repoDir>");
+  const [cmd, ...rest] = process.argv.slice(2);
+  try {
+    if (cmd === "scan" && rest[0]) {
+      console.log(JSON.stringify(scanBaseline(rest[0]), null, 2));
+    } else if (cmd === "plan") {
+      const { findings, repo, week, active } = readPlanArgs(rest);
+      const tooling = (findings as BaselineFinding[]).filter((f) =>
+        f.ruleId.startsWith("tooling_"),
+      );
+      const tasks = planBaselineTasks(tooling, repo, week, active);
+      console.log(JSON.stringify(tasks, null, 2));
+    } else {
+      throw new Error("unknown command");
+    }
+  } catch (e) {
+    console.error(`error: ${(e as Error).message}\n${USAGE}`);
     process.exit(2);
   }
-  console.log(JSON.stringify(scanBaseline(dir), null, 2));
 }

@@ -3,10 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  type BaselineFinding,
   isoWeek,
   planBaselineTasks,
   scanBaseline,
 } from "./entropy-baseline";
+import type { Judged } from "./entropy-task";
 
 const dirs: string[] = [];
 function fixture(files: Record<string, string>): string {
@@ -100,7 +102,8 @@ describe("entropy baseline — repo with no repo-specific principles", () => {
 describe("entropy baseline — stricter mode routes to review", () => {
   const ts = {
     "package.json": JSON.stringify({ name: "x" }),
-    "tsconfig.json": '{ // comment\n "compilerOptions": { "target": "es2022" }, }',
+    "tsconfig.json":
+      '{ // comment\n "compilerOptions": { "target": "es2022" }, }',
     "biome.json": "{}",
     ".husky/pre-commit": "bun run lint\ngitleaks protect --staged",
     ".github/workflows/ci.yml": "run: biome check && tsc --noEmit\n",
@@ -162,7 +165,12 @@ describe("entropy baseline — idempotent re-run", () => {
     expect(again).toEqual([]);
     // a later week still dedups against the still-active task
     expect(
-      planBaselineTasks(first, "acme/widgets", "2026-W50", tasks.map((t) => t.id)),
+      planBaselineTasks(
+        first,
+        "acme/widgets",
+        "2026-W50",
+        tasks.map((t) => t.id),
+      ),
     ).toEqual([]);
   });
 
@@ -182,9 +190,13 @@ describe("entropy baseline — idempotent re-run", () => {
 
 describe("entropy baseline — other toolchains", () => {
   it("python without ruff/mypy is flagged; go/rust built-ins are not", () => {
-    const py = scanBaseline(fixture({ "pyproject.toml": "[project]\nname='x'\n" }));
+    const py = scanBaseline(
+      fixture({ "pyproject.toml": "[project]\nname='x'\n" }),
+    );
     expect(py.map((f) => f.ruleId)).toContain("tooling_type_checker");
-    const go = scanBaseline(fixture({ "go.mod": "module x\n" })).map((f) => f.ruleId);
+    const go = scanBaseline(fixture({ "go.mod": "module x\n" })).map(
+      (f) => f.ruleId,
+    );
     expect(go).toContain("tooling_linter");
     expect(go).not.toContain("tooling_formatter");
     expect(go).not.toContain("tooling_type_checker");
@@ -192,5 +204,228 @@ describe("entropy baseline — other toolchains", () => {
 
   it("returns nothing when no toolchain is detected", () => {
     expect(scanBaseline(fixture({ "README.md": "hi" }))).toEqual([]);
+  });
+});
+
+const RANK = { auto: 0, review: 1, plan: 2 };
+const routeOf = (description: string) =>
+  description.match(/Route: (\w+)$/)?.[1] as keyof typeof RANK;
+
+/** The bare fixture's formatter finding (rule route auto), with agent judgment. */
+function judgedFormatter(judged?: Judged) {
+  const f = scanBaseline(fixture(bare)).find(
+    (x) => x.ruleId === "tooling_formatter",
+  ) as BaselineFinding;
+  const [task] = planBaselineTasks(
+    [{ ...f, judged }],
+    "acme/widgets",
+    week,
+    [],
+  );
+  return task;
+}
+
+describe("entropy baseline — tasks follow the patrol task standard", () => {
+  it("carries criteria with a test decision, complexity, model and the three lines", () => {
+    const tasks = planBaselineTasks(
+      scanBaseline(fixture(bare)),
+      "acme/widgets",
+      week,
+      [],
+    );
+    for (const t of tasks) {
+      expect(t.acceptanceCriteria.join("\n")).toContain("Test decision:");
+      expect([1, 2, 3, 4, 5]).toContain(t.complexity);
+      expect(["haiku", "sonnet", "opus"]).toContain(t.model);
+      expect(t.priority).toBe("low");
+      expect(t.description).toMatch(
+        /\nVerdict: real debt\nEvidence: [^\n]+\nRisk: [^\n]+\n\nRule: tooling_[^\n]+$/,
+      );
+    }
+  });
+
+  it("without judged input cites only the scan as evidence", () => {
+    const task = judgedFormatter();
+    expect(task.description).toMatch(
+      /Evidence: deterministic baseline scan .*tooling_formatter.*Nothing beyond the scan was read or confirmed/,
+    );
+  });
+
+  it("merges the agent's judgment", () => {
+    const task = judgedFormatter({
+      evidence: "Read package.json:1; no format script.",
+      risk: "Reformatting touches every file.",
+      acceptanceCriteria: ["Pattern rule X holds."],
+    });
+    expect(task.description).toContain(
+      "Evidence: Read package.json:1; no format script.\nRisk: Reformatting touches every file.",
+    );
+    expect(task.acceptanceCriteria).toContain("Pattern rule X holds.");
+    expect(task.status).toBe("pending");
+  });
+
+  it("puts a recommendation after the question of a review task", () => {
+    const [task] = planBaselineTasks(
+      [
+        {
+          ...(scanBaseline(fixture(bare))[0] as BaselineFinding),
+          ruleId: "tooling_stricter_mode",
+          route: "review",
+        },
+      ],
+      "acme/widgets",
+      week,
+      [],
+    );
+    expect(task.blockedReason).toMatch(
+      /^needs-review: .+\? Recommendation: .+ because .+\.$/,
+    );
+  });
+
+  it("escalates an auto finding to review with the supplied recommendation", () => {
+    const task = judgedFormatter({
+      route: "review",
+      recommendation: "Recommendation: use Biome because it also lints.",
+    });
+    expect(task.status).toBe("blocked");
+    expect(task.hitl).toBe(false);
+    expect(task.blockedReason).toEndWith(
+      "? Recommendation: use Biome because it also lints.",
+    );
+    expect(routeOf(task.description)).toBe("review");
+  });
+
+  it("escalates to plan: prd, hitl, no branch, recommendation in the description", () => {
+    const task = judgedFormatter({ route: "plan" });
+    expect(task).toMatchObject({
+      kind: "prd",
+      status: "pending",
+      hitl: true,
+    });
+    expect("branch" in task).toBe(false);
+    expect(task.blockedReason).toBeUndefined();
+    expect(task.title).toStartWith("Entropy plan: ");
+    expect(task.description).toMatch(
+      /\nRecommendation: .+ because .+\.\n\nRule: /,
+    );
+    for (const c of task.acceptanceCriteria)
+      expect(c).toStartWith("Every follow-on fix task");
+  });
+
+  it("never lowers a rule's route", () => {
+    for (const rule of ["auto", "review"] as const) {
+      for (const judged of ["auto", "review", "plan", "hitl"] as const) {
+        const f = scanBaseline(fixture(bare))[0] as BaselineFinding;
+        const [task] = planBaselineTasks(
+          [{ ...f, route: rule, judged: { route: judged } }],
+          "acme/widgets",
+          week,
+          [],
+        );
+        const asked = judged === "hitl" ? "plan" : judged;
+        expect(RANK[routeOf(task.description)]).toBe(
+          Math.max(RANK[rule], RANK[asked]),
+        );
+      }
+    }
+  });
+
+  it("never routes a false alarm or rule weakness auto, and shows the change", () => {
+    for (const verdict of ["false alarm", "rule weakness"] as const) {
+      const task = judgedFormatter({
+        verdict,
+        route: "auto",
+        evidence: "Read dprint.jsonc:1, a formatter config.",
+        proposal: "suppressions: [{rule: entropy, symbol: formatter}]",
+      });
+      expect(task.status).toBe("blocked");
+      expect(task.blockedReason).toStartWith("needs-review:");
+      expect(task.blockedReason).toMatch(/Recommendation: .+ because .+\.$/);
+      expect(task.description).toContain(`Verdict: ${verdict}`);
+      expect(task.description).toContain(
+        "suppressions: [{rule: entropy, symbol: formatter}]",
+      );
+      const criteria = task.acceptanceCriteria.join("\n");
+      expect(criteria).toContain("Test decision:");
+      expect(criteria).toContain("proposed");
+    }
+  });
+
+  it("rejects judged input it cannot file truthfully", () => {
+    for (const judged of [
+      { verdict: "false alarm" },
+      { verdict: "rule weakness", evidence: "read it" },
+      { verdict: "false alarm", proposal: "x" },
+      { verdict: "nonsense" },
+      { route: "never" },
+      { recommendation: "just do it" },
+      { acceptanceCriteria: "one" },
+      { evidence: " " },
+    ])
+      expect(() => judgedFormatter(judged as unknown as Judged)).toThrow(
+        /judged/,
+      );
+  });
+});
+
+describe("entropy-baseline plan CLI", () => {
+  const SCRIPT = join(import.meta.dir, "entropy-baseline.ts");
+  const run = (...args: string[]) => {
+    const r = Bun.spawnSync(["bun", SCRIPT, ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return {
+      code: r.exitCode,
+      stdout: r.stdout.toString(),
+      stderr: r.stderr.toString(),
+    };
+  };
+
+  it("plans tooling findings with their judged input and ignores the rest", () => {
+    const findings = scanBaseline(fixture(bare)).map((f) => ({
+      ...f,
+      judged: { evidence: "Read package.json." },
+    }));
+    const d = fixture({
+      "f.json": JSON.stringify({
+        findings: [...findings, { ruleId: "dead_exports" }],
+      }),
+      "active.json": JSON.stringify([
+        "entropy-tooling_linter-widgets-2026-W01",
+      ]),
+    });
+    const r = run(
+      "plan",
+      join(d, "f.json"),
+      "--repo",
+      "acme/widgets",
+      "--week",
+      week,
+      "--active",
+      join(d, "active.json"),
+    );
+    expect(r.code).toBe(0);
+    const tasks = JSON.parse(r.stdout);
+    expect(tasks).toEqual(
+      planBaselineTasks(findings, "acme/widgets", week, [
+        "entropy-tooling_linter-widgets-2026-W01",
+      ]),
+    );
+    expect(tasks[0].description).toContain("Evidence: Read package.json.");
+  });
+
+  it("exits 2 on a usage error", () => {
+    const d = fixture({ "f.json": "[]" });
+    for (const args of [
+      ["plan"],
+      ["plan", join(d, "f.json")],
+      ["plan", join(d, "missing.json"), "--repo", "acme/widgets"],
+      ["nope"],
+    ]) {
+      const r = run(...args);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("entropy-baseline.ts");
+    }
   });
 });
