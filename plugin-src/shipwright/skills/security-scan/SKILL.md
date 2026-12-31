@@ -840,6 +840,18 @@ outside the repo:
   (`hardcoded-credential`, `authz-*`, `access-control-*`, or the entry's rule in the Step 4 item 3 table). Any posture
   check left **inconclusive** → its rule. When unsure whether a check ran fully, list its rule;
   `["*"]` closes nothing.
+- **Blocked `grype-cve` tasks stay open.** No scan reports `grype-cve` any more, so once Step 3.7
+  reads the report the script would also cancel a task waiting for a person's review. Run the query
+  below; unless it prints exactly `0` (a blocked task exists, or the query failed), add `grype-cve` to
+  `skipped` even though the report was read. The hold ends by itself: once that task is unblocked or
+  closed, the next scan that reads the report closes what is still unstarted. The Step 7 records
+  resolve either way.
+
+```bash
+curl -sf -G -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks" \
+  --data-urlencode "repo=$REPO" -d idPrefix=security-grype-cve- -d status=blocked -d limit=1 |
+  jq '.tasks | arrays | length'
+```
 
 ```bash
 CLOSE="$(mktemp -d)/security-close.json"

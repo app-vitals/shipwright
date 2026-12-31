@@ -352,8 +352,12 @@ describe("SKILL.md — no local dependency scan (SSCR-1.3)", () => {
   });
 
   it("says in the summary that dependencies were not checked", () => {
-    const step9 = content.slice(content.indexOf("## Step 9:"));
-    expect(step9).toContain("Dependencies were not checked");
+    const step9 = content
+      .slice(content.indexOf("## Step 9:"))
+      .replace(/\s+/g, " ");
+    expect(step9).toContain(
+      "{If Step 3.7 read no dependency report and Step 5's proof was not `waived`: \"Dependencies were not checked ({no dependency-scan.yml | dependency report unreadable}).\"}",
+    );
     expect(step9).toContain("Tools run: {N} / 6 ");
   });
 });
@@ -385,6 +389,16 @@ describe("SKILL.md — open grype-cve records are held or resolved (SSCR-1.3)", 
       "Step 3.7 (including no `dependency-scan.yml`) → `osv-cve`, `grype-cve`,",
     );
     expect(step85).toContain("never a claimed, in-progress or PR-open one");
+  });
+
+  it("keeps their tasks open while one is blocked, or when that cannot be read", () => {
+    const step85 = between("## Step 8.5:", "## Step 9:");
+    expect(step85).toContain(
+      "unless it prints exactly `0` (a blocked task exists, or the query failed), add `grype-cve` to `skipped` even though the report was read.",
+    );
+    expect(step85).toContain(
+      '--data-urlencode "repo=$REPO" -d idPrefix=security-grype-cve- -d status=blocked -d limit=1 | jq \'.tasks | arrays | length\'',
+    );
   });
 });
 
