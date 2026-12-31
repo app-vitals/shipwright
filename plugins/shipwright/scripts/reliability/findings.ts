@@ -16,6 +16,7 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { arg } from "../error-patrol/cli.ts";
 import {
   type PriorFinding,
   RELIABILITY_PREFIX,
@@ -30,7 +31,7 @@ import {
 import { loadReliabilityConfig } from "./config.ts";
 
 /** A signal fires at or above its threshold. */
-export const DEFAULT_THRESHOLDS = {
+const DEFAULT_THRESHOLDS = {
   restart_count: 3,
   memory_limit_utilization: 0.9,
   volume_utilization: 0.85,
@@ -140,7 +141,7 @@ function observe(report: ReliabilityReport): Map<string, Observation> {
   return seen;
 }
 
-export interface MergeResult {
+interface MergeResult {
   findings: (ScanResult["findings"][number] & { taskId?: null })[];
   metrics: Pick<
     ScanResult["metrics"],
@@ -149,7 +150,7 @@ export interface MergeResult {
 }
 
 /** The findings to record, given what fired now and what the store holds. */
-export function mergeFindings(
+function mergeFindings(
   report: ReliabilityReport,
   thresholds: Thresholds,
   prior: PriorFinding[],
@@ -225,7 +226,7 @@ export function mergeFindings(
   return { findings, metrics };
 }
 
-export interface FindingsDeps {
+interface FindingsDeps {
   env: Record<string, string | undefined>;
   fetchFn?: typeof fetch;
   now?: () => number;
@@ -234,11 +235,6 @@ export interface FindingsDeps {
 
 const USAGE =
   "Usage: findings.ts --repo org/repo --prior PRIOR.json --result RESULT.json [--dir DIR]";
-
-function arg(argv: string[], name: string): string | undefined {
-  const i = argv.indexOf(`--${name}`);
-  return i >= 0 ? argv[i + 1] : undefined;
-}
 
 export async function runFindings(
   argv: string[],
