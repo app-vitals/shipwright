@@ -25,10 +25,16 @@ export type SuppressionRule =
   | "duplication"
   | "contract"
   | "environment";
-/** `met` (rule `environment` only): the goal is reached another way, proven by a CI job. */
+/**
+ * `met`: the goal is reached another way, proven by a CI job. Rule `environment`,
+ * or the missing dependency scan (`posture` on DEPENDENCY_SCAN_WORKFLOW).
+ */
 export type SuppressionStatus = "false_positive" | "accepted_risk" | "met";
 
 export const DEFAULT_ACCEPTED_RISK_DAYS = 90;
+
+/** `match.path` of security-scan's `posture-cve-scan-missing` finding. */
+export const DEPENDENCY_SCAN_WORKFLOW = ".github/workflows/dependency-scan.yml";
 
 /** Required stable match-key fields per rule. Line numbers are never part of a key. */
 export const MATCH_KEYS: Record<SuppressionRule, readonly string[]> = {
@@ -142,7 +148,7 @@ export function defaultExpiry(
 const isNonBlank = (v: unknown): v is string =>
   typeof v === "string" && v.trim() !== "";
 
-const isMapping = (v: unknown): v is Record<string, unknown> =>
+export const isMapping = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The list under top-level `key`; empty when the file or the key is absent. */
@@ -171,11 +177,11 @@ function readDecision(
   at: string,
   errors: string[],
   allowMet = false,
+  noMet = 'status met is only allowed for rule "environment"',
 ): Decision {
   const status = e.status as SuppressionStatus;
   if (status === "met") {
-    if (!allowMet)
-      errors.push(`${at}: status met is only allowed for rule "environment"`);
+    if (!allowMet) errors.push(`${at}: ${noMet}`);
   } else if (status !== "false_positive" && status !== "accepted_risk") {
     errors.push(
       `${at}: status must be false_positive or accepted_risk${allowMet ? " (or met)" : ""}`,
@@ -219,7 +225,7 @@ function readDecision(
 const WORKFLOW_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 const JOB_ID_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
-/** Validate what only a `met` environment entry carries; returns its proof. */
+/** Validate what only a `met` entry carries; returns its proof. */
 function readMet(
   e: Record<string, unknown>,
   check: string | undefined,
@@ -316,7 +322,18 @@ export function parseSuppressions(text: string): Suppression[] {
     }
 
     const isEnvironment = rule === "environment";
-    const decision = readDecision(e, at, errors, isEnvironment);
+    const allowMet =
+      isEnvironment ||
+      (rule === "posture" && match.path === DEPENDENCY_SCAN_WORKFLOW);
+    const decision = readDecision(
+      e,
+      at,
+      errors,
+      allowMet,
+      rule === "posture"
+        ? `status met is allowed for rule "posture" only on match.path "${DEPENDENCY_SCAN_WORKFLOW}" (the missing dependency scan)`
+        : undefined,
+    );
     // A contract key ({class, path}) is file-wide across subtypes, so it must
     // be time-bound: false_positive (never expires) is not allowed.
     if (rule === "contract" && decision.status === "false_positive") {
@@ -324,7 +341,7 @@ export function parseSuppressions(text: string): Suppression[] {
         `${at}: rule "contract" entries must be accepted_risk with expires; the class + path key covers every finding of that class in the file`,
       );
     }
-    if (isEnvironment && decision.status === "met")
+    if (allowMet && decision.status === "met")
       return {
         rule,
         match,
@@ -415,7 +432,7 @@ function advisoryIds(finding: Finding): string[] {
 /**
  * Find the suppression entry matching a finding by rule + stable match key.
  * Expired entries are skipped unless `includeExpired` is set. A `met` entry never
- * matches: it counts only while its CI job passes (environments-decisions.ts).
+ * matches: it counts only while its CI job passes (ci-proof.ts).
  */
 export function findSuppression(
   entries: Suppression[],

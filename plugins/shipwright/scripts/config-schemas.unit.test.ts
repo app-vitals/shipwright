@@ -285,11 +285,27 @@ describe("the met status, in the schema and the reader", () => {
     ],
     [
       "another rule",
-      MET_ENTRY.replace("rule: environment", "rule: posture").replace(
+      MET_ENTRY.replace("rule: environment", "rule: duplication").replace(
         "check: preview-environment",
-        "path: a",
+        "pattern: a",
       ),
       "suppressions[0].rule",
+    ],
+    [
+      "another posture finding",
+      MET_ENTRY.replace("rule: environment", "rule: posture").replace(
+        "check: preview-environment",
+        "path: SECURITY.md",
+      ),
+      "suppressions[0].match.path",
+    ],
+    [
+      "the missing dependency scan",
+      MET_ENTRY.replace("rule: environment", "rule: posture").replace(
+        "check: preview-environment",
+        "path: .github/workflows/dependency-scan.yml",
+      ),
+      null,
     ],
     [
       "no proof",

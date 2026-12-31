@@ -835,10 +835,24 @@ describe("SKILL.md — dependency-scan posture rules", () => {
       content.indexOf("## Step 5.5:"),
     );
 
-  it("defines posture-cve-scan-missing using the shared cve-scan-ci detector via the reader", () => {
+  it("waives posture-cve-scan-missing only through a verified met entry", () => {
     expect(step5()).toContain("posture-cve-scan-missing");
-    expect(step5()).toContain("detectCveScanCi");
-    expect(step5()).toContain("dirReader");
+    expect(step5()).toContain(
+      'scripts/dependency-scan-proof.ts" --repo "$REPO" --root "$PWD"',
+    );
+    expect(step5()).not.toContain("detectCveScanCi");
+  });
+
+  it("files and resolves nothing when the proof is unreadable", () => {
+    expect(step5()).toContain("`unknown`");
+    expect(step5()).toContain("do not resolve an existing one");
+  });
+
+  it("names the covering job in the summary and says its results are not read", () => {
+    const step9 = content.slice(content.indexOf("## Step 9:"));
+    expect(step9).toContain(
+      "covered by job {job} in {workflow}; the patrol does not read its results",
+    );
   });
 
   it("defines posture-cve-scan-stale with the 14-day image-scan window", () => {

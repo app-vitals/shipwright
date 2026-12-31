@@ -162,20 +162,7 @@
             "then": {
               "required": ["proof"],
               "properties": {
-                "rule": { "const": "environment" },
-                "match": {
-                  "properties": {
-                    "check": {
-                      "enum": [
-                        "preview-environment",
-                        "structured-logging",
-                        "error-tracking",
-                        "tracing-metrics",
-                        "staged-canary"
-                      ]
-                    }
-                  }
-                },
+                "rule": { "enum": ["environment", "posture"] },
                 "reason": { "pattern": "^\\s*\\S[^\\r\\n]*\\s*$" },
                 "proof": {
                   "type": "object",
@@ -193,6 +180,50 @@
                   "additionalProperties": false
                 },
                 "expires": { "type": "null" }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["rule", "status"],
+              "properties": {
+                "rule": { "const": "environment" },
+                "status": { "const": "met" }
+              }
+            },
+            "then": {
+              "properties": {
+                "match": {
+                  "properties": {
+                    "check": {
+                      "enum": [
+                        "preview-environment",
+                        "structured-logging",
+                        "error-tracking",
+                        "tracing-metrics",
+                        "staged-canary"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["rule", "status"],
+              "properties": {
+                "rule": { "const": "posture" },
+                "status": { "const": "met" }
+              }
+            },
+            "then": {
+              "properties": {
+                "match": {
+                  "properties": {
+                    "path": { "const": ".github/workflows/dependency-scan.yml" }
+                  }
+                }
               }
             }
           }

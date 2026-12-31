@@ -15,7 +15,7 @@ repo** at `.shipwright/suppressions.yml`. Parsing, matching and expiry are imple
 suppressions:
   - rule: osv                      # osv | grype | entropy | posture | duplication | contract | environment
     match: { cve: CVE-2024-1234, package: lodash }
-    status: accepted_risk          # false_positive | accepted_risk | met (environment only)
+    status: accepted_risk          # false_positive | accepted_risk | met (see below)
     reason: Not reachable from our code paths
     addedBy: dave
     date: 2026-01-01               # YYYY-MM-DD, when the entry was added
@@ -36,7 +36,7 @@ An empty file or an empty `suppressions` list is valid.
 |---|---|---|
 | `rule` | yes | One of `osv`, `grype`, `entropy`, `posture`, `duplication`, `contract`, `environment`. |
 | `match` | yes | Stable match key; fields depend on `rule` (below). |
-| `status` | yes | `false_positive` or `accepted_risk`; also `met` for `environment` ([below](#a-goal-met-another-way)). |
+| `status` | yes | `false_positive` or `accepted_risk`; also `met` for `environment` and the missing dependency scan ([below](#a-goal-met-another-way)). |
 | `reason` | yes | Non-blank justification. One line for `met`. |
 | `addedBy` | yes | Who added the entry. |
 | `date` | yes | `YYYY-MM-DD`. |
@@ -110,7 +110,8 @@ unknown id, and the readiness score then ignores the file and says so.
 
 ### A goal met another way
 
-`status: met` says that the repo reaches a check's goal in a way the check does not recognise.
+`status: met` says that the repo reaches a goal in a way Shipwright does not recognise. It is
+accepted for environment checks and for the [missing dependency scan](#dependency-scanning-done-another-way).
 `reason` says how, in one line, and `proof` names the CI job that proves it:
 
 ```yaml
@@ -123,8 +124,8 @@ unknown id, and the readiness score then ignores the file and says so.
     date: 2026-01-01
 ```
 
-It is rejected for every other rule, and for `lockfile` and `tool-versions`, where the method is
-the point. It never expires by date. It counts only while all of this holds:
+It is rejected for every other rule and finding, and for `lockfile` and `tool-versions`, where the
+method is the point. It never expires by date. An environment entry counts only while all of this holds:
 
 - the job exists in the workflow file, and the workflow runs on `pull_request`
 - the job passed in its latest completed run on the default branch, or, if it does not run there,
@@ -133,9 +134,37 @@ the point. It never expires by date. It counts only while all of this holds:
 
 Otherwise the check fails and the reason names the job. If the CI status cannot be read, the score
 reports `unknown` and the scan files nothing for the check. The scan and the score share these rules
-(`scripts/environments-decisions.ts`). A `met` entry is never a suppression: `findSuppression` and
-`filterFindings` pass over it. Plugin versions without `met` reject the whole file, so upgrade
-every agent and CI job that reads the file before adding one.
+(`scripts/environments-decisions.ts`, proof in `scripts/ci-proof.ts`). A `met` entry is never a
+suppression: `findSuppression` and `filterFindings` pass over it. Plugin versions that do not accept
+an entry reject the whole file, so do not add one until every agent and CI job that reads the file
+runs a version that accepts it.
+
+#### Dependency scanning done another way
+
+`security-scan` reports `posture-cve-scan-missing` when a repo has no
+`.github/workflows/dependency-scan.yml`. A repo that scans its dependencies in a scheduled job of
+its own records that on the finding's path, the only `posture` path that accepts `met`:
+
+```yaml
+  - rule: posture
+    match: { path: .github/workflows/dependency-scan.yml }
+    status: met
+    reason: CI audits the lockfiles nightly
+    proof: { workflow: .github/workflows/audit.yml, job: audit }
+    addedBy: dave
+    date: 2026-01-01
+```
+
+The finding is waived only while all of this holds:
+
+- the job exists in the workflow file, and the workflow has a `schedule` trigger
+- the job passed in its latest completed default-branch run (runs where it was skipped or cancelled
+  are passed over, up to 10 back). Pull request runs do not count
+
+Otherwise the finding comes back and its description names the job. If the CI status cannot be read,
+the scan files nothing and resolves nothing. The patrol does not read the job's results, and the
+scan summary says so. Renovate and Dependabot are not scans and cannot be named. The check is
+`scripts/dependency-scan-proof.ts`.
 
 A finding matches an entry when the `rule` is equal and every key field is equal. Any
 other finding fields (including `line`) are ignored.
@@ -157,7 +186,7 @@ other finding fields (including `line`) are ignored.
 its entry index, e.g. `suppressions[0]: expires is required for accepted_risk`. Rejected:
 unknown `rule`/`status`, missing or blank `reason`/`addedBy`, bad dates, incomplete or
 line-number match keys, `accepted_risk` without `expires`, `false_positive` or `met` with
-`expires`, `expires` before `date`, and `met` on another rule, on a strict check, without a valid
+`expires`, `expires` before `date`, and `met` on another rule or posture path, on a strict check, without a valid
 `proof` or with a `reason` over several lines. Validate a file with `bun scripts/suppressions.ts <path>`.
 The CLI validates both lists.
 

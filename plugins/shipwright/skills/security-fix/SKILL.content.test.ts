@@ -291,6 +291,25 @@ describe("SKILL.md — embedded rule classification table", () => {
     ).toBe(true);
   });
 
+  it("proposes a met entry for review instead of a second scanner", () => {
+    const step = content.slice(
+      content.indexOf("## Step 4.5:"),
+      content.indexOf("## Step 5:"),
+    );
+    expect(step).toContain("scripts/dependency-scan-proof.ts");
+    expect(step).toContain("Route `review`");
+    expect(step).toContain("older versions reject the whole file");
+  });
+
+  it("queues neither task when a candidate job's CI status is unreadable", () => {
+    const step = content.slice(
+      content.indexOf("## Step 4.5:"),
+      content.indexOf("## Step 5:"),
+    );
+    expect(step).toContain("Exit 3 means CI status could not be read");
+    expect(step).toContain("drop the group for this run");
+  });
+
   it("leaves posture-cve-scan-stale unfiled", () => {
     const row = content
       .split("\n")
