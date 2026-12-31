@@ -13,9 +13,9 @@ run-name: ${{ inputs.run_id && format('Bump Agent ({0})', inputs.run_id) || 'Bum
 # the platform images (ghcr.io/app-vitals/agent, -admin, -chat) at `version`,
 # refreshes bun.lock, the committed admin spec/types and the docs/platform
 # snapshot, opens or updates the PR on the fixed branch chore/platform-release,
-# waits for the required checks and merges it. When the pin is already at `version` nothing
-# changes, no PR is opened, and the run succeeds. With `dry_run` the bump is
-# generated and reported but nothing is pushed.
+# waits for the required checks and merges it. When the pin is already at
+# `version` nothing changes, no PR is opened, and the run succeeds. With
+# `dry_run` the bump is generated and reported but nothing is pushed.
 #
 # A CONFLICTING bump PR is rebuilt once from fresh main (attempt 2), then fails.
 # The `platform-release` concurrency group name is kept from the removed
