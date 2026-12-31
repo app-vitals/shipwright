@@ -2074,6 +2074,93 @@
           "startedAt"
         ]
       },
+      "InterruptedCronRuns": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InterruptedCronRun"
+            }
+          }
+        },
+        "required": [
+          "runs"
+        ]
+      },
+      "InterruptedCronRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clx1111111111"
+          },
+          "itemType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "task"
+          },
+          "itemId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "WLS-2.2"
+          },
+          "phaseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "clx0987654321"
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "session-abc-123"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T07:00:00.000Z"
+          },
+          "lastHeartbeatAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-01-01T07:00:03.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "itemType",
+          "itemId",
+          "phaseId",
+          "sessionId",
+          "startedAt",
+          "lastHeartbeatAt"
+        ]
+      },
+      "MarkInterruptedCronRunsBody": {
+        "type": "object",
+        "properties": {
+          "startedBefore": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T08:00:00.000Z",
+            "description": "Only runs started before this time are marked (typically the agent's own start time)."
+          }
+        },
+        "required": [
+          "startedBefore"
+        ]
+      },
       "CronRunsList": {
         "type": "object",
         "properties": {
@@ -11496,6 +11583,75 @@
           },
           "404": {
             "description": "Cron job not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/cron-runs/interrupted": {
+      "post": {
+        "summary": "Mark an agent's cut-off cron runs as interrupted",
+        "description": "Sets `outcome` to `interrupted` on this agent's runs that started before `startedBefore`, are not skipped, and have neither `completedAt` nor `outcome`. `completedAt` stays null. Returns the runs marked by this call, oldest first; a repeat call returns an empty list. An agent calls this at startup; other agents' tokens are rejected.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkInterruptedCronRunsBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Runs marked by this call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterruptedCronRuns"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not available on this server",
             "content": {
               "application/json": {
                 "schema": {
