@@ -28,6 +28,7 @@ import type { ClientRunner } from "./client-command.ts";
 import { buildFixture, FIXTURE_REPO_URL } from "./fixture.ts";
 import type { Case } from "./format.ts";
 import { planCommand } from "./plan.ts";
+import type { UnitRecord } from "./record.ts";
 import { runCommand } from "./run.ts";
 import { loadSet, SETS_DIR } from "./set-loader.ts";
 import { writeSet } from "./set-writer.ts";
@@ -59,15 +60,19 @@ beforeEach(() => {
   resultsDir = join(scratch, `results-${count++}`);
 });
 
-/** A model client that answers every call with the recorded response. */
-function client(during?: (call: number) => void | Promise<void>) {
+type Answer = string | undefined;
+/**
+ * A model client that answers every call with the recorded response, or with
+ * the text `during` gives for it. An empty answer reports no spend and fails.
+ */
+function client(during?: (call: number) => Answer | Promise<Answer>) {
   const calls: string[][] = [];
   const runClient: ClientRunner = async ({ argv }) => {
     const ended = { exitCode: 0, stderr: "", timedOut: false };
     if (argv[1] === "--version") return { ...ended, stdout: "9.9.9\n" };
     calls.push(argv);
-    await during?.(calls.length);
-    return { ...ended, stdout: RESPONSE };
+    const answer = await during?.(calls.length);
+    return { ...ended, stdout: answer ?? RESPONSE };
   };
   return { calls, runClient };
 }
@@ -122,6 +127,12 @@ const bytes = (runId: string) =>
       readFileSync(join(resultsDir, runId, name), "utf8"),
     ]),
   );
+
+/** The records of the only run there is. */
+const parsed = (): UnitRecord[] => {
+  const [runId] = runIds() as [string];
+  return records(runId).map((name) => JSON.parse(bytes(runId)[name] as string));
+};
 
 const fixture = loadSet("fixture");
 if (!fixture.ok) throw new Error("the fixture set does not load");
@@ -249,6 +260,16 @@ describe("benchmark:run", () => {
     expect(runIds()).toEqual([]);
   });
 
+  test("refuses more than 100 units when no limit is given", async () => {
+    const { calls, runClient } = client();
+    // Four cases, two reviewers, thirteen repetitions.
+    const { code, err } = await run(["fixture", "--reps", "13"], { runClient });
+    expect(code).toBe(1);
+    expect(err).toContain("has 104 units, above the limit of 100");
+    expect(calls).toEqual([]);
+    expect(runIds()).toEqual([]);
+  });
+
   test("writes one record per unit with what was run and spent", async () => {
     const { calls, runClient } = client();
     const { code, out, err } = await run([...TWO_BY_TWO, "--reps", "1"], {
@@ -280,6 +301,25 @@ describe("benchmark:run", () => {
     for (const argv of calls)
       expect(argv[argv.indexOf("--max-budget-usd") + 1]).toBe("0.75");
     expect(calls).toHaveLength(4);
+  });
+
+  test("caps each unit at 2 dollars when no budget is given", async () => {
+    const { calls, runClient } = client();
+    await run(SMALL, { runClient });
+    expect(
+      calls.map((argv) => argv[argv.indexOf("--max-budget-usd") + 1]),
+    ).toEqual(["2", "2", "2", "2"]);
+  });
+
+  test("counts a unit that fails both attempts, carries on and exits zero", async () => {
+    const { calls, runClient } = client((n) => (n <= 2 ? "" : undefined));
+    const { code, out, err } = await run(SMALL, { runClient });
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    // Two attempts at the first unit, then one at each of the other three.
+    expect(calls).toHaveLength(5);
+    expect(out).toContain("written 4, skipped 0, not run 0, failed 1");
+    expect(parsed().map((r) => r.status)).toEqual(["failed", "ok", "ok", "ok"]);
   });
 
   test("writes a second run under a new id and leaves the first as it was", async () => {
@@ -423,6 +463,70 @@ describe("benchmark:run", () => {
     expect(out).toContain("mean of 4 unit(s): in 111, out 222, ");
     expect(out).toContain("full matrix of 48 units: about $60.00");
     expect(records(runIds()[0] as string)).toHaveLength(4);
+  });
+
+  const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+  const meanTime = (of: UnitRecord[]) =>
+    of.reduce((total, r) => total + r.wallTimeMs, 0) / of.length;
+  const line = (out: string, start: string) =>
+    out.split("\n").find((l) => l.startsWith(start));
+
+  test("prices a pilot's time from the units' recorded times", async () => {
+    // Unequal, and long enough to show in tenths of a second.
+    const { runClient } = client(async (n) => {
+      await Bun.sleep(n * 200);
+      return undefined;
+    });
+    const { out } = await run([...TWO_BY_TWO, "--pilot"], { runClient });
+    const units = parsed();
+    expect(units).toHaveLength(4);
+    for (const r of units)
+      expect(
+        line(out, `${r.caseId} ${r.reviewerId} ${r.model} ${r.repetition}: in`),
+      ).toEndWith(`, $1.2500, ${seconds(r.wallTimeMs)}`);
+    const time = meanTime(units);
+    expect(line(out, "mean of 4 unit(s): ")).toEndWith(
+      `, $1.2500, ${seconds(time)}`,
+    );
+    expect(out).toContain(
+      `full matrix of 48 units: about $60.00 and ${seconds(time * 48)} of model time`,
+    );
+  });
+
+  test("leaves a pilot unit that reported no cost out of the price", async () => {
+    // The first unit fails both attempts, slowly; the second unit's first
+    // attempt reports nothing and its retry succeeds.
+    const { runClient } = client(async (n) => {
+      await Bun.sleep(n <= 2 ? 600 : 100);
+      return n <= 3 ? "" : undefined;
+    });
+    const { code, out } = await run([...TWO_BY_TWO, "--pilot"], { runClient });
+    expect(code).toBe(0);
+    const units = parsed();
+    const priced = units.filter((r) => r.costUsd !== null);
+    const [unpriced] = units.filter((r) => r.costUsd === null) as [UnitRecord];
+    expect(priced).toHaveLength(3);
+    expect(out).toContain(
+      `case-001 code-reviewer sonnet 1: no tokens or cost reported (at least), ${seconds(unpriced.wallTimeMs)}`,
+    );
+    expect(
+      out.split("\n").filter((l) => l.includes("$1.2500 (at least), ")),
+    ).toHaveLength(1);
+    const time = meanTime(priced);
+    expect(line(out, "mean of 3 unit(s): in 111, out 222, ")).toEndWith(
+      `, $1.2500, ${seconds(time)}`,
+    );
+    expect(out).toContain(
+      `full matrix of 48 units: about $60.00 and ${seconds(time * 48)} of model time`,
+    );
+  });
+
+  test("says so when no pilot unit reported its spend", async () => {
+    const { runClient } = client(() => "");
+    const { code, out } = await run([...SMALL, "--pilot"], { runClient });
+    expect(code).toBe(0);
+    expect(out).toContain("no unit reported its spend");
+    expect(out).not.toContain("full matrix");
   });
 
   test("holds a pilot to the unit limit by its own size", async () => {
