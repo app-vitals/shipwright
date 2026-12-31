@@ -1,0 +1,11 @@
+version: 1
+auth:
+  model: bearer token checked by requireToken, or a partner key
+  default_policy: deny
+  route_sources:
+    - "src/routes/**/*.ts"
+  public_routes:
+    - path: /health
+      reason: Liveness probe, returns no data
+    - path: /catalog
+      reason: The product list is shown to visitors who are not signed in

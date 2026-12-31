@@ -15,7 +15,7 @@ repo** at `.shipwright/suppressions.yml`. Parsing, matching and expiry are imple
 suppressions:
   - rule: osv                      # osv | grype | entropy | posture | duplication | contract | environment
     match: { cve: CVE-2024-1234, package: lodash }
-    status: accepted_risk          # false_positive | accepted_risk
+    status: accepted_risk          # false_positive | accepted_risk | met (environment only)
     reason: Not reachable from our code paths
     addedBy: dave
     date: 2026-01-01               # YYYY-MM-DD, when the entry was added
@@ -36,11 +36,12 @@ An empty file or an empty `suppressions` list is valid.
 |---|---|---|
 | `rule` | yes | One of `osv`, `grype`, `entropy`, `posture`, `duplication`, `contract`, `environment`. |
 | `match` | yes | Stable match key; fields depend on `rule` (below). |
-| `status` | yes | `false_positive` or `accepted_risk`. |
-| `reason` | yes | Non-blank justification. |
+| `status` | yes | `false_positive` or `accepted_risk`; also `met` for `environment` ([below](#a-goal-met-another-way)). |
+| `reason` | yes | Non-blank justification. One line for `met`. |
 | `addedBy` | yes | Who added the entry. |
 | `date` | yes | `YYYY-MM-DD`. |
-| `expires` | accepted_risk only | `YYYY-MM-DD`, not before `date`. Forbidden on `false_positive`. |
+| `expires` | accepted_risk only | `YYYY-MM-DD`, not before `date`. Forbidden on `false_positive` and `met`. |
+| `proof` | met only | The CI job that proves the goal: `workflow` and `job`. |
 
 ## Match keys per rule
 
@@ -65,8 +66,9 @@ the reverse. A finding without `aliases` matches on its single id. Aliases never
 `package`, which stays exact.
 
 `contract` entries record an accepted risk or false positive for a contract-driven finding
-(`access-control-*` and `sast-finding` records). `match.class` is the catalog class id
-(for example `access-control-gap`) and `match.path` is the route-source file or scanned path the
+(`access-control-*` and `sast-finding` records) or for a problem found by a security question.
+`match.class` is the catalog class id (for example `access-control-gap`), or the security entry id
+from `references/principles.yml` (for example `secrets_in_logs`), and `match.path` is the route-source file or scanned path the
 finding names, never a line number. One entry covers every finding of that class in that file,
 including later, different findings (every `access-control-*` subtype shares `access-control-gap`,
 and `sast-unmapped` covers every unmapped SAST result). So `contract` entries **must** be
@@ -93,8 +95,9 @@ fingerprint is not stable enough for string equality), skipping expired entries.
 `environment` entries waive a check of the environments patrol. `match.check` is the check id:
 `lockfile`, `tool-versions`, `preview-environment`, `structured-logging`, `error-tracking`,
 `tracing-metrics` or `staged-canary`. Use `false_positive` when the check does not apply to the
-repo and `accepted_risk` with `expires` to defer it. `parseSuppressions` accepts any non-blank
-value; `environments-scan` fails on an unknown id.
+repo, `accepted_risk` with `expires` to defer it, and `met` when the repo reaches the goal another
+way. For a waiver `parseSuppressions` accepts any non-blank value; `environments-scan` fails on an
+unknown id, and the readiness score then ignores the file and says so.
 
 ```yaml
   - rule: environment
@@ -105,12 +108,41 @@ value; `environments-scan` fails on an unknown id.
     date: 2026-01-01
 ```
 
+### A goal met another way
+
+`status: met` says that the repo reaches a check's goal in a way the check does not recognise.
+`reason` says how, in one line, and `proof` names the CI job that proves it:
+
+```yaml
+  - rule: environment
+    match: { check: preview-environment }
+    status: met
+    reason: CI builds the app image, starts it and runs the browser tests against it
+    proof: { workflow: .github/workflows/ci.yml, job: e2e }   # file path, and the key under jobs:
+    addedBy: dave
+    date: 2026-01-01
+```
+
+It is rejected for every other rule, and for `lockfile` and `tool-versions`, where the method is
+the point. It never expires by date. It counts only while all of this holds:
+
+- the job exists in the workflow file, and the workflow runs on `pull_request`
+- the job passed in its latest completed run on the default branch, or, if it does not run there,
+  in its latest completed run on a merged pull request. Only this job counts, not the rest of the
+  workflow; runs where it was skipped or cancelled are passed over, up to 10 back
+
+Otherwise the check fails and the reason names the job. If the CI status cannot be read, the score
+reports `unknown` and the scan files nothing for the check. The scan and the score share these rules
+(`scripts/environments-decisions.ts`). A `met` entry is never a suppression: `findSuppression` and
+`filterFindings` pass over it. Plugin versions without `met` reject the whole file, so upgrade
+every agent and CI job that reads the file before adding one.
+
 A finding matches an entry when the `rule` is equal and every key field is equal. Any
 other finding fields (including `line`) are ignored.
 
 ## Expiry semantics
 
-- `false_positive` **never expires**.
+- `false_positive` and `met` **never expire**.
 - `accepted_risk` **requires `expires`**. The default window is **90 days** from `date`
   (`defaultExpiry(date)`); the parser does not fill it in, it rejects a missing value and
   suggests the default date in the error.
@@ -124,8 +156,9 @@ other finding fields (including `line`) are ignored.
 `parseSuppressions` throws `SuppressionsError` listing every problem, each prefixed with
 its entry index, e.g. `suppressions[0]: expires is required for accepted_risk`. Rejected:
 unknown `rule`/`status`, missing or blank `reason`/`addedBy`, bad dates, incomplete or
-line-number match keys, `accepted_risk` without `expires`, `false_positive` with `expires`,
-and `expires` before `date`. Validate a file with `bun scripts/suppressions.ts <path>`.
+line-number match keys, `accepted_risk` without `expires`, `false_positive` or `met` with
+`expires`, `expires` before `date`, and `met` on another rule, on a strict check, without a valid
+`proof` or with a `reason` over several lines. Validate a file with `bun scripts/suppressions.ts <path>`.
 The CLI validates both lists.
 
 ## Pattern exemptions
@@ -147,7 +180,7 @@ patternExemptions:
 ```
 
 `pattern`, `file`, `snippet`, `status`, `reason`, `addedBy` and `date` are required. `status`,
-`date` and `expires` follow the same rules as above. Any other key, including `line` and `column`,
+`date` and `expires` follow the same rules as above, except that `met` is not allowed. Any other key, including `line` and `column`,
 is rejected. There is no inline comment form.
 
 Matching, stale and expired entries, and what `snippet` holds per detector:

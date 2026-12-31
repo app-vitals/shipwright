@@ -55,18 +55,22 @@
  * unmeasured.
  *
  * Patch scoring (DTA-9.2): `command: "patch"` scores the phase cron
- * shipwright-patch against patch.json. First cut is lane-agnostic: the run's
- * lane (conflict | review | ci) isn't recorded, so the three lane-specific
- * "Dispatch ... Subagent" steps (4b, 5b, 6c) cannot be told apart. 5b is the
- * representative fix-dispatch proof (any agent: row — the configured
- * subagent_type varies), scored across all task-bearing runs; 4b/6c stay
- * unmeasured. The push proof is 4c.5 (lane "any"): the PR record shows
- * patchCycles > 0 and a commitSha (cumulative per PR, so it is a PR-level
- * proof, and a no-op run on an already-patched PR also reads as ran). The
- * claim/release steps (3d, 4a.6, 5a.6, 6b.5), the findings-ledger
- * settlement (5c.5) and the marker-only escalation checks have no durable
- * per-run record and stay unmeasured. A patch run's itemId is "org/repo#N"
- * (or a task id, resolved via getTask) and keys the PR lookup.
+ * shipwright-patch against patch.json by the path the run took (see
+ * adherence-patch-path.ts). Review path: a stated 5a.6b or 5a.7 line, or a
+ * patch-source resolved finding in the run window. CI path: a stated 6b.6
+ * line, or a patch write in the window that changed the CI failure fields.
+ * The dispatch steps (5b review, 6c CI) read ran when the run dispatched an
+ * agent per path it took, skipped only when a single-path run pushed a commit
+ * and dispatched none, and unmeasured otherwise (including a step outside the
+ * run's known path). 4c.5 reads ran when a patch write falls in the window
+ * and the run is not known to be review-only or CI-only, else unmeasured. An
+ * item's merged row scores each run (session) on its own stated lines, writes
+ * and dispatches, then combines the statuses: ran if any run ran the step,
+ * else skipped if any run skipped it, else unmeasured. The
+ * merge-conflict path leaves no mark, so 4b stays unmeasured, as do the
+ * claim/release steps (3d, 4a.6, 5a.6, 6b.5) and the ledger and CI upserts
+ * (5c.5, 6d.5). A patch run's itemId is "org/repo#N" (or a task id, resolved
+ * via getTask) and keys the PR's run facts (GET /adherence-facts).
  *
  * Cost and patch guardrails (DTA-9.3): each series carries `cost` — mean cost
  * per run and token totals, summed from the run's modelBreakdown rows (a
@@ -141,9 +145,8 @@
  * partial record). Its recorded dispatches count as ran. While the latest row
  * of a merged run, lost rows aside, is such a row, the run is scored like a
  * lost record, for every command; once a later run completes, missing steps
- * are judged as usual on all the rows. Per-item rows follow the same rules; a
- * cut-off review or patch row also reads an unreached PR-record step (11b,
- * 4c.5) unmeasured. For dev-task a run after one that never completed (lost or cut off)
+ * are judged as usual on all the rows. Per-item rows follow the same rules.
+ * For dev-task a run after one that never completed (lost or cut off)
  * reads its missing dispatch-proven steps unmeasured.
  *
  * Review dispatch (adherence-reasons 3.5): step 7 is judged against the
@@ -158,6 +161,14 @@
  * (facts.gateEvents, from GET /adherence-facts); a store with none leaves the
  * no-record rule.
  *
+ * Review record (report-mode-skip-reasons 8.2): step 11b reads ran when a
+ * `complete` write on the PR record falls in the run window of one of the
+ * run's passes, else unmeasured (staged and already-reviewed runs do not call
+ * complete), never skipped. The record's current reviewState is not read: a
+ * later patch resets it. A write that also falls in the window of another run
+ * of the item counts for neither. Step 10.4 reads ran when any pass of the PR
+ * has a stored scan status. The bulk path reads both from the facts read.
+ *
  * IMPORTANT: a dispatch proves a step *started*, not that it was done well.
  * Step 7 is proven by the run's own `[step-ran:7]` line; a step with no proof
  * of its kind (no dispatch, stored value or stated line) is reported as
@@ -168,10 +179,10 @@ import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.
 import requiredStepsFile from "../../../plugins/shipwright/references/required-steps/dev-task.json" with {
   type: "json",
 };
-import patchStepsFile from "../../../plugins/shipwright/references/required-steps/patch.json" with {
+import mergeStepsFile from "../../../plugins/shipwright/references/required-steps/merge.json" with {
   type: "json",
 };
-import mergeStepsFile from "../../../plugins/shipwright/references/required-steps/merge.json" with {
+import patchStepsFile from "../../../plugins/shipwright/references/required-steps/patch.json" with {
   type: "json",
 };
 import reviewStepsFile from "../../../plugins/shipwright/references/required-steps/review.json" with {
@@ -184,9 +195,14 @@ import {
 } from "./ab-verdict.ts";
 import { type AccountScope, scopeAccountId } from "./account-scope.ts";
 import {
-  type SkippedStepRow,
-  skippedStepRows,
-} from "./adherence-skipped-rows.ts";
+  combinePatchStatuses,
+  derivePatchPath,
+  type PatchRun,
+  type PatchStepStatus,
+  patchDispatchStatus,
+  patchRunWindows,
+  patchUpsertStatus,
+} from "./adherence-patch-path.ts";
 import {
   didNothingReason,
   exemptRunReason,
@@ -208,12 +224,17 @@ import {
   statedIdMatchesStep,
 } from "./adherence-reasons.ts";
 import {
+  type SkippedStepRow,
+  skippedStepRows,
+} from "./adherence-skipped-rows.ts";
+import {
   type PostedCommentFlag,
   type PostedCommentScore,
   type ReviewPassRecord,
   scorePostedComment,
   selectReviewPass,
 } from "./review-posted-comment.ts";
+import type { AdherenceFactPrRunFacts } from "./task-store-fetchers.ts";
 
 export type ProofKind =
   | "dispatch"
@@ -333,6 +354,14 @@ export interface AdherenceFactsInput {
   taskClosingEvents?: (ClosingEventFact & { taskId: string })[];
   /** Closing-message events of PR records, keyed by repo and number. */
   prClosingEvents?: (ClosingEventFact & { repo: string; prNumber: number })[];
+  /**
+   * Run facts of PR records, keyed by repo and number. Absent (no entry, or no
+   * field on it) is unmeasured, never the same as an empty list.
+   */
+  prRunFacts?: (AdherenceFactPrRunFacts & {
+    repo: string;
+    prNumber: number;
+  })[];
 }
 
 /** A closing-message event of the bulk read; it never carries the text. */
@@ -378,7 +407,7 @@ export interface AdherenceFetchers {
    * a bounded number of requests that does not grow with the run count.
    */
   getAdherenceFacts?: (
-    window: { since?: string },
+    window: { since?: string; prRefs?: string[] },
     scope: AccountScope,
   ) => Promise<AdherenceFactsInput>;
   /** The agent's phaseMethodology.review value; null/absent = default reviewer. */
@@ -1074,15 +1103,21 @@ const PHASE_CRON_NAME: Record<AdherenceCommand, string> = {
   merge: "shipwright-merge",
 };
 
-const PATCH_FIX_DISPATCH_STEP = "5b";
-const PATCH_PUSH_STEP = "4c.5";
+/** Patch dispatch steps, by the path that runs them. */
+const PATCH_DISPATCH_LANES: Record<string, "review" | "ci"> = {
+  "5b": "review",
+  "6c": "ci",
+};
+const PATCH_UPSERT_STEP = "4c.5";
 const PATCH_MEASURED_STEPS = new Set([
-  PATCH_FIX_DISPATCH_STEP,
-  PATCH_PUSH_STEP,
+  ...Object.keys(PATCH_DISPATCH_LANES),
+  PATCH_UPSERT_STEP,
 ]);
 
 const REVIEW_DISPATCH_STEP = "7";
 const REVIEW_RECORD_STEP = "11b";
+/** PR event method of POST /prs/:id/complete, step 11b's write. */
+const PR_COMPLETE_METHOD = "complete";
 /** Review step proven by a stored scan status on any recorded pass. */
 const REVIEW_PRIVATE_SCAN_STEP = "10.4";
 const REVIEW_MEASURED_STEPS = new Set([
@@ -1133,9 +1168,8 @@ function itemProofSteps(
   command: AdherenceCommand,
   steps: RequiredStep[],
 ): Set<string> {
-  if (command === "merge") return new Set();
-  if (command === "patch") return new Set([PATCH_PUSH_STEP]);
-  if (command === "review") return new Set([REVIEW_RECORD_STEP]);
+  // Patch 4c.5 and review 11b are proven per run, by a write in its window.
+  if (command !== "dev-task") return new Set();
   return new Set(
     steps
       .filter((s) => !isDispatchStep(s) && ENRICHMENT_STEPS.has(s.stepNumber))
@@ -1254,33 +1288,56 @@ function evaluateRun(
   });
 }
 
-/**
- * Patch evaluation (DTA-9.2, lane-agnostic first cut): 5b = any agent
- * dispatch; 4c.5 = PR record shows a pushed patch (patchCycles > 0 with a
- * commitSha), unmeasured without PR enrichment. Everything else unmeasured.
- */
-function evaluatePatchRun(
+/** Agent dispatches recorded in one run's skill usage. */
+function agentDispatches(usage: SkillUsageRow[]): number {
+  return usage
+    .filter((r) => r.kind === "agent")
+    .reduce((n, r) => n + r.invocations, 0);
+}
+
+/** One patch run's status for a step, by the path that run took. */
+function patchRunStepStatus(
+  step: RequiredStep,
+  run: PatchRun,
+): PatchStepStatus {
+  if (!step.measurable) return "unmeasured";
+  const lane = PATCH_DISPATCH_LANES[step.stepNumber];
+  if (lane) {
+    const status = patchDispatchStatus(
+      derivePatchPath(run),
+      lane,
+      run.dispatches,
+    );
+    // A cut-off run may have been about to dispatch.
+    return run.cutOff && status === "skipped" ? "unmeasured" : status;
+  }
+  return step.stepNumber === PATCH_UPSERT_STEP
+    ? patchUpsertStatus(derivePatchPath(run))
+    : "unmeasured";
+}
+
+/** Patch evaluation: every run scored alone, then the statuses combined. */
+function evaluatePatchRuns(
   steps: RequiredStep[],
-  usage: SkillUsageRow[],
-  enrichment?: RunEnrichment,
+  runs: PatchRun[],
 ): RunStepResult[] {
-  const dispatched = usage.some((r) => r.kind === "agent" && r.invocations > 0);
-  return steps.map((step) => {
-    let ran: boolean | null = null;
-    if (step.measurable && step.stepNumber === PATCH_FIX_DISPATCH_STEP) {
-      ran = dispatched;
-    } else if (
-      step.measurable &&
-      step.stepNumber === PATCH_PUSH_STEP &&
-      enrichment?.pr
-    ) {
-      ran = (enrichment.pr.patchCycles ?? 0) > 0 && !!enrichment.pr.commitSha;
-    }
-    return {
-      stepNumber: step.stepNumber,
-      status: ran === null ? "unmeasured" : ran ? "ran" : "skipped",
-    };
-  });
+  return steps.map((step) => ({
+    stepNumber: step.stepNumber,
+    status: combinePatchStatuses(runs.map((r) => patchRunStepStatus(step, r))),
+  }));
+}
+
+/** Ids of the patch runs that skipped a step: only they can say why. */
+function patchSkipRunIds(
+  steps: RequiredStep[],
+  runs: PatchRun[],
+  stepNumber: string,
+): string[] {
+  const step = steps.find((s) => s.stepNumber === stepNumber);
+  if (!step) return [];
+  return runs
+    .filter((r) => patchRunStepStatus(step, r) === "skipped")
+    .flatMap((r) => r.ids);
 }
 
 /** Merge evaluation: every step is self-reported, so all start unmeasured. */
@@ -1298,6 +1355,8 @@ function evaluateMergeRun(steps: RequiredStep[]): RunStepResult[] {
  */
 export interface StoredProof {
   stepsRan?: StepRan[];
+  /** Patch only: the runs behind the row, the latest recorded one last. */
+  patch?: PatchRun[];
   privateScanStatuses?: (string | null | undefined)[];
 }
 
@@ -1467,38 +1526,54 @@ export function scoreReviewDispatch(input: {
 /**
  * Review evaluation (DTA-10.2, per-type since adherence-platform 3.3): Step 7
  * = the review dispatched the reviewer list in force when it ran (see
- * scoreReviewDispatch); 11b = the PR record carries reviewState,
- * reviewedCommitSha and agentId, unmeasured without PR enrichment. Everything
- * else unmeasured.
+ * scoreReviewDispatch); 11b = the run wrote `complete` on the PR record (see
+ * completedInRun), else unmeasured, never skipped. Everything else unmeasured.
  */
 function evaluateReviewRun(
   steps: RequiredStep[],
   dispatch: ReviewDispatchScore,
-  enrichment?: RunEnrichment,
+  completed: boolean,
 ): RunStepResult[] {
   return steps.map((step) => {
-    let ran: boolean | null = null;
+    let status: RunStepResult["status"] = "unmeasured";
     if (step.measurable && step.stepNumber === REVIEW_DISPATCH_STEP) {
-      return {
-        stepNumber: step.stepNumber,
-        status: dispatch.status,
-      };
+      status = dispatch.status;
     } else if (
       step.measurable &&
       step.stepNumber === REVIEW_RECORD_STEP &&
-      enrichment?.pr
+      completed
     ) {
-      const { reviewState, reviewedCommitSha, agentId } = enrichment.pr;
-      ran =
-        !!reviewState &&
-        reviewState !== "pending" &&
-        !!reviewedCommitSha &&
-        !!agentId;
+      status = "ran";
     }
-    return {
-      stepNumber: step.stepNumber,
-      status: ran === null ? "unmeasured" : ran ? "ran" : "skipped",
-    };
+    return { stepNumber: step.stepNumber, status };
+  });
+}
+
+/** Is `at` within the pass, start and end included? No end, no window. */
+function inPassWindow(at: number, pass: ReviewPassKey): boolean {
+  if (!pass.startedAt || !pass.completedAt) return false;
+  return at >= pass.startedAt.getTime() && at <= pass.completedAt.getTime();
+}
+
+/**
+ * Did the run itself write `complete` on the PR record? The events carry no
+ * run id, so they are matched by time. No grace after the end (unlike a
+ * runId-less gate): the run makes the call, and a grace would take the write of
+ * a pass that started right after it. A write inside the window of another
+ * run of the item too (overlapping runs) is not attributed.
+ */
+function completedInRun(
+  events: GateEventRow[],
+  passes: ReviewPassKey[],
+  otherPasses: ReviewPassKey[],
+): boolean {
+  return events.some((e) => {
+    if (e.method !== PR_COMPLETE_METHOD || !e.at) return false;
+    const at = new Date(e.at).getTime();
+    return (
+      passes.some((p) => inPassWindow(at, p)) &&
+      !otherPasses.some((p) => inPassWindow(at, p))
+    );
   });
 }
 
@@ -1697,7 +1772,7 @@ export function isDispatchProvenStep(
   if (!step) return false;
   if (command === "merge") return false;
   if (command === "patch") {
-    return step.measurable && stepNumber === PATCH_FIX_DISPATCH_STEP;
+    return step.measurable && stepNumber in PATCH_DISPATCH_LANES;
   }
   if (command === "review") {
     return step.measurable && stepNumber === REVIEW_DISPATCH_STEP;
@@ -1727,11 +1802,15 @@ export function buildRunAdherence(
   /** phaseMethodology.review for the run's agent; review scoring only. */
   configuredReviewers?: string | null,
   /**
-   * Review only: the item's gate events and the recorded passes they are
-   * matched to. Without it the run is its own single pass and no events are
-   * known.
+   * Review only: the item's PR events (gate records and complete writes), the
+   * run's recorded passes they are matched to, and the item's passes of other
+   * runs. Without it the run is its own single pass and no events are known.
    */
-  reviewContext?: { passes: ReviewPassKey[]; events: GateEventRow[] },
+  reviewContext?: {
+    passes: ReviewPassKey[];
+    events: GateEventRow[];
+    otherPasses?: ReviewPassKey[];
+  },
   /** Proof stored outside skill usage (selfReported steps, review 10.4). */
   stored?: StoredProof,
 ): RunAdherence {
@@ -1751,14 +1830,32 @@ export function buildRunAdherence(
           currentTypes: requiredTypes,
         })
       : undefined;
+  // With no stored runs the row is its own single run.
+  const patchRuns: PatchRun[] = stored?.patch ?? [
+    {
+      ids: [run.id],
+      stepsRan: stored?.stepsRan ?? [],
+      windows: [],
+      dispatches: agentDispatches(usage),
+      cutOff: run.cutOff ?? false,
+    },
+  ];
   const evaluated = applyStoredProof(
     steps,
     command === "merge"
       ? evaluateMergeRun(steps)
       : command === "patch"
-        ? evaluatePatchRun(steps, usage, enrichment)
+        ? evaluatePatchRuns(steps, patchRuns)
         : dispatch
-          ? evaluateReviewRun(steps, dispatch, enrichment)
+          ? evaluateReviewRun(
+              steps,
+              dispatch,
+              completedInRun(
+                reviewContext?.events ?? [],
+                reviewContext?.passes ?? [],
+                reviewContext?.otherPasses ?? [],
+              ),
+            )
           : evaluateRun(steps, usage, enrichment),
     command,
     stored,
@@ -1772,14 +1869,18 @@ export function buildRunAdherence(
           : r,
       )
     : evaluated;
-  const unmeasuredByLoss = lostRecord
-    ? evaluated.filter(
-        (r, i) =>
-          r.status === "skipped" &&
-          results[i].status === "unmeasured" &&
-          steps.find((s) => s.stepNumber === r.stepNumber)?.mandatory,
-      ).length
-    : 0;
+  const heldSkips = evaluated.filter(
+    (r, i) =>
+      r.status === "skipped" &&
+      results[i].status === "unmeasured" &&
+      steps.find((s) => s.stepNumber === r.stepNumber)?.mandatory,
+  ).length;
+  // A lost or cut-off patch run with no surviving dispatch is held whatever its
+  // path: which dispatch it owed is part of what the lost record may have
+  // shown. An earlier run's dispatch says nothing about it.
+  const heldPatchRun =
+    lostRecord && command === "patch" && patchRuns.at(-1)?.dispatches === 0;
+  const unmeasuredByLoss = heldSkips + Number(heldPatchRun);
   // A review whose step 7 could not be judged (list at the time not known).
   const unmeasuredByList =
     dispatch?.status === "unmeasured" &&
@@ -2286,6 +2387,20 @@ function mergedRunKey(group: CronRunRow[]): ReviewPassKey {
   };
 }
 
+/**
+ * The keys a non-review item's stated steps are read with. Patch: one per run
+ * of the group, since each patch run stands alone and records its own closing
+ * message. Otherwise the one merged key.
+ */
+function statedStepKeys(
+  command: AdherenceCommand,
+  group: CronRunRow[],
+): ReviewPassKey[] {
+  return command === "patch"
+    ? group.map((r) => mergedRunKey([r]))
+    : [mergedRunKey(group)];
+}
+
 /** Key of a PR in the bulk event maps: the run's PR ref, else its item id. */
 function prEventKey(
   itemId: string,
@@ -2322,15 +2437,30 @@ export function gateEventsByPr(
   );
 }
 
+/** Run facts of the bulk read by `repo#number`. */
+function runFactsByPr(
+  facts: Pick<AdherenceFactsInput, "prRunFacts">,
+): Map<string, AdherenceFactPrRunFacts> {
+  return new Map(
+    (facts.prRunFacts ?? []).map((f) => [`${f.repo}#${f.prNumber}`, f]),
+  );
+}
+
 /**
  * The bulk read's events that carry stated reasons, per owner: gate events and
  * closing-message events together, in the event-row shape the matchers read.
+ * PR events also carry the complete writes (step 11b); scan statuses (10.4)
+ * are kept beside them.
  */
 interface BulkEvents {
   /** By task id (dev-task). */
   taskEvents: Map<string, GateEventRow[]>;
   /** By `repo#number` (review, patch, merge). */
   prEvents: Map<string, GateEventRow[]>;
+  /** By `repo#number` (patch). */
+  prRunFacts: Map<string, AdherenceFactPrRunFacts>;
+  /** By `repo#number`; no entry when the facts carry no statuses. */
+  scanStatuses: Map<string, string[]>;
 }
 
 const closingEventRow = ({
@@ -2354,7 +2484,28 @@ function bulkEventsFromFacts(facts: AdherenceFactsInput): BulkEvents {
     closingEventRow,
     prEvents,
   );
-  return { taskEvents, prEvents };
+  const scanStatuses = new Map<string, string[]>();
+  for (const f of facts.prRunFacts ?? []) {
+    const key = `${f.repo}#${f.prNumber}`;
+    if (f.privateScanStatuses) scanStatuses.set(key, f.privateScanStatuses);
+    groupEvents(
+      f.lifecycleEvents?.filter((w) => w.method === PR_COMPLETE_METHOD),
+      () => key,
+      (w) => ({
+        field: "reviewState",
+        method: w.method,
+        newValue: null,
+        at: w.at,
+      }),
+      prEvents,
+    );
+  }
+  return {
+    taskEvents,
+    prEvents,
+    scanStatuses,
+    prRunFacts: runFactsByPr(facts),
+  };
 }
 
 export function enrichmentsFromFacts(
@@ -2519,6 +2670,8 @@ export class AdherenceService {
       enrichment: RunEnrichment | undefined;
       ids: string[];
       events: GateEventRow[];
+      /** Runs whose closing message can explain a step; default `ids`. */
+      closingIds?: (stepNumber: string) => string[];
       /** Keep the reason text on the step (bulk reads). */
       keepReasonText?: boolean;
     },
@@ -2532,9 +2685,12 @@ export class AdherenceService {
           startedAt: row.startedAt ?? null,
           completedAt: row.completedAt ?? null,
         });
-    const closing = matchClosingEvent(events, ids);
     for (const step of run.steps) {
       if (step.status !== "skipped") continue;
+      const closing = matchClosingEvent(
+        events,
+        input.closingIds?.(step.stepNumber) ?? ids,
+      );
       const entry = skippedStepReason(
         {
           stepNumber: step.stepNumber,
@@ -2612,10 +2768,10 @@ export class AdherenceService {
 
   /**
    * Proof stored outside skill usage for one run (see StoredProof). The scan
-   * status is read from every pass of the PR record, for review runs only, and
-   * never in bulk mode (a per-run read): review step 10.4 then reads
-   * unmeasured. It is not dispatch-proven, so it can only read ran or
-   * unmeasured with no reason, and never makes a skipped-step row.
+   * status is read from every pass of the PR record, for review runs only; bulk
+   * mode takes it from the facts instead (`bulkScanStatuses`, defined only
+   * there) and makes no per-run read. It is not dispatch-proven, so it can only
+   * read ran or unmeasured with no reason, and never makes a skipped-step row.
    */
   private async storedProof(
     command: AdherenceCommand,
@@ -2624,10 +2780,15 @@ export class AdherenceService {
     enrichment: RunEnrichment | undefined,
     scope: AccountScope,
     cache: Map<string, Promise<ReviewPassRecord[]>>,
-    bulk: boolean,
+    bulkScanStatuses: string[] | undefined,
+    patch?: PatchRun[],
   ): Promise<StoredProof> {
     const stepsRan = storedStepsRan(command, keys, events);
-    if (bulk || command !== "review") return { stepsRan };
+    if (command === "patch") return { stepsRan, patch };
+    if (command !== "review") return { stepsRan };
+    if (bulkScanStatuses) {
+      return { stepsRan, privateScanStatuses: bulkScanStatuses };
+    }
     const passes = await this.reviewPasses(enrichment, scope, cache);
     return {
       stepsRan,
@@ -2733,6 +2894,23 @@ export class AdherenceService {
       return { facts };
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * One PR's run facts for the per-run reads, read the way the bulk reads get
+   * them (GET /adherence-facts, narrowed to the PR); undefined on any failure.
+   */
+  private async prRunFacts(
+    ref: string,
+    scope: AccountScope,
+  ): Promise<AdherenceFactPrRunFacts | undefined> {
+    const get = this.fetchers.getAdherenceFacts;
+    if (!get || !parsePrRef(ref)) return undefined;
+    try {
+      return runFactsByPr(await get({ prRefs: [ref] }, scope)).get(ref);
+    } catch {
+      return undefined;
     }
   }
 
@@ -2913,16 +3091,9 @@ export class AdherenceService {
             // A later dev-task run of an item whose earlier run never
             // completed: its missing dispatch may belong to that run.
             const afterCut = afterUnfinished[i] && dispatchProven;
-            // A cut-off review or patch run never reached the PR-record step
-            // it lacks (11b, 4c.5). Dev-task's skipped step 8 is a recorded
-            // skip, so it stays.
-            const notReached =
-              rows[i].cutOff &&
-              command !== "dev-task" &&
-              wholeItemSteps.has(r.stepNumber);
             const s =
               (shared && wholeItemSteps.has(r.stepNumber)) ||
-              ((afterCut || notReached) && r.status === "skipped")
+              (afterCut && r.status === "skipped")
                 ? { ...r, status: "unmeasured" as const }
                 : r;
             const reasonCtx = (): [StepReasonInput, StoredReasonContext] => [
@@ -3161,6 +3332,64 @@ export class AdherenceService {
       }
       return { passes: reviewPassKeys(group), events };
     };
+    // Patch: the runs of `group`, one per session as on the per-item rows, each
+    // with its own windows, stated lines and dispatches, plus the PR's run
+    // facts. Ordered by latest recorded row, so the last one is the latest run.
+    const runFactsCache = new Map<
+      string,
+      Promise<AdherenceFactPrRunFacts | undefined>
+    >();
+    const patchRuns = async (
+      itemId: string | null,
+      enrichment: RunEnrichment | undefined,
+      group: CronRunRow[],
+      events: GateEventRow[],
+    ): Promise<PatchRun[] | undefined> => {
+      if (command !== "patch" || !itemId) return undefined;
+      const ref = prEventKey(itemId, enrichment);
+      let pending = runFactsCache.get(ref);
+      if (!pending) {
+        pending = bulkRead
+          ? Promise.resolve(bulkRead.prRunFacts.get(ref))
+          : this.prRunFacts(ref, scope);
+        runFactsCache.set(ref, pending);
+      }
+      const facts = await pending;
+      const latest = (rows: CronRunRow[]) =>
+        Math.max(
+          ...rows.map((r) => (hasLostRecord(r) ? -1 : group.indexOf(r))),
+        );
+      return groupRunRows(group, sessionKey)
+        .sort((a, b) => latest(a) - latest(b))
+        .map((rows) => {
+          const merged = mergeRunGroup(rows);
+          return {
+            ids: rows.map((r) => r.id),
+            stepsRan: storedStepsRan(
+              command,
+              statedStepKeys(command, rows),
+              events,
+            ),
+            // Lost rows are ignored, as in the rest of patch scoring.
+            windows: patchRunWindows(
+              rows.filter((r) => !hasLostRecord(r)),
+              passRows.get(itemId) ?? group,
+            ),
+            facts,
+            dispatches: agentDispatches(merged.skillUsage),
+            cutOff: merged.cutOff ?? false,
+          };
+        });
+    };
+    /** Bulk mode: the item's scan statuses from the facts; else undefined. */
+    const bulkScanStatuses = (
+      itemId: string | null,
+      enrichment: RunEnrichment | undefined,
+    ): string[] | undefined => {
+      if (!bulkRead) return undefined;
+      if (!itemId) return [];
+      return bulkRead.scanStatuses.get(prEventKey(itemId, enrichment)) ?? [];
+    };
     // Events that carry a run's stated reasons: bulk from the window read;
     // otherwise the item's own events, memoised per item.
     const skipEventCache = new Map<string, Promise<GateEventRow[]>>();
@@ -3216,7 +3445,7 @@ export class AdherenceService {
         const group = row.itemId ? (passRows.get(row.itemId) ?? [row]) : [row];
         let proof: StoredProof | undefined;
         if (rc || row.itemId) {
-          const keys = rc?.passes ?? [mergedRunKey(group)];
+          const keys = rc?.passes ?? statedStepKeys(command, group);
           const events = rc?.events ?? (await skipEvents(row, enrichment));
           proof = await this.storedProof(
             command,
@@ -3225,7 +3454,8 @@ export class AdherenceService {
             enrichment,
             scope,
             passCache,
-            bulk,
+            bulkScanStatuses(row.itemId, enrichment),
+            await patchRuns(row.itemId, enrichment, group, events),
           );
         }
         runs[i] = buildRunAdherence(
@@ -3247,6 +3477,9 @@ export class AdherenceService {
           events: runs[i].steps.some((s) => s.status === "skipped")
             ? await skipEvents(row, enrichment)
             : [],
+          closingIds: proof?.patch
+            ? (n) => patchSkipRunIds(steps, proof?.patch ?? [], n)
+            : undefined,
           keepReasonText: bulk,
         });
         // Bulk mode stops at step scoring: the gate and posted-review reads
@@ -3306,18 +3539,27 @@ export class AdherenceService {
             command,
             await this.configuredReviewers(command, row.agentId, reviewerCache),
             command === "review"
-              ? { passes: reviewPassKeys(group), events }
+              ? {
+                  passes: reviewPassKeys(group),
+                  events,
+                  otherPasses: reviewPassKeys(
+                    (passRows.get(row.itemId ?? "") ?? []).filter(
+                      (r) => !group.includes(r),
+                    ),
+                  ),
+                }
               : undefined,
             await this.storedProof(
               command,
               command === "review"
                 ? reviewPassKeys(group)
-                : [mergedRunKey(group)],
+                : statedStepKeys(command, group),
               events,
               enrichment,
               scope,
               passCache,
-              bulk,
+              bulkScanStatuses(row.itemId, enrichment),
+              await patchRuns(row.itemId, enrichment, group, events),
             ),
           ),
         readEvents: bulk

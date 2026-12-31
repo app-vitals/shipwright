@@ -1,18 +1,18 @@
 ---
 name: duplication-fix
-description: "Read a repo's ready_to_propose duplication patterns from the task store and queue each as a routed task chain (auto, review, or plan): add the enforcing pattern first, then a strangler-fig migration. Requires --repo org/repo and a prior /duplication-scan. Flags: --dry-run (preview tasks without queueing them), --pattern {fingerprint} (queue one specific candidate only)."
+description: "Read a repo's ready_to_propose duplication patterns from the task store and queue each as routed tasks (auto, review, or plan): one task for a small fix, a strangler-fig chain for a large one. Requires --repo org/repo and a prior /duplication-scan. Flags: --dry-run (preview tasks without queueing them), --pattern {fingerprint} (queue one specific candidate only)."
 ---
 
 # Duplication Fix
 
 Read one repo's `ready_to_propose` patterns from the task store's `PatrolFinding`
 ledger (written by `duplication-scan`) and queue focused, human-reviewable tasks for
-them. Each stabilized duplication pattern becomes one task chain: first a task that
-adds the proposed pattern file plus its baseline, then a strangler-fig migration
-broken into small, separate PR-sized tasks — never a single sweeping diff. Findings
-are never turned into direct PRs; they always become task-store tasks. Each is routed
-one of three ways (auto, review or plan — Step 7), following the routing contract in
-`docs/task-store.md` ("Finding routing").
+them. A small or mechanical fix becomes **one task** whose PR adds the shared helper and
+moves every caller. A large or risky one becomes a task chain: a strangler-fig
+migration broken into small, separate PR-sized tasks — never a single sweeping diff.
+Findings are never turned into direct PRs; they always become task-store tasks. Each
+is routed one of three ways (auto, review or plan — Step 7), following the routing
+contract in `docs/task-store.md` ("Finding routing").
 
 This is the `duplication-scan` counterpart that mirrors `entropy-fix`'s
 relationship to `entropy-scan` — same dedup mechanism, same task-store fields, same
@@ -29,10 +29,10 @@ queue-only contract. The two patrols remain fully decoupled (see Constraints).
 
 - **Goal:** `duplication-patrol`: each rule has one home.
 - **Scan:** `duplication-scan`. Changes no code.
-- **Fix:** `duplication-fix` queues routed task chains.
+- **Fix:** `duplication-fix` queues routed tasks.
 - **Ratchet metric:** None.
 - **Readiness check:** e.g. `patrol-coverage`, `no-stale-duplication-pattern`.
-- **Pattern flow:** the first task adds the pattern to `.shipwright/patterns/` with its baseline; migration tasks shrink the baseline until it is empty.
+- **Pattern flow:** optional and last: when the proposal is exact, the final PR adds the pattern to `.shipwright/patterns/` with an empty baseline, after the violations are gone.
 - **Suppressions:** Step 3 skips accepted debt listed in `.shipwright/suppressions.yml`.
 
 ---
@@ -133,7 +133,7 @@ See `references/suppressions-schema.md` for the file schema and
      `reason` states a revisit condition that has been met, the candidate is no
      longer suppressed — continue queueing it normally.
    - Otherwise, **skip this candidate**. A suppressed candidate
-     queues no task at all, neither the pattern task nor any migration task, and is
+     queues no task at all, neither a fix task nor any migration task, and is
      never passed to the builder. Print:
      `Skipping {fingerprint} — accepted as debt per .shipwright/suppressions.yml ("{pattern name}")`.
 5. This is a judgment-based match, not exact string equality — read both
@@ -180,14 +180,15 @@ and stop. The open-task cap is applied only on a real run:
 DUPLICATION FIX — DRY RUN
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Would queue {T} tasks in {N} chains:
+Would queue {T} tasks for {N} patterns:
 
   1. duplication-{fp8}-{repo-slug}-{YYYY-Www}  [route: {auto|review|plan}]
      Pattern: {pattern description}
      Occurrences: {count} sites across {list of unique file paths}
      Canonical shape: {one-line summary of proposed canonical shape}
-     Pattern file: .shipwright/patterns/{pattern-id}.yml
-     Chain: pattern -> build -> coexist-1..{K} -> eliminate   (plan route: pattern -> plan)
+     Size: {small|large}
+     Pattern file: {.shipwright/patterns/{pattern-id}.yml, added last | none}
+     Tasks: fix   (large: build -> coexist-1..{K} -> eliminate; plan route: plan)
 
   2. ...
 
@@ -249,9 +250,11 @@ the fingerprint, so a chain's tasks start with `duplication-{fp8}-{repo-slug}-`.
 Do not drop candidates here: pass every surviving candidate to the builder with that file as
 `--existing` (Step 8), and it decides:
 
-- **Partly filed chain** (no Eliminate or Plan task yet, filed tasks not all cancelled): the
-  open-task cap held the rest. It builds only the missing steps, from the plan recorded on the
-  `Chain input:` line of the filed descriptions, not from your draft.
+- **Partly filed chain** (no Fix, Eliminate or Plan task yet, filed tasks not all cancelled):
+  the open-task cap held the rest. It builds only the missing steps, from the plan recorded on
+  the `Chain input:` line of the filed descriptions, not from your draft; it stays large even
+  if you draft it as small. A chain that has a `pattern` step is continued as
+  `pattern -> build -> coexist-1..N -> eliminate` (or `pattern -> plan`).
 - **Already active** (an open task of the chain, or an open task whose `description` names the
   full fingerprint): it builds nothing and prints `Skipping {fingerprint} — task already active`.
 - **Otherwise:** a new chain.
@@ -270,18 +273,29 @@ For each candidate that survives Steps 3 and 5, draft what the builder (Step 8) 
    interface/implementation sketch: what the single shared implementation looks like,
    where it should live (an existing shared module/service if one already fits, or a
    clearly-named new one), and its call signature.
-2. **Pattern.** Take `detail.proposed_pattern` as the pattern the first task commits.
-   Re-check it with the real loader:
+2. **Size.** Always set `size`.
+   - `small` — a small or mechanical fix that one reviewer can check in one PR: every
+     call site changes the same way, no behaviour has to be decided, and no
+     deployment or service boundary is crossed. Set `helper` to the name and home of
+     the shared helper (e.g. `retryWithBackoff in src/lib/retry.ts`), and list every
+     non-canonical call site in `coexist`.
+   - `large` — anything large or risky: too much to review in one PR, copies whose
+     behaviour differs, or risky code (authorization, money, stored data) where each
+     step should be revertable on its own. The `plan` route is always `large`.
+3. **Pattern (optional).** Pass `detail.proposed_pattern` only when it matches the
+   duplication exactly: its detector flags every copy and nothing else. A rule that
+   keys on a name alone is not exact — a copy under another name passes and unrelated
+   code with that name fails. Otherwise pass `null`; a missing pattern does not change
+   the route. Re-check a proposal you keep with the real loader, and pass `null` if it
+   is invalid:
    ```bash
    bun "../../../scripts/validate-proposed-pattern.ts" {proposal.json}
    ```
-   If it is absent or invalid, pass `null`; the builder then uses the id `dup-{fp8}`
-   and routes the candidate to review. If its `id` is already used by a file in
-   `.shipwright/patterns/` or by another candidate in this run, change it to
-   `{id}-{fp8}`.
-3. **Strangler-fig execution plan.** Break the migration into small, separate
-   PR-sized steps — never one sweeping diff that touches every call site at once.
-   The phases, in order, after the pattern task:
+   If its `id` is already used by a file in `.shipwright/patterns/` or by another
+   candidate in this run, change it to `{id}-{fp8}`.
+4. **Strangler-fig execution plan** (large only). Break the migration into small,
+   separate PR-sized steps — never one sweeping diff that touches every call site at
+   once. The phases, in order:
    - **Build.** Land the canonical implementation in isolation — new code only, no
      call sites changed yet. This PR is low-risk because nothing depends on it yet.
    - **Coexist.** Migrate call sites **one call site (or a small batch of
@@ -290,7 +304,7 @@ For each candidate that survives Steps 3 and 5, draft what the builder (Step 8) 
      and not-yet-migrated call sites must keep passing the same tests throughout, so
      the migration is interruptible and revertable at every step. List only the
      non-canonical sites in `coexist`.
-   - **Eliminate.** Remove the old implementation(s), emptying the pattern's baseline.
+   - **Eliminate.** Remove the old implementation(s).
 
 ---
 
@@ -303,32 +317,32 @@ beyond the "~5 call sites" guidance stated explicitly here. Judge each candidate
 its own facts, at runtime, using the same reading-comparison approach
 `duplication-scan` uses to compare shapes.
 
-Every chain spans several PRs, one single-PR task each, so the deciding question is
-whether the strangler-fig tasks can be written up front: **if they can, auto or review;
-if they cannot, plan.**
+A small fix is a single-PR task. A large chain spans several PRs, one single-PR task
+each, so the deciding question there is whether the strangler-fig tasks can be written
+up front: **if they can, auto or review; if they cannot, plan.**
 
 - **auto** — the canonical shape is clear: a single shape with **existing precedent
   elsewhere in the codebase** (it mirrors a pattern the codebase already uses
-  successfully), occurrences confirmed, and a valid `proposed_pattern`. Every task in
-  the chain is `kind: dev`, `status: pending`, `hitl: false`.
+  successfully) and occurrences confirmed. Every task is `kind: dev`,
+  `status: pending`, `hitl: false`. A missing `proposed_pattern` does not prevent auto.
 - **review** — a human must answer first: **multiple plausible canonical shapes** where
   reasonable engineers could disagree, occurrences that could not be confirmed by a
-  literal check (pre-filing verification, Checklist Item 3), a call-site list the
-  executor should not touch without a go-ahead, or no valid `proposed_pattern`. Put the
-  specific question in `question`. Only the pattern task is created `status: blocked`
-  with `blockedReason` starting `needs-review:`; the rest are pending and held by the
-  dependency edges. Because a cancelled dependency counts as satisfied, the question
-  says that rejecting means cancelling every task in the chain. Never `hitl: true`; a
-  human unblocks via `POST /tasks/{id}/unblock` and agents then execute.
+  literal check (pre-filing verification, Checklist Item 3), or a call-site list the
+  executor should not touch without a go-ahead. Put the specific question in
+  `question`. Only the first task (fix or build) is created `status: blocked` with
+  `blockedReason` starting `needs-review:`; any others are pending and held by the
+  dependency edges. Because a cancelled dependency counts as satisfied, rejecting a
+  chain means cancelling every task in the chain, and the reason says so. Never
+  `hitl: true`; a human unblocks via `POST /tasks/{id}/unblock` and agents then execute.
 - **plan** — the strangler-fig tasks cannot be written up front: beyond roughly five
   call sites, crossing service or repo boundaries (e.g. `plugins/shipwright/` and
   `agent/`, where a shared abstraction needs a dependency or publishing surface that
-  does not exist yet), or otherwise needing architectural sequencing. The chain is the
-  pattern task (auto, or review when `question` is set because the shape is unclear),
-  then one `kind: prd` task depending on it, whose description is a draft problem
-  statement plus the finding and its strangler-fig plan. A human runs it through
-  `$shipwright:prd` or `$shipwright:plan-session`, which produces the
-  agent-executable PR tasks; the autonomous plan phase skips it because it is human-run.
+  does not exist yet), or otherwise needing architectural sequencing. It is one
+  `kind: prd` task, whose description is a draft problem statement plus the finding and
+  its strangler-fig plan (blocked for review when `question` is set because the shape
+  is unclear). A human runs it through `$shipwright:prd` or
+  `$shipwright:plan-session`, which produces the agent-executable PR tasks;
+  the autonomous plan phase skips it because it is human-run.
 - "~5 call sites" is a heuristic for judgment to weigh, not a hard cutoff (4 sites
   across two services can be **plan**; 6 sites of a mechanical rename can be **auto**).
   No default lean either way.
@@ -351,6 +365,8 @@ Do not hand-assemble task JSON. Write the routed candidates to
       "proposedShape": "{firmed-up canonical shape}",
       "proposedPattern": { "...": "detail.proposed_pattern, or null" },
       "route": "auto | review | plan",
+      "size": "small | large",
+      "helper": "{small only: name and home of the shared helper}",
       "question": null,
       "build": "{what the Build PR contains and where it lives}",
       "coexist": [["{file_path}:{line_range}"]],
@@ -369,18 +385,30 @@ bun "../../../scripts/duplication-tasks.ts" /tmp/duplication-input-{unix-timesta
   > /tmp/duplication-tasks-{unix-timestamp}.json
 ```
 
-It emits, per pattern, `pattern -> build -> coexist-1..N -> eliminate` (plan route:
-`pattern -> plan`). Each task's `dependencies` is the previous task's id, so the chain
-runs serially and baseline edits never conflict. Each has its own branch, because a
-dependency on the same branch is already satisfied at `pr_open`.
+It emits, per candidate:
 
-- **Pattern task:** commits `.shipwright/patterns/{pattern-id}.yml` from
-  `proposed_pattern` and its baseline, using `pattern-check.ts --repo . --init-baseline --no-defaults`,
-  so no baseline is created for a plugin default. The baseline must list every non-canonical
-  occurrence named in the finding, or an empty baseline later would prove nothing.
-- **Later tasks:** Build and Coexist shrink the baseline with `--update-baseline` in
-  the same PR when they remove a baselined violation; Eliminate is complete only when
-  the baseline is empty (`"entries": []`, file kept).
+| Candidate | Tasks |
+|---|---|
+| small | one `fix` task |
+| large | `build -> coexist-1..N -> eliminate` |
+| large, plan route | one `plan` task |
+
+Each task's `dependencies` is the previous task's id, so a chain runs serially. Each
+has its own branch, because a dependency on the same branch is already satisfied at
+`pr_open`.
+
+- **Fix task:** names the helper and every call site; its PR adds the helper with
+  tests, moves every caller and removes the old copies.
+- **Pattern (when `proposedPattern` is passed):** the final PR (Fix or Eliminate; on
+  the plan route, the last task the plan produces) writes
+  `.shipwright/patterns/{pattern-id}.yml` after all violations are gone. It first runs
+  the detector on the code from before any call site moved (for a chain, before the
+  first Coexist PR) and confirms it flags every moved call site: a detector that matches
+  nothing also gives an empty baseline. Then it runs
+  `pattern-check.ts --repo . --init-baseline --no-defaults`, so no baseline is created
+  for a plugin default. The baseline is empty (`"entries": []`). If the detector misses
+  a call site, the baseline is not empty or the detector also matches unrelated code,
+  the PR leaves the pattern out and says why in its body.
 
 Common fields on every task:
 
@@ -404,9 +432,9 @@ Common fields on every task:
 Plus the route fields:
 
 ```jsonc
-// auto, and every follower of a review pattern task
+// auto, and every follower of a blocked first task
 { "kind": "dev", "status": "pending", "hitl": false }
-// review: the pattern task only
+// review: the first task only
 { "kind": "dev", "status": "blocked", "hitl": false, "blockedReason": "needs-review: <the question>" }
 // the -plan task only
 { "kind": "prd", "status": "pending", "hitl": true }
@@ -464,14 +492,14 @@ filed). `capped` is the cap script's `heldCount`, in tasks. A candidate's route 
 DUPLICATION FIX — QUEUED — {org/repo}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-  QUEUED     {T} tasks in {N} chains   ({A} auto, {R} review, {P} plan)
+  QUEUED     {T} tasks for {N} patterns   ({A} auto, {R} review, {P} plan)
   SKIPPED    {N} candidates (already active)
   SUPPRESSED {N} candidates (accepted as debt per .shipwright/suppressions.yml)
   HELD BACK  {N} tasks (open-task cap)
 
 {The cap script's `summary` line}
 
-Chains queued:
+Queued:
   duplication-{fp8}-{repo-slug}-{YYYY-Www} — {pattern description}  [route: {auto|review|plan}]
   ...
 
@@ -483,8 +511,8 @@ Skipped (already active):
 Suppressed (accepted as debt):
   {fingerprint} — {suppressions.yml entry pattern}
 
-Auto chains run through the normal dev loop; review chains wait for a human to unblock
-the pattern task; plan tasks wait for a human to run $shipwright:prd or $shipwright:plan-session.
+Auto tasks run through the normal dev loop; review ones wait for a human to unblock
+the first task; plan tasks wait for a human to run $shipwright:prd or $shipwright:plan-session.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
@@ -512,7 +540,7 @@ Stop after printing — this is the sole final output.
 ## Constraints (Do Not Violate)
 
 - **One task chain per pattern** — never bundle patterns: each `ready_to_propose`
-  entry gets its own chain.
+  entry gets its own chain (a small fix is a chain of one task).
 - **Queue only, no PR creation** — this skill never opens PRs and never leaves the
   base branch. It only writes tasks to the task store; the actual fix lands later
   via the normal dev loop (auto/review) or a human-run `$shipwright:prd` (plan).
@@ -537,8 +565,8 @@ Stop after printing — this is the sole final output.
   that requires a separate, deliberate decision outside this skill's scope.
 - **No cascade** — only queue what is in the store's current `ready_to_propose`
   findings. Do not re-scan during a run.
-- **`hitl` only on the plan task** (this skill has no credential route) — review
-  chains start with a blocked `needs-review:` pattern task.
-- **Findings are not edited here** — a queued chain only means a fix is scheduled.
+- **`hitl` only on the plan task** (this skill has no credential route) — under
+  review, the first task is blocked `needs-review:`.
+- **Findings are not edited here** — a queued task only means a fix is scheduled.
   `duplication-scan` owns finding status; this skill never rewrites it.
 - **`--repo org/repo` is required**; no agent-local state is read or written.

@@ -20,7 +20,7 @@ Shipwright Harness is **the open-source (MIT) autonomous software factory for Cl
 Plugin markdown (`agents/`, `references/`, `skills/`) is authored in `plugin-src/shipwright/` and generated into `plugins/shipwright/` by `bun run generate:plugin`. Edit `plugin-src/`, regenerate, and commit both; CI's drift gate fails when the committed plugin output is stale. See `plugins/shipwright/CLAUDE.md` for the tag set and fragment rules.
 
 Supporting surfaces (not phased):
-- `benchmark/` — Bun workspace for the review benchmark, a local harness that scores code reviewers on labeled cases; run through `task benchmark:*`. Results go to the git-ignored `benchmark/results/`.
+- `benchmark/` — Bun workspace for the review benchmark, a local harness that scores code reviewers on labeled cases; run through `task benchmark:*`. Results go to the git-ignored `benchmark/results/`. Imported sets are private and go to the git-ignored `benchmark/local/sets/`; `benchmark/sets/` holds only the made-up fixture.
 - `site/` — Astro + Tailwind marketing site (**shipwrightharness.com**). Self-contained; **not** a Bun workspace; Playwright smoke tests.
 - `site/brand/` — locked dark design system (`BRAND.md`, `tokens.json`) + CSS build + lint, consumed by `site/` and brand artifacts; root `brand/tokens.json` holds the metrics dashboard's own (light) palette. Editing brand artifacts triggers the `shipwright-brand` skill.
 - `state/` — git-ignored local JSON task-store fallback + cached review state (only written when the GitHub backend isn't active).

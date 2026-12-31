@@ -2,7 +2,7 @@
 
 > Automated discovery and tracking of emerging code duplication patterns. The `duplication-scan` skill identifies semantic duplicates (retries, caching layers, error handling patterns); the `duplication-fix` skill proposes extraction and refactoring via task-store tasks; and the `duplication-patrol` system cron runs them once per repo on a weekly schedule, keeping the ledger of observed patterns in the task store.
 
-The duplication patrol is how new [patterns](./patterns.md) are found: a confirmed duplicate becomes an enforced pattern with a baseline that only shrinks.
+The duplication patrol is how new [patterns](./patterns.md) are found: a confirmed duplicate is merged, and becomes an enforced pattern when a rule can match it exactly.
 
 ## Overview
 
@@ -10,7 +10,7 @@ Code duplication is normal — patterns emerge independently across a large code
 
 1. **Detection layer** — `duplication-scan` surveys the codebase for emerging, unnamed duplicate/near-duplicate logic using semantic judgment (not a clone-detection tool like jscpd or SonarQube CPD — it catches *shape and responsibility*, not text similarity). It is report-only: no code changes.
 2. **Decision layer** — a human-edited registry (`rule: duplication` entries in `.shipwright/suppressions.yml`) records specific findings that were looked at and deliberately accepted as debt, so the system stops re-flagging them.
-3. **Action layer** — `duplication-fix` queues a task chain for each promising candidate: add the enforcing pattern first, then a strangler-fig execution plan (Build → Coexist → Eliminate) to safely extract and converge duplicates.
+3. **Action layer** — `duplication-fix` queues tasks for each promising candidate: one task for a small fix, or a strangler-fig chain (Build → Coexist → Eliminate) for a large or risky one.
 
 The system is driven by the `duplication-patrol` system cron (a built-in, disabled in every account until an operator enables and scopes it).
 
@@ -34,21 +34,19 @@ Supports `--summary` (skip the docs file) and `--dry-run` (write nothing, print 
 
 ## What `duplication-fix` does
 
-`duplication-fix` requires `--repo org/repo`, reads the repo's `ready_to_propose` findings from the task store (requiring `duplication-scan` to have run first), re-validates each entry against the live decisions registry, and queues one task chain per surviving pattern. A suppressed candidate queues nothing. The chains are built by `plugins/shipwright/scripts/duplication-tasks.ts`:
+`duplication-fix` requires `--repo org/repo`, reads the repo's `ready_to_propose` findings from the task store (requiring `duplication-scan` to have run first), re-validates each entry against the live decisions registry, and queues tasks per surviving pattern. A suppressed candidate queues nothing. The tasks are built by `plugins/shipwright/scripts/duplication-tasks.ts`, from the size the skill gives each candidate:
 
-1. **Pattern:** add `.shipwright/patterns/<id>.yml` (from the finding's `proposed_pattern`) and its baseline, listing every non-canonical occurrence.
-2. **Build:** land the canonical implementation in isolation, no call sites changed yet.
-3. **Coexist:** migrate call sites one at a time (or in small, related batches), each in its own PR. Old and new implementations run in parallel and pass the same tests.
-4. **Eliminate:** remove the old implementation(s). The task is complete only when the pattern's baseline is empty.
+- **Small or mechanical:** one task whose PR adds the shared helper with tests, moves every call site and removes the old copies. The task names the helper and every call site.
+- **Large or risky:** a chain. **Build** lands the canonical implementation with no call sites changed. **Coexist** migrates call sites one at a time (or in small, related batches), each in its own PR, with old and new passing the same tests. **Eliminate** removes the old implementation(s). Each task depends on the one before it and has its own branch, so the chain runs serially.
 
-Each task depends on the one before it and has its own branch, so the chain runs serially. A PR that removes a baselined violation shrinks the baseline in the same PR.
+A [pattern](./patterns.md) is optional and comes last. When the finding's `proposed_pattern` matches the duplication exactly (a rule that keys on a name alone does not), the final PR adds `.shipwright/patterns/<id>.yml` after the violations are gone, with an empty baseline. A rule that matches nothing also has an empty baseline, so the PR first runs it on the code from before any call site moved. If it misses a moved call site there, the baseline is not empty or the rule matches unrelated code, the PR leaves the pattern out and says why.
 
 Each pattern is routed one of three ways, per the finding-routing contract in [`docs/task-store-system-crons.md`](./task-store-system-crons.md#finding-routing-auto--review--plan):
-- **auto** — a clear canonical shape with existing precedent, confirmed occurrences and a valid `proposed_pattern`: every task in the chain is a pending dev task.
-- **review** — a human answer is needed first (multiple plausible shapes, unconfirmed occurrences, no valid `proposed_pattern`): the pattern task is created blocked with a `needs-review:` reason and the dependency edges hold the rest. Rejecting means cancelling every task in the chain, because a cancelled dependency counts as satisfied.
-- **plan** — the migration tasks cannot be written up front (more than roughly five call sites, crossing service or repo boundaries, or needing architectural sequencing): the pattern task, then one `kind: prd`, `hitl: true` task that a human takes through `/shipwright:prd` or `/shipwright:plan-session`. This is the only task that sets `hitl: true`.
+- **auto** — a clear canonical shape with existing precedent and confirmed occurrences: every task is a pending dev task. A missing pattern does not change the route.
+- **review** — a human answer is needed first (multiple plausible shapes, unconfirmed occurrences): the first task is created blocked with a `needs-review:` reason and the dependency edges hold any others. Rejecting a chain means cancelling every task in it, because a cancelled dependency counts as satisfied.
+- **plan** — the migration tasks cannot be written up front (more than roughly five call sites, crossing service or repo boundaries, or needing architectural sequencing): one `kind: prd`, `hitl: true` task that a human takes through `/shipwright:prd` or `/shipwright:plan-session`. This is the only task that sets `hitl: true`.
 
-Tasks are queued to the task store (never opened as PRs directly, with `originKind: "cron"`) with id format `duplication-{fp8}-{repo-slug}-{YYYY-Www}-{step}` (ISO week), title `Duplication: {pattern description} ({step})`, and branch `fix/{task-id-lowercased}`. A pattern with an open task (pending, in-progress, blocked, `pr_open` or approved) is not queued again, but a partly filed chain is continued: when no Eliminate or Plan task has been filed yet and not every filed task is cancelled, the builder files only the missing steps, built from the plan recorded on the filed tasks. A chain is also filed in part when the cron's open-task cap (`maxOpenTasks`, see [`task-store-system-crons.md`](./task-store-system-crons.md)) leaves too few free slots; the head of the chain is filed and the rest waits for a later run. Run metrics count `auto`, `review` and `plan` per pattern, not per task (a pattern counts when one of its tasks is filed); `capped` counts the tasks held back by the cap.
+Tasks are queued to the task store (never opened as PRs directly, with `originKind: "cron"`) with id format `duplication-{fp8}-{repo-slug}-{YYYY-Www}-{step}` (ISO week), title `Duplication: {pattern description} ({step})`, and branch `fix/{task-id-lowercased}`. A pattern with an open task (pending, in-progress, blocked, `pr_open` or approved) is not queued again, but a partly filed chain is continued: when no Fix, Eliminate or Plan task has been filed yet and not every filed task is cancelled, the builder files only the missing steps, built from the plan recorded on the filed tasks. A chain with a `pattern` step is continued pattern-first (`pattern -> build -> coexist -> eliminate`, or `pattern -> plan`). A chain is also filed in part when the cron's open-task cap (`maxOpenTasks`, see [`task-store-system-crons.md`](./task-store-system-crons.md)) leaves too few free slots; the head of the chain is filed and the rest waits for a later run. Run metrics count `auto`, `review` and `plan` per pattern, not per task (a pattern counts when one of its tasks is filed); `capped` counts the tasks held back by the cap.
 
 Supports `--dry-run` (preview only) and `--pattern {fingerprint}` (queue only one candidate).
 

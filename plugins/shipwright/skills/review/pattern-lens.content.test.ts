@@ -131,7 +131,7 @@ describe("review pattern lens", () => {
     expect(t).toContain(
       "removals of baseline entries (`.shipwright/patterns/baselines/**`) or of allow-list entries",
     );
-    expect(t).toContain("`allow`, `public` or `mounted_behind_auth`");
+    expect(t).toContain("items of a detector's `allow` list");
     expect(t).toContain("parsed entries at the merge base");
     for (const rel of [
       "agents/code-reviewer.md",

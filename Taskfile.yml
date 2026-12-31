@@ -213,6 +213,16 @@ tasks:
     cmds:
       - bun run typecheck
 
+  benchmark:validate:
+    desc: "Validate a review benchmark set (task benchmark:validate -- {set-id} [--sets-dir DIR])"
+    cmds:
+      - bun benchmark/src/validate.ts {{.CLI_ARGS}}
+
+  benchmark:import:
+    desc: "Import a public research bug set into a review benchmark set (task benchmark:import -- --source java|python)"
+    cmds:
+      - bun benchmark/src/import.ts {{.CLI_ARGS}}
+
   e2e:
     desc: Run metrics dashboard Playwright e2e tests (requires Playwright chromium installed)
     cmds:
@@ -332,6 +342,11 @@ tasks:
       ENV_FILE: '{{.ENV_FILE | default ""}}'
     cmds:
       - bun scripts/run-with-env-file.ts "{{.ENV_FILE}}" -- bunx playwright test --config preview/e2e/playwright.config.ts
+
+  security-questions:check:
+    desc: Ask the real reviewer and security patrol about planted examples and report caught, missed and wrongly flagged (calls a model; on demand, not CI)
+    cmds:
+      - bun scripts/security-questions-check/run.ts {{.CLI_ARGS}}
 
   audit-extraction:
     desc: "Pre-publication audit of an extracted tree and its full git history (usage: task audit-extraction -- <tree> [--json] [--report <path>] [--no-history-banned] [--no-gitleaks] [--working-tree-only])"

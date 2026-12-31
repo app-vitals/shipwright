@@ -10,10 +10,22 @@
 // CLI:
 //   bun run scripts/build-review-inputs.ts '{"worktree":"/path","base":"main","pr":12,"metadataChangedFiles":2}'
 // Writes under $WORKSPACE_ROOT/state/reviews/ (or "workspaceRoot" in the JSON):
-//   pr_{pr}.diff, pr_{pr}_files.txt, pr_{pr}_claude_md.md
-// and prints {"diffPath","filesPath","claudeMdPath","changedFileCount"} as JSON.
+//   pr_{pr}.diff, pr_{pr}_files.txt, pr_{pr}_claude_md.md,
+//   pr_{pr}_principles.yml, pr_{pr}_security.md
+// and prints {"diffPath","filesPath","claudeMdPath","changedFileCount",
+// "principlesPath","securityContextPath"} as JSON.
+// The last two files are read from origin/{base}, never from the PR head
+// (review-base-config.ts). Optional input: "principlesDefault" (the target's
+// default principles.yml) and "legacyDir" (its deprecated config directory).
 // Exits non-zero when the changed-file count is at least 2x the PR metadata
 // count (wrong merge-base).
+
+import { PLUGIN_DEFAULT } from "./principles.ts";
+import {
+  type BaseConfig,
+  baseConfigFiles,
+  buildBaseConfig,
+} from "./review-base-config.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -30,6 +42,8 @@ export type ReviewInputs = {
   diff: string;
   changedFiles: string[];
   claudeMdBundle: string;
+  /** Rules and security facts resolved from the base branch. */
+  baseConfig?: BaseConfig;
 };
 
 export type ReviewInputPaths = {
@@ -37,6 +51,8 @@ export type ReviewInputPaths = {
   filesPath: string;
   claudeMdPath: string;
   changedFileCount: number;
+  principlesPath?: string;
+  securityContextPath?: string;
 };
 
 export type ReviewWriter = {
@@ -97,12 +113,22 @@ export function writeReviewInputs(
   writer.writeFile(diffPath, inputs.diff);
   writer.writeFile(filesPath, `${inputs.changedFiles.join("\n")}\n`);
   writer.writeFile(claudeMdPath, inputs.claudeMdBundle);
-  return {
+  const paths: ReviewInputPaths = {
     diffPath,
     filesPath,
     claudeMdPath,
     changedFileCount: inputs.changedFiles.length,
   };
+  if (inputs.baseConfig) {
+    paths.principlesPath = `${reviewsDir}/pr_${pr}_principles.yml`;
+    paths.securityContextPath = `${reviewsDir}/pr_${pr}_security.md`;
+    writer.writeFile(paths.principlesPath, inputs.baseConfig.principles);
+    writer.writeFile(
+      paths.securityContextPath,
+      inputs.baseConfig.securityContext,
+    );
+  }
+  return paths;
 }
 
 export type CliInput = {
@@ -111,6 +137,8 @@ export type CliInput = {
   pr: number;
   metadataChangedFiles: number;
   workspaceRoot?: string;
+  principlesDefault?: string;
+  legacyDir?: string;
 };
 
 export function parseCliInput(raw: string): CliInput {
@@ -188,6 +216,24 @@ if (import.meta.main) {
         return null;
       }
     },
+  });
+  const baseRef = `origin/${input.base}`;
+  const listed = await git(input.worktree, [
+    "ls-tree",
+    "--name-only",
+    baseRef,
+    "--",
+    ...baseConfigFiles(input.legacyDir),
+  ]);
+  const baseText = new Map<string, string>();
+  for (const p of listed.split("\n").filter((l) => l.length > 0))
+    baseText.set(p, await git(input.worktree, ["show", `${baseRef}:${p}`]));
+  inputs.baseConfig = buildBaseConfig({
+    baseRef,
+    changedFiles,
+    principlesDefault: input.principlesDefault ?? PLUGIN_DEFAULT,
+    legacyDir: input.legacyDir,
+    readBase: (p) => baseText.get(p) ?? null,
   });
   const paths = writeReviewInputs(inputs, input.pr, `${root}/state/reviews`, {
     mkdirp: (d) => fs.mkdirSync(d, { recursive: true }),

@@ -1,40 +1,88 @@
 /**
- * Gitleaks sweep for the leak patrol. When the `gitleaks` binary is on PATH it
- * is run over the transcripts directory in redacted mode and its report is
- * mapped to findings that carry only rule, file, line and session id. The
- * matched text (`Secret`, `Match`, `Fingerprint`, ...) is never copied.
+ * Gitleaks sweep for the leak patrol. When a recent enough `gitleaks` is on
+ * PATH it is run over the transcripts directory and its report is read from
+ * stdout, so the report is never written to disk. The matched value is kept in
+ * memory only, to classify and group matches; `Match` and the rest of the
+ * report are never copied. Errors never carry output or parser messages.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
+import { kindLabel, maskValue, normalizeValue } from "./classify.ts";
+import {
+  collectToolNames,
+  lineSource,
+  type Source,
+  type ToolNames,
+} from "./lineinfo.ts";
 
 export interface GitleaksFinding {
   rule: string;
   file: string;
   line: number;
   sessionId: string;
+  /** When the transcript line was written; set by filterSince. */
+  timestamp?: string | null;
+  /** The matched text. In memory only: never log, store or send it. */
+  value?: string;
+  /** `type` of the transcript line; set by filterSince. */
+  lineType?: string;
+  source?: Source;
 }
 
+/** One distinct value of a rule, described without the value. */
+export interface LeakKey {
+  kind: string;
+  source: string;
+  /** Neither is set when no characters can be shown safely (see maskValue). */
+  last4?: string;
+  fingerprint?: string;
+  /** Distinct file:line places. */
+  count: number;
+  /** The newest place, as file:line. */
+  example: string;
+}
+
+/** All matches of one rule; every list is unique and newest first. */
 export interface GitleaksGroup {
   rule: string;
   sessions: string[];
   locations: { file: string; line: number }[];
+  keys: LeakKey[];
 }
 
 export type RunCmd = (
   cmd: string,
   args: string[],
-) => { status: number | null; error?: Error };
+) => { status: number | null; error?: Error; stdout?: string };
+
+/** Older releases treat `--report-path -` as a file name and write it to disk. */
+const MIN_VERSION = [8, 21, 4] as const;
+const MAX_BUFFER = 512 * 1024 * 1024;
 
 const defaultRun: RunCmd = (cmd, args) => {
-  const r = spawnSync(cmd, args, { stdio: "ignore" });
-  return { status: r.status, error: r.error };
+  const r = spawnSync(cmd, args, {
+    stdio: ["ignore", "pipe", "ignore"],
+    encoding: "utf8",
+    maxBuffer: MAX_BUFFER,
+  });
+  return { status: r.status, error: r.error, stdout: r.stdout ?? "" };
 };
 
-export function gitleaksAvailable(run: RunCmd = defaultRun): boolean {
+/** Why the sweep cannot run with this gitleaks, or undefined when it can. */
+export function gitleaksUnusable(run: RunCmd = defaultRun): string | undefined {
   const r = run("gitleaks", ["version"]);
-  return !r.error && r.status === 0;
+  if (r.error || r.status !== 0) return "gitleaks not found on PATH";
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec((r.stdout ?? "").trim());
+  const need = MIN_VERSION.join(".");
+  if (!m) return `gitleaks version is unreadable (${need} or newer is needed)`;
+  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const [a, b, c] = MIN_VERSION;
+  const older =
+    major !== a ? major < a : minor !== b ? minor < b : patch < c;
+  return older
+    ? `gitleaks ${major}.${minor}.${patch} is older than ${need}`
+    : undefined;
 }
 
 /** Map a gitleaks JSON report to findings. Only whitelisted fields are read. */
@@ -49,33 +97,155 @@ export function mapGitleaksReport(report: unknown): GitleaksFinding[] {
       file: r.File,
       line,
       sessionId: basename(r.File).replace(/\.[^.]+$/, ""),
+      ...(typeof r.Secret === "string" && r.Secret ? { value: r.Secret } : {}),
     });
   }
   return out;
 }
 
-export function groupByRule(findings: GitleaksFinding[]): GitleaksGroup[] {
-  const by = new Map<string, GitleaksGroup>();
-  for (const f of findings) {
-    const g = by.get(f.rule) ?? { rule: f.rule, sessions: [], locations: [] };
-    if (!g.sessions.includes(f.sessionId)) g.sessions.push(f.sessionId);
-    g.locations.push({ file: f.file, line: f.line });
-    by.set(f.rule, g);
+/** `keys` is indexed by the normalized value and dies with groupByRule. */
+function addKey(
+  keys: Map<string, { key: LeakKey; places: Set<string> }>,
+  f: GitleaksFinding,
+  value: string,
+  place: string,
+): void {
+  const normalized = normalizeValue(value);
+  let entry = keys.get(normalized);
+  if (!entry) {
+    entry = {
+      key: {
+        kind: kindLabel(f.rule),
+        source: f.source ?? "unknown",
+        ...maskValue(value),
+        count: 0,
+        example: `${f.file}:${f.line}`,
+      },
+      places: new Set(),
+    };
+    keys.set(normalized, entry);
   }
-  return [...by.values()]
-    .map((g) => ({ ...g, sessions: g.sessions.sort() }))
+  entry.places.add(place);
+}
+
+export function groupByRule(findings: GitleaksFinding[]): GitleaksGroup[] {
+  const newestFirst = findings
+    .map((f) => {
+      const ms = f.timestamp ? Date.parse(f.timestamp) : Number.NaN;
+      return { f, ms: Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms };
+    })
+    .sort(
+      (a, b) =>
+        // Two untimed entries subtract to NaN, which falls through.
+        b.ms - a.ms || a.f.file.localeCompare(b.f.file) || b.f.line - a.f.line,
+    );
+  const by = new Map<
+    string,
+    {
+      sessions: Set<string>;
+      seen: Set<string>;
+      locations: GitleaksGroup["locations"];
+      keys: Map<string, { key: LeakKey; places: Set<string> }>;
+    }
+  >();
+  for (const { f } of newestFirst) {
+    let g = by.get(f.rule);
+    if (!g) {
+      g = {
+        sessions: new Set(),
+        seen: new Set(),
+        locations: [],
+        keys: new Map(),
+      };
+      by.set(f.rule, g);
+    }
+    g.sessions.add(f.sessionId);
+    const key = `${f.file}\0${f.line}`;
+    if (f.value !== undefined) addKey(g.keys, f, f.value, key);
+    if (g.seen.has(key)) continue;
+    g.seen.add(key);
+    g.locations.push({ file: f.file, line: f.line });
+  }
+  return [...by.entries()]
+    .map(([rule, g]) => ({
+      rule,
+      sessions: [...g.sessions],
+      locations: g.locations,
+      keys: [...g.keys.values()].map((k) => ({
+        ...k.key,
+        count: k.places.size,
+      })),
+    }))
     .sort((a, b) => a.rule.localeCompare(b.rule));
 }
 
 export interface SweepResult {
-  skipped: boolean;
+  /** Why the sweep did not run. */
+  skipped?: string;
   findings: GitleaksFinding[];
 }
 
+type Line = { type?: unknown; timestamp?: unknown } | null;
+
+function parseLine(line: string | undefined): Line {
+  try {
+    const obj = JSON.parse(line ?? "") as unknown;
+    return obj && typeof obj === "object" ? (obj as Line) : null;
+  } catch {
+    return null;
+  }
+}
+
+function lineTimestamp(line: string): string | null {
+  const ts = parseLine(line)?.timestamp;
+  return typeof ts === "string" && !Number.isNaN(Date.parse(ts)) ? ts : null;
+}
+
 /**
- * Drop findings whose transcript line is not strictly newer than `since`,
- * matching the env-var scanner's per-line window. The line's JSON `timestamp`
- * is read and nothing else; lines without a parsable timestamp are kept.
+ * Timestamp of the line at `index`, else of the next timestamped line (an
+ * untimestamped line was written before that one), else of the previous one.
+ * Null when the file has none.
+ */
+function timestampLookup(lines: string[]): (index: number) => string | null {
+  const memo = new Map<number, string | null>();
+  let last: string | null | undefined;
+  const lastInFile = () => {
+    if (last !== undefined) return last;
+    last = null;
+    for (let i = lines.length - 1; i >= 0 && last === null; i--)
+      last = lineTimestamp(lines[i] as string);
+    return last;
+  };
+  return (index) => {
+    if (index < 0) return null;
+    const walked: number[] = [];
+    let found: string | null | undefined;
+    for (let i = index; i < lines.length; i++) {
+      found = memo.get(i);
+      if (found !== undefined) break;
+      walked.push(i);
+      found = lineTimestamp(lines[i] as string) ?? undefined;
+      if (found !== undefined) break;
+    }
+    // Nothing follows, so the previous timestamp is the file's last one.
+    const result = found ?? lastInFile();
+    for (const i of walked) memo.set(i, result);
+    return result;
+  };
+}
+
+/** tool_use id -> name over a whole transcript. */
+function toolNames(lines: string[]): ToolNames {
+  const names: ToolNames = new Map();
+  for (const line of lines)
+    if (line.includes('"tool_use"')) collectToolNames(parseLine(line), names);
+  return names;
+}
+
+/**
+ * Stamp each finding with its line's timestamp, type and source, and drop those
+ * not strictly newer than `since`, matching the env-var scanner's window.
+ * Findings in a file with no timestamps are kept.
  */
 export function filterSince(
   findings: GitleaksFinding[],
@@ -84,34 +254,46 @@ export function filterSince(
     readFileSync(f, "utf8").split("\n"),
 ): GitleaksFinding[] {
   const sinceMs = since ? Date.parse(since) : Number.NaN;
-  if (Number.isNaN(sinceMs)) return findings;
-  const cache = new Map<string, string[]>();
-  return findings.filter((f) => {
-    let lines = cache.get(f.file);
-    if (!lines) {
+  const out: GitleaksFinding[] = [];
+  // Ordered by file so only one transcript is held in memory at a time.
+  let file: string | undefined;
+  let lines: string[] = [];
+  let names: ToolNames = new Map();
+  let timestampAt = timestampLookup(lines);
+  for (const f of [...findings].sort((a, b) => a.file.localeCompare(b.file))) {
+    if (f.file !== file) {
+      file = f.file;
       try {
         lines = readLines(f.file);
       } catch {
         lines = [];
       }
-      cache.set(f.file, lines);
+      names = toolNames(lines);
+      timestampAt = timestampLookup(lines);
     }
-    let ts: unknown;
-    try {
-      ts = (JSON.parse(lines[f.line - 1] ?? "") as { timestamp?: unknown })
-        ?.timestamp;
-    } catch {
-      return true;
-    }
-    if (typeof ts !== "string" || Number.isNaN(Date.parse(ts))) return true;
-    return Date.parse(ts) > sinceMs;
-  });
+    const timestamp = timestampAt(f.line - 1);
+    if (timestamp !== null && Date.parse(timestamp) <= sinceMs) continue;
+    const obj = parseLine(lines[f.line - 1]);
+    const value = f.value;
+    out.push({
+      ...f,
+      timestamp,
+      ...(typeof obj?.type === "string" ? { lineType: obj.type } : {}),
+      source: lineSource(
+        obj,
+        // The value is as written in the file, so compare in that form.
+        (block) => !!value && JSON.stringify(block).includes(value),
+        names,
+      ),
+    });
+  }
+  return out;
 }
 
 /**
  * Run gitleaks over `projectsDir`; keep findings in `onlyFiles` whose line is
- * newer than `since` (the same per-line window as the env-var scan). Returns
- * `skipped: true` when the binary is absent. A gitleaks failure throws with
+ * newer than `since` (the same per-line window as the env-var scan). `skipped`
+ * says why when gitleaks is absent or too old. A gitleaks failure throws with
  * the exit status only.
  */
 export function sweepTranscripts(
@@ -120,42 +302,35 @@ export function sweepTranscripts(
   run: RunCmd = defaultRun,
   since?: string,
 ): SweepResult {
-  if (!gitleaksAvailable(run)) return { skipped: true, findings: [] };
-  const tmp = mkdtempSync(join(tmpdir(), "leak-gitleaks-"));
-  const reportPath = join(tmp, "report.json");
+  const unusable = gitleaksUnusable(run);
+  if (unusable) return { skipped: unusable, findings: [] };
+  const r = run("gitleaks", [
+    "dir",
+    projectsDir,
+    "--report-format",
+    "json",
+    "--report-path",
+    "-",
+    "--no-banner",
+    "--exit-code",
+    "0",
+    "--log-level",
+    "error",
+  ]);
+  if (r.error || r.status !== 0)
+    throw new Error(`gitleaks failed (exit ${r.status ?? "none"})`);
+  let report: unknown;
   try {
-    const r = run("gitleaks", [
-      "dir",
-      projectsDir,
-      "--report-format",
-      "json",
-      "--report-path",
-      reportPath,
-      "--redact",
-      "--no-banner",
-      "--exit-code",
-      "0",
-      "--log-level",
-      "error",
-    ]);
-    if (r.error || r.status !== 0)
-      throw new Error(`gitleaks failed (exit ${r.status ?? "none"})`);
-    const keep = new Set(onlyFiles.map((f) => resolve(f)));
-    let report: unknown;
-    try {
-      report = JSON.parse(readFileSync(reportPath, "utf8"));
-    } catch {
-      // Never echo the parser message: it can quote report text.
-      throw new Error("gitleaks report unreadable");
-    }
-    const findings = filterSince(
-      mapGitleaksReport(report).filter(
-        (f) => keep.has(resolve(f.file)),
-      ),
-      since,
-    );
-    return { skipped: false, findings };
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    report = JSON.parse(r.stdout ?? "");
+  } catch {
+    // Never echo the parser message: it can quote report text.
+    throw new Error("gitleaks report unreadable");
   }
+  const keep = new Set(onlyFiles.map((f) => resolve(f)));
+  return {
+    findings: filterSince(
+      mapGitleaksReport(report).filter((f) => keep.has(resolve(f.file))),
+      since,
+    ),
+  };
 }

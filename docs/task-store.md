@@ -10,6 +10,21 @@ This page covers only the cross-cutting behavioral rules that don't belong to an
 
 ---
 
+## Task size limits
+
+| Field | Limit |
+|---|---|
+| `description` | 50,000 characters |
+| `metadata` | 50,000 characters as compact JSON |
+
+Characters are Unicode code points. A write over a limit is a `413` naming the field, the limit and the size. This covers `POST /tasks`, `POST /tasks/bulk`, `PATCH /tasks/:id`, `POST /sessions/:slug/plan` and system-cron fire; a rejected bulk, plan or fire call writes nothing. Exactly at the limit is accepted.
+
+Only the fields being written are checked (on `PATCH`, `metadata` as it would be stored after the merge), so a task that is already over a limit can still change status, be blocked, unblocked and closed. `PATCH /tasks/by-pr` writes neither field.
+
+The `20261229000000_limit_task_size` migration trimmed rows stored before the limits: leak-scan tasks keep their 20 newest sessions and locations plus the full counts, other oversized descriptions lost their middle, and metadata of an unknown shape was left as it was (the task id is logged as a Postgres warning).
+
+---
+
 ## Topics
 
 Those rules are split by topic:

@@ -45,14 +45,28 @@ const STRING_OR_LIST_KEYS = new Set(["from", "home", "function"]);
 export const DETECTOR_LIST_KEYS: readonly string[] = [
   "exclude",
   "allow",
-  "public",
-  "mounted_behind_auth",
-  "guard_names",
-  "secret_names",
-  "logger_names",
-  "safe_callees",
   ...STRING_OR_LIST_KEYS,
 ];
+
+/** Defaults and detector types that no longer ship, kept to explain the error. */
+const RETIRED_DEFAULTS: ReadonlySet<unknown> = new Set(
+  [
+    "authz-in-service",
+    "client-factory",
+    "constant-time-secrets",
+    "default-deny-routes",
+    "least-privilege-tokens",
+    "no-secrets-in-logs",
+  ].map((id) => `${DEFAULT_NAMESPACE}/${id}`),
+);
+const RETIRED_DETECTOR_TYPES: ReadonlySet<unknown> = new Set([
+  "route-auth",
+  "secret-comparison",
+  "secret-logging",
+]);
+const RETIRED_HELP =
+  "delete this file, its baseline and its patternExemptions entries, or rewrite it as " +
+  "a standalone pattern with a supported detector (https://github.com/app-vitals/shipwright/blob/main/docs/migration.md)";
 
 export const KINDS = ["enforce", "exemplar"] as const;
 export const SEVERITIES = ["low", "medium", "high", "critical"] as const;
@@ -141,6 +155,23 @@ function validateReplace(
     });
 }
 
+/** Problems caused by a retired default or detector type, each naming it. */
+function reportRetired(
+  raw: Record<string, unknown>,
+  err: (field: string, msg: string) => void,
+): void {
+  if (RETIRED_DEFAULTS.has(raw.extends))
+    err("extends", `${raw.extends} is retired; ${RETIRED_HELP}`);
+  if (raw.disabled !== undefined && RETIRED_DEFAULTS.has(raw.id))
+    err(
+      "id",
+      `${raw.id} is retired, so there is nothing to disable; delete this file`,
+    );
+  const type = isMapping(raw.detector) ? raw.detector.type : undefined;
+  if (RETIRED_DETECTOR_TYPES.has(type))
+    err("detector.type", `${type} is retired; ${RETIRED_HELP}`);
+}
+
 /** Validate a single parsed file. `isDefault` files may use only namespaced ids. */
 function validateFile(
   raw: unknown,
@@ -154,6 +185,10 @@ function validateFile(
     err("(root)", "must be a mapping");
     return { errors };
   }
+  // On its own: the rest of such a file was written for what is gone.
+  reportRetired(raw, err);
+  if (errors.length) return { errors };
+
   for (const k of Object.keys(raw)) if (!FIELDS.has(k)) err(k, "unknown field");
 
   const id = raw.id;

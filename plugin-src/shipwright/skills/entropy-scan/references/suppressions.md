@@ -34,5 +34,10 @@ named symbol use a **fixed convention** so entries stay stable across edits:
 | `duplicated_utility` | file with the local copy | the local function name |
 | `architecture_layering` | the handler/transport file | the handler name, or the file basename if anonymous |
 
+`entropy-scan` no longer checks the plugin's own security entries (`hardcoded_secrets`,
+`webhook_signature_verification`, `workflow_job_timeout`); the security patrol does. Their rows matter
+only for entries recorded before that. An entry here does not suppress a security finding: use
+`rule: contract` ([suppressions-schema.md](../../../references/suppressions-schema.md)).
+
 Suppressing `hardcoded_secrets` is high stakes: only for confirmed non-secrets (fixtures,
 public identifiers). Prefer rotating a real secret over suppressing it.

@@ -8,18 +8,18 @@
 import { describe, expect, it } from "bun:test";
 import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
-  type AdherenceFactRows,
-  adherenceFactsResponse,
-} from "./adherence-facts-double.ts";
-import {
-  adherenceCompare,
   AdherenceService,
+  adherenceCompare,
   adherenceSummary,
   adherenceTrend,
   matchClosingEvent,
   matchClosingMessage,
   REQUIRED_STEPS,
 } from "./adherence.ts";
+import {
+  type AdherenceFactRows,
+  adherenceFactsResponse,
+} from "./adherence-facts-double.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 interface Run {
@@ -153,8 +153,32 @@ const devFacts = (reason?: string): AdherenceFactRows => ({
   ],
 });
 
+/** A review-path run of `day` on a PR that pushed a commit. */
+const reviewPush = (prNumber: number, day = "2026-01-20") => ({
+  repo: "o/r",
+  prNumber,
+  lifecycleEvents: [
+    { method: "patch", at: `${day}T09:10:00.000Z`, commitChanged: true },
+  ],
+  resolvedFindings: [{ at: `${day}T09:11:00.000Z` }],
+});
+
 const patchFacts = (reason?: string): AdherenceFactRows => ({
   tasks: [],
+  prRunFacts: [
+    reviewPush(5),
+    {
+      ...reviewPush(6),
+      lifecycleEvents: [
+        ...reviewPush(6, "2026-01-05").lifecycleEvents,
+        ...reviewPush(6).lifecycleEvents,
+      ],
+      resolvedFindings: [
+        ...reviewPush(6, "2026-01-05").resolvedFindings,
+        ...reviewPush(6).resolvedFindings,
+      ],
+    },
+  ],
   prs: [
     { repo: "o/r", prNumber: 5 },
     { repo: "o/r", prNumber: 6 },
@@ -222,12 +246,12 @@ describe("summary: verification-check skip reasons", () => {
       "dev-task",
       { scope: ALL_ACCOUNTS, bulk: true },
     );
-    expect(
-      bulk.runs[0]?.steps.find((s) => s.stepNumber === "8"),
-    ).toMatchObject({
-      status: "skipped",
-      reason: "learned_skip (learned from missing_tool)",
-    });
+    expect(bulk.runs[0]?.steps.find((s) => s.stepNumber === "8")).toMatchObject(
+      {
+        status: "skipped",
+        reason: "learned_skip (learned from missing_tool)",
+      },
+    );
   });
 
   it("reads a store that predates the category fields as before", async () => {
@@ -392,7 +416,11 @@ describe("stated reasons are display data only", () => {
     const old = await summarise(runs, oldTaskStore(withReasons));
     const none = await summarise(
       runs,
-      taskStore({ tasks: without.tasks, prs: without.prs }),
+      taskStore({
+        tasks: without.tasks,
+        prs: without.prs,
+        prRunFacts: without.prRunFacts,
+      }),
     );
     expect(old).toEqual(none);
     for (const c of old.commands) {
@@ -605,7 +633,7 @@ const CASES: Case[] = [
 
 /** One run of `command` on one item with the case's records. */
 function caseFixture(command: "dev-task" | "review", c: Case, i = 0) {
-  const step = command === "dev-task" ? "5" : "11b";
+  const step = command === "dev-task" ? "5" : "7";
   const dev = command === "dev-task";
   const runId = `${command}-${i}`;
   const owner = dev ? { taskId: `T-${i}` } : { ...PR, prNumber: 100 + i };
@@ -617,7 +645,16 @@ function caseFixture(command: "dev-task" | "review", c: Case, i = 0) {
     phase: command,
   };
   const gate = c.gate
-    ? [gateEvent(owner, runId, c.gate.outcome, stated(c.gate.line))]
+    ? [
+        gateEvent(
+          owner,
+          runId,
+          // A review gate "pass" proves step 7 ran; "exempt" leaves it judged
+          // on the dispatches, so the step is still skipped.
+          !dev && c.gate.outcome === "pass" ? "exempt" : c.gate.outcome,
+          stated(c.gate.line),
+        ),
+      ]
     : [];
   return {
     step,
@@ -745,7 +782,8 @@ describe.each(["dev-task", "review"] as const)(
         itemId: command === "dev-task" ? "T-base" : "o/r#999",
         phase: command,
         day: "2026-01-05",
-        agents: ["general-purpose"],
+        // Neither command's step is skipped on it.
+        agents: ["general-purpose", "shipwright:code-reviewer"],
       };
       const compare = await adherenceCompare(
         service([...runs, baseline], taskStore(facts)),
@@ -944,7 +982,7 @@ describe("summary: reported steps add no reads and move no rate", () => {
     expect(withLines.rates).toEqual(without.rates);
     expect(withLines.requests).toBe(without.requests);
     expect(withLines.perRun).toEqual([]);
-    // Review 10.4 is proven by a stored scan status, a per-run read.
+    // No pass stored a scan status, so review 10.4 is unmeasured.
     expect(stepOf(withLines.summary, "review", "10.4")).toMatchObject(
       UNMEASURED,
     );

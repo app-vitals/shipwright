@@ -118,13 +118,6 @@ export const HANDLER_ALLOWLIST: readonly HandlerAllowance[] = [
   {
     file: "admin-ui-sessions-list.ts",
     kind: "role-gate",
-    snippet: 'callerScope.role === "member"',
-    reason:
-      "Distinguishes a member (repo-pinned) from an owner when pinning the account for the session list; no shared role-view policy module covers this resolver yet.",
-  },
-  {
-    file: "admin-ui-sessions-list.ts",
-    kind: "role-gate",
     snippet: "if (isAdmin && deps.listAccounts)",
     reason:
       "Only an admin gets the account selector list; non-admins are pinned to their own account.",

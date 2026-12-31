@@ -16,9 +16,8 @@ const PATTERNS = join(ROOT, ".shipwright/patterns");
 /** The integration layer's hard cap; the real-tree scan outgrows bun's 5 s. */
 const SCAN_TIMEOUT_MS = 10_000;
 
-/** A Prisma value import plus an inline role check: breaks both handler rules. */
-const HANDLER_VIOLATION =
-  'import { PrismaClient } from "@prisma/client";\nexport const g = (u) => isAdmin(u);\n';
+/** A Prisma value import in a handler. */
+const HANDLER_VIOLATION = 'import { PrismaClient } from "@prisma/client";\n';
 
 type Result = { id: string; new: unknown[]; stale: unknown[] };
 
@@ -105,23 +104,11 @@ describe("shipwright's own patterns", () => {
       "admin/src/provision.ts":
         "const c = new HttpTaskStoreProvisioningClient(url, token);\n",
       "mcp-server/src/reader.ts": "const r = new TaskStoreReader(config);\n",
-      // Handler files outside routes/ and handlers/: both handler overrides
-      // reach them; a non-handler file in the same directory is spared.
+      // Handler files outside routes/ and handlers/: the handler override
+      // reaches them; a non-handler file in the same directory is spared.
       "admin/src/coding/admin-ui-coding.ts": HANDLER_VIOLATION,
       "metrics/src/api.ts": HANDLER_VIOLATION,
       "admin/src/coding/adherence.ts": HANDLER_VIOLATION,
-      // An undeclared route is flagged; a declared public one and a router
-      // listed as mounted behind auth are spared.
-      "admin/src/planted-route.ts":
-        'app.get("/public/tasks", h);\napp.get("/planted", h);\n',
-      "task-store/src/routes/tasks.ts": 'app.get("/mounted", h);\n',
-      // A wildcard scope grant.
-      "agent/src/grant.ts": 'export const caller = { scope: "*" };\n',
-      // A secret compared with ===; the allowed CI signature is spared.
-      "agent/src/compare.ts":
-        "export const f = (token: string, x: string) => token === x;\n",
-      "agent/src/ci.ts":
-        "export const g = (ciFailureSignature: string, x: string) => ciFailureSignature === x;\n",
     });
     const { code, out } = run(repo);
     expect(code).toBe(1);
@@ -134,19 +121,12 @@ describe("shipwright's own patterns", () => {
         ]),
     );
     expect(found).toEqual({
-      "handler-authz-in-service": [
-        "admin/src/coding/admin-ui-coding.ts",
-        "metrics/src/api.ts",
-      ],
       "handler-layering": [
         "admin/src/coding/admin-ui-coding.ts",
         "metrics/src/api.ts",
       ],
-      "least-privilege-tokens": ["agent/src/grant.ts"],
       "mcp-tools-no-filter-or-page": ["mcp-server/src/tools/list.ts"],
       "read-service-scope-required": ["task-store/src/widget-read-service.ts"],
-      "route-default-deny": ["admin/src/planted-route.ts"],
-      "secret-compare-constant-time": ["agent/src/compare.ts"],
       "task-column-bucket-single-home": ["admin/src/board.ts"],
       "task-state-classify-single-home": ["agent/src/state.ts"],
       "task-store-client-factory": [

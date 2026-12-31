@@ -6,13 +6,14 @@
  * (pattern-check occurrences, matched by pattern-check.ts).
  * Schema and semantics: references/suppressions-schema.md.
  *
- * Self-contained (imports only js-yaml and ./clock.ts) so it runs from the
- * plugin cache install location.
+ * Self-contained (imports only js-yaml and dependency-free siblings) so it
+ * runs from the plugin cache install location.
  */
 
 import * as yaml from "js-yaml";
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
+import { isEnvCheckId, MET_CHECK_IDS } from "./environments-checks.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -24,7 +25,8 @@ export type SuppressionRule =
   | "duplication"
   | "contract"
   | "environment";
-export type SuppressionStatus = "false_positive" | "accepted_risk";
+/** `met` (rule `environment` only): the goal is reached another way, proven by a CI job. */
+export type SuppressionStatus = "false_positive" | "accepted_risk" | "met";
 
 export const DEFAULT_ACCEPTED_RISK_DAYS = 90;
 
@@ -50,9 +52,19 @@ export interface Decision {
   expires?: string;
 }
 
+/** The CI job that proves a `met` entry. */
+export interface MetProof {
+  /** Repo path, `.github/workflows/<file>`. */
+  workflow: string;
+  /** Job id: its key under `jobs:`. */
+  job: string;
+}
+
 export interface Suppression extends Decision {
   rule: SuppressionRule;
   match: Record<string, string>;
+  /** Present for `met` only. */
+  proof?: MetProof;
 }
 
 /** One reviewed pattern-check occurrence. Its key lives apart from `suppressions`. */
@@ -158,10 +170,16 @@ function readDecision(
   e: Record<string, unknown>,
   at: string,
   errors: string[],
+  allowMet = false,
 ): Decision {
   const status = e.status as SuppressionStatus;
-  if (status !== "false_positive" && status !== "accepted_risk") {
-    errors.push(`${at}: status must be false_positive or accepted_risk`);
+  if (status === "met") {
+    if (!allowMet)
+      errors.push(`${at}: status met is only allowed for rule "environment"`);
+  } else if (status !== "false_positive" && status !== "accepted_risk") {
+    errors.push(
+      `${at}: status must be false_positive or accepted_risk${allowMet ? " (or met)" : ""}`,
+    );
   }
   if (!isNonBlank(e.reason))
     errors.push(`${at}: reason is required and must be non-empty`);
@@ -183,8 +201,8 @@ function readDecision(
       `${at}: expires is required for accepted_risk (suggested: ${date ? defaultExpiry(date) : "date + 90 days"})`,
     );
   }
-  if (status === "false_positive" && e.expires != null) {
-    errors.push(`${at}: false_positive entries never expire; remove expires`);
+  if ((status === "false_positive" || status === "met") && e.expires != null) {
+    errors.push(`${at}: ${status} entries never expire; remove expires`);
   }
   if (date && expires && expires < date)
     errors.push(`${at}: expires (${expires}) is before date (${date})`);
@@ -196,6 +214,44 @@ function readDecision(
     date: date ?? "",
     ...(expires ? { expires } : {}),
   };
+}
+
+const WORKFLOW_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+const JOB_ID_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
+/** Validate what only a `met` environment entry carries; returns its proof. */
+function readMet(
+  e: Record<string, unknown>,
+  check: string | undefined,
+  at: string,
+  errors: string[],
+): MetProof {
+  if (check && !(MET_CHECK_IDS as readonly string[]).includes(check)) {
+    const why = isEnvCheckId(check) ? "; it asks for that exact method" : "";
+    errors.push(
+      `${at}: status met is not allowed for check "${check}"${why} (allowed: ${MET_CHECK_IDS.join(", ")})`,
+    );
+  }
+  if (typeof e.reason === "string" && /[\r\n]/.test(e.reason.trim()))
+    errors.push(`${at}: reason must be one line that says how the goal is met`);
+  if (!isMapping(e.proof)) {
+    errors.push(
+      `${at}: proof is required for met and must be a mapping of workflow and job`,
+    );
+    return { workflow: "", job: "" };
+  }
+  const { workflow, job, ...rest } = e.proof;
+  const workflowOk = typeof workflow === "string" && WORKFLOW_RE.test(workflow);
+  const jobOk = typeof job === "string" && JOB_ID_RE.test(job);
+  if (!workflowOk)
+    errors.push(
+      `${at}: proof.workflow must be a workflow path such as .github/workflows/ci.yml`,
+    );
+  if (!jobOk)
+    errors.push(`${at}: proof.job must be the id of a job in that workflow`);
+  for (const key of Object.keys(rest))
+    errors.push(`${at}: unexpected proof.${key}`);
+  return { workflow: workflowOk ? workflow : "", job: jobOk ? job : "" };
 }
 
 /**
@@ -259,7 +315,8 @@ export function parseSuppressions(text: string): Suppression[] {
       }
     }
 
-    const decision = readDecision(e, at, errors);
+    const isEnvironment = rule === "environment";
+    const decision = readDecision(e, at, errors, isEnvironment);
     // A contract key ({class, path}) is file-wide across subtypes, so it must
     // be time-bound: false_positive (never expires) is not allowed.
     if (rule === "contract" && decision.status === "false_positive") {
@@ -267,6 +324,13 @@ export function parseSuppressions(text: string): Suppression[] {
         `${at}: rule "contract" entries must be accepted_risk with expires; the class + path key covers every finding of that class in the file`,
       );
     }
+    if (isEnvironment && decision.status === "met")
+      return {
+        rule,
+        match,
+        ...decision,
+        proof: readMet(e, match.check, at, errors),
+      };
     return { rule, match, ...decision };
   });
 }
@@ -310,13 +374,13 @@ export function parsePatternExemptions(text: string): PatternExemption[] {
 
 /**
  * An accepted_risk entry is active through the whole `expires` day (UTC) and
- * expired from 00:00:00Z the following day. false_positive never expires.
+ * expired from 00:00:00Z the following day. No other status expires.
  */
 export function evaluateExpiry(
   entry: Pick<Decision, "status" | "expires">,
   clock: Clock = SystemClock(),
 ): ExpiryResult {
-  if (entry.status === "false_positive" || !entry.expires)
+  if (entry.status !== "accepted_risk" || !entry.expires)
     return { expired: false, daysRemaining: null };
   const endMs = Date.parse(`${entry.expires}T00:00:00Z`) + DAY_MS;
   const remaining = endMs - clock.now().getTime();
@@ -350,7 +414,8 @@ function advisoryIds(finding: Finding): string[] {
 
 /**
  * Find the suppression entry matching a finding by rule + stable match key.
- * Expired entries are skipped unless `includeExpired` is set.
+ * Expired entries are skipped unless `includeExpired` is set. A `met` entry never
+ * matches: it counts only while its CI job passes (environments-decisions.ts).
  */
 export function findSuppression(
   entries: Suppression[],
@@ -360,6 +425,7 @@ export function findSuppression(
 ): Suppression | undefined {
   return entries.find(
     (e) =>
+      e.status !== "met" &&
       keyMatches(e, finding) &&
       (opts.includeExpired || !evaluateExpiry(e, clock).expired),
   );

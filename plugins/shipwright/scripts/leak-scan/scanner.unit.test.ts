@@ -41,7 +41,7 @@ describe("scanLines", () => {
     });
     const f = scanLines(l, { secrets, file: "/t/a.jsonl" });
     expect(f).toEqual([
-      { envVar: "FAKE_TOKEN", sessionId: "s1", file: "/t/a.jsonl", line: 1, timestamp: "2026-01-01T00:00:00Z" },
+      { envVar: "FAKE_TOKEN", sessionId: "s1", file: "/t/a.jsonl", line: 1, timestamp: "2026-01-01T00:00:00Z", source: "tool output" },
     ]);
   });
   it("finds base64 form", () => {
@@ -79,6 +79,28 @@ describe("scanLines", () => {
     expect(scanLines(text, { secrets, file: "f.jsonl" }).map((x) => x.line)).toEqual([1, 2]);
     expect(scanLines(text, { secrets, file: "f.jsonl", afterLine: 1 }).map((x) => x.line)).toEqual([2]);
     expect(scanLines(text, { secrets, file: "f.jsonl", since: "2026-01-01T12:00:00Z" }).map((x) => x.line)).toEqual([2]);
+  });
+  it("times an untimestamped line by the next, else the previous, timestamped line", () => {
+    const at = (day: number) => line({ timestamp: `2026-01-0${day}T00:00:00Z` });
+    const hit = line({ c: SECRET });
+    const text = [hit, at(1), hit, at(3), hit].join("\n");
+    const all = scanLines(text, { secrets, file: "f.jsonl" });
+    expect(all.map((x) => [x.line, x.timestamp?.slice(8, 10)])).toEqual([
+      [1, "01"],
+      [3, "03"],
+      [5, "03"],
+    ]);
+    const recent = scanLines(text, { secrets, file: "f.jsonl", since: "2026-01-02T00:00:00Z" });
+    expect(recent.map((x) => x.line)).toEqual([3, 5]);
+    // The trailing line is not reported again once the window has passed it.
+    expect(scanLines(text, { secrets, file: "f.jsonl", since: "2026-01-04T00:00:00Z" })).toEqual([]);
+  });
+  it("names the command whose output held the value", () => {
+    const text = [
+      line({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] } }),
+      line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: SECRET }] } }),
+    ].join("\n");
+    expect(scanLines(text, { secrets, file: "f.jsonl" })[0]?.source).toBe("command output");
   });
   it("handles malformed lines via raw match", () => {
     expect(scanLines(`not json ${SECRET}`, { secrets, file: "f.jsonl" })).toHaveLength(1);

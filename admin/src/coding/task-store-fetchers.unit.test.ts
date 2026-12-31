@@ -403,7 +403,62 @@ describe("getAdherenceFacts (GET /adherence-facts walk)", () => {
       taskGateEvents: [],
       taskClosingEvents: [],
       prClosingEvents: [],
+      prRunFacts: [],
     });
+  });
+
+  it("keeps each PR row's run facts, keyed by repo and number, and leaves absent fields absent", async () => {
+    const write = {
+      method: "claim",
+      at: "2026-01-02",
+      claimPhase: "patch",
+      commitChanged: false,
+      ciFailureChanged: false,
+    };
+    const { fetchers } = make(() =>
+      Response.json({
+        phase: "prs",
+        tasks: [],
+        prs: [
+          {
+            ...prRow(3),
+            lifecycleEvents: [write],
+            resolvedFindings: [{ at: "2026-01-03" }],
+            privateScanStatuses: ["clean"],
+          },
+          // Measured, nothing recorded: empty, not absent.
+          {
+            ...prRow(4),
+            lifecycleEvents: [],
+            resolvedFindings: [],
+            privateScanStatuses: [],
+          },
+          // A task store that predates the fields.
+          prRow(5),
+        ],
+        nextCursor: null,
+      }),
+    );
+    const facts = await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS);
+    expect(facts.prRunFacts).toStrictEqual([
+      {
+        repo: "org/r",
+        prNumber: 3,
+        lifecycleEvents: [write] as never,
+        resolvedFindings: [{ at: "2026-01-03" }],
+        privateScanStatuses: ["clean"],
+      },
+      {
+        repo: "org/r",
+        prNumber: 4,
+        lifecycleEvents: [],
+        resolvedFindings: [],
+        privateScanStatuses: [],
+      },
+    ]);
+    expect(facts.prs.map((p) => Object.keys(p).sort())).toEqual(
+      Array(3).fill(["id", "prNumber", "repo", "state"]),
+    );
   });
 
   it("with no window start sends no since and no accountId", async () => {
@@ -414,6 +469,27 @@ describe("getAdherenceFacts (GET /adherence-facts walk)", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url.searchParams.has("since")).toBe(false);
     expect(calls[0]?.url.searchParams.has("accountId")).toBe(false);
+  });
+
+  it("sends prRefs comma-joined on every page, and none when not given", async () => {
+    const { calls, fetchers } = make((url) =>
+      Response.json({
+        tasks: [],
+        prs: [],
+        nextCursor: url.searchParams.has("cursor") ? null : "c1",
+      }),
+    );
+    await fetchers.getAdherenceFacts(
+      { prRefs: ["org/r#3", "org/r#4"] },
+      ALL_ACCOUNTS,
+    );
+    expect(calls.map((c) => c.url.searchParams.get("prRefs"))).toEqual([
+      "org/r#3,org/r#4",
+      "org/r#3,org/r#4",
+    ]);
+    calls.length = 0;
+    await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS);
+    expect(calls[0]?.url.searchParams.has("prRefs")).toBe(false);
   });
 
   it("follows nextCursor to the end with no page cap", async () => {

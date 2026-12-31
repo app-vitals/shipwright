@@ -56,6 +56,11 @@ import {
 } from "./lib/compare.ts";
 import { ApiError, ForbiddenError, makeOnError } from "./lib/errors.ts";
 import { createExportSessionGuard } from "./lib/export-guard.ts";
+import {
+  isAdminAudience,
+  isDeniedOwnerGatedPage,
+  mayUseOwnerGatedApi,
+} from "./lib/owner-role-policy.ts";
 import { toReviewerRow } from "./lib/reviewer-ratios.ts";
 import {
   createSessionMiddleware,
@@ -2851,9 +2856,8 @@ export function createMetricsApp(
     // Settings link is cosmetic (/admin/settings enforces access itself):
     // show it only for admins (session isAdmin claim) or OWNER-role users.
     // No resolvable signal → hidden.
-    let isAdminViewer = jwtIsAdmin;
     let principal: PrincipalRecord | undefined;
-    if (accountsClient && userId && (requireOwnerRole || !isAdminViewer)) {
+    if (accountsClient && userId && (requireOwnerRole || !jwtIsAdmin)) {
       try {
         const found = await accountsClient.lookupPrincipal(userId);
         if (found) {
@@ -2867,10 +2871,10 @@ export function createMetricsApp(
         // Cosmetic lookup failed — leave Settings hidden.
       }
     }
-    if (principal?.role === "owner") isAdminViewer = true;
+    const isAdminViewer = isAdminAudience(jwtIsAdmin, principal);
 
-    if (requireOwnerRole && accountsClient && userId && principal) {
-      if (principal.role !== "owner") {
+    if (requireOwnerRole && accountsClient && userId) {
+      if (isDeniedOwnerGatedPage(principal)) {
         const body = renderDashboardPage({
           userName,
           isOwner: false,
@@ -3000,7 +3004,7 @@ function createCombinedAuthMiddleware(
           ) {
             if (requireOwnerRole && accountsClient) {
               const principal = await accountsClient.lookupPrincipal(userId);
-              if (principal?.role !== "owner") {
+              if (!mayUseOwnerGatedApi(principal)) {
                 return c.json({ error: "Forbidden" }, 401);
               }
             }

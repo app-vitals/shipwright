@@ -51,7 +51,7 @@ describe("docs/patterns.md — the pattern flow", () => {
     ["entropy-scan", "runs the patterns"],
     ["entropy-fix", "require the baseline to shrink"],
     ["duplication-scan", "`proposed_pattern`"],
-    ["duplication-fix", "until the baseline is empty"],
+    ["duplication-fix", "with an empty baseline"],
   ])("states the step of %s", (skill, step) => {
     expect(item(TITLE, `[\`${skill}\`]`)).toContain(step);
   });

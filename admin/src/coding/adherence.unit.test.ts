@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
   ADHERENCE_DISCLAIMER,
+  AdherenceService,
   aggregateGate,
   buildReport,
   buildRunAdherence,
   type CronRunRow,
-  AdherenceService,
   ENRICHMENT_CONCURRENCY,
   enrichmentsFromFacts,
   findingVerifierRan,
@@ -24,6 +24,7 @@ import {
   type RunEnrichment,
   reviewerDispatchCount,
   type SkillUsageRow,
+  type StoredProof,
 } from "./adherence.ts";
 
 const agent = (name: string, invocations = 1): SkillUsageRow => ({
@@ -847,19 +848,16 @@ describe("patch adherence (DTA-9.2)", () => {
     commandVariant: cv,
   });
 
-  it("scores fix dispatch lane-agnostically on any agent row", () => {
-    for (const name of ["general-purpose", "shipwright:code-reviewer", "x:y"]) {
-      const r = patchRun(PATCH_REQUIRED_STEPS, pr("1"), [agent(name)]);
-      expect(status(r, "5b")).toBe("ran");
-    }
+  it("never skips a dispatch step from a missing dispatch alone", () => {
     const none = patchRun(PATCH_REQUIRED_STEPS, pr("2"), [
       { kind: "skill", name: "shipwright:patch", invocations: 1 },
     ]);
-    expect(status(none, "5b")).toBe("skipped");
-    expect(none.missingSteps).toContain("5b");
+    expect(status(none, "5b")).toBe("unmeasured");
+    expect(status(none, "6c")).toBe("unmeasured");
+    expect(none.missingSteps).toEqual([]);
   });
 
-  it("leaves lane-specific, claim and marker steps unmeasured", () => {
+  it("leaves conflict, claim and marker steps unmeasured", () => {
     const r = patchRun(PATCH_REQUIRED_STEPS, pr("1"), [agent("a")]);
     for (const n of [
       "4b",
@@ -879,33 +877,13 @@ describe("patch adherence (DTA-9.2)", () => {
     }
   });
 
-  it("proves the push (4c.5) from the PR record, else unmeasured", () => {
-    const base = {
+  it("does not prove the push (4c.5) from the PR record", () => {
+    const run = patchRun(PATCH_REQUIRED_STEPS, pr("1"), [agent("a")], {
       task: { startedAt: null, pr: null, prCreatedAt: null },
       checks: [],
-    };
-    const run = (e?: RunEnrichment) =>
-      patchRun(PATCH_REQUIRED_STEPS, pr("1"), [agent("a")], e);
-    expect(status(run(), "4c.5")).toBe("unmeasured");
-    expect(
-      status(
-        run({
-          ...base,
-          pr: { commitsCiFix: null, patchCycles: 2, commitSha: "abc" },
-        }),
-        "4c.5",
-      ),
-    ).toBe("ran");
-    expect(
-      status(
-        run({
-          ...base,
-          pr: { commitsCiFix: null, patchCycles: 0, commitSha: "abc" },
-        }),
-        "4c.5",
-      ),
-    ).toBe("skipped");
-    expect(status(run({ ...base, pr: null }), "4c.5")).toBe("unmeasured");
+      pr: { commitsCiFix: null, patchCycles: 0, commitSha: "abc" },
+    });
+    expect(status(run, "4c.5")).toBe("unmeasured");
   });
 
   it("parses org/repo#N item ids", () => {
@@ -949,11 +927,38 @@ describe("patch adherence (DTA-9.2)", () => {
   });
 
   it("reproduces ~5% fix dispatch over task-bearing runs, grouped by commandVariant", () => {
+    const reviewPushed = (dispatches: number): StoredProof => ({
+      patch: [
+        {
+          ids: ["p"],
+          stepsRan: [{ step: "5a.7", result: "done" }],
+          dispatches,
+          cutOff: false,
+          windows: [{ startedAt: new Date(0), endedAt: null }],
+          facts: {
+            lifecycleEvents: [
+              {
+                method: "patch",
+                at: "2026-01-01T00:00:00.000Z",
+                claimPhase: null,
+                commitChanged: true,
+                ciFailureChanged: false,
+              },
+            ],
+          },
+        },
+      ],
+    });
     const runs = Array.from({ length: 20 }, (_, i) =>
-      patchRun(
+      buildRunAdherence(
         PATCH_REQUIRED_STEPS,
         pr(String(i), i % 2 ? "alternate" : "default"),
         i === 3 ? [agent("general-purpose")] : [],
+        undefined,
+        "patch",
+        undefined,
+        undefined,
+        reviewPushed(i === 3 ? 1 : 0),
       ),
     );
     runs.push(
@@ -1003,6 +1008,8 @@ describe("patch adherence (DTA-9.2)", () => {
         contextFingerprint: null,
         commandVariant: "default",
         skillUsage: [agent("general-purpose")],
+        startedAt: new Date("2026-01-01T00:00:00.000Z"),
+        completedAt: new Date("2026-01-01T00:10:00.000Z"),
       },
       {
         id: "r1b",
@@ -1017,6 +1024,8 @@ describe("patch adherence (DTA-9.2)", () => {
         contextFingerprint: null,
         commandVariant: "alternate",
         skillUsage: [],
+        startedAt: new Date("2026-01-01T00:00:00.000Z"),
+        completedAt: new Date("2026-01-01T00:10:00.000Z"),
       },
       {
         id: "r3",
@@ -1053,6 +1062,25 @@ describe("patch adherence (DTA-9.2)", () => {
           prCalls.push(`${repo}#${n}`);
           return { commitsCiFix: null, patchCycles: 1, commitSha: "s" };
         },
+        getAdherenceFacts: async ({ prRefs }) => ({
+          tasks: [],
+          prs: [],
+          checks: [],
+          prRunFacts: (prRefs ?? []).map((ref) => ({
+            repo: "o/r",
+            prNumber: Number(ref.split("#")[1]),
+            lifecycleEvents: [
+              {
+                method: "patch",
+                at: "2026-01-01T00:05:00.000Z",
+                claimPhase: null,
+                commitChanged: true,
+                ciFailureChanged: false,
+              },
+            ],
+            resolvedFindings: [{ at: "2026-01-01T00:05:00.000Z" }],
+          })),
+        }),
       });
       const report = await svc.report(
         undefined,
@@ -1076,7 +1104,8 @@ describe("patch adherence (DTA-9.2)", () => {
         notJudgedRuns: 0,
       });
       expect(status(report.runs[0], "5b")).toBe("ran");
-      expect(status(report.runs[0], "4c.5")).toBe("ran");
+      // Review-only, so not the conflict path's upsert.
+      expect(status(report.runs[0], "4c.5")).toBe("unmeasured");
       expect(status(report.runs[1], "5b")).toBe("skipped");
       expect(prCalls.sort()).toEqual(["o/r#1", "o/r#9"]);
     });
@@ -1469,38 +1498,88 @@ describe("review adherence (DTA-10.2)", () => {
     expect(status(both, "7")).toBe("ran");
   });
 
-  it("proves Step 11b from the PR record, else unmeasured", () => {
-    const done = {
-      commitsCiFix: null,
-      reviewState: "commented",
-      reviewedCommitSha: "abc",
-      agentId: "a1",
-    };
-    expect(status(review([agent("a")]), "11b")).toBe("unmeasured");
-    expect(status(review([agent("a")], { ...base, pr: done }), "11b")).toBe(
-      "ran",
-    );
-    expect(
+  describe("Step 11b from a complete write in the run window", () => {
+    const at = (min: number) => new Date(Date.UTC(2026, 11, 1, 0, min));
+    const complete = (min: number) => ({
+      field: "reviewState",
+      method: "complete",
+      at: at(min).toISOString(),
+      newValue: "posted",
+    });
+    const pass = (from: number, to: number | null) => ({
+      ids: ["1"],
+      startedAt: at(from),
+      completedAt: to === null ? null : at(to),
+    });
+    const score = (
+      passes: ReturnType<typeof pass>[],
+      events: ReturnType<typeof complete>[],
+      otherPasses: ReturnType<typeof pass>[] = [],
+      pr?: RunEnrichment["pr"],
+    ) =>
       status(
-        review([agent("a")], {
-          ...base,
-          pr: { ...done, reviewedCommitSha: null },
-        }),
+        buildRunAdherence(
+          REVIEW_REQUIRED_STEPS,
+          {
+            id: "1",
+            itemId: "o/r#1",
+            contextFingerprint: null,
+            commandVariant: null,
+          },
+          [agent("a")],
+          pr ? { ...base, pr } : undefined,
+          "review",
+          undefined,
+          { passes, events, otherPasses },
+        ),
         "11b",
-      ),
-    ).toBe("skipped");
-    expect(
-      status(
-        review([agent("a")], {
-          ...base,
-          pr: { ...done, reviewState: "pending" },
-        }),
-        "11b",
-      ),
-    ).toBe("skipped");
-    expect(status(review([agent("a")], { ...base, pr: null }), "11b")).toBe(
-      "unmeasured",
-    );
+      );
+
+    it("reads ran, also after a patch reset reviewState to pending", () => {
+      expect(score([pass(0, 10)], [complete(5)])).toBe("ran");
+      const reset = {
+        commitsCiFix: null,
+        reviewState: "pending",
+        reviewedCommitSha: "abc",
+        agentId: "a1",
+      };
+      expect(score([pass(0, 10)], [complete(5)], [], reset)).toBe("ran");
+    });
+
+    it("reads unmeasured, never skipped, with no complete write", () => {
+      expect(score([pass(0, 10)], [])).toBe("unmeasured");
+      // A posted record is no proof: the write may be another pass's.
+      const posted = {
+        commitsCiFix: null,
+        reviewState: "approved",
+        reviewedCommitSha: "abc",
+        agentId: "a1",
+      };
+      expect(score([pass(0, 10)], [], [], posted)).toBe("unmeasured");
+    });
+
+    it("ignores a write outside the run window, with no grace", () => {
+      expect(score([pass(10, 20)], [complete(9)])).toBe("unmeasured");
+      expect(score([pass(10, 20)], [complete(21)])).toBe("unmeasured");
+    });
+
+    it("counts a write of any pass of the run", () => {
+      expect(score([pass(0, 10), pass(30, 40)], [complete(35)])).toBe("ran");
+      expect(score([pass(0, 10), pass(30, 40)], [complete(20)])).toBe(
+        "unmeasured",
+      );
+    });
+
+    it("gives a write inside another pass's window to neither", () => {
+      expect(score([pass(0, 30)], [complete(15)], [pass(10, 20)])).toBe(
+        "unmeasured",
+      );
+      expect(score([pass(0, 30)], [complete(25)], [pass(10, 20)])).toBe("ran");
+    });
+
+    it("reads unmeasured for a run with no end", () => {
+      expect(score([pass(0, null)], [complete(5)])).toBe("unmeasured");
+    });
   });
 
   it("leaves marker-only steps unmeasured", () => {
@@ -1839,7 +1918,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       newValue: JSON.stringify({
         phase: "review",
         outcome: "miss",
-        missing: [],
+        missing: ["shipwright:code-reviewer"],
         mode: "report",
         runId: "r0",
         statedReasons: [{ step, reason: "not needed" }],
@@ -1849,6 +1928,35 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       report: Awaited<ReturnType<AdherenceService["report"]>>,
       n: string,
     ) => report.overall.steps.find((x) => x.stepNumber === n);
+    /** One patch run on o/r#5, and a commit it pushed in its window. */
+    const patchRows = {
+      agentCronRun: {
+        findMany: async () => [
+          {
+            id: "r0",
+            itemId: "o/r#5",
+            agentId: "a1",
+            contextFingerprint: null,
+            commandVariant: null,
+            skillUsage: [],
+            startedAt: new Date("2026-01-01T00:00:00.000Z"),
+            completedAt: new Date("2026-01-01T00:10:00.000Z"),
+          },
+        ],
+      },
+    } as never;
+    const pushedRunFacts = {
+      repo: "o/r",
+      prNumber: 5,
+      lifecycleEvents: [
+        {
+          method: "patch",
+          at: "2026-01-01T00:05:00.000Z",
+          commitChanged: true,
+          ciFailureChanged: false,
+        },
+      ],
+    };
 
     it("bulk: counts a PR gate event's stated reason; a run with none reads no-reason", async () => {
       const svc = new AdherenceService(
@@ -1862,9 +1970,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
               { repo: "o/r", prNumber: 6 },
             ],
             checks: [],
-            gateEvents: [
-              { ...gateWithReasons("11b"), repo: "o/r", prNumber: 5 },
-            ],
+            gateEvents: [{ ...gateWithReasons("7"), repo: "o/r", prNumber: 5 }],
           }),
         } as never,
       );
@@ -1875,7 +1981,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         "review",
         { scope: ALL_ACCOUNTS, bulk: true },
       );
-      const step = stepOf(report, "11b");
+      const step = stepOf(report, "7");
       expect(step?.skipped).toBe(2);
       expect(step?.skippedWithReason).toBe(1);
       expect(step?.skippedNoReason).toBe(1);
@@ -1889,7 +1995,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         {
           getPrByNumber: async () => ({ id: "pr-id-5" }),
           getPrEvents: async (id: string) =>
-            id === "pr-id-5" ? [gateWithReasons("11b")] : [],
+            id === "pr-id-5" ? [gateWithReasons("7")] : [],
         } as never,
       );
       const report = await svc.report(
@@ -1899,7 +2005,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         "review",
         { scope: ALL_ACCOUNTS },
       );
-      const step = stepOf(report, "11b");
+      const step = stepOf(report, "7");
       expect(step?.skippedWithReason).toBe(1);
       expect(step?.skippedNoReason).toBe(0);
       expect(step?.skippedWithReasonBySource).toEqual({ "self-reported": 1 });
@@ -1912,18 +2018,15 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         newValue: JSON.stringify({
           runId: "r0",
           message: "done",
-          statedReasons: [{ step: "4c.5", reason: "no findings" }],
+          statedReasons: [{ step: "5b", reason: "no findings" }],
+          stepsRan: [{ step: "5a.7", result: "done" }],
         }),
       };
-      const svc = new AdherenceService(
-        prRows(["o/r#5"]),
-        PATCH_REQUIRED_STEPS,
-        {
-          getPrByNumber: async () => ({ id: "pr-id-5" }),
-          getPrEvents: async (id: string) =>
-            id === "pr-id-5" ? [closing] : [],
-        } as never,
-      );
+      const svc = new AdherenceService(patchRows, PATCH_REQUIRED_STEPS, {
+        getPrByNumber: async () => ({ id: "pr-id-5" }),
+        getPrEvents: async (id: string) => (id === "pr-id-5" ? [closing] : []),
+        getAdherenceFacts: async () => ({ prRunFacts: [pushedRunFacts] }),
+      } as never);
       const report = await svc.report(
         undefined,
         undefined,
@@ -1931,35 +2034,32 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         "patch",
         { scope: ALL_ACCOUNTS },
       );
-      const step = stepOf(report, "4c.5");
+      const step = stepOf(report, "5b");
       expect(step?.skippedWithReason).toBe(1);
       expect(step?.skippedNoReason).toBe(0);
       expect(step?.skippedWithReasonBySource).toEqual({ "self-reported": 1 });
     });
 
     it("bulk patch: counts a closing event's stated reason as self-reported", async () => {
-      const svc = new AdherenceService(
-        prRows(["o/r#5"]),
-        PATCH_REQUIRED_STEPS,
-        {
-          getAdherenceFacts: async () => ({
-            tasks: [],
-            prs: [{ repo: "o/r", prNumber: 5 }],
-            checks: [],
-            gateEvents: [],
-            // No message text on the bulk read.
-            prClosingEvents: [
-              {
-                repo: "o/r",
-                prNumber: 5,
-                runId: "r0",
-                statedReasons: [{ step: "4c.5", reason: "no findings" }],
-                stepsRan: [],
-              },
-            ],
-          }),
-        } as never,
-      );
+      const svc = new AdherenceService(patchRows, PATCH_REQUIRED_STEPS, {
+        getAdherenceFacts: async () => ({
+          tasks: [],
+          prs: [{ repo: "o/r", prNumber: 5 }],
+          checks: [],
+          gateEvents: [],
+          prRunFacts: [pushedRunFacts],
+          // No message text on the bulk read.
+          prClosingEvents: [
+            {
+              repo: "o/r",
+              prNumber: 5,
+              runId: "r0",
+              statedReasons: [{ step: "5b", reason: "no findings" }],
+              stepsRan: [{ step: "5a.7", result: "done" }],
+            },
+          ],
+        }),
+      } as never);
       const report = await svc.report(
         undefined,
         undefined,
@@ -1967,7 +2067,7 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
         "patch",
         { scope: ALL_ACCOUNTS, bulk: true },
       );
-      const step = stepOf(report, "4c.5");
+      const step = stepOf(report, "5b");
       expect(step?.skipped).toBe(1);
       expect(step?.skippedWithReason).toBe(1);
       expect(step?.skippedNoReason).toBe(0);
@@ -2000,13 +2100,9 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       }) as never;
 
     it("counts a blocked task's reason as task-blocked", async () => {
-      const svc = new AdherenceService(
-        devRows(["T-1"]),
-        REQUIRED_STEPS,
-        {
-          getTask: async () => devTask({ blockedReason: "waiting on infra" }),
-        } as never,
-      );
+      const svc = new AdherenceService(devRows(["T-1"]), REQUIRED_STEPS, {
+        getTask: async () => devTask({ blockedReason: "waiting on infra" }),
+      } as never);
       const report = await svc.report(
         undefined,
         undefined,
@@ -2022,16 +2118,12 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
     });
 
     it("counts a skipped verification check's category on step 8 as verification-check", async () => {
-      const svc = new AdherenceService(
-        devRows(["T-1"]),
-        REQUIRED_STEPS,
-        {
-          getTask: async () => devTask({}),
-          getVerificationChecks: async () => [
-            { status: "skipped", reasonCategory: "sandbox_limit" },
-          ],
-        } as never,
-      );
+      const svc = new AdherenceService(devRows(["T-1"]), REQUIRED_STEPS, {
+        getTask: async () => devTask({}),
+        getVerificationChecks: async () => [
+          { status: "skipped", reasonCategory: "sandbox_limit" },
+        ],
+      } as never);
       const report = await svc.report(
         undefined,
         undefined,
@@ -2050,13 +2142,9 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
 
     it("counts the task's docsSkipReason on step 8.5 as docs-skip, also for an item's merged runs", async () => {
       for (const itemIds of [["T-1"], ["T-1", "T-1"]]) {
-        const svc = new AdherenceService(
-          devRows(itemIds),
-          REQUIRED_STEPS,
-          {
-            getTask: async () => devTask({ docsSkipReason: "no docs touched" }),
-          } as never,
-        );
+        const svc = new AdherenceService(devRows(itemIds), REQUIRED_STEPS, {
+          getTask: async () => devTask({ docsSkipReason: "no docs touched" }),
+        } as never);
         const report = await svc.report(
           undefined,
           undefined,
@@ -2306,7 +2394,12 @@ describe("review adherence: stored proof (one-shot-evidence 5.1)", () => {
 
   it("11a reads ran for a [step-ran:11a] line; a run without it is unmeasured, never a block", () => {
     const ran = review({
-      stepsRan: [{ step: "11a", result: "Review pass recorded for PR record p1 (HTTP 201)" }],
+      stepsRan: [
+        {
+          step: "11a",
+          result: "Review pass recorded for PR record p1 (HTTP 201)",
+        },
+      ],
     });
     expect(status(ran, "11a")).toBe("ran");
     const none = review({ stepsRan: [{ step: "10.5", result: "ok" }] });
@@ -2319,5 +2412,137 @@ describe("review adherence: stored proof (one-shot-evidence 5.1)", () => {
     const r = review({ stepsRan: [{ step: "11b", result: "done" }] });
     expect(status(r, "11b")).toBe("unmeasured");
     expect(status(r, "10.5")).toBe("unmeasured");
+  });
+});
+
+describe("review report: 11b and 10.4 from stored PR data", () => {
+  const at = (min: number) => new Date(Date.UTC(2026, 11, 1, 0, min));
+  const cronRows = {
+    agentCronRun: {
+      findMany: async ({ where }: { where: { skipped: boolean } }) =>
+        where.skipped
+          ? []
+          : [
+              {
+                id: "r1",
+                itemId: "o/r#5",
+                agentId: "a1",
+                contextFingerprint: null,
+                commandVariant: null,
+                startedAt: at(0),
+                completedAt: at(10),
+                skillUsage: [agent("shipwright:code-reviewer")],
+              },
+            ],
+    },
+  } as never;
+  /** The record as a later patch left it. */
+  const record = {
+    id: "pr-5",
+    commitsCiFix: null,
+    reviewState: "pending",
+    reviewedCommitSha: "abc",
+    agentId: "a1",
+  };
+  const write = (method: string, min: number) => ({
+    method,
+    at: at(min).toISOString(),
+    claimPhase: null,
+    commitChanged: false,
+    ciFailureChanged: false,
+  });
+  const service = (
+    completes: number[],
+    statuses: (string | null)[],
+    otherWrites: ReturnType<typeof write>[] = [],
+  ) => {
+    const writes = [
+      ...completes.map((m) => write("complete", m)),
+      ...otherWrites,
+      write("patch", 30),
+    ];
+    return new AdherenceService(cronRows, REVIEW_REQUIRED_STEPS, {
+      getPrByNumber: async () => record,
+      getPrEvents: async () =>
+        writes.map((w) => ({
+          field: w.method === "recordGate" ? "gate" : "reviewState",
+          method: w.method,
+          at: w.at,
+          newValue: null,
+        })),
+      getReviewPasses: async () =>
+        statuses.map((privateScanStatus) => ({
+          privateScanStatus,
+          outcomes: [],
+          findings: [],
+        })) as never,
+      getAdherenceFacts: async () => ({
+        tasks: [],
+        prs: [{ ...record, repo: "o/r", prNumber: 5 }],
+        checks: [],
+        prRunFacts: [
+          {
+            repo: "o/r",
+            prNumber: 5,
+            lifecycleEvents: writes as never,
+            privateScanStatuses: statuses.filter((v): v is string => !!v),
+          },
+        ],
+      }),
+    });
+  };
+  const read = async (svc: AdherenceService, bulk: boolean) => {
+    const report = await svc.report(undefined, undefined, undefined, "review", {
+      scope: ALL_ACCOUNTS,
+      bulk,
+      allItemRuns: true,
+    });
+    const of = (steps: { stepNumber: string; status: string }[] = []) =>
+      Object.fromEntries(steps.map((s) => [s.stepNumber, s.status]));
+    return {
+      run: of(report.runs[0]?.steps),
+      item: of(report.itemRuns?.[0]?.steps),
+    };
+  };
+
+  for (const bulk of [false, true]) {
+    const mode = bulk ? "bulk" : "per-run";
+    it(`${mode}: ran after a reset to pending, with a stored scan status`, async () => {
+      const got = await read(service([5], ["clean"]), bulk);
+      for (const steps of [got.run, got.item]) {
+        expect(steps["11b"]).toBe("ran");
+        expect(steps["10.4"]).toBe("ran");
+      }
+    });
+
+    it(`${mode}: unmeasured with no complete write and no scan status`, async () => {
+      const got = await read(service([], [null]), bulk);
+      for (const steps of [got.run, got.item]) {
+        expect(steps["11b"]).toBe("unmeasured");
+        expect(steps["10.4"]).toBe("unmeasured");
+      }
+    });
+
+    it(`${mode}: 11b unmeasured when the run wrote only other events`, async () => {
+      // Both inside the 0-10 run, so only the method rules them out.
+      const others = [write("claim", 2), write("recordGate", 9)];
+      const got = await read(service([], [null], others), bulk);
+      for (const steps of [got.run, got.item]) {
+        expect(steps["11b"]).toBe("unmeasured");
+      }
+    });
+  }
+
+  it("bulk: facts without run facts read both unmeasured", async () => {
+    const svc = new AdherenceService(cronRows, REVIEW_REQUIRED_STEPS, {
+      getAdherenceFacts: async () => ({
+        tasks: [],
+        prs: [{ ...record, repo: "o/r", prNumber: 5 }],
+        checks: [],
+      }),
+    });
+    const got = await read(svc, true);
+    expect(got.run["11b"]).toBe("unmeasured");
+    expect(got.run["10.4"]).toBe("unmeasured");
   });
 });

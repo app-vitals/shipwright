@@ -52,6 +52,9 @@ playwright/.cache/
 # --- Review benchmark results (local only; may score private reviewers) ---
 benchmark/results/
 
+# --- Review benchmark imported sets (private; only benchmark/sets/fixture is committed) ---
+benchmark/local/
+
 # --- Logs & temp ---
 *.log
 *.tmp

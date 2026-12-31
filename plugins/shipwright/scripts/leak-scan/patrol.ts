@@ -2,12 +2,19 @@
 /**
  * plugins/shipwright/scripts/leak-scan/patrol.ts
  *
- * Leak-patrol runner. Builds the secret map from process.env (limited to the
- * agent's `secretKeys`), scans Claude Code transcripts since the last run, and
- * files ONE HITL task per leaked env var. Agent-scoped: tasks carry no repo and
- * are assigned to the agent. Never prints, logs or persists a
- * secret value: findings carry none, and the task payload is checked against
- * the secret map before it is posted.
+ * Leak-patrol runner. Builds the secret map from process.env (the agent's
+ * `secretKeys` and `exposedSecretKeys`, credential-named variables and model
+ * sign-in values), scans
+ * Claude Code transcripts since the last run, and
+ * files ONE HITL task per leaked env var, plus one per gitleaks rule; both are
+ * updated while they stay open. A key whose task was closed is remembered by
+ * fingerprint and not filed again, unless its value is still in the agent's
+ * settings. Agent-scoped: tasks carry no repo and
+ * are assigned to the agent. Gitleaks matches that are examples, placeholders,
+ * masked, fixtures or API feature names are dropped and counted. Never prints,
+ * logs or persists a secret value: matched values live in memory only and are
+ * cut out of any text a task quotes, and every task body is checked against them
+ * and the secret map before writing.
  *
  * CLI (called by skills/leak-scan/SKILL.md):
  *   bun patrol.ts [--since ISO] [--projects DIR] [--cron NAME] [--dry-run]
@@ -18,17 +25,29 @@
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { readAncestorEnv } from "./ancestor-env.ts";
+import {
+  classify,
+  type DropReason,
+  isBrokerPlaceholder,
+  maskValue,
+  normalizeValue,
+} from "./classify.ts";
 import {
   type GitleaksFinding,
   type GitleaksGroup,
   groupByRule,
+  type LeakKey,
   sweepTranscripts,
   type RunCmd,
 } from "./gitleaks.ts";
+import { managedPlace } from "./managed-names.ts";
 import {
+  buildForms,
   type Finding,
   isScannableSecret,
   listTranscripts,
+  MIN_SECRET_LENGTH,
   scanTranscripts,
 } from "./scanner.ts";
 
@@ -42,9 +61,37 @@ export const TERMINAL_STATUSES = new Set([
   "closed",
   "cancelled",
   "deployed",
+  "released",
   "merged",
 ]);
-const ACTIVE_QUERY_STATUSES = ["pending", "in_progress", "blocked"];
+
+/** All that is read of an earlier task. */
+const TASK_FIELDS = "status,createdAt,metadata";
+
+/**
+ * Gitleaks rules this sweep does not file: `generic-api-key` matches most
+ * transcripts. Its matches are only counted.
+ */
+export const IGNORED_RULES = new Set(["generic-api-key"]);
+
+/** Most sessions, locations or keys a task lists, so its size stays bounded. */
+export const MAX_EXAMPLES = 20;
+
+/** Most fingerprints a task remembers, newest first; older ones are unknown. */
+export const MAX_FINGERPRINTS = 400;
+
+const MAX_NAME_LENGTH = 80;
+/** Stands in for a matched value. */
+const HIDDEN = "[***]";
+/** Shorter matched values are not looked for: they occur in any text. */
+const MIN_HIDDEN_LENGTH = 5;
+const DROP_REASONS: DropReason[] = [
+  "example",
+  "masked",
+  "placeholder",
+  "fixture",
+  "feature_name",
+];
 
 export interface LeakMetadata {
   agentId: string;
@@ -52,20 +99,49 @@ export interface LeakMetadata {
   envVar?: string;
   /** Gitleaks rule id; set only for gitleaks sweep findings. */
   rule?: string;
+  /** Unique file:line matches in total. */
+  locationCount?: number;
+  /** At most MAX_EXAMPLES of them, newest first. */
   locations?: { file: string; line: number }[];
+  /** At most MAX_EXAMPLES distinct keys, newest first; rule tasks only. */
+  keys?: LeakKey[];
+  /** Distinct keys in total; approximate past MAX_EXAMPLES. */
+  keyCount?: number;
   firstSeen: string;
+  /** Run that last added to the totals. */
+  lastSeen?: string;
+  sessionCount?: number;
+  /** At most MAX_EXAMPLES, newest first. */
   sessions: string[];
+  /** Env-var tasks only. */
+  sources?: string[];
+  /** locationCount is a lower bound: the task was filed without one. */
+  partialPlaces?: boolean;
+  /** One-way hashes of the keys held, never the values; see MAX_FINGERPRINTS. */
+  fingerprints?: string[];
+  /** The task has held keys that are not in `fingerprints`. */
+  partialFingerprints?: boolean;
+  /** Ids of closed tasks whose key is still in the agent's settings. */
+  notReplaced?: string[];
+  /** Env-var tasks only: the value is a secrets-store secret. */
+  exposed?: boolean;
 }
 
 export interface LeakGroup {
   envVar: string;
   firstSeen: string;
   sessions: string[];
+  /** Distinct file:line places. */
+  places: number;
+  /** All of them, newest first. */
+  locations: { file: string; line: number }[];
+  sources: string[];
 }
 
 export interface StoreTask {
   id?: string;
   status?: string;
+  createdAt?: string;
   metadata?: { leakPatrol?: Partial<LeakMetadata> } | null;
 }
 
@@ -91,38 +167,129 @@ export function pickSince(runs: CronRun[]): string | undefined {
   return best?.at;
 }
 
-/** name -> value for secret keys only; short/low-entropy values are dropped. */
+const CREDENTIAL_SEGMENTS = new Set(["TOKEN", "KEY", "SECRET"]);
+/** Name endings that say the value identifies or locates something. */
+const LOCATOR_NAME = /_(IDS?|URL|URI|PATH|FILE|DIR|NAME|HOST|ENDPOINT)$/i;
+const URL_VALUE = /^[a-z][a-z0-9+.-]*:\/\//i;
+/**
+ * A path under a usual top-level directory. Any slash-separated text is not
+ * enough: an encoded value can start with "/" and hold more of them.
+ */
+const PATH_VALUE =
+  /^\/(app|data|dev|etc|home|mnt|opt|private|proc|root|run|secrets|srv|tmp|usr|var|workspace|Users)\/[^\s]+$/;
+
+/** Whether a whole underscore-separated part of the name marks a credential. */
+export function isCredentialName(name: string): boolean {
+  const upper = name.toUpperCase();
+  return (
+    upper.includes("PASSWORD") ||
+    upper.split("_").some((part) => CREDENTIAL_SEGMENTS.has(part))
+  );
+}
+
+/** Whether a variable that is not flagged secret is searched for anyway. */
+function isUnflaggedCredential(name: string, value: string): boolean {
+  return (
+    isCredentialName(name) &&
+    !LOCATOR_NAME.test(name) &&
+    !URL_VALUE.test(value) &&
+    !PATH_VALUE.test(value)
+  );
+}
+
+/**
+ * The names the agent's envs response marks as secret. `exposed` holds the
+ * secrets-store secrets delivered into the env (`exposedSecretKeys`, absent on
+ * older platforms); they are flagged too, but rotated in the secrets store.
+ */
+export function secretNames(envs: {
+  secretKeys?: unknown;
+  exposedSecretKeys?: unknown;
+}): { flagged: string[]; exposed: Set<string> } {
+  const strings = (v: unknown) =>
+    Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : [];
+  const exposed = new Set(strings(envs.exposedSecretKeys));
+  return {
+    flagged: [...new Set([...strings(envs.secretKeys), ...exposed])],
+    exposed,
+  };
+}
+
+/**
+ * name -> value for secret keys, credential-named variables and model sign-in
+ * values; short or low-entropy values and the credential broker's placeholder
+ * are dropped.
+ */
 export function buildSecretMap(
   env: Record<string, string | undefined>,
   secretKeys: string[],
 ): Record<string, string> {
+  const flagged = new Set(secretKeys);
   const out: Record<string, string> = {};
-  for (const key of secretKeys) {
+  for (const key of new Set([...secretKeys, ...Object.keys(env)])) {
     const v = env[key];
-    if (typeof v === "string" && isScannableSecret(v)) out[key] = v;
+    if (
+      typeof v === "string" &&
+      (flagged.has(key) || isUnflaggedCredential(key, v)) &&
+      isScannableSecret(v) &&
+      !isBrokerPlaceholder(v)
+    )
+      out[key] = v;
   }
   return out;
 }
 
-/** Collapse per-line findings into one group per env var. */
+/**
+ * Collapse per-line findings into one group per env var, with its sessions
+ * newest first.
+ */
 export function groupFindings(
   findings: Finding[],
   fallbackTime: string,
 ): LeakGroup[] {
-  const by = new Map<string, { times: string[]; sessions: Set<string> }>();
+  const by = new Map<
+    string,
+    {
+      first?: string;
+      sessions: Map<string, number>;
+      places: Map<string, { file: string; line: number; ms: number }>;
+      sources: Set<string>;
+    }
+  >();
   for (const f of findings) {
-    const g = by.get(f.envVar) ?? { times: [], sessions: new Set<string>() };
-    if (f.timestamp) g.times.push(f.timestamp);
-    g.sessions.add(f.sessionId);
+    const g = by.get(f.envVar) ?? {
+      sessions: new Map<string, number>(),
+      places: new Map<string, { file: string; line: number; ms: number }>(),
+      sources: new Set<string>(),
+    };
+    g.sources.add(f.source);
+    const ms = f.timestamp ? Date.parse(f.timestamp) : Number.NaN;
+    const place = `${f.file}\0${f.line}`;
+    g.places.set(place, {
+      file: f.file,
+      line: f.line,
+      ms: Math.max(g.places.get(place)?.ms ?? 0, ms || 0),
+    });
+    if (f.timestamp && (g.first === undefined || ms < Date.parse(g.first)))
+      g.first = f.timestamp;
+    g.sessions.set(
+      f.sessionId,
+      Math.max(g.sessions.get(f.sessionId) ?? 0, ms || 0),
+    );
     by.set(f.envVar, g);
   }
   return [...by.entries()]
     .map(([envVar, g]) => ({
       envVar,
-      firstSeen:
-        g.times.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ??
-        fallbackTime,
-      sessions: [...g.sessions].sort(),
+      firstSeen: g.first ?? fallbackTime,
+      sessions: [...g.sessions]
+        .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+        .map(([id]) => id),
+      places: g.places.size,
+      locations: [...g.places.values()]
+        .sort((a, b) => b.ms - a.ms)
+        .map(({ file, line }) => ({ file, line })),
+      sources: [...g.sources].sort(),
     }))
     .sort((a, b) => a.envVar.localeCompare(b.envVar));
 }
@@ -133,11 +300,20 @@ export function isActiveLeakTask(
   envVar: string,
 ): boolean {
   const m = task.metadata?.leakPatrol;
-  if (!m || m.rule !== undefined || m.envVar !== envVar || m.agentId !== agentId) return false;
-  return !TERMINAL_STATUSES.has(task.status ?? "");
+  if (
+    !m ||
+    m.rule !== undefined ||
+    m.envVar !== envVar ||
+    m.agentId !== agentId
+  )
+    return false;
+  return !isClosed(task);
 }
 
-/** Skip vars with an active leak task; a closed task does not block a new one. */
+/**
+ * Set aside vars with an active leak task. A closed task never blocks one: a
+ * value found by the env-var scan is by definition still in the settings.
+ */
 export function dedup(
   groups: LeakGroup[],
   tasks: StoreTask[],
@@ -154,6 +330,182 @@ export function dedup(
   return { toFile, skipped };
 }
 
+const FINGERPRINT = /^[0-9a-f]{64}$/;
+
+function isClosed(task: StoreTask): boolean {
+  return TERMINAL_STATUSES.has(task.status ?? "");
+}
+
+/** maskValue's fingerprint, computed once per value. */
+function fingerprinter(): (value: string) => string | undefined {
+  const known = new Map<string, string | undefined>();
+  return (value) => {
+    if (!known.has(value)) known.set(value, maskValue(value).fingerprint);
+    return known.get(value);
+  };
+}
+
+/** Every fingerprint a task holds; anything malformed is ignored. */
+function storedFingerprints(task: StoreTask): string[] {
+  const m = task.metadata?.leakPatrol;
+  const list: unknown[] = Array.isArray(m?.fingerprints) ? m.fingerprints : [];
+  return list
+    .concat(storedKeys(task).map((k) => k.fingerprint))
+    .filter((f): f is string => typeof f === "string" && FINGERPRINT.test(f));
+}
+
+/** Whether a fingerprint the task does not list was really never counted. */
+function listsEveryKey(task: StoreTask): boolean {
+  const m = task.metadata?.leakPatrol;
+  return (
+    Array.isArray(m?.fingerprints) &&
+    m.fingerprints.length < MAX_FINGERPRINTS &&
+    !m.partialFingerprints
+  );
+}
+
+/** Unique, the first MAX_FINGERPRINTS: pass the newest first. */
+function boundPrints(prints: (string | undefined)[]): string[] {
+  return [...new Set(prints.filter((p): p is string => !!p))].slice(
+    0,
+    MAX_FINGERPRINTS,
+  );
+}
+
+export interface LeakMemory {
+  /** Fingerprints only closed tasks hold, each with its newest such task id. */
+  closed: Map<string, string>;
+}
+
+/** What this agent's earlier leak tasks, env-var and gitleaks alike, decided. */
+export function leakMemory(tasks: StoreTask[], agentId: string): LeakMemory {
+  const mine = tasks
+    .filter((t) => t.metadata?.leakPatrol?.agentId === agentId)
+    .sort((a, b) => createdMs(b) - createdMs(a));
+  const open = new Set(
+    mine.filter((t) => !isClosed(t)).flatMap(storedFingerprints),
+  );
+  const closed = new Map<string, string>();
+  for (const t of mine.filter(isClosed))
+    for (const print of storedFingerprints(t))
+      if (!open.has(print) && !closed.has(print))
+        closed.set(print, t.id ?? "unknown");
+  return { closed };
+}
+
+/**
+ * Drop matches of a key whose task was closed, counting distinct values. A
+ * value still in the agent's settings was never replaced and is kept.
+ */
+export function dropJudged(
+  findings: GitleaksFinding[],
+  memory: LeakMemory,
+  settings: string[],
+): { kept: GitleaksFinding[]; judged: number } {
+  const current = new Set(settings.map(normalizeValue));
+  const printOf = fingerprinter();
+  const judged = new Set<string>();
+  const kept = findings.filter((f) => {
+    if (f.value === undefined) return true;
+    const print = printOf(f.value);
+    if (!print || !memory.closed.has(print)) return true;
+    if (current.has(normalizeValue(f.value))) return true;
+    judged.add(print);
+    return false;
+  });
+  return { kept, judged: judged.size };
+}
+
+/** Ids of the closed tasks, stored or new, whose key is being filed again. */
+function notReplacedBy(
+  stored: StoreTask | undefined,
+  prints: (string | undefined)[],
+  memory: LeakMemory | undefined,
+): { notReplaced?: string[] } {
+  const before = stored?.metadata?.leakPatrol?.notReplaced;
+  const ids = prints
+    .flatMap((p) => (p ? [memory?.closed.get(p)] : []))
+    .concat(Array.isArray(before) ? before : [])
+    .filter((id): id is string => typeof id === "string");
+  return ids.length > 0
+    ? { notReplaced: [...new Set(ids)].slice(0, MAX_EXAMPLES) }
+    : {};
+}
+
+function notReplacedLines(
+  ids: string[] | undefined,
+  where = "in the agent's settings",
+): string[] {
+  if (!ids?.length) return [];
+  const tasks = ids.map((id) => `\`${id}\``).join(", ");
+  return [
+    `A key here was not replaced: it is still ${where}, although its earlier leak task was closed (${tasks}).`,
+  ];
+}
+
+interface EnvUpdate {
+  task: StoreTask;
+  /** Only the places the task has not counted yet. */
+  group: LeakGroup;
+}
+
+/**
+ * For vars with an open task (see dedup): update the newest with the matches
+ * that are new to it (not among its stored locations, and either untimestamped
+ * or written after its lastSeen), or with a value it does not hold yet.
+ * `skipped` lists the vars with nothing new.
+ */
+function dedupEnvFindings(
+  groups: LeakGroup[],
+  findings: Finding[],
+  tasks: StoreTask[],
+  agentId: string,
+  masks: Map<string, { fingerprint?: string }>,
+  now: string,
+): { toUpdate: EnvUpdate[]; skipped: LeakGroup[] } {
+  const toUpdate: EnvUpdate[] = [];
+  const skipped: LeakGroup[] = [];
+  for (const g of groups) {
+    const open = tasks
+      .filter((t) => isActiveLeakTask(t, agentId, g.envVar))
+      .sort((a, b) => createdMs(b) - createdMs(a));
+    const task = open[0] as StoreTask;
+    const known = new Set(
+      open.flatMap(storedLocations).map((l) => `${l.file}\0${l.line}`),
+    );
+    const m = task.metadata?.leakPatrol;
+    // A task without lastSeen had counted everything up to its creation.
+    const seenMs = Date.parse(
+      m?.lastSeen ?? task.createdAt ?? m?.firstSeen ?? "",
+    );
+    const [fresh] = groupFindings(
+      findings.filter(
+        (f) =>
+          f.envVar === g.envVar &&
+          !known.has(`${f.file}\0${f.line}`) &&
+          !(f.timestamp && Date.parse(f.timestamp) <= seenMs),
+      ),
+      now,
+    );
+    const print = masks.get(g.envVar)?.fingerprint;
+    const unheld = !!print && !open.flatMap(storedFingerprints).includes(print);
+    if (!fresh && !unheld) {
+      skipped.push(g);
+      continue;
+    }
+    toUpdate.push({
+      task,
+      group: {
+        ...g,
+        sessions: fresh?.sessions ?? [],
+        places: fresh?.places ?? 0,
+        locations: fresh?.locations ?? [],
+      },
+    });
+  }
+  return { toUpdate, skipped };
+}
+
 function slug(s: string): string {
   return s
     .toLowerCase()
@@ -161,36 +513,155 @@ function slug(s: string): string {
     .replace(/^-|-$/g, "");
 }
 
-export function buildTaskPayload(
-  group: LeakGroup,
-  opts: { agentId: string; cronId: string; now: string },
-): Record<string, unknown> {
-  const stamp = opts.now.replace(/[^0-9]/g, "").slice(0, 14);
-  const id = `leak-${slug(opts.agentId)}-${slug(group.envVar)}-${stamp}`;
+function sessionLine(total: number, shown: string[]): string {
+  const note =
+    total > shown.length ? `, ${shown.length} most recent shown` : "";
+  return `Sessions (${total}${note}): ${shown.join(", ")}`;
+}
+
+/** `Name, id` for titles, or the id alone when the name is unknown. */
+function agentTitle(agentId: string, name?: string): string {
+  return name ? `${name}, ${agentId}` : agentId;
+}
+
+function agentText(agentId: string, name?: string): string {
+  return name ? `${name} (\`${agentId}\`)` : `\`${agentId}\``;
+}
+
+function endsIn(last4: string | undefined): string {
+  return last4 ? `ends in \`${last4}\`` : "no characters can be shown safely";
+}
+
+/** Cuts matched values out of text that does not come from this script. */
+type Clean = (text: string) => string;
+
+function cleanStrings<T>(value: T, clean: Clean): T {
+  if (typeof value === "string") return clean(value) as T;
+  if (Array.isArray(value))
+    return value.map((v) => cleanStrings(v, clean)) as T;
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, cleanStrings(v, clean)]),
+    ) as T;
+  return value;
+}
+
+interface EnvTaskOptions {
+  agentName?: string;
+  /** Last 4 characters of the value; unset when it is too short. */
+  last4?: string;
+  clean?: Clean;
+  /** False when the agent's env vars do not list the name. Default true. */
+  inEnvSettings?: boolean;
+  /** A secrets-store secret delivered into the env. Default false. */
+  exposed?: boolean;
+}
+
+/** How to replace the value, which depends on where it is held. */
+function envHumanSteps(
+  envVar: string,
+  id: string,
+  inEnvSettings: boolean,
+  exposed: boolean,
+): string[] {
+  const done =
+    "3. Confirm the agent picked up the new value, then mark this task done.";
+  if (exposed)
+    return [
+      `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old value.`,
+      "2. Set the new value on the secret in the secrets store: the agent's secrets (Connections tab), or,",
+      "   if it comes from an account secret, Settings > Secrets.",
+      `   Do not set an env var named \`${envVar}\`: it would override the secret.`,
+      `   \`${ROTATE_COMMAND}\` does not apply: it writes an env var on the agent.`,
+      done,
+    ];
+  const mint = `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old value.`;
+  const managed = managedPlace(envVar);
+  if (managed)
+    return [
+      mint,
+      ...managed.map((line, i) => `${i === 0 ? "2." : "  "} ${line}`),
+      `   \`${ROTATE_COMMAND}\` does not apply: the platform refuses this name as an env var.`,
+      done,
+    ];
+  if (inEnvSettings)
+    return [
+      `1. Mint a replacement for \`${envVar}\` at the provider and revoke the old key.`,
+      `2. Run \`${ROTATE_COMMAND} ${id}\` locally and paste the new value at the no-echo prompt.`,
+      "   It updates only that key on the agent and releases this task.",
+      done,
+    ];
+  return [
+    mint,
+    "2. Update the value where it is set: the agent's secrets (Connections tab), an account secret",
+    "   (Settings > Secrets), or the environment of the agent's own deployment.",
+    `   \`${ROTATE_COMMAND}\` does not apply: it writes an env var on the agent, and this value is not held as one.`,
+    done,
+  ];
+}
+
+/** The bounded metadata and description of an env-var task. */
+function envTaskContent(
+  raw: LeakMetadata & { envVar: string },
+  id: string,
+  {
+    agentName,
+    last4,
+    clean = String,
+    inEnvSettings = true,
+    exposed = false,
+  }: EnvTaskOptions,
+): { description: string; metadata: { leakPatrol: LeakMetadata } } {
+  const { agentId, envVar } = raw;
+  // Hashes are not quoted text, and cutting into one would forget its key.
+  const { fingerprints, ...quoted } = raw;
   const leakPatrol: LeakMetadata = {
-    agentId: opts.agentId,
-    envVar: group.envVar,
-    firstSeen: group.firstSeen,
-    sessions: group.sessions,
+    ...cleanStrings(quoted, clean),
+    agentId,
+    envVar,
+    fingerprints,
+    ...(exposed ? { exposed } : {}),
   };
+  const { sessions, firstSeen, sources = [] } = leakPatrol;
+  const atLeast = leakPatrol.partialPlaces ? "at least " : "";
   const description = [
-    `Env var \`${group.envVar}\` on agent \`${opts.agentId}\` appeared in Claude Code session transcripts.`,
+    `Env var \`${envVar}\` on agent ${agentText(agentId, agentName)} appeared in Claude Code session transcripts.`,
+    ...notReplacedLines(
+      leakPatrol.notReplaced,
+      inEnvSettings && !exposed ? undefined : "in use by the agent",
+    ),
     "",
-    `First seen: ${group.firstSeen}`,
-    `Sessions (${group.sessions.length}): ${group.sessions.join(", ")}`,
+    `Kind: env var \`${envVar}\``,
+    `Source: ${sources.join(", ")}`,
+    `Key: ${endsIn(last4)}`,
+    `Places (file:line): ${atLeast}${leakPatrol.locationCount}`,
+    `First seen: ${firstSeen}`,
+    sessionLine(leakPatrol.sessionCount ?? sessions.length, sessions),
     "",
     "Treat the key as compromised. The value is deliberately not recorded here.",
     "",
     "## Human steps",
     "",
-    `1. Mint a replacement for \`${group.envVar}\` at the provider and revoke the old key.`,
-    `2. Run \`${ROTATE_COMMAND} ${id}\` locally and paste the new value at the no-echo prompt.`,
-    "   It updates only that key on the agent and releases this task.",
-    "3. Confirm the agent picked up the new value, then mark this task done.",
+    ...envHumanSteps(envVar, id, inEnvSettings, exposed),
   ].join("\n");
+  return { description, metadata: { leakPatrol } };
+}
+
+export function buildTaskPayload(
+  group: LeakGroup,
+  opts: EnvTaskOptions & {
+    agentId: string;
+    cronId: string;
+    now: string;
+    fingerprint?: string;
+    memory?: LeakMemory;
+  },
+): Record<string, unknown> {
+  const stamp = opts.now.replace(/[^0-9]/g, "").slice(0, 14);
+  const id = `leak-${slug(opts.agentId)}-${slug(group.envVar)}-${stamp}`;
   return {
     id,
-    title: `Rotate leaked key: ${group.envVar} (${opts.agentId})`,
+    title: `Rotate leaked key: ${group.envVar} (${agentTitle(opts.agentId, opts.agentName)})`,
     source: TASK_SOURCE,
     originKind: "cron",
     originRef: opts.cronId,
@@ -200,9 +671,74 @@ export function buildTaskPayload(
     layer: "Background",
     status: "pending",
     hitl: true,
-    description,
-    metadata: { leakPatrol },
+    ...envTaskContent(
+      {
+        agentId: opts.agentId,
+        envVar: group.envVar,
+        firstSeen: group.firstSeen,
+        lastSeen: opts.now,
+        sessionCount: group.sessions.length,
+        sessions: group.sessions.slice(0, MAX_EXAMPLES),
+        locationCount: group.places,
+        locations: group.locations.slice(0, MAX_EXAMPLES),
+        sources: group.sources,
+        fingerprints: boundPrints([opts.fingerprint]),
+        ...notReplacedBy(undefined, [opts.fingerprint], opts.memory),
+      },
+      id,
+      opts,
+    ),
   };
+}
+
+/** PATCH body adding `group` (new places only) to an open env-var task. */
+function buildEnvTaskUpdate(
+  task: StoreTask,
+  group: LeakGroup,
+  opts: EnvTaskOptions & {
+    agentId: string;
+    now: string;
+    fingerprint?: string;
+    memory?: LeakMemory;
+  },
+): Record<string, unknown> {
+  const m = task.metadata?.leakPatrol ?? {};
+  const sessions = Array.isArray(m.sessions) ? m.sessions : [];
+  const counted = new Set(sessions);
+  const added = group.sessions.filter((s) => !counted.has(s));
+  const sessionCount = m.sessionCount ?? sessions.length;
+  const partialPlaces = m.partialPlaces || m.locationCount === undefined;
+  return envTaskContent(
+    {
+      agentId: opts.agentId,
+      envVar: group.envVar,
+      firstSeen: m.firstSeen ?? group.firstSeen,
+      lastSeen: opts.now,
+      sessionCount: sessionCount + added.length,
+      sessions: [...new Set(group.sessions.concat(sessions))].slice(
+        0,
+        MAX_EXAMPLES,
+      ),
+      // Each session had at least one place.
+      locationCount: (m.locationCount ?? sessionCount) + group.places,
+      locations: group.locations
+        .concat(storedLocations(task))
+        .slice(0, MAX_EXAMPLES),
+      sources: [
+        ...new Set(
+          group.sources.concat(Array.isArray(m.sources) ? m.sources : []),
+        ),
+      ].sort(),
+      ...(partialPlaces ? { partialPlaces } : {}),
+      fingerprints: boundPrints([
+        opts.fingerprint,
+        ...storedFingerprints(task),
+      ]),
+      ...notReplacedBy(task, [opts.fingerprint], opts.memory),
+    },
+    task.id as string,
+    opts,
+  );
 }
 
 export function isActiveRuleTask(
@@ -212,75 +748,217 @@ export function isActiveRuleTask(
 ): boolean {
   const m = task.metadata?.leakPatrol;
   if (!m || m.rule !== rule || m.agentId !== agentId) return false;
-  return !TERMINAL_STATUSES.has(task.status ?? "");
+  return !isClosed(task);
+}
+
+/** Drop matches of IGNORED_RULES, counting them. */
+export function dropIgnoredRules(findings: GitleaksFinding[]): {
+  kept: GitleaksFinding[];
+  ignored: number;
+} {
+  const kept = findings.filter((f) => !IGNORED_RULES.has(f.rule));
+  return { kept, ignored: findings.length - kept.length };
+}
+
+export interface RuleUpdate {
+  task: StoreTask;
+  /** Only the matches the task has not counted yet. */
+  group: GitleaksGroup;
+}
+
+function storedLocations(task: StoreTask): { file: string; line: number }[] {
+  const list = task.metadata?.leakPatrol?.locations;
+  return Array.isArray(list)
+    ? list.filter(
+        (l) => typeof l?.file === "string" && typeof l?.line === "number",
+      )
+    : [];
+}
+
+function createdMs(task: StoreTask): number {
+  const at = task.createdAt ?? task.metadata?.leakPatrol?.firstSeen ?? "";
+  return Date.parse(at) || 0;
 }
 
 /**
- * Dedup gitleaks findings on rule plus location: a finding is dropped only
- * when an active task for its rule already lists its file:line. New locations
- * of an already-active rule still file (as a new task carrying only them), so
- * a second credential matching the same rule is never silently skipped.
- * `skipped` lists rules whose every finding is already covered.
+ * One open task per agent and rule. A rule with no open task files one. A rule
+ * with an open task updates it (the newest, if several) with the matches that
+ * are new to it: not among its stored locations, and either untimestamped or
+ * written after its lastSeen (a failed run rescans the same lines); or of a key
+ * missing from a complete fingerprint list. `skipped` lists open rules with
+ * nothing new.
  */
 export function dedupRuleFindings(
   findings: GitleaksFinding[],
   tasks: StoreTask[],
   agentId: string,
-): { toFile: GitleaksGroup[]; skipped: string[] } {
-  const known = new Set<string>();
-  for (const t of tasks) {
-    const m = t.metadata?.leakPatrol;
-    if (typeof m?.rule !== "string" || !isActiveRuleTask(t, agentId, m.rule))
-      continue;
-    for (const l of Array.isArray(m.locations) ? m.locations : [])
-      known.add(`${m.rule}\0${l?.file}\0${l?.line}`);
+): { toFile: GitleaksGroup[]; toUpdate: RuleUpdate[]; skipped: string[] } {
+  const byRule = new Map<string, GitleaksFinding[]>();
+  for (const f of findings) {
+    const list = byRule.get(f.rule);
+    if (list) list.push(f);
+    else byRule.set(f.rule, [f]);
   }
-  const fresh = findings.filter(
-    (f) => !known.has(`${f.rule}\0${f.file}\0${f.line}`),
+  const toFile: GitleaksGroup[] = [];
+  const toUpdate: RuleUpdate[] = [];
+  const skipped: string[] = [];
+  for (const rule of [...byRule.keys()].sort()) {
+    const matches = byRule.get(rule) ?? [];
+    const open = tasks
+      .filter((t) => isActiveRuleTask(t, agentId, rule))
+      .sort((a, b) => createdMs(b) - createdMs(a));
+    const task = open[0];
+    if (!task) {
+      toFile.push(...groupByRule(matches));
+      continue;
+    }
+    const known = new Set<string>();
+    for (const t of open)
+      for (const l of storedLocations(t)) known.add(`${l.file}\0${l.line}`);
+    const m = task.metadata?.leakPatrol;
+    const seenMs = Date.parse(m?.lastSeen ?? m?.firstSeen ?? "");
+    const fresh = new Set(
+      matches.filter(
+        (f) =>
+          !known.has(`${f.file}\0${f.line}`) &&
+          !(f.timestamp && Date.parse(f.timestamp) <= seenMs),
+      ),
+    );
+    // A key no open task holds is new even at a counted place.
+    const held = new Set(open.flatMap(storedFingerprints));
+    const complete = open.every(listsEveryKey);
+    const printOf = fingerprinter();
+    const unheld = (f: GitleaksFinding) => {
+      if (!complete || f.value === undefined) return false;
+      const print = printOf(f.value);
+      return !!print && !held.has(print);
+    };
+    const [group] = groupByRule(
+      matches.filter((f) => fresh.has(f) || unheld(f)),
+    );
+    if (!group) {
+      skipped.push(rule);
+      continue;
+    }
+    // Totals of places and sessions grow by the fresh matches only.
+    const [counted] = groupByRule([...fresh]);
+    toUpdate.push({
+      task,
+      group: {
+        ...group,
+        sessions: counted?.sessions ?? [],
+        locations: counted?.locations ?? [],
+      },
+    });
+  }
+  return { toFile, toUpdate, skipped };
+}
+
+function keyLine(k: LeakKey): string {
+  const places = k.count === 1 ? "1 place" : `${k.count} places`;
+  return `- ${k.kind}, from ${k.source}, ${endsIn(k.last4)}, ${places}, e.g. ${k.example}`;
+}
+
+/** The bounded metadata and description of a rule task. */
+function ruleTaskContent(
+  raw: LeakMetadata & { rule: string },
+  { agentName, clean = String }: { agentName?: string; clean?: Clean },
+): { description: string; metadata: { leakPatrol: LeakMetadata } } {
+  const { agentId, rule } = raw;
+  // Hashes are not quoted text, and cutting into one would forget its key.
+  const { fingerprints, ...quoted } = raw;
+  const leakPatrol: LeakMetadata = {
+    ...cleanStrings(quoted, clean),
+    agentId,
+    rule,
+    fingerprints,
+  };
+  const { sessions } = leakPatrol;
+  const locations = leakPatrol.locations ?? [];
+  const total = leakPatrol.locationCount ?? locations.length;
+  const keys = leakPatrol.keys ?? [];
+  const keyTotal = leakPatrol.keyCount ?? keys.length;
+  const note = keyTotal > keys.length ? `, ${keys.length} newest shown` : "";
+  const description = [
+    `Gitleaks rule \`${rule}\` matched in Claude Code session transcripts on agent ${agentText(agentId, agentName)}.`,
+    ...notReplacedLines(leakPatrol.notReplaced),
+    "",
+    `First seen: ${leakPatrol.firstSeen}`,
+    `Last seen: ${leakPatrol.lastSeen}`,
+    sessionLine(leakPatrol.sessionCount ?? sessions.length, sessions),
+    `Places (file:line) in total: ${total}`,
+    `Keys (${keyTotal}${note}):`,
+    ...keys.map(keyLine),
+    "",
+    "The matched values are deliberately not recorded here.",
+    "",
+    "## Human steps",
+    "",
+    "1. Open the example locations and identify each credential (do not paste it anywhere).",
+    `   Only examples are listed: run \`gitleaks dir --redact\` over the transcripts to find every \`${rule}\` match.`,
+    "2. Revoke each one at the provider and mint a replacement where it is still needed.",
+    "   `rotate-leaked-key` does not apply: this is not a configured agent env var.",
+    "3. Mark this task done, or cancel it for a false alarm. Its keys are then not filed again,",
+    "   except one still in the agent's settings or too short to recognise. A new key is always filed.",
+  ].join("\n");
+  return { description, metadata: { leakPatrol } };
+}
+
+/** Keys as stored on a task; anything malformed is ignored. */
+function storedKeys(task: StoreTask): LeakKey[] {
+  const list = task.metadata?.leakPatrol?.keys;
+  return Array.isArray(list)
+    ? list.filter(
+        (k) =>
+          typeof k?.kind === "string" &&
+          typeof k?.source === "string" &&
+          typeof k?.count === "number" &&
+          typeof k?.example === "string",
+      )
+    : [];
+}
+
+/**
+ * New keys first, adding the stored count of the same fingerprint. A key with
+ * no fingerprint cannot be recognised and is listed again.
+ */
+function mergeKeys(
+  fresh: LeakKey[],
+  stored: LeakKey[],
+): { keys: LeakKey[]; added: number } {
+  const byPrint = new Map(
+    stored.flatMap((k) => (k.fingerprint ? [[k.fingerprint, k]] : [])),
   );
-  const toFile = groupByRule(fresh);
-  const filedRules = new Set(toFile.map((g) => g.rule));
-  const skipped = groupByRule(findings)
-    .map((g) => g.rule)
-    .filter((r) => !filedRules.has(r));
-  return { toFile, skipped };
+  const merged = new Set<LeakKey>();
+  let added = 0;
+  const first = fresh.map((k) => {
+    const old = k.fingerprint ? byPrint.get(k.fingerprint) : undefined;
+    if (!old) {
+      added++;
+      return k;
+    }
+    merged.add(old);
+    return { ...k, count: k.count + old.count };
+  });
+  return { keys: first.concat(stored.filter((k) => !merged.has(k))), added };
 }
 
 export function buildRuleTaskPayload(
   group: GitleaksGroup,
-  opts: { agentId: string; cronId: string; now: string },
+  opts: {
+    agentId: string;
+    cronId: string;
+    now: string;
+    agentName?: string;
+    clean?: Clean;
+    memory?: LeakMemory;
+  },
 ): Record<string, unknown> {
   const stamp = opts.now.replace(/[^0-9]/g, "").slice(0, 14);
   const id = `leak-${slug(opts.agentId)}-gitleaks-${slug(group.rule)}-${stamp}`;
-  // Store every location: dedupRuleFindings matches against this list, so a
-  // cap would re-file (or never surface) the locations past it.
-  const locations = group.locations;
-  const leakPatrol: LeakMetadata = {
-    agentId: opts.agentId,
-    rule: group.rule,
-    firstSeen: opts.now,
-    sessions: group.sessions,
-    locations,
-  };
-  const description = [
-    `Gitleaks rule \`${group.rule}\` matched in Claude Code session transcripts on agent \`${opts.agentId}\`.`,
-    "",
-    `Sessions (${group.sessions.length}): ${group.sessions.join(", ")}`,
-    "Locations (file:line):",
-    ...locations.map((l) => `- ${l.file}:${l.line}`),
-    "",
-    "The matched text is deliberately not recorded here.",
-    "",
-    "## Human steps",
-    "",
-    "1. Open each location and identify the credential (do not paste it anywhere).",
-    "2. Revoke it at the provider and mint a replacement where it is still needed.",
-    "   `rotate-leaked-key` does not apply: this is not a configured agent env var.",
-    "3. Mark this task done.",
-  ].join("\n");
   return {
     id,
-    title: `Review leaked credential: ${group.rule} (${opts.agentId})`,
+    title: `Review leaked credential: ${group.rule} (${agentTitle(opts.agentId, opts.agentName)})`,
     source: TASK_SOURCE,
     originKind: "cron",
     originRef: opts.cronId,
@@ -290,9 +968,177 @@ export function buildRuleTaskPayload(
     layer: "Background",
     status: "pending",
     hitl: true,
-    description,
-    metadata: { leakPatrol },
+    ...ruleTaskContent(
+      {
+        agentId: opts.agentId,
+        rule: group.rule,
+        firstSeen: opts.now,
+        lastSeen: opts.now,
+        sessionCount: group.sessions.length,
+        sessions: group.sessions.slice(0, MAX_EXAMPLES),
+        locationCount: group.locations.length,
+        locations: group.locations.slice(0, MAX_EXAMPLES),
+        keyCount: group.keys.length,
+        keys: group.keys.slice(0, MAX_EXAMPLES),
+        fingerprints: boundPrints(group.keys.map((k) => k.fingerprint)),
+        ...notReplacedBy(
+          undefined,
+          group.keys.map((k) => k.fingerprint),
+          opts.memory,
+        ),
+      },
+      opts,
+    ),
   };
+}
+
+/**
+ * PATCH body adding `group` (new matches only) to an open rule task. Also
+ * bounds a task filed before the caps, which stored every location and no
+ * counts. The session count is approximate past MAX_EXAMPLES: only the stored
+ * sessions can be recognised as already counted.
+ */
+export function buildRuleTaskUpdate(
+  task: StoreTask,
+  group: GitleaksGroup,
+  opts: {
+    agentId: string;
+    now: string;
+    agentName?: string;
+    clean?: Clean;
+    memory?: LeakMemory;
+  },
+): Record<string, unknown> {
+  const m = task.metadata?.leakPatrol ?? {};
+  const locations = storedLocations(task);
+  const sessions = Array.isArray(m.sessions) ? m.sessions : [];
+  const counted = new Set(sessions);
+  const added = group.sessions.filter((s) => !counted.has(s));
+  const oldKeys = storedKeys(task);
+  const { keys, added: newKeys } = mergeKeys(group.keys, oldKeys);
+  return ruleTaskContent(
+    {
+      agentId: opts.agentId,
+      rule: group.rule,
+      firstSeen: m.firstSeen ?? opts.now,
+      lastSeen: opts.now,
+      sessionCount: (m.sessionCount ?? sessions.length) + added.length,
+      sessions: [...new Set(group.sessions.concat(sessions))].slice(
+        0,
+        MAX_EXAMPLES,
+      ),
+      locationCount:
+        (m.locationCount ?? locations.length) + group.locations.length,
+      locations: group.locations.concat(locations).slice(0, MAX_EXAMPLES),
+      keyCount: (m.keyCount ?? oldKeys.length) + newKeys,
+      keys: keys.slice(0, MAX_EXAMPLES),
+      fingerprints: boundPrints(
+        group.keys.map((k) => k.fingerprint).concat(storedFingerprints(task)),
+      ),
+      ...(Array.isArray(m.fingerprints) && !m.partialFingerprints
+        ? {}
+        : { partialFingerprints: true }),
+      ...notReplacedBy(
+        task,
+        group.keys.map((k) => k.fingerprint),
+        opts.memory,
+      ),
+    },
+    opts,
+  );
+}
+
+/**
+ * One value belongs to one rule, so it is reported once: the first of the rule
+ * names it matched. Call after dropIgnoredRules.
+ */
+export function assignOneRule(findings: GitleaksFinding[]): GitleaksFinding[] {
+  const owner = new Map<string, string>();
+  for (const f of findings) {
+    if (f.value === undefined) continue;
+    const key = normalizeValue(f.value);
+    const rule = owner.get(key);
+    if (rule === undefined || f.rule < rule) owner.set(key, f.rule);
+  }
+  return findings.map((f) =>
+    f.value === undefined
+      ? f
+      : { ...f, rule: owner.get(normalizeValue(f.value)) as string },
+  );
+}
+
+/** Drop matches whose value is not a leaked key, counting them by reason. */
+export function dropFalseMatches(findings: GitleaksFinding[]): {
+  kept: GitleaksFinding[];
+  dropped: Partial<Record<DropReason, number>>;
+} {
+  const dropped: Partial<Record<DropReason, number>> = {};
+  const kept = findings.filter((f) => {
+    const why =
+      f.value === undefined
+        ? null
+        : classify(f.value, { lineType: f.lineType });
+    if (why) dropped[why] = (dropped[why] ?? 0) + 1;
+    return !why;
+  });
+  return { kept, dropped };
+}
+
+/** Every form of the given values that a task must not contain. */
+function forbiddenForms(values: string[], minLength: number): Set<string> {
+  const out = new Set<string>();
+  for (const value of values)
+    for (const v of [value, normalizeValue(value)])
+      for (const form of [v, JSON.stringify(v).slice(1, -1)])
+        if (form.length >= minLength) out.add(form);
+  return out;
+}
+
+/**
+ * Matched values come from untrusted transcripts and can be ordinary words, so
+ * they are cut out rather than failing the run, which would stop all filing.
+ */
+function hideValues(matched: Set<string>): Clean {
+  const forms = [...matched].sort((a, b) => b.length - a.length);
+  return (text) => {
+    let out = text;
+    for (const form of forms) out = out.replaceAll(form, HIDDEN);
+    // A value as escaped in the transcript shows up only once serialized.
+    const json = JSON.stringify(out);
+    return forms.some((form) => json.includes(form)) ? HIDDEN : out;
+  };
+}
+
+/**
+ * The per-task check behind hideValues. A body that still holds a matched value
+ * is replaced by one with all quoted text hidden, so the leak is still filed.
+ * Words of this script's own text are in both versions and do not count.
+ */
+function withoutMatches<O extends { agentName?: string; clean: Clean }, T>(
+  render: (opts: O) => T,
+  opts: O,
+  matched: Set<string>,
+): T {
+  const body = render(opts);
+  const bare = render({
+    ...opts,
+    agentName: opts.agentName && HIDDEN,
+    clean: () => HIDDEN,
+  });
+  const text = JSON.stringify(body);
+  const ownText = JSON.stringify(bare);
+  for (const form of matched)
+    if (text.includes(form) && !ownText.includes(form)) return bare;
+  return body;
+}
+
+export function formatSummary(result: PatrolResult): string {
+  const { metrics: m } = result;
+  const reasons = DROP_REASONS.filter((r) => m[`dropped_${r}`]).map(
+    (r) => `${r} ${m[`dropped_${r}`]}`,
+  );
+  const why = reasons.length > 0 ? ` (${reasons.join(", ")})` : "";
+  return `LEAK SCAN: ${m.leaked} leaked, ${m.rules} gitleaks rule(s), ${result.filed.length} filed, ${result.updated.length} updated, ${result.skipped.length} skipped, ${m.already_judged} already judged, ${m.ignored} generic match(es) ignored, ${m.dropped} dropped${why}`;
 }
 
 // ─── Runner ──────────────────────────────────────────────────────────────────
@@ -310,12 +1156,16 @@ export interface PatrolDeps {
   log?: (msg: string) => void;
   /** Command runner for the gitleaks sweep (tests inject a fake). */
   runCmd?: RunCmd;
+  /** Sign-in variables held by parent processes; `env` wins over them. */
+  ancestorEnv?: () => Record<string, string>;
 }
 
 export interface PatrolResult {
   outcome: "ok" | "no_op" | "failed";
   metrics: Record<string, number>;
   filed: string[];
+  /** Ids of open tasks given new totals. */
+  updated: string[];
   skipped: string[];
 }
 
@@ -338,32 +1188,93 @@ async function getJson(
   return res.json();
 }
 
-async function fetchActiveTasks(
+/**
+ * All of this agent's leak tasks, closed ones included. Throws unless every one
+ * was read: filing without the comparison would refile judged keys.
+ */
+export async function fetchLeakTasks(
   fetchFn: typeof fetch,
   base: string,
   token: string,
   agentId: string,
 ): Promise<StoreTask[]> {
   const out: StoreTask[] = [];
-  for (const status of ACTIVE_QUERY_STATUSES) {
-    let cursor: string | null = null;
-    do {
-      const q = new URLSearchParams({
-        status,
-        assignee: agentId,
-        source: TASK_SOURCE,
-        limit: "1000",
-      });
-      if (cursor) q.set("cursor", cursor);
-      const data = (await getJson(fetchFn, `${base}/tasks?${q}`, token)) as {
-        tasks?: StoreTask[];
-        nextCursor?: string | null;
-      };
-      out.push(...(data.tasks ?? []));
-      cursor = typeof data.nextCursor === "string" ? data.nextCursor : null;
-    } while (cursor);
-  }
+  const cursors = new Set<string>();
+  let total: number | undefined;
+  let cursor: string | undefined;
+  do {
+    const q = new URLSearchParams({
+      assignee: agentId,
+      source: TASK_SOURCE,
+      fields: TASK_FIELDS,
+      limit: "1000",
+    });
+    if (cursor) q.set("cursor", cursor);
+    const data = (await getJson(fetchFn, `${base}/tasks?${q}`, token)) as {
+      tasks?: unknown;
+      total?: unknown;
+      nextCursor?: unknown;
+      scopeDegraded?: unknown;
+    } | null;
+    // A failed scope lookup answers 200 with an empty list and a total of 0.
+    if (data?.scopeDegraded === true)
+      throw new Error("GET /tasks returned a degraded agent scope");
+    if (!Array.isArray(data?.tasks))
+      throw new Error("GET /tasks returned no task list");
+    out.push(...(data.tasks as StoreTask[]));
+    if (typeof data.total === "number") total ??= data.total;
+    const next = data.nextCursor ?? undefined;
+    if (next !== undefined) {
+      if (typeof next !== "string" || !next)
+        throw new Error("GET /tasks returned an unreadable cursor");
+      if (cursors.has(next))
+        throw new Error("GET /tasks returned a repeated cursor");
+      cursors.add(next);
+    }
+    cursor = next;
+  } while (cursor);
+  if (total !== undefined && out.length < total)
+    throw new Error(`GET /tasks returned ${out.length} of ${total} tasks`);
   return out;
+}
+
+/**
+ * The agent's name as one short plain line; undefined when unavailable. The
+ * platform currently answers an agent token with 403, so tasks carry the id.
+ */
+async function fetchAgentName(
+  fetchFn: typeof fetch,
+  apiUrl: string,
+  agentId: string,
+  apiKey: string,
+  log: (msg: string) => void,
+): Promise<string | undefined> {
+  let why = "request failed";
+  try {
+    const res = await fetchFn(
+      `${apiUrl}/agents/${encodeURIComponent(agentId)}`,
+      {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      },
+    );
+    why = `status ${res.status}`;
+    if (res.ok) {
+      const { name } = (await res.json()) as { name?: unknown };
+      const clean =
+        typeof name === "string"
+          ? name
+              .replace(/[`\s\p{Cc}]+/gu, " ")
+              .trim()
+              .slice(0, MAX_NAME_LENGTH)
+          : "";
+      if (clean) return clean;
+      why = "no name";
+    }
+  } catch {
+    // Status only: the error may quote the URL or body.
+  }
+  log(`warning: agent name lookup failed (${why}); using the agent id`);
+  return undefined;
 }
 
 /**
@@ -420,14 +1331,22 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     deps.fetchFn,
     `${apiUrl}/agents/${encodeURIComponent(agentId)}/envs`,
     apiKey,
-  )) as { secretKeys?: unknown };
-  const secretKeys = Array.isArray(envs.secretKeys)
-    ? envs.secretKeys.filter((k): k is string => typeof k === "string")
-    : [];
-  const secrets = buildSecretMap(deps.env, secretKeys);
+  )) as { env?: unknown; secretKeys?: unknown; exposedSecretKeys?: unknown };
+  // Names only: the values in this response are masked or not needed.
+  const envNames = new Set(
+    envs.env && typeof envs.env === "object" ? Object.keys(envs.env) : [],
+  );
+  const { flagged, exposed } = secretNames(envs);
+  const env: PatrolDeps["env"] = { ...deps.ancestorEnv?.() };
+  for (const [name, value] of Object.entries(deps.env))
+    if (value) env[name] = value;
+  const secrets = buildSecretMap(env, flagged);
   const zero = { secrets_scanned: Object.keys(secrets).length };
   const hasSecrets = Object.keys(secrets).length > 0;
-  if (!hasSecrets) log("no scannable secret env vars; skipping env-var scan");
+  if (hasSecrets) {
+    const names = Object.keys(secrets).sort();
+    log(`env-var scan covers ${names.length} variable(s): ${names.join(", ")}`);
+  } else log("no scannable credential env vars; skipping env-var scan");
 
   const since =
     deps.since ??
@@ -442,75 +1361,187 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const groups = groupFindings(findings, now);
 
   let ruleFindings: GitleaksFinding[] = [];
-  let ruleGroups: GitleaksGroup[] = [];
+  let ignored = 0;
+  let dropped: Partial<Record<DropReason, number>> = {};
   try {
     const sweep = sweepTranscripts(deps.projectsDir, files, deps.runCmd, since);
-    if (sweep.skipped)
-      log("gitleaks not found on PATH; skipping the gitleaks sweep");
-    ruleFindings = sweep.findings;
-    ruleGroups = groupByRule(ruleFindings);
+    if (sweep.skipped) log(`${sweep.skipped}; skipping the gitleaks sweep`);
+    const real = dropFalseMatches(sweep.findings);
+    dropped = real.dropped;
+    const specific = dropIgnoredRules(real.kept);
+    ignored = specific.ignored;
+    ruleFindings = assignOneRule(specific.kept);
   } catch (e) {
     log(
       `gitleaks sweep failed; env-var scan continues (${(e as Error).message})`,
     );
   }
 
-  const none = {
-    outcome: "no_op" as const,
-    metrics: { ...zero, leaked: 0, rules: 0, filed: 0, skipped: 0 },
-    filed: [] as string[],
-    skipped: [] as string[],
-  };
-  if (groups.length === 0 && ruleGroups.length === 0) return none;
+  const drops: Record<string, number> = { dropped: 0 };
+  for (const [reason, n] of Object.entries(dropped)) {
+    drops[`dropped_${reason}`] = n;
+    drops.dropped = (drops.dropped ?? 0) + n;
+  }
+  if (groups.length === 0 && ruleFindings.length === 0) {
+    return {
+      outcome: "no_op",
+      metrics: {
+        ...zero,
+        leaked: 0,
+        rules: 0,
+        already_judged: 0,
+        ignored,
+        ...drops,
+        filed: 0,
+        updated: 0,
+        skipped: 0,
+      },
+      filed: [],
+      updated: [],
+      skipped: [],
+    };
+  }
 
-  const active = await fetchActiveTasks(
+  const tasks = await fetchLeakTasks(
     deps.fetchFn,
     storeUrl,
     storeToken,
     agentId,
   );
-  const { toFile, skipped } = dedup(groups, active, agentId);
-  const { toFile: ruleToFile, skipped: ruleSkipped } = dedupRuleFindings(
-    ruleFindings,
-    active,
-    agentId,
+  const memory = leakMemory(tasks, agentId);
+  const unjudged = dropJudged(ruleFindings, memory, Object.values(secrets));
+  const rules = new Set(unjudged.kept.map((f) => f.rule)).size;
+  const masks = new Map(
+    groups.map((g) => [g.envVar, maskValue(secrets[g.envVar] as string)]),
   );
+  const { toFile, skipped: held } = dedup(groups, tasks, agentId);
+  const { toUpdate: envToUpdate, skipped } = dedupEnvFindings(
+    held,
+    findings,
+    tasks,
+    agentId,
+    masks,
+    now,
+  );
+  const {
+    toFile: ruleToFile,
+    toUpdate,
+    skipped: ruleSkipped,
+  } = dedupRuleFindings(unjudged.kept, tasks, agentId);
+  const agentName =
+    toFile.length + ruleToFile.length + envToUpdate.length + toUpdate.length > 0
+      ? await fetchAgentName(deps.fetchFn, apiUrl, agentId, apiKey, log)
+      : undefined;
+  const matched = forbiddenForms(
+    ruleFindings.flatMap((f) => (f.value === undefined ? [] : [f.value])),
+    MIN_HIDDEN_LENGTH,
+  );
+  const clean = hideValues(matched);
+  const task = {
+    agentId,
+    cronId,
+    now,
+    agentName: agentName && clean(agentName),
+    clean,
+    memory,
+  };
+  const envOptions = (name: string) => ({
+    ...masks.get(name),
+    inEnvSettings: envNames.has(name),
+    exposed: exposed.has(name),
+  });
   const payloads = [
-    ...toFile.map((g) => buildTaskPayload(g, { agentId, cronId, now })),
-    ...ruleToFile.map((g) => buildRuleTaskPayload(g, { agentId, cronId, now })),
+    ...toFile.map((g) =>
+      withoutMatches(
+        (o) => buildTaskPayload(g, { ...o, ...envOptions(g.envVar) }),
+        task,
+        matched,
+      ),
+    ),
+    ...ruleToFile.map((g) =>
+      withoutMatches((o) => buildRuleTaskPayload(g, o), task, matched),
+    ),
+  ];
+  const updates = [
+    ...envToUpdate.map(({ task: open, group }) => ({
+      id: open.id as string,
+      body: JSON.stringify(
+        withoutMatches(
+          (o) =>
+            buildEnvTaskUpdate(open, group, {
+              ...o,
+              ...envOptions(group.envVar),
+            }),
+          task,
+          matched,
+        ),
+      ),
+    })),
+    ...toUpdate.map(({ task: open, group }) => ({
+      id: open.id as string,
+      body: JSON.stringify(
+        withoutMatches(
+          (o) => buildRuleTaskUpdate(open, group, o),
+          task,
+          matched,
+        ),
+      ),
+    })),
   ];
   const body = JSON.stringify(payloads);
-  for (const v of Object.values(secrets)) {
-    if (body.includes(v))
+  // Every body is checked before the first write.
+  const forbidden = forbiddenForms(
+    Object.values(secrets).flatMap(buildForms),
+    MIN_SECRET_LENGTH,
+  );
+  for (const v of forbidden) {
+    if (body.includes(v) || updates.some((u) => u.body.includes(v)))
       throw new Error("refusing to post: payload contains a secret value");
   }
-  if (payloads.length > 0 && !deps.dryRun) {
-    const res = await deps.fetchFn(`${storeUrl}/tasks/bulk`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${storeToken}`,
-        "Content-Type": "application/json",
-      },
-      body,
-    });
-    if (!res.ok) throw new Error(`POST /tasks/bulk -> ${res.status}`);
+  // The matched values are not needed past this point.
+  for (const f of ruleFindings) delete f.value;
+  forbidden.clear();
+  matched.clear();
+  if (!deps.dryRun) {
+    const write = async (method: string, path: string, json: string) => {
+      const res = await deps.fetchFn(`${storeUrl}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${storeToken}`,
+          "Content-Type": "application/json",
+        },
+        body: json,
+      });
+      if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}`);
+    };
+    // New tasks first, so a failed update never holds back a new filing.
+    if (payloads.length > 0) await write("POST", "/tasks/bulk", body);
+    for (const u of updates)
+      await write("PATCH", `/tasks/${encodeURIComponent(u.id)}`, u.body);
   }
   for (const g of skipped)
     log(`Skipping ${g.envVar} — leak task already active`);
   for (const rule of ruleSkipped)
-    log(`Skipping gitleaks rule ${rule} — locations already in an active leak task`);
+    log(`Skipping gitleaks rule ${rule} — nothing new for its open leak task`);
   for (const p of payloads)
     log(`${deps.dryRun ? "Would file" : "Filed"} ${p.id}`);
+  for (const u of updates)
+    log(`${deps.dryRun ? "Would update" : "Updated"} ${u.id}`);
   return {
     outcome: "ok",
     metrics: {
       ...zero,
       leaked: groups.length,
-      rules: ruleGroups.length,
+      rules,
+      already_judged: unjudged.judged,
+      ignored,
+      ...drops,
       filed: payloads.length,
+      updated: updates.length,
       skipped: skipped.length + ruleSkipped.length,
     },
     filed: payloads.map((p) => p.id as string),
+    updated: updates.map((u) => u.id),
     skipped: [...skipped.map((g) => g.envVar), ...ruleSkipped],
   };
 }
@@ -527,15 +1558,14 @@ if (import.meta.main) {
     const result = await runPatrol({
       env: process.env,
       fetchFn: fetch,
+      ancestorEnv: readAncestorEnv,
       projectsDir: arg("--projects") ?? join(homedir(), ".claude", "projects"),
       since: arg("--since"),
       dryRun: argv.includes("--dry-run"),
       cronId: arg("--cron"),
       log: (m) => process.stderr.write(`${m}\n`),
     });
-    process.stdout.write(
-      `LEAK SCAN: ${result.metrics.leaked} leaked, ${result.metrics.rules} gitleaks rule(s), ${result.filed.length} filed, ${result.skipped.length} skipped\n`,
-    );
+    process.stdout.write(`${formatSummary(result)}\n`);
   } catch (e) {
     process.stderr.write(`leak-scan failed: ${(e as Error).message}\n`);
     process.exit(1);

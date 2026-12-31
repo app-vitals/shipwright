@@ -23,8 +23,8 @@ The three tiers are:
   per-tool fallback — if its download or checksum step fails, that one tool's findings are
   skipped, the gap is noted in the summary, and the scan continues. **A single tool's download
   failure must never fail or abort the whole scan.**
-- **Tier 2 — LLM-driven checks.** Judgment-based Read/Grep passes for authn/authz
-  anti-patterns and hardcoded credentials not caught by gitleaks. No binaries.
+- **Tier 2 — LLM-driven checks.** The security questions in `references/principles.yml`, the same
+  list `review` asks of a PR, answered by reading the code. No binaries.
 - **Tier 3 — posture checks.** Presence checks for `SECURITY.md`, an SBOM artifact (from
   Tier 1's syft output), branch-protection status, and image-scan posture (workflow present,
   fresh, and on the current Grype pin — only for repos that publish images).
@@ -117,12 +117,13 @@ full, else the plugin default `references/principles.yml`.
    source used.
 2. If it exits non-zero, print its stderr (each error names the file and field) and stop: do not scan
    with a half-applied config. Record nothing.
-3. Keep the `security`-domain entries of `principles`. Their `statement` and `detection` text is the
-   project's guidance for the Tier 2 judgment checks (Step 4), and an overridden `severity` replaces
-   the default severity of the findings that check records.
+3. Keep the `security`-domain entries of `principles`. They are the questions Step 4 asks, the same
+   list `review` asks of a PR: `statement` says what is and is not a problem, `detection` (when
+   present) says where to look, and an overridden `severity` replaces the default severity of the
+   findings that question records.
 4. A disabled principle switches off the check it drives: `hardcoded_secrets` skips Step 4 item 2
    (`hardcoded-credential`), and `authn_authz_boundary` skips Step 4 item 1 (the access-control
-   review). List each disabled id with its reason in the Step 9 summary. Tier 1 tools and Tier 3
+   review). Any other disabled entry is not asked in Step 4 item 3. List each disabled id with its reason in the Step 9 summary. Tier 1 tools and Tier 3
    posture checks are not principle-driven and always run.
 
 ---
@@ -326,12 +327,16 @@ which uploads the artifact `image-scan-report` holding one Grype JSON report per
 CVEs — this step reads the reports. No binary is downloaded here (the reports were produced
 by the workflow's pinned Grype).
 
-1. **Find the latest successful run.** Skip this step quietly if the repo has no
-   `image-scan.yml` (Step 5 handles the posture side):
+1. **Find the latest successful default-branch run.** Skip this step quietly if the repo has no
+   `image-scan.yml` (Step 5 handles the posture side). Only runs on the default branch are read,
+   never a pull request branch's run:
    ```bash
-   gh run list --repo "$REPO" --workflow image-scan.yml --status success --limit 1 \
-     --json databaseId,createdAt,conclusion
+   DEFAULT_BRANCH=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
+   gh run list --repo "$REPO" --workflow image-scan.yml --branch "$DEFAULT_BRANCH" --status success \
+     --limit 1 --json databaseId,createdAt,conclusion
    ```
+   If the default branch cannot be resolved (the command fails or prints nothing), treat this step as
+   skipped and set the inconclusive note. `gh run list --branch ""` applies no filter, so never run unfiltered.
 2. **Download the artifact into a temp dir** — never in the repo:
    ```bash
    IMG_DIR="$TOOLS_DIR/image-scan-report"
@@ -353,11 +358,11 @@ by the workflow's pinned Grype).
    later reports no longer contain any qualifying CVE the `image-cve` record is absent and resolves;
    while some remain, the shrinking `detail.count`/`findings` list reflects the ones that vanished.
 5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails
-   (token lacks `actions: read`, 403/404, no successful run yet, artifact expired or missing
-   `image-scan-report`, unparseable JSON), count it in `tools_skipped`, name it in the Step 9
+   (token lacks `actions: read`, 403/404, no successful default-branch run yet, artifact expired or missing
+   `image-scan-report`, unparseable JSON, default branch unresolved), count it in `tools_skipped`, name it in the Step 9
    skipped list (e.g. `image-scan artifact`), set an **inconclusive** note for Step 5's
    image-scan posture check, and continue — never abort the scan. A skipped run produces no
-   `image-cve` findings and must **not** resolve existing ones: when this step is skipped,
+   `image-cve` findings and resolves no existing findings: when this step is skipped,
    carry the prior `image-cve` finding forward unchanged (omit it from the resolve set in Step 7).
 
 ### 3.7 dependency-scan artifact — lockfile CVEs (`osv-cve`)
@@ -372,15 +377,20 @@ does not scan the checkout's lockfiles itself. The rule, fingerprint
 in the store dedupe. A repo with no `dependency-scan.yml` gets no `osv-cve` findings until its
 add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that task.
 
-1. **Find the latest successful run.** If the repo has no `dependency-scan.yml`, this step
+1. **Find the latest successful default-branch run.** If the repo has no `dependency-scan.yml`, this step
    is **skipped, not empty**: count it in `tools_skipped`, name it in the Step 9 skipped list
    (`dependency-scan artifact: no workflow`), produce no entries, and keep every existing
    `osv-cve` finding — never resolve one because the workflow is missing (Step 5's
-   `posture-cve-scan-missing` handles the posture side):
+   `posture-cve-scan-missing` handles the posture side). Only runs on the default branch are read,
+   never a pull request branch's run:
    ```bash
-   gh run list --repo "$REPO" --workflow dependency-scan.yml --status success --limit 1 \
-     --json databaseId,createdAt,conclusion
+   DEFAULT_BRANCH=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
+   gh run list --repo "$REPO" --workflow dependency-scan.yml --branch "$DEFAULT_BRANCH" --status success \
+     --limit 1 --json databaseId,createdAt,conclusion
    ```
+   If the default branch cannot be resolved (the command fails or prints nothing), treat this step as
+   skipped and set the inconclusive note. `gh run list --branch ""` applies no filter, so never run unfiltered.
+   With no successful default-branch run yet, the read is a skip that resolves no existing findings (item 5).
 2. **Download the artifact into a temp dir** — never in the repo:
    ```bash
    DEP_DIR="$TOOLS_DIR/dependency-scan-report"
@@ -400,8 +410,8 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
    the description so a suppression keyed on any of those ids still matches.
 4. **Record** them as rule `osv-cve` (tier 1) via Step 6. Diff/resolve is Step 7, per rule record.
 5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails (token lacks
-   `actions: read`, 403/404, no successful run yet, artifact expired or missing
-   `dependency-scan-report`, unparseable JSON), count it in `tools_skipped`, name it in the
+   `actions: read`, 403/404, no successful default-branch run yet, artifact expired or missing
+   `dependency-scan-report`, unparseable JSON, default branch unresolved), count it in `tools_skipped`, name it in the
    Step 9 skipped list (`dependency-scan artifact`), set an **inconclusive** note for Step 5's
    dependency-scan posture check, and continue. A skipped read produces no entries and must
    **not** resolve existing `osv-cve` findings that only this step could confirm.
@@ -419,6 +429,34 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
 > **non-independent subset** of osv-scanner's results — it does **not** corroborate or add
 > confidence beyond what osv-cve already reports; absence of a matching grype-cve finding
 > means nothing about a real CVE's presence, since grype is undercounting, not disagreeing.
+> So when an osv report is readable, Step 3.7a drops those grype matches.
+
+### 3.7a Skip npm/bun packages in grype when osv covers them
+
+Run this when grype ran, so one lockfile CVE does not become two tasks. It touches `grype-cve`
+only, never `image-cve`.
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts" prior --cron "$CRON_ID" --repo "$REPO" \
+  --legacy-shape security-patrol-ledger > "$TOOLS_DIR/prior.json"
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/grype-osv-overlap.ts" "$TOOLS_DIR/grype-report.json" \
+  "$TOOLS_DIR/dependency-scan-report/osv-report.json" "$TOOLS_DIR/prior.json" \
+  "$TOOLS_DIR/grype-filtered.json"
+```
+
+Record `grype-cve` only from `grype-filtered.json`. With no readable osv report (no workflow,
+failed download, unreadable file) it keeps every match and holds nothing. If either command
+fails, use `grype-report.json` as is and note it in the summary.
+
+It prints `{dropped, held}`. Each `held` item `{fingerprint, entries}` is an open `grype-cve`
+record with entries grype still reports but osv does not list. Held entries are Step 5.5
+candidates like any grype finding. Then, for the entries left:
+
+- If this run has a `grype-cve` record, append them to it, even when they come from an older
+  week's fingerprint, and include them in its `count`. Add each CVE + package + version once.
+  `/security-fix` files only the newest week's record, so entries left in an older one get no
+  task. An older record whose held entries moved here is no longer held: Step 7 resolves it.
+- Otherwise the older record stays held: do not send it at all. **Never mark it resolved.**
 
 ### 3.8 SAST artifact — static-analysis results (`sast-finding`)
 
@@ -466,11 +504,35 @@ else); this step and Step 5's `posture-sast-scan-missing` both use it.
 
 ---
 
-## Step 4: Tier 2 — LLM-Driven authn/authz + Hardcoded-Credential Checks
+## Step 4: Tier 2 — LLM-Driven Security Questions
 
-These are judgment-based Read/Grep passes — no binaries. Keep this tier lightweight: Grep and
-Read for common anti-patterns that Tier 1's tools do not catch, and record each finding in the
-same finding-record shape (Step 6).
+These are judgment-based Read/Grep passes — no binaries. **The questions are the security entries kept
+in Step 2.5, all of them, once each.** This step does not restate them: it says how to ask, which
+script helps and which `rule` each one records. For every question:
+
+1. **Find candidates.** Grep for the places the entry could apply to in code that ships. Leave out
+   tests, fixtures, examples and vendored or generated paths. A match is a candidate, never a finding.
+2. **Confirm by reading.** Read the code path from the entry point to the candidate, including where a
+   route is registered and what middleware runs for it, and judge it by the entry's `statement`.
+   Repo-specific facts (public routes, sweep tests, by-design behaviour) come from
+   `.shipwright/security.yml` and the Security model and Not vulnerabilities sections of `SECURITY.md`.
+3. **Record or drop.** Record a confirmed problem in the finding-record shape (Step 6). Drop everything
+   else, including what you cannot confirm: never record a "might be" finding. Security-fix files the
+   recorded ones as tasks.
+4. **Tally every drop** as `{"entry": "<entry id>", "reason": "<reason>"}`, for Step 8. `reason` is one
+   of these and never free text; the tally holds no code and no value:
+
+   | `reason` | The candidate was dropped because |
+   |---|---|
+   | `declared_public` | the contract or `SECURITY.md` declares the route public |
+   | `check_present` | the protection is there: guard, sweep test, constant-time compare, redaction, escaping, timeout |
+   | `by_design` | `SECURITY.md` lists the behaviour as by design, or the reason is recorded next to it |
+   | `not_sensitive` | the value is not a secret, or the input is not from outside |
+   | `not_reachable` | the code does not run in production |
+   | `already_reported` | another check of this run records it |
+   | `unconfirmed` | reading the code did not settle it |
+
+**Never copy a secret value** into a finding, the tally or your output; name the variable and the line.
 
 **Security contract (run first).** Before any check below, run the contract assessor from the
 repo root (the Step 2 working directory; read-only):
@@ -487,7 +549,7 @@ defaults from `references/security-class-catalog.yml` (routes require authentica
 declared public; cookies carry `Secure`, `HttpOnly` and `SameSite`; secret handling is not
 lenient on decrypt failure). Never abort on contract content.
 
-1. **Access-control review (OWASP A01, contract-driven).** Replaces the old single
+1. **Access-control review (OWASP A01, contract-driven).** Asks `authn_authz_boundary`. Replaces the old single
    `authz-missing-check` heuristic. Run the review helper from the repo root (read-only):
    ```bash
    bun "${CLAUDE_PLUGIN_ROOT}/scripts/security-access-control.ts" "$PWD"
@@ -500,8 +562,8 @@ lenient on decrypt failure). Never abort on contract content.
    public) and the missing-contract finding from the assessor is also recorded.
 
    Route enumeration cannot be fully mechanical across frameworks, so **read each route-source file
-   against the contract**: for each route, decide what authentication or authorization applies (shared
-   middleware, decorator, per-handler check) and compare it with `auth.model` and `auth.public_routes`.
+   against the contract**: ask the entry of each route, with `auth.model` and `auth.public_routes`. Every
+   route you read is a candidate: record it or tally why it was dropped.
    - **`access-control-undeclared-route`**: a route that is neither covered by the declared auth model
      nor listed in `auth.public_routes`. **Verify every claim before recording it** (the pre-filing
      verification pattern `security-fix` uses; see `references/pre-filing-verification.md`):
@@ -509,30 +571,42 @@ lenient on decrypt failure). Never abort on contract content.
      bun "${CLAUDE_PLUGIN_ROOT}/scripts/security-access-control.ts" --verify "$PWD" "<file>" "<route>" "<line>"
      ```
      Exit 0 means the file is a route source, the route is declared there and it is not public. A claim
-     that exits non-zero is dropped, never recorded. Read the surrounding handler and middleware to
-     confirm the check is genuinely absent; never flag on a bare keyword match.
+     that exits non-zero is dropped, never recorded. The script does not look for a guard: the reading in
+     "Confirm by reading" does.
    - **`access-control-sweep-missing`**: when the contract lists `auth.sweep_tests`, each route module with
      no sweep test beside it (helper `findings`). When none are listed, record no finding and offer
-     `sweepAdoptionProposal` as a fix option on the other access-control findings.
+     `sweepAdoptionProposal` as a fix option on the other access-control findings. A sweep test beside a
+     module is not proof: a route it does not really cover is judged by the entry like any other.
    - **`access-control-custom-rule`**: evaluate each `customRulePrompts` entry as a free-text review
      prompt against the route sources; record each violation as a review-routed finding.
 
    Every finding carries the catalog class (`access-control-gap`), evidence (file and route), the class's
    `fix_options` from `references/security-class-catalog.yml` with a recommended option, and the severity
    above. Route model-judged findings `review`; never mark one `auto` unless the catalog marks the chosen
-   fix option mechanical. Also record `secret-weak-compare`: weak or timing-unsafe comparison of secrets
-   or tokens (`==` / `===` on a secret instead of a constant-time compare).
+   fix option mechanical.
 
    **`authz-missing-check` compatibility.** The legacy id stays valid: existing open findings and
    suppressions keyed on it keep working, `security-fix` still routes it, and new access-control findings
    use the `access-control-*` ids above. Do not record new `authz-missing-check` findings.
-2. **Hardcoded credentials.** Grep for hardcoded-credential patterns gitleaks may miss:
-   credentials assembled from concatenated fragments, non-standard secret variable names,
-   default/example passwords left in non-test code, and connection strings with inline
-   passwords. Exclude test fixtures, examples, and vendored/generated paths.
+2. **Hardcoded credentials.** Ask `hardcoded_secrets` and record `hardcoded-credential`. Drop what
+   gitleaks already reported (`already_reported`).
+3. **Every other security entry.** Ask each remaining entry and record its problems under one rule:
 
-Record each Tier 2 finding with `rule` values like `access-control-undeclared-route`,
-`access-control-sweep-missing`, `secret-weak-compare`, or `hardcoded-credential`.
+   | Entry | `rule` |
+   |---|---|
+   | `constant_time_secret_comparison` | `secret-weak-compare` |
+   | `secrets_in_logs` | `secret-in-log` |
+   | `authorization_single_home` | `authorization-gap` |
+   | `credentialed_client_single_home` | `credential-outside-client` |
+   | `least_privilege_tokens` | `over-broad-grant` |
+   | `webhook_signature_verification` | `webhook-unverified` |
+   | `injection_at_trust_boundary` | `injection-risk` |
+   | `external_text_is_data` | `untrusted-text-in-prompt` |
+   | `workflow_job_timeout` | `workflow-job-timeout` |
+   | an entry the project added | `question-<entry id, with - for _>` |
+
+   Severity is the entry's. End each `description` with the entry id in brackets, e.g.
+   `[secrets_in_logs]`; Step 5.5 matches suppressions on it.
 
 ---
 
@@ -569,12 +643,13 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
    - **`posture-image-scan-missing`**: the repo publishes images but
      `.github/workflows/image-scan.yml` does not exist.
    - **`posture-image-scan-stale`**: the workflow exists but its latest run is stale or
-     failing (stale or failed). Using `gh run list --repo "$REPO" --workflow image-scan.yml --limit 5 --json databaseId,createdAt,conclusion,status`:
-     record a finding if there is no completed successful run, if the most recent
+     failing (stale or failed). Judge all of these over default-branch runs only. Resolve
+     `DEFAULT_BRANCH` as in Step 3.6, then list them with `gh run list --repo "$REPO" --workflow image-scan.yml --branch "$DEFAULT_BRANCH" --limit 5 --json databaseId,createdAt,conclusion,status`:
+     record a finding if there is no completed successful default-branch run, if the most recent
      successful run is older than **14 days**, or if the latest *completed* run's
      conclusion is `failure` (even when an older success is fresh). Note which of the three
-     applied. If the listing fails (token/permission, as in Step 3.6), record an
-     **inconclusive** posture note instead — never assert "stale" when you couldn't check.
+     applied. If the listing fails (token/permission, as in Step 3.6), or the default branch cannot be
+     resolved (never run unfiltered), record an **inconclusive** posture note instead — never assert "stale" when you couldn't check.
    - **`posture-image-scan-grype-pin`**: the workflow's `env` `GRYPE_VERSION` (read from
      `.github/workflows/image-scan.yml`) differs from the current pin in
      `references/image-scan-workflow-template.md` (its `GRYPE_VERSION=` line). Report both
@@ -596,9 +671,11 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      passes) gets no finding.
    - **`posture-cve-scan-stale`**: the workflow exists but its latest successful run is older
      than **14 days** (the image-scan staleness rule), or there is no completed successful
-     run. Use `gh run list --repo "$REPO" --workflow dependency-scan.yml --limit 5 --json databaseId,createdAt,conclusion,status`.
-     Note which applied. If the listing fails or Step 3.7 was skipped as unreadable, record an
-     **inconclusive** posture note instead — never a confirmed finding when you couldn't check.
+     default-branch run. Judge over default-branch runs only: resolve `DEFAULT_BRANCH` as in Step 3.6,
+     then list them with `gh run list --repo "$REPO" --workflow dependency-scan.yml --branch "$DEFAULT_BRANCH" --limit 5 --json databaseId,createdAt,conclusion,status`.
+     Note which applied. If the listing fails, Step 3.7 was skipped as unreadable, or the default
+     branch cannot be resolved (never run unfiltered), record an **inconclusive** posture note instead —
+     never a confirmed finding when you couldn't check.
 
 6. **Security contract.** The assessor already ran at the top of Step 4 (read-only; the starter
    it proposes is text for the finding and is never written to the repo). Use its output here.
@@ -639,7 +716,7 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
 (gitleaks) and `.github/zizmor.yml` (Step 3.5a) are unchanged.
 
 1. **Build the candidate list.** For each finding from grype, the image-scan artifact (Step 3.6), the dependency-scan artifact (Step 3.7), the Tier 2
-   access-control findings (Step 4), the Step 3.8 SAST results and the Tier 3
+   access-control and item 3 findings (Step 4), the Step 3.8 SAST results and the Tier 3
    posture checks, emit one object with the suppression `rule` and its match-key fields
    (never a line number):
 
@@ -650,6 +727,7 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
    | `image-cve` | `grype` | `cve`, `package` |
    | `posture-*` | `posture` | `path` |
    | `access-control-*`, `sast-finding` | `contract` | `class` (catalog class id), `path` |
+   | the Step 4 item 3 rules | `contract` | `class` (the security entry id), `path` |
 
    `osv-cve` entries (Step 3.7) use the `osv` rule and `cve` + `package`
    keys, so one `osv` suppression covers every lockfile entry for that CVE and package.
@@ -700,7 +778,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   "fingerprint": "security-{rule}-{repo-slug}-{YYYY-Www}",
   "status": "open",
   "detail": {
-    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | access-control-undeclared-route | access-control-sweep-missing | access-control-custom-rule | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
+    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | access-control-undeclared-route | access-control-sweep-missing | access-control-custom-rule | hardcoded-credential | secret-weak-compare | secret-in-log | authorization-gap | credential-outside-client | over-broad-grant | webhook-unverified | injection-risk | untrusted-text-in-prompt | workflow-job-timeout | question-<entry> | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
     "tier": "1 | 2 | 3",
     "severity": "critical | high | medium | low",
     "count": 0,
@@ -738,7 +816,7 @@ cron. Classify each Step 6 record by its `fingerprint`:
   the current `detail.count` is greater than the stored `detail.count`.
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
-  lands here too; so does an `image-cve` record whose CVEs have all vanished from a later
+  lands here too, but never a `grype-cve` record Step 3.7a holds; so does an `image-cve` record whose CVEs have all vanished from a later
   `image-scan-report`, but not when Step 3.6 was skipped; a `sast-finding` record is likewise kept when Step 3.8 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`). Re-send it with `status: "resolved"` so the next run can detect a regression.
 
 ### One-time legacy import (the only place the legacy state files are touched)
@@ -766,12 +844,22 @@ Skip this step if `--dry-run` was passed (dry runs record nothing). `--summary` 
    "resolved": N, "suppressed": N, "tools_skipped": N}, "findings": [<Step 6 records for
    new/regressed/unchanged, plus resolved ones>]}`. Use `"outcome": "no_op"` when nothing
    new, regressed or resolved.
+
+   **Add the drop counts to `metrics`.** Write Step 4's tally to a temp file outside the repo as
+   `{"recorded": <Tier 2 problems recorded>, "dropped": [{"entry": "...", "reason": "..."}]}` and merge
+   the script's output into `metrics` unchanged (`candidates`, `dropped` and one `dropped.<reason>`
+   number per reason):
+   ```bash
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/security-drops.ts" "$TALLY"
+   ```
+   The script copies only numbers and fixed reason names, so no secret value can reach the run record. If
+   it fails, record the run without these counts and say so in the summary.
 2. Record one run:
    ```bash
    bun "${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts" record --cron "$CRON_ID" --repo "$REPO" \
      --commit "$(git rev-parse HEAD)" --result "$RESULT" --legacy-shape security-patrol-ledger
    ```
-3. Delete the temp result file.
+3. Delete the temp result and tally files.
 
 Findings are upserted by fingerprint, so a re-run in the same week is idempotent.
 
@@ -791,9 +879,10 @@ outside the repo:
   completion this run, so their tasks stay open. A Tier 1 tool in `tools_skipped`: gitleaks → `gitleaks-secret`, grype → `grype-cve`,
   zizmor → `zizmor-lint`, syft → `posture-sbom-missing`; a skipped or unreadable artifact: Step
   3.6 → `image-cve`, `posture-image-scan-*`; Step 3.7 (including no `dependency-scan.yml`) →
-  `osv-cve`, `posture-cve-scan-*`; Step 3.8 → `sast-finding`, `posture-sast-scan-*`. A Tier 2
+  `osv-cve`, `posture-cve-scan-*`; Step 3.8 → `sast-finding`, `posture-sast-scan-*`. Any entry
+  held by Step 3.7a → `grype-cve`. A Tier 2
   check switched off by a principle or skipped by the contract assessor → its rules
-  (`hardcoded-credential`, `secret-weak-compare`, `authz-*`, `access-control-*`). Any posture
+  (`hardcoded-credential`, `authz-*`, `access-control-*`, or the entry's rule in the Step 4 item 3 table). Any posture
   check left **inconclusive** → its rule. When unsure whether a check ran fully, list its rule;
   `["*"]` closes nothing.
 
@@ -816,7 +905,7 @@ reply in the moment, so **cap the final response at 3-5 lines**: a status line, 
 and a hint. The full detail stays in the store's PatrolFindings — never repeat it here.
 
 ```
-SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (suppressed: {N})
+SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (suppressed: {N}) (dropped: {N} of {N} candidates)
 Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped: {list})
 {If tasks closed: "Closed {N} unstarted tasks whose rule no longer fires."}  {If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
 {If expired suppressions: "Expired suppressions: {N}."}
@@ -832,7 +921,7 @@ Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped
 - **No code changes.** This skill reads, runs read-only scanners, and records to the task
   store only. It writes **no finding to any repo path** — no report file, nothing under the
   project tree. The only local files are transient tool artifacts staged under `$TOOLS_DIR` /
-  a temp dir (`gitleaks-report.json`, `grype-report.json`,
+  a temp dir (`gitleaks-report.json`, `grype-report.json`, `grype-filtered.json`, `prior.json`,
   `sbom.cyclonedx.json`, `zizmor-report.json`, the downloaded `image-scan-report` artifact
   (`$TOOLS_DIR/image-scan-report/`) and `dependency-scan-report` artifact (`$TOOLS_DIR/dependency-scan-report/`), never in the repo, the Step 8 result file), never committed.
 - **Findings live in the store.** All finding detail is held in `PatrolFinding`; the
@@ -862,4 +951,6 @@ Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped
 - **Repo-namespaced fingerprints, always.** `security-{rule}-{repo-slug}-{YYYY-Www}` — never
   `{rule}-{YYYY-Www}` — so same-week multi-repo runs never collide (the `entropy-fix` task-ID
   collision bug).
+- **Confirmed or dropped.** A Tier 2 candidate is recorded only after its code path was read and the
+  problem confirmed; every other one is counted by reason, never recorded as a warning.
 - **`--dry-run` records nothing.** Everything that would be recorded is printed instead.

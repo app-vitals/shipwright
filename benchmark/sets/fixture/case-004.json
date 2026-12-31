@@ -1,0 +1,29 @@
+{
+  "id": "case-004",
+  "repo": "https://example.com/benchmark/parcel-shop.git",
+  "headDate": "2026-01-05T12:00:00Z",
+  "title": "Change src/retry.ts",
+  "description": "",
+  "origin": {
+    "set": "parcel-shop",
+    "bugId": "4"
+  },
+  "provenance": {
+    "derivation": "written by the fixture script",
+    "toolVersion": "1"
+  },
+  "head": {
+    "commit": "985e3b6b8f0e9ca46192f09e21abdcb220d3d0c5",
+    "pathsFrom": {
+      "commit": "e3c66ebfa58bd3734c75b05b1c64b51030cb6646",
+      "paths": [
+        "src/retry.ts"
+      ]
+    }
+  },
+  "base": {
+    "commit": "985e3b6b8f0e9ca46192f09e21abdcb220d3d0c5"
+  },
+  "kind": "clean",
+  "cleanReason": "The change is the source part of a later fix."
+}

@@ -35,7 +35,7 @@ patternExemptions:
 ```
 
 - One entry covers one occurrence, matched on pattern id, file and line text. There is no inline comment form.
-- `status`, `expires` and `reason` work as for `suppressions`. An expired entry stops exempting.
+- `status`, `expires` and `reason` work as for `suppressions`, without `met`. An expired entry stops exempting.
 - An entry that matches nothing fails the check until it is removed.
 - A person approves each entry: review reads exemptions from the base branch and raises a new or widened one as self-exemption.
 
@@ -50,13 +50,14 @@ An entry matches a finding when the `rule` is equal and every match-key field is
 | `osv` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `osv-cve` |
 | `grype` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `grype-cve`, and `image-cve` (published-image CVEs reuse the `grype` key; one candidate per CVE + package + image) |
 | `posture` | `path` | exact | `posture-*` |
+| `contract` | `class` + `path` | exact | `access-control-*` and `sast-finding` (`class` is the catalog class id), and the security questions such as `secret-in-log` (`class` is the entry id in `principles.yml`, e.g. `secrets_in_logs`). Must be `accepted_risk`, because the key covers the whole file |
 | `entropy` | `file` + `symbol` | exact, no wildcards | every entropy principle |
 | `duplication` | `pattern` | judgment match by the duplication skills | `duplication-scan` candidates |
 | `environment` | `check` | exact; an unknown check id fails `environments-scan` | `environments-scan` checks (`lockfile`, `tool-versions`, `preview-environment`, `structured-logging`, `error-tracking`, `tracing-metrics`, `staged-canary`) |
 
 Entropy findings that report no named symbol use a fixed per-principle `symbol` convention, documented in [`entropy-scan/references/suppressions.md`](../plugins/shipwright/skills/entropy-scan/references/suppressions.md). `rule_id` is not part of the key, so one entry suppresses every principle that reports the same `file` + `symbol`.
 
-Findings from rules with no suppression schema (gitleaks, zizmor, authn/authz, `hardcoded-credential`) are not candidates and pass through unchanged. gitleaks keeps its native `.gitleaksignore` and zizmor its `.github/zizmor.yml`; suppressions are in addition to those, not a replacement.
+Findings from rules with no suppression schema (gitleaks, zizmor, `hardcoded-credential`) are not candidates and pass through unchanged. gitleaks keeps its native `.gitleaksignore` and zizmor its `.github/zizmor.yml`; suppressions are in addition to those, not a replacement.
 
 ## `false_positive` vs `accepted_risk`
 
@@ -68,11 +69,13 @@ Findings from rules with no suppression schema (gitleaks, zizmor, authn/authz, `
 
 The parser does not fill in a missing `expires`; it rejects the entry and suggests the 90-day date in the error. An `accepted_risk` entry is active through the whole `expires` day (UTC) and expired from `00:00:00Z` the next day.
 
+`environment` entries have a third status, `met`: see [A goal met another way](#a-goal-met-another-way).
+
 ## Which skills honor it
 
 | Skill | Step | Behavior |
 |---|---|---|
-| `security-scan` | 5.5 | Drops suppressed `osv`/`grype`/`posture` findings before they become records: they are never recorded as PatrolFindings. |
+| `security-scan` | 5.5 | Drops suppressed `osv`/`grype`/`posture`/`contract` findings before they become records: they are never recorded as PatrolFindings. |
 | `entropy-scan` | 3.5 | Drops suppressed findings before `docs/patrols/entropy.md`, the handoff and the summary; they are excluded from the run record's `findings`, `high`, `medium` and `low` metrics. |
 | `security-fix` | 3.5 | Re-checks surviving findings before dedup, so a stale store finding recorded before a suppression landed cannot refile a task. Prints `Skipping {rule} — suppressed in .shipwright/suppressions.yml ({status}: {reason})`. |
 | `entropy-fix` | 3.5 | Same re-check for the scan handoff (`.entropy-patrol/findings.json`). |
@@ -86,7 +89,7 @@ bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressi
 
 It prints `{kept, suppressed, expired}`. If the file is invalid the script exits non-zero; the skill prints the error, treats it as "no suppressions applied" and carries on. A bad suppressions file never aborts a scan or fix run.
 
-`environments-scan` reads `rule: environment` entries (match key `check`) through the same parser and expiry. An active entry waives the check: no finding, task or metric count, and `docs/patrols/environments.md` lists it under `## Waived checks` with its reason. Use `false_positive` when the check does not apply and `accepted_risk` with `expires` to defer it. Unlike the skills above, this scan fails on an invalid suppressions file.
+`environments-scan` and the [readiness score](./readiness.md#waived-checks-and-goals-met-another-way) read `rule: environment` entries (match key `check`) through one shared function, `decideEnvironmentChecks`. An active waiver means no finding, task or metric count in the scan, which lists it under `## Waived checks` in `docs/patrols/environments.md`, and `n/a` in the score. Use `false_positive` when the check does not apply and `accepted_risk` with `expires` to defer it. Unlike the skills above, the scan fails on an invalid suppressions file; the score ignores the file and says so in the reason of each failing environment check.
 
 ```yaml
 suppressions:
@@ -98,6 +101,24 @@ suppressions:
     date: 2026-01-01
 ```
 
+### A goal met another way
+
+Each environment check has a goal; for `preview-environment` it is "a PR that breaks the running app fails CI". A repo that reaches the goal in its own way records that with `status: met`, one line on how, and the CI job that proves it:
+
+```yaml
+  - rule: environment
+    match: { check: preview-environment }
+    status: met
+    reason: CI builds the app image, starts it and runs the browser tests against it
+    proof: { workflow: .github/workflows/ci.yml, job: e2e }
+    addedBy: dave
+    date: 2026-01-01
+```
+
+The check then passes in the scan and the score, and both show how. The entry has no end date; the job is checked on every run instead. If the job is gone, no longer runs on pull requests or failed in its latest run, the check fails with a reason that names the job. `lockfile` and `tool-versions` do not accept `met`. Review the entry like any claim: a passing job that does not prove the goal is caught only there. When the preview check fails and CI already meets the goal, `/shipwright:environments-fix` files a task to add this entry instead of a preview task; the entry counts once that task's PR is reviewed and merged. Exact rules: [schema](../plugins/shipwright/references/suppressions-schema.md#a-goal-met-another-way).
+
+Plugin versions before `met` reject a file that contains it, so upgrade the plugin everywhere the file is read before adding an entry.
+
 `duplication-scan` and `duplication-fix` read this file too, for `rule: duplication` entries (match key `pattern`) that record accepted duplication debt; see [Duplication](./duplication.md).
 
 ## Expired entries resurface
@@ -106,7 +127,7 @@ Expired entries stop suppressing. Their findings stay in `kept` and are reported
 
 - `security-scan`: the summary prints `Expired suppressions: {N}.` The scan tracks each expired entry's rule, match key and `expires`, and its findings are reported again like any other.
 - `entropy-scan`: the summary prints `Expired suppressions: {N} — see handoff.`, and the expired `entropy` entries are listed in `docs/patrols/entropy.md` and the handoff file (`.entropy-patrol/findings.json`). Expired `osv`/`grype`/`posture`/`environment` entries are not that scan's to report, so they are left out.
-- `environments-scan`: the check is reported again as an open finding and leaves the `## Waived checks` list.
+- `environments-scan`: the check is reported again as an open finding and leaves the `## Waived checks` list. The readiness score counts it again too.
 
 To renew a risk, edit the entry's `expires` (and `reason` if it changed) in a PR. To retire it, delete the entry.
 

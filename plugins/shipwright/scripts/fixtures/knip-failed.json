@@ -1,0 +1,5 @@
+{
+  "exitCode": 2,
+  "stdout": "{\"issues\":[{\"file\":\"package.json\",\"binaries\":[],\"catalog\":[],\"catalogReferences\":[],\"dependencies\":[],\"devDependencies\":[{\"name\":\"@playwright/test\",\"line\":1,\"col\":22,\"pos\":21}],\"duplicates\":[],\"enumMembers\":[],\"exports\":[],\"files\":[],\"namespaceMembers\":[],\"optionalPeerDependencies\":[],\"subpaths\":[],\"types\":[],\"unlisted\":[],\"unresolved\":[]},{\"file\":\"playwright.config.ts\",\"binaries\":[],\"catalog\":[],\"catalogReferences\":[],\"dependencies\":[],\"devDependencies\":[],\"duplicates\":[],\"enumMembers\":[],\"exports\":[],\"files\":[],\"namespaceMembers\":[],\"optionalPeerDependencies\":[],\"subpaths\":[],\"types\":[],\"unlisted\":[{\"name\":\"missing-test-runner\",\"line\":1,\"col\":30,\"pos\":29}],\"unresolved\":[]}],\"suppressed\":[]}\n",
+  "stderr": "ERROR: Error loading playwright.config.ts (Cannot find module 'missing-test-runner')\nERROR: Please fix or visit https://knip.dev/reference/known-issues\n"
+}

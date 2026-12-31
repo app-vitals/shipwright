@@ -1,0 +1,6 @@
+{
+  "total_count": 1,
+  "workflow_runs": [
+    { "id": 800, "name": "CI", "event": "pull_request", "status": "completed", "conclusion": "success", "head_branch": "feat/widgets", "head_sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e", "path": ".github/workflows/ci.yml", "created_at": "2026-11-25T10:00:00Z" }
+  ]
+}

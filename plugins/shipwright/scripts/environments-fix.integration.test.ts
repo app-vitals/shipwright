@@ -8,7 +8,18 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { dirIO, planTasks, runEnvironmentsScan } from "./environments-scan.ts";
+import { ghSettingsClient } from "./agent-readiness-scorer.ts";
+import {
+  applyPreviewVerdict,
+  type PreviewVerdict,
+} from "./environments-preview-verdict.ts";
+import {
+  dirIO,
+  type PlannedTask,
+  planTasks,
+  runEnvironmentsScan,
+} from "./environments-scan.ts";
+import type { GitHubActionsClient } from "./readiness-api-detectors.ts";
 import { FixedClock } from "../../../task-store/src/clock.ts";
 import {
   createPrismaClient,
@@ -23,6 +34,9 @@ const NOW = new Date("2026-11-28T12:00:00.000Z");
 const REPO = "acme/widgets";
 // The task store has no column default for accountId; name the account.
 const ACCOUNT_ID = "acc-env-fix";
+
+const WORKFLOW = ".github/workflows/ci.yml";
+type Judge = (task: PlannedTask) => Promise<PlannedTask>;
 
 describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
   let prisma: PrismaClient;
@@ -52,18 +66,20 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
     await prisma.$disconnect();
   });
 
-  async function queue() {
+  async function queue(judge?: Judge) {
     const active = (
       await service.list(TEST_PRINCIPAL, { repo: REPO, limit: 1000 })
     ).tasks.map((t) => ({ id: t.id, status: t.status }));
-    const { findings } = runEnvironmentsScan({
+    const { findings } = await runEnvironmentsScan({
       repo: REPO,
       io: dirIO(root),
       clock: { now: () => NOW },
+      github: ghSettingsClient(() => ({ status: 404, body: null })),
       currentDoc: null,
       activeTasks: active,
     });
-    const planned = planTasks(findings, REPO, active, { now: () => NOW });
+    const tasks = planTasks(findings, REPO, active, { now: () => NOW });
+    const planned = judge ? await Promise.all(tasks.map(judge)) : tasks;
     if (planned.length) {
       await service.bulk(TEST_PRINCIPAL, planned, undefined, {
         accountOverride: ACCOUNT_ID,
@@ -101,4 +117,82 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
         .length,
     ).toBe(first.length);
   });
+
+  // The CI here starts the app and tests it with a script the detector does not know.
+  const github = {
+    getDefaultBranch: async () => "main",
+    listCompletedRuns: async () => [
+      { id: 1, event: "push", conclusion: "success" },
+    ],
+    listRunJobs: async () => [{ name: "boot", conclusion: "success" }],
+    listMergedPulls: async () => [],
+  } as unknown as GitHubActionsClient;
+
+  const judgeWith =
+    (verdict: PreviewVerdict): Judge =>
+    async (task) =>
+      task.id.startsWith("environments-preview-environment-")
+        ? applyPreviewVerdict(task, verdict, {
+            repo: REPO,
+            clock: { now: () => NOW },
+            github,
+            reader: {
+              listFiles: () => dirIO(root).listFiles(),
+              read: (p) => dirIO(root).readFile(p) ?? undefined,
+            },
+          })
+        : task;
+
+  const storedPreview = async () =>
+    (
+      await service.list(TEST_PRINCIPAL, { repo: REPO, limit: 1000 })
+    ).tasks.filter((t) =>
+      t.id.startsWith("environments-preview-environment-widgets-"),
+    );
+
+  const VERDICTS: Array<[PreviewVerdict, Record<string, unknown>]> = [
+    [
+      {
+        verdict: "met",
+        reason: "CI starts the server and sends it requests",
+        proof: { workflow: WORKFLOW, job: "boot" },
+        starts: "the server",
+        tests: "its routes",
+      },
+      { kind: "dev", status: "pending", hitl: false },
+    ],
+    [
+      { verdict: "gap", missing: "nothing starts the app" },
+      { kind: "prd", status: "pending", hitl: true },
+    ],
+    [
+      {
+        verdict: "unsure",
+        question: "Is the script a real test?",
+        recommendation: "treat it as a gap",
+      },
+      { kind: "prd", status: "blocked", hitl: true },
+    ],
+  ];
+
+  for (const [verdict, shape] of VERDICTS) {
+    it(`${verdict.verdict}: stores the task in that shape and does not repeat it`, async () => {
+      writeFileSync(
+        join(root, WORKFLOW),
+        "on: [pull_request]\njobs:\n  boot:\n    steps:\n      - run: ./ci/boot-and-check.sh\n",
+      );
+      await queue(judgeWith(verdict));
+      const [stored, ...more] = await storedPreview();
+      expect(more).toEqual([]);
+      expect(stored).toMatchObject(shape);
+      expect(await queue(judgeWith(verdict))).toEqual([]);
+      // still open once its PR is approved
+      await prisma.task.updateMany({
+        where: { id: stored.id },
+        data: { status: "approved" },
+      });
+      expect(await queue(judgeWith(verdict))).toEqual([]);
+      expect((await storedPreview()).length).toBe(1);
+    });
+  }
 });

@@ -131,6 +131,10 @@ So the same `GET /tasks?source=system-cron` legitimately returns different count
 
 All `/tokens` endpoints are admin-only — create, list, update (relabel/rescope), and revoke (soft-delete via `revokedAt`) scoped tokens. See the OpenAPI spec for request/response shapes.
 
+**Updating a token.** `PATCH /tokens/:id` accepts `label?` and `agentId?` and changes only the fields sent; an omitted field keeps its value, and an empty body changes nothing. An update cannot remove a token's agent scope: an admin token is only made by creating one.
+
+**Request bodies.** On create and update, a body that is not a JSON object, a wrongly typed field (including `null`) or a blank `agentId` returns `400` and nothing is written. A body needs a JSON `Content-Type` (`415` without one). An empty body with no `Content-Type` on create makes an unlabeled admin token.
+
 **Read-only tokens.** `POST /tokens` accepts `readOnly?: boolean` (default `false`). A token minted with `readOnly: true` can call any `GET`, `HEAD` or `OPTIONS` route (tasks, PRs, sessions, and so on) but gets `403` on every `POST`, `PATCH` and `DELETE`, including `/tokens` management. The check runs in the bearer auth middleware by HTTP method, so it also covers `POST` routes that only read. The flag is stored in `TaskToken.readOnly` (`NOT NULL DEFAULT false`), so tokens minted before it existed stay writable, and the flag is returned by `GET /tokens`. It cannot be changed after creation: mint a new token instead.
 
 ## Health

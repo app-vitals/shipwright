@@ -20,6 +20,8 @@
       "!**/build",
       "!**/coverage",
       "!**/benchmark/results",
+      "!**/benchmark/local",
+      "!**/benchmark/sets",
       "plugins/shipwright/scripts/coverage",
       "!**/agent/prisma/client",
       "!**/admin/prisma/client",

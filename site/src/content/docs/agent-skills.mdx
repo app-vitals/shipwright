@@ -207,7 +207,9 @@ to have run first.
 ### error-scan
 
 Scan Sentry (required `--repo`) for new/regressed unresolved issues whose project maps to that
-repo, and record them as PatrolFindings in the task store. Report only — no code changes.
+repo, and record them as PatrolFindings in the task store. A single burst is held, not opened, until
+it is seen a day later, and an error held because the code cannot fix it stays held until that
+reason no longer applies. Report only — no code changes.
 
 *Invocation:* Backs the `/shipwright:error-scan` command — see
 [Commands Reference](/docs/commands-reference#maintenance-patrols).
@@ -215,7 +217,8 @@ repo, and record them as PatrolFindings in the task store. Report only — no co
 ### error-fix
 
 Read the repo's open error PatrolFindings (required `--repo`), fetch each issue's Sentry detail and
-stack trace, route each auto / review / plan, and queue task-store tasks (plus companion
+stack trace, decide who can fix it (an error only the account owner or an outside service can fix is
+held, not filed), route each auto / review / plan, and queue task-store tasks (plus companion
 observability-fix tasks where instrumentation gaps hinder root-causing). Requires error-scan to
 have run first.
 
@@ -226,7 +229,8 @@ have run first.
 
 Read error PatrolFindings (required `--repo`) and each linked task's current status from the task
 store, and resolve the corresponding Sentry issue once its gating task has reached deployed/done.
-Never resolves on merged or pr_open.
+Never resolves on merged or pr_open. The one exception is an error quiet for 14 days with no active
+task, resolved and recorded as went quiet.
 
 *Invocation:* Backs the `/shipwright:error-resolve` command — see
 [Commands Reference](/docs/commands-reference#maintenance-patrols).
@@ -234,7 +238,7 @@ Never resolves on merged or pr_open.
 ### leak-scan
 
 Per-agent patrol that runs on the agent itself. Builds the secret map from the agent's own env
-(limited to `secretKeys` from `GET /agents/{id}/envs`), scans Claude Code transcripts since the
+(`secretKeys` from `GET /agents/{id}/envs`, credential-named variables and model sign-in values), scans Claude Code transcripts since the
 last run for exact values (raw, base64, URL-encoded), and files one HITL rotation task per leaked
 env var, deduped against active leak tasks. Never prints a secret value.
 
@@ -324,6 +328,15 @@ through staged reviews", or "what's staged".
 *Invocation:* Auto-triggered by the agent's own judgment based on context — a companion to
 `/shipwright:review` but not a same-named wrapper of it; no matching
 `/shipwright:review-staged` command.
+
+### system-cron-triage
+
+Take a person through the tasks system crons filed that wait for a human, one item per message.
+Each item is checked before the question; the person releases, closes, holds, skips or hands it on,
+and is told before closing whether the patrol would file it again. Improvements from the round
+become one planning pass. Runs only with a person present.
+
+*Invocation:* `/shipwright:system-cron-triage`; no cron starts it.
 
 ## Codex dispatch
 

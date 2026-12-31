@@ -1,0 +1,299 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Review benchmark case",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "repo",
+    "head",
+    "base",
+    "kind",
+    "headDate",
+    "title",
+    "description",
+    "origin",
+    "provenance"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "repo": {
+      "type": "string",
+      "pattern": "^https://[^\\s@?#]+$"
+    },
+    "head": {
+      "title": "The change under review, after",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit"],
+      "properties": {
+        "commit": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "pathsFrom": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["commit", "paths"],
+          "properties": {
+            "commit": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            "paths": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^(?!/)(?!(.*/)?\\.\\.(/|$))[^\\r\\n\\\\]{1,500}$"
+              }
+            }
+          }
+        },
+        "patch": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repo", "commit", "path", "direction"],
+          "properties": {
+            "repo": {
+              "type": "string",
+              "pattern": "^https://[^\\s@?#]+$"
+            },
+            "commit": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^(?!/)(?!(.*/)?\\.\\.(/|$))[^\\r\\n\\\\]{1,500}$"
+            },
+            "direction": {
+              "enum": ["forward", "reverse"]
+            }
+          }
+        }
+      }
+    },
+    "base": {
+      "title": "The change under review, before",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit"],
+      "properties": {
+        "commit": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "pathsFrom": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["commit", "paths"],
+          "properties": {
+            "commit": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            "paths": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^(?!/)(?!(.*/)?\\.\\.(/|$))[^\\r\\n\\\\]{1,500}$"
+              }
+            }
+          }
+        },
+        "patch": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repo", "commit", "path", "direction"],
+          "properties": {
+            "repo": {
+              "type": "string",
+              "pattern": "^https://[^\\s@?#]+$"
+            },
+            "commit": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^(?!/)(?!(.*/)?\\.\\.(/|$))[^\\r\\n\\\\]{1,500}$"
+            },
+            "direction": {
+              "enum": ["forward", "reverse"]
+            }
+          }
+        }
+      }
+    },
+    "kind": {
+      "enum": ["defect", "clean"]
+    },
+    "split": {
+      "title": "open when absent",
+      "enum": ["open", "holdout"]
+    },
+    "headDate": {
+      "title": "Date of the commit the head is built from",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "title": {
+      "type": "string",
+      "pattern": "^[^\\r\\n]{1,600}$"
+    },
+    "description": {
+      "type": "string",
+      "pattern": "^[^\\r\\n]{0,600}$"
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["set", "bugId"],
+      "properties": {
+        "set": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]{1,100}$"
+        },
+        "bugId": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]{1,100}$"
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["derivation", "toolVersion"],
+      "properties": {
+        "derivation": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]{1,600}$"
+        },
+        "toolVersion": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]{1,100}$"
+        }
+      }
+    },
+    "labels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "lines",
+          "description",
+          "category",
+          "areas",
+          "evidence"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^(?!/)(?!(.*/)?\\.\\.(/|$))[^\\r\\n\\\\]{1,500}$"
+          },
+          "lines": {
+            "title": "Inclusive line range in the head",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["start", "end"],
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "description": {
+            "title": "One to three sentences; never shown to a reviewer",
+            "type": "string",
+            "pattern": "^[^\\r\\n]{1,600}$"
+          },
+          "category": {
+            "enum": [
+              "bug",
+              "security",
+              "api-break",
+              "acceptance-criteria",
+              "silent-failure",
+              "claude-md",
+              "quality",
+              "test-readiness",
+              "architecture"
+            ]
+          },
+          "areas": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\r\\n]{1,50}$"
+            }
+          },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["fixCommit"],
+            "properties": {
+              "fixCommit": {
+                "type": "string",
+                "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+              },
+              "issue": {
+                "type": "string",
+                "pattern": "^https://[^\\s@?#]+$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "cleanReason": {
+      "type": "string",
+      "pattern": "^[^\\r\\n]{1,600}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "const": "defect"
+          }
+        }
+      },
+      "then": {
+        "required": ["labels"],
+        "properties": {
+          "labels": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "const": "clean"
+          }
+        }
+      },
+      "then": {
+        "required": ["cleanReason"]
+      }
+    }
+  ]
+}

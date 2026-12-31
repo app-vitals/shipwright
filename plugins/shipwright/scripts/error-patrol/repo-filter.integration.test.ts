@@ -38,6 +38,9 @@ function sentryDeps(calls: string[] = []): SentryDeps {
   return { fetchFn, org: "example-org", token: "tok" };
 }
 
+// Just after the fixtures' last events, so nothing in them is quiet yet.
+const now = () => Date.parse("2026-11-27T12:00:00Z");
+
 const MAP: ProjectRepoMap = {
   api: "acme/api",
   web: "acme/web",
@@ -69,12 +72,14 @@ describe("scanRepo --repo acme/api", () => {
     const result = await scanRepo(createSentryProvider(sentryDeps()), {
       repo: "acme/api",
       projectRepoMap: MAP,
+      now,
       prior: [],
     });
     expect(result.findings.map((f) => f.fingerprint)).toEqual(["1001", "1003"]);
     expect(result.metrics.unmapped).toBe(1);
     expect(result.metrics.other_repo).toBe(1);
-    expect(result.metrics.new).toBe(2);
+    // 1003 is a 21-hour burst with one user: held, not open.
+    expect(result.metrics).toMatchObject({ new: 1, held: 1 });
     expect(result.outcome).toBe("ok");
     expect(result.machineState.projectRepoMap).toEqual(MAP);
     expect(JSON.stringify(result)).not.toContain("MYSTERY-4D");
@@ -84,6 +89,7 @@ describe("scanRepo --repo acme/api", () => {
     const result = await scanRepo(createSentryProvider(sentryDeps()), {
       repo: "acme/api",
       projectRepoMap: MAP,
+      now,
       prior: [
         { fingerprint: "1001", status: "open", detail: { count: 100 } },
         { fingerprint: "1003", status: "open", detail: { count: 7 } },
@@ -110,6 +116,7 @@ describe("scanRepo --repo acme/api", () => {
     const regressed = await scanRepo(createSentryProvider(sentryDeps()), {
       repo: "acme/api",
       projectRepoMap: MAP,
+      now,
       prior: [
         { fingerprint: "1001", status: "resolved", detail: { count: 500 } },
         { fingerprint: "1003", status: "open", detail: { count: 7 } },
@@ -120,6 +127,7 @@ describe("scanRepo --repo acme/api", () => {
     const quiet = await scanRepo(createSentryProvider(sentryDeps()), {
       repo: "acme/api",
       projectRepoMap: MAP,
+      now,
       prior: [
         { fingerprint: "1001", status: "open", detail: { count: 120 } },
         { fingerprint: "1003", status: "open", detail: { count: 7 } },
@@ -132,6 +140,7 @@ describe("scanRepo --repo acme/api", () => {
     const result = await scanRepo(createSentryProvider(sentryDeps()), {
       repo: "acme/other",
       projectRepoMap: MAP,
+      now,
       prior: [],
     });
     expect(result.findings).toHaveLength(0);

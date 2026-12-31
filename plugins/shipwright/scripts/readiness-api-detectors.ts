@@ -17,7 +17,6 @@
 
 import type { Clock } from "./clock.ts";
 import {
-  BASELINE_TREND_RUNS,
   type CheckResult,
   CRON_JOINS_AT,
   CRON_STALE_FINDING_DAYS,
@@ -127,13 +126,41 @@ export interface GitHubSettingsClient {
   getBranchRules(repo: string, branch: string): Promise<BranchRule[]>;
 }
 
+/** GitHub Actions run of one workflow (subset). */
+export interface WorkflowRun {
+  id: number;
+  event: string;
+  conclusion: string | null;
+}
+
+/** GET /repos/{r}/actions/runs/{id}/jobs item (subset). `name` is the display name. */
+export interface WorkflowJob {
+  name: string;
+  conclusion: string | null;
+}
+
+/** CI history. Every method throws when the source is unreadable. */
+export interface GitHubActionsClient {
+  getDefaultBranch(repo: string): Promise<string>;
+  /** Completed runs of a workflow file on a branch or a commit, newest first. */
+  listCompletedRuns(
+    repo: string,
+    workflow: string,
+    of: { branch: string } | { headSha: string },
+  ): Promise<WorkflowRun[]>;
+  /** Every job of the run's latest attempt. */
+  listRunJobs(repo: string, runId: number): Promise<WorkflowJob[]>;
+  /** Head commits of pull requests recently merged into `base`, newest merge first. */
+  listMergedPulls(repo: string, base: string): Promise<string[]>;
+}
+
+export type GitHubClient = GitHubSettingsClient & GitHubActionsClient;
+
 export interface TaskStoreClient {
   /** Newest ok/no_op run, or null on 404. */
   latestRun(cronId: string, repo: string): Promise<CronRun | null>;
   /** Newest run of any outcome, or null when the cron never ran. */
   newestRun(cronId: string, repo: string): Promise<CronRun | null>;
-  /** Up to `limit` runs of any outcome, newest first. */
-  recentRuns(cronId: string, repo: string, limit: number): Promise<CronRun[]>;
   listFindings(query: {
     cronId: string;
     repo: string;
@@ -152,7 +179,7 @@ export interface SystemCronsClient {
 }
 
 export interface DetectorDeps {
-  github: GitHubSettingsClient;
+  github: GitHubClient;
   taskStore: TaskStoreClient;
   systemCrons: SystemCronsClient;
   clock: Clock;
@@ -178,12 +205,6 @@ export const OWNER_CRON_IDS = Object.keys(CRON_JOINS_AT);
 export const DETECTOR_NOT_AVAILABLE_REASON = "detector not yet available";
 
 const DAY_MS = 86_400_000;
-
-/**
- * Runs read for the baseline trend: well over BASELINE_TREND_RUNS, so failed
- * runs do not crowd recorded totals out of the window.
- */
-const BASELINE_RUN_FETCH_LIMIT = 30;
 
 // ─── Pure helpers ────────────────────────────────────────────────────────────
 
@@ -242,18 +263,28 @@ async function guarded(
 }
 
 /**
- * Date the finding most recently became `ready_to_propose`: the start of the
- * trailing run of ready entries in its history (firstSeen when no history).
+ * Start of the trailing run of `status` entries in the finding's history
+ * (firstSeen when no history).
  */
-export function readySince(f: PatrolFinding): string {
+function streakStart(f: PatrolFinding, status: PatrolFindingStatus): string {
   let since: string | null = null;
   for (let i = f.history.length - 1; i >= 0; i--) {
     const h = f.history[i];
-    if (h?.status !== "ready_to_propose") break;
+    if (h?.status !== status) break;
     since = h.at;
   }
   return since ?? f.firstSeen;
 }
+
+/** Date the finding most recently became `ready_to_propose`. */
+export const readySince = (f: PatrolFinding): string =>
+  streakStart(f, "ready_to_propose");
+
+/**
+ * Date the finding most recently became `open`, so time spent held
+ * (`tracking`) or resolved does not count as untriaged.
+ */
+export const openSince = (f: PatrolFinding): string => streakStart(f, "open");
 
 // ─── Detectors ───────────────────────────────────────────────────────────────
 
@@ -503,51 +534,6 @@ export function detectNoStaleDuplicationPattern(
   });
 }
 
-/**
- * Fails when the newest recorded pattern baseline total is above the lowest one
- * in the last BASELINE_TREND_RUNS successful entropy runs that recorded it.
- */
-export function detectPatternBaselinesShrinking(
-  repo: string,
-  deps: DetectorDeps,
-): Promise<DetectorResult> {
-  const id = "pattern-baselines-shrinking";
-  return guarded(id, async () => {
-    const runs = (
-      await deps.taskStore.recentRuns(
-        "entropy-patrol",
-        repo,
-        BASELINE_RUN_FETCH_LIMIT,
-      )
-    ).filter((r) => r.outcome !== "failed");
-    const newest = runs[0];
-    if (!newest) {
-      return fail(id, "no entropy-patrol run recorded for this repo");
-    }
-    const latest = newest.metrics.patternBaselineTotal;
-    if (!Number.isFinite(latest)) {
-      return fail(
-        id,
-        "latest entropy-patrol run recorded no pattern baseline size",
-      );
-    }
-    const window = runs
-      .map((r) => r.metrics.patternBaselineTotal)
-      .filter((v) => Number.isFinite(v))
-      .slice(0, BASELINE_TREND_RUNS);
-    const low = Math.min(...window);
-    return latest > low
-      ? fail(
-          id,
-          `pattern baseline total grew to ${latest} from a low of ${low} over the last ${window.length} run(s)`,
-        )
-      : pass(
-          id,
-          `pattern baseline total is ${latest}, the lowest of the last ${window.length} run(s)`,
-        );
-  });
-}
-
 /** Fails unless the duplication patrol has covered the repo. */
 export function detectPatrolCoverage(
   repo: string,
@@ -567,7 +553,7 @@ export function detectPatrolCoverage(
 }
 
 /**
- * Fails when an open error-patrol finding with no linked task was first seen
+ * Fails when an open error-patrol finding with no linked task was opened
  * more than `days` ago. A non-finite age (unparseable date) fails closed.
  */
 function detectUntriagedError(
@@ -589,7 +575,7 @@ function detectUntriagedError(
     const now = deps.clock.now();
     const stale = open.filter((f) => {
       if (f.status !== "open" || f.taskId) return false;
-      const age = daysBetween(f.firstSeen, now);
+      const age = daysBetween(openSince(f), now);
       return !Number.isFinite(age) || age > days;
     });
     return stale.length > 0
@@ -734,7 +720,6 @@ export const DETECTORS: Record<
   "no-untriaged-error-7d": detectNoUntriagedError7d,
   "no-untriaged-error-2d": detectNoUntriagedError2d,
   "no-high-security-finding-stale": detectNoHighSecurityFindingStale,
-  "pattern-baselines-shrinking": detectPatternBaselinesShrinking,
   "patrol-coverage": detectPatrolCoverage,
 };
 

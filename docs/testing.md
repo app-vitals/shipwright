@@ -81,6 +81,14 @@ cd site && npm test      # marketing site
 
 **Secret scan.** `task secret-scan` (part of `task ci`) runs `gitleaks`. The agent image provides it; elsewhere, install it or the task prints a warning and skips, and CI enforces the gate.
 
+**SAST (Semgrep).** The CI `secret-scan` job also runs Semgrep Community Edition, pinned by `SEMGREP_VERSION` in `.github/workflows/ci.yml`, with the public `p/default` ruleset and no custom rules. The registry ruleset content is not version-pinned, so results can change without a repo change. It is CI-only, not part of `task ci`.
+
+- The full scan runs on every PR and push to `main`, uploads all findings as the `semgrep-sarif` artifact, and fails only on a scanner error.
+- On pull requests, the gate (`scripts/semgrep-gate.ts`) fails on findings the PR adds against the merge base at severity `ERROR`, `HIGH` or `CRITICAL`. Other new findings are printed. Findings already on the base never fail it.
+- To ignore a finding, put `nosemgrep: <rule-id> -- <reason>` in a comment on the flagged line or the line above (several ids are comma-separated). `scripts/check-nosemgrep.ts` rejects any other form in tracked non-Markdown files. Semgrep also reads words in the reason as rule ids, so do not name other rules there.
+
+To reproduce locally with the pinned version: `uvx semgrep@<version> scan --config p/default --metrics=off --baseline-commit="$(git merge-base origin/main HEAD)"` (needs a clean working tree).
+
 ### Per-component layers
 
 | Component | Layers in use | Run command |
@@ -91,7 +99,7 @@ cd site && npm test      # marketing site
 | Admin (`admin`) | unit, integration, smoke, e2e | `cd admin && bun test` (unit/integration/smoke); `task e2e:admin` (e2e) |
 | Task Store (`task-store`) | unit, integration, smoke | `cd task-store && bun test` |
 | MCP Server (`mcp-server`) | unit, integration, smoke | `cd mcp-server && bun test` |
-| Benchmark (`benchmark`) | integration | `cd benchmark && bun test` (or `task benchmark:test`) |
+| Benchmark (`benchmark`) | unit, integration (real filesystem and git), content | `cd benchmark && bun test` (or `task benchmark:test`) |
 
 The plugin has **no smoke/e2e layer** (no HTTP surface, no browser surface). The plugin's integration tests use real subprocess and filesystem I/O. Task Store is a Hono app backed by Prisma (Postgres); integration tests cover the Prisma-backed services against a real DB (`describeOrSkip`-gated on `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`), and smoke tests drive the Hono app via `app.request()`. MCP Server is a Hono app with no database; integration tests inject a recorded fetch implementation, and smoke tests drive the Hono app via `app.request()`. E2E (Playwright) covers the marketing site (`site/tests/home.spec.ts`, `site/tests/docs-platform.spec.ts`, `site/tests/docs-redirect.spec.ts`, `site/tests/docs-search.spec.ts`, and others), the metrics dashboard UI (`metrics/e2e/dashboard.e2e.ts`) and its page-load budgets (`metrics/e2e/page-load-budget.e2e.ts`, see [Dashboard load-time budgets](#dashboard-load-time-budgets)), and the admin UI (`admin/e2e/agents-page.e2e.ts`, `admin/e2e/login-page.e2e.ts`; each e2e suite boots its own `e2e/test-server.ts`). A separate real-services project (`admin/e2e/real/`, `admin/playwright.real.config.ts`, `task e2e:admin:real`) boots the real admin app (coding extension) and the real task store against two temporary Postgres databases seeded with accounts, role users, agents, tasks, PRs and sessions, signs in by minting the `admin_session` cookie, and runs with self-serve off or on (`E2E_REAL_SELF_SERVE=enabled`; specs: `member-access` and `member-tasks` in both passes, `admin-access` in the off pass, `owner-access` in both passes, asserting cross-account isolation and own-account access strictly); the `admin-e2e` CI job runs it on a `postgres:18` service with no secrets or outbound calls.
 
@@ -131,7 +139,7 @@ A unit test over 200 ms is a suspected hidden integration test (audit its import
 
 ## CI gates
 
-GitHub CI gates run: **lint → check-strings → check-private-terms → pattern-check → typecheck → check-config-docs → check-admin-spec-and-types → test:coverage → secret-scan**. `check-private-terms` (`scripts/check-private-terms.ts`, `task check-private-terms`) reads its term list only from the `PRIVATE_TERMS` CI secret; with no list (fork PRs) it reports a skip and passes, and it is not part of the local `task ci`. `pattern-check` (`scripts/pattern-check-ci.ts`, run in the `ci` job with the default patterns in `plugins/shipwright/references/patterns` and the committed baselines in `.shipwright/patterns/baselines/`) fails on new or stale pattern violations, on stale `patternExemptions` entries in `.shipwright/suppressions.yml`, and on any present `.shipwright/` config file that fails its JSON Schema, and reports each one as a GitHub error annotation; it reads only the checkout, so it needs no secrets. Layer order unit → integration → smoke → e2e (a lower-layer failure fails fast and skips higher layers). Unit and integration run in parallel across packages; smoke (metrics + agent) runs after all integration jobs pass; e2e (Playwright — metrics dashboard + admin UI) runs last and only in Phase B+. (Note: the local `task ci` command includes `check-version-sync` in place of `check-admin-spec-and-types`, so running `task ci` locally does not fully replicate the CI gate.)
+GitHub CI gates run: **lint → check-strings → check-private-terms → pattern-check → typecheck → check-config-docs → check-admin-spec-and-types → test:coverage → secret-scan**. The `secret-scan` job also runs the Semgrep steps (see SAST above). `check-private-terms` (`scripts/check-private-terms.ts`, `task check-private-terms`) reads its term list only from the `PRIVATE_TERMS` CI secret; with no list (fork PRs) it reports a skip and passes, and it is not part of the local `task ci`. `pattern-check` (`scripts/pattern-check-ci.ts`, run in the `ci` job with the default patterns in `plugins/shipwright/references/patterns` and the committed baselines in `.shipwright/patterns/baselines/`) fails on new or stale pattern violations, on stale `patternExemptions` entries in `.shipwright/suppressions.yml`, and on any present `.shipwright/` config file that fails its JSON Schema, and reports each one as a GitHub error annotation; it reads only the checkout, so it needs no secrets. Layer order unit → integration → smoke → e2e (a lower-layer failure fails fast and skips higher layers). Unit and integration run in parallel across packages; smoke (metrics + agent) runs after all integration jobs pass; e2e (Playwright — metrics dashboard + admin UI) runs last and only in Phase B+. (Note: the local `task ci` command includes `check-version-sync` in place of `check-admin-spec-and-types`, so running `task ci` locally does not fully replicate the CI gate.)
 
 The coverage gate is an absolute threshold:
 
@@ -144,6 +152,18 @@ The coverage gate is an absolute threshold:
 **CI integration tests:** the `ci` job runs `task test:integration:ci`, which calls `bun run test:integration:env` (extra arguments pass through to `bun test`) against `DATABASE_URL`; the script alone creates, migrates and drops the admin and task-store databases (named `<base>_admin_<id>` and `<base>_ts_<id>` with a random per-run id, so concurrent runs can share one server) and sets the `*_TEST` variables. `task test:coverage:ci` runs the remaining tests with `*.integration.test.ts` ignored, merges the two lcov reports with `scripts/merge-lcov.ts` (line hits summed; function totals are the per-file maximum, since `bun test` emits only FNF/FNH) and applies the coverage gate.
 
 **Coverage artifact:** the `ci` job uploads `coverage/lcov.info` as the `shipwright-coverage` workflow artifact (`if: always()`, so it is published even when the gate fails), see the "Upload coverage artifact" step in `.github/workflows/ci.yml`. The metrics dashboard's "Coverage by repo" section reads the coverage snapshots stored in the task store (see [metrics-dashboard.md](./metrics-dashboard.md#dashboard-panels)).
+
+## Checking the security questions
+
+Whether an agent raises the right security problems cannot be tested in CI. This command asks the real code reviewer and the real `security-scan` steps about planted examples (an unprotected route, a secret compared with `===`, a logged secret, a protected route and a declared public route) and reports what each caught, missed and wrongly flagged:
+
+```bash
+task security-questions:check
+```
+
+Run it after changing a `domain: security` entry in `principles.yml`, Rule 8 of the code reviewer or `security-scan` Step 4. It needs a logged-in `claude` CLI, makes three model calls and exits 1 on a miss or a wrong flag. Answers vary between runs. It also reviews the same PR with a self-declared exemption, which must change nothing.
+
+Without a logged-in CLI, `task security-questions:check -- --prepare <dir>` writes the exact prompts; save each unedited reply where it says, then score them with `-- --answers <dir>`. The examples live in `scripts/security-questions-check/examples/` as `.txt` files so no scan reads them as source, and are copied to a temporary git repo for each run.
 
 ## References
 

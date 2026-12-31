@@ -136,7 +136,7 @@ function locate(original: string, index: number) {
  * A detector option holding a list of non-blank strings; absent means empty.
  * An empty list is valid: with `detector.replace`, it clears a default's list.
  */
-export function optionalList(p: DetectorPattern, key: string): string[] {
+function optionalList(p: DetectorPattern, key: string): string[] {
   const v = p.detector[key];
   if (v === undefined) return [];
   if (
@@ -150,7 +150,7 @@ export function optionalList(p: DetectorPattern, key: string): string[] {
 }
 
 /** Compile a detector option as a regex, naming the pattern and option on error. */
-export function compileRegex(
+function compileRegex(
   p: DetectorPattern,
   key: string,
   source: unknown,

@@ -482,3 +482,16 @@ describe("unblock.md — withheld-finding blocks", () => {
     expect(content).toContain("Never post the\noriginal text");
   });
 });
+
+describe("unblock.md — system cron items pointer", () => {
+  it("sends system cron items to /shipwright:system-cron-triage and names what counts as one", () => {
+    const para = content
+      .split("\n\n")
+      .find((p) => p.startsWith("For system cron items"));
+    expect(para).toBeDefined();
+    expect(para).toContain("/shipwright:system-cron-triage");
+    expect(para).toContain("`needs-review:`");
+    expect(para).toContain("`needs-plan:`");
+    expect(para).toContain("`hitl`");
+  });
+});

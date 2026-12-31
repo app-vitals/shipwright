@@ -124,6 +124,11 @@ function perRunService(runs: Run[], facts: AdherenceFactRows) {
   const prs = (facts.prs ?? []) as Row[];
   const closings = facts.closingEvents ?? [];
   return new AdherenceService(cronRuns(runs), REQUIRED_STEPS, {
+    getAdherenceFacts: createTaskStoreFetchers({
+      url: "http://task-store.test",
+      adminToken: "tok",
+      fetch: async (input) => adherenceFactsResponse(new URL(input), facts),
+    }).getAdherenceFacts,
     getTask: async (id) =>
       (facts.tasks.find((t) => t.id === id) ?? null) as never,
     getPrByNumber: async (repo, pr) =>
@@ -309,11 +314,19 @@ const FACTS: AdherenceFactRows = {
     task("T-3", "o/a", 13),
     task("T-4", "o/b", 14),
   ],
-  prs: [
-    pr("o/a", 11, { reviewedCommitSha: null }),
-    pr("o/b", 22),
-    pr("o/c", 33),
-  ],
+  prs: [pr("o/a", 11), pr("o/b", 22), pr("o/c", 33)],
+  // p1 and p2: review-path runs that pushed and dispatched nothing.
+  prRunFacts: [
+    ["o/a", 11, 132],
+    ["o/b", 22, 142],
+  ].map(([repo, prNumber, min]) => ({
+    repo,
+    prNumber,
+    lifecycleEvents: [
+      { method: "patch", at: iso(Number(min)), commitChanged: true },
+    ],
+    resolvedFindings: [{ at: iso(Number(min)) }],
+  })),
   checks: [
     {
       taskId: "T-1",
@@ -398,7 +411,6 @@ describe("adherenceSkippedSteps over the bulk facts", () => {
       "d3b | 5 | unmeasured | done before the restart | self-reported | o/a | 13",
       "d4 | 6.5 | unmeasured | run did not finish; no record |  | o/b | 14",
       "r1 | 7 | skipped | tiny diff | self-reported | o/a | 11",
-      "r1 | 11b | skipped | no reason given |  | o/a | 11",
       "r3 | 7 | unmeasured | reviewer list at the time is not known |  | o/c | 33",
       "p1 | 5b | skipped | no findings to fix | self-reported | o/a | 11",
     ]) {

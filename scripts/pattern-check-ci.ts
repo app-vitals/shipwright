@@ -30,6 +30,9 @@ import {
 } from "../plugins/shipwright/scripts/pattern-check.ts";
 import { PatternError } from "../plugins/shipwright/scripts/patterns.ts";
 import { SuppressionsError } from "../plugins/shipwright/scripts/suppressions.ts";
+import { escapeData, escapeProperty } from "./workflow-command.ts";
+
+export { escapeData, escapeProperty };
 
 interface CheckedViolation {
   file: string;
@@ -55,16 +58,6 @@ export interface CheckOutput {
 
 const MAX_SNIPPET = 200;
 const TITLE = "pattern-check";
-
-/** Escape message data for a workflow command. */
-export function escapeData(s: string): string {
-  return s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
-}
-
-/** Escape a workflow command property value (also `:` and `,`). */
-export function escapeProperty(s: string): string {
-  return escapeData(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
-}
 
 function errorCommand(props: [string, string][], message: string): string {
   const p = props.map(([k, v]) => `${k}=${escapeProperty(v)}`).join(",");

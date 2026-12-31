@@ -4,7 +4,7 @@
  * Test helper: answers GET /adherence-facts from in-memory rows the way the
  * task-store does: `tasks` pages (each task carrying its `checks`,
  * `gateEvents` and `closingEvents`), then `prs` pages (each PR carrying its
- * `gateEvents` and `closingEvents`), following `nextCursor` until null. Rows
+ * `gateEvents`, `closingEvents` and any run facts), following `nextCursor` until null. Rows
  * are narrowed by `?accountId=`. Shared by the adherence tests.
  */
 
@@ -20,6 +20,12 @@ export interface AdherenceFactRows {
   taskGateEvents?: Row[];
   /** Closing-message events, keyed by `taskId` or `repo` and `prNumber`. */
   closingEvents?: Row[];
+  /**
+   * PR run facts (`lifecycleEvents`, `resolvedFindings`,
+   * `privateScanStatuses`), keyed by `repo` and `prNumber`. A PR without an
+   * entry carries none, like an older task store.
+   */
+  prRunFacts?: Row[];
 }
 
 /** A closing event as the task store returns it: never the message text. */
@@ -63,6 +69,9 @@ export function adherenceFactsResponse(
   const rows = (data.prs ?? []).filter(inAcct);
   const page = rows.slice(start, start + limit).map((p) => ({
     ...p,
+    ...(data.prRunFacts ?? []).find(
+      (f) => f.repo === p.repo && f.prNumber === p.prNumber,
+    ),
     gateEvents: (data.gateEvents ?? []).filter(
       (e) => e.repo === p.repo && e.prNumber === p.prNumber,
     ),

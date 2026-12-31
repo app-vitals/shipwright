@@ -69,6 +69,58 @@ describe("resolveVisibilityScope", () => {
   });
 });
 
+describe("resolveVisibilityScope — every caller shape", () => {
+  const resolve = (
+    isAdmin: boolean,
+    scope: Awaited<ReturnType<CallerScopeResolver>>,
+  ) =>
+    resolveVisibilityScope(
+      isAdmin,
+      "u@example.com",
+      async () => scope,
+      agentService,
+    );
+
+  it("gives an admin every session without consulting the resolver", async () => {
+    const scope = await resolveVisibilityScope(
+      true,
+      "a@example.com",
+      async () => {
+        throw new Error("must not be called");
+      },
+      agentService,
+    );
+    expect(scope).toEqual({ agentIds: "all", repos: [] });
+  });
+
+  it("keeps a role-less account caller account-wide", async () => {
+    expect(
+      await resolve(false, {
+        kind: "scoped",
+        accountId: "acct-a",
+        agentIds: ["agt-a"],
+      }),
+    ).toEqual({ agentIds: ["agt-a"], repos: [], accountId: "acct-a" });
+  });
+
+  it("gives a caller with no account the agent/repo rule", async () => {
+    expect(
+      await resolve(false, {
+        kind: "scoped",
+        accountId: null,
+        agentIds: ["agt-a"],
+      }),
+    ).toEqual({ agentIds: ["agt-a"], repos: ["org/shared"], repoOnly: true });
+  });
+
+  it("gives an 'all' resolver scope on a non-admin nothing", async () => {
+    expect(await resolve(false, { kind: "all" })).toEqual({
+      agentIds: [],
+      repos: [],
+    });
+  });
+});
+
 describe("renderSessionsListPage — help tooltips (admin-ui-tooltips-6.1)", () => {
   const session = (slug: string, state: Session["state"]): Session => ({
     slug,

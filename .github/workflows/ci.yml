@@ -278,15 +278,21 @@ jobs:
           path: coverage/lcov.info
           if-no-files-found: warn
 
-  # Scans the commits a PR or push adds, not just the HEAD tree, so a secret added
-  # and removed within one PR is still caught. Deliberately has no `changes` gate:
-  # it must run on every pull_request and push (docs-only included) and is listed
-  # in the `CI` gate's needs, the required status check on main.
+  # Secret scan and SAST. The secret scan reads the commits a PR or push adds,
+  # not just the HEAD tree, so a secret added and removed within one PR is still
+  # caught. Deliberately has no `changes` gate: it must run on every
+  # pull_request and push (docs-only included) and is listed in the `CI` gate's
+  # needs, the required status check on main.
+  #
+  # The Semgrep steps share this job for the same reason. The full scan reports
+  # every finding (SARIF artifact) and fails only if the scanner does; the PR
+  # gate fails on high-severity findings the PR adds. See docs/testing.md.
   secret-scan:
     name: secret scan
-    timeout-minutes: 10
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     env:
+      SEMGREP_VERSION: "1.190.0" # renovate: datasource=pypi depName=semgrep
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
     steps:
@@ -314,6 +320,49 @@ jobs:
           fi
           echo "Scanning range: $range"
           ./gitleaks git --redact --no-banner --config .gitleaks.toml --log-opts="$range" .
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install Semgrep
+        run: pipx install "semgrep==${SEMGREP_VERSION}"
+
+      # Never fails on findings; a scanner error exits nonzero and fails here.
+      - name: Semgrep full scan
+        run: |
+          semgrep scan --config p/default --metrics=off --disable-version-check \
+            --sarif-output="$RUNNER_TEMP/semgrep.sarif"
+
+      - name: Upload Semgrep SARIF
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semgrep-sarif
+          path: ${{ runner.temp }}/semgrep.sarif
+          if-no-files-found: warn
+
+      - name: Check Semgrep ignore comments
+        run: bun scripts/check-nosemgrep.ts
+
+      # Scans the PR head (not the merge commit) against the merge base, in a
+      # separate worktree so the gate script still comes from the checkout.
+      - name: Semgrep PR gate
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          merge_base=$(git merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA")
+          git worktree add --quiet --detach "$RUNNER_TEMP/pr-head" "$PR_HEAD_SHA"
+          (
+            cd "$RUNNER_TEMP/pr-head"
+            semgrep scan --config p/default --metrics=off --disable-version-check \
+              --baseline-commit="$merge_base" --quiet \
+              --json-output="$RUNNER_TEMP/semgrep-new.json"
+          )
+          bun scripts/semgrep-gate.ts "$RUNNER_TEMP/semgrep-new.json"
 
   site:
     name: site build / brand-lint / smoke

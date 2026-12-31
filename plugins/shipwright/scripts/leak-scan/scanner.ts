@@ -6,6 +6,12 @@
 import { createReadStream, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
+import {
+  collectToolNames,
+  lineSource,
+  type Source,
+  type ToolNames,
+} from "./lineinfo.ts";
 
 export const MIN_SECRET_LENGTH = 8;
 export const MIN_DISTINCT_CHARS = 4;
@@ -15,13 +21,15 @@ export interface Finding {
   sessionId: string;
   file: string;
   line: number;
+  /** The line's own time, else the next timestamped line's, else the previous. */
   timestamp: string | null;
+  source: Source;
 }
 
 export interface ScanOptions {
   /** Skip lines with 1-based number <= afterLine. */
   afterLine?: number;
-  /** Skip lines whose timestamp is not strictly after this ISO timestamp. */
+  /** Skip lines whose effective timestamp is not strictly after this one. */
   since?: string;
 }
 
@@ -78,41 +86,83 @@ function prepare(secrets: Record<string, string>): Prepared {
     .map(([envVar, v]) => ({ envVar, forms: buildForms(v) }));
 }
 
-function scanOne(text: string, lineNo: number, file: string, prepared: Prepared, since?: string): Finding[] {
-  if (!text.trim()) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    parsed = undefined;
-  }
-  const obj = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
-  const timestamp = typeof obj.timestamp === "string" ? obj.timestamp : null;
-  if (since && timestamp && !(Date.parse(timestamp) > Date.parse(since))) return [];
-  const haystacks = [text];
-  if (parsed !== undefined) collectStrings(parsed, haystacks);
-  const sessionId = typeof obj.sessionId === "string" && obj.sessionId ? obj.sessionId : sessionStem(file);
-  const out: Finding[] = [];
-  for (const { envVar, forms } of prepared) {
-    if (forms.some((f) => haystacks.some((h) => h.includes(f)))) {
-      out.push({ envVar, sessionId, file, line: lineNo, timestamp });
-    }
-  }
-  return out;
+/**
+ * Line-by-line scan of one file. Matches on untimestamped lines wait for the
+ * next timestamped line; in a file with none at all they are all kept.
+ */
+function fileScanner(file: string, prepared: Prepared, since?: string) {
+  const sinceMs = since ? Date.parse(since) : Number.NaN;
+  const names: ToolNames = new Map();
+  const findings: Finding[] = [];
+  let pending: Finding[] = [];
+  let previous: string | null = null;
+
+  const emit = (held: Finding[], timestamp: string | null) => {
+    if (timestamp !== null && Date.parse(timestamp) <= sinceMs) return;
+    for (const f of held) findings.push({ ...f, timestamp });
+  };
+
+  return {
+    line(text: string, lineNo: number, skip = false): void {
+      if (!text.trim()) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = undefined;
+      }
+      const obj = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+      collectToolNames(obj, names);
+      const own =
+        typeof obj.timestamp === "string" && !Number.isNaN(Date.parse(obj.timestamp))
+          ? obj.timestamp
+          : null;
+      if (own !== null) {
+        emit(pending, own);
+        pending = [];
+        previous = own;
+      }
+      if (skip || (own !== null && Date.parse(own) <= sinceMs)) return;
+      const haystacks = [text];
+      if (parsed !== undefined) collectStrings(parsed, haystacks);
+      const sessionId = typeof obj.sessionId === "string" && obj.sessionId ? obj.sessionId : sessionStem(file);
+      for (const { envVar, forms } of prepared) {
+        const has = (strings: string[]) => forms.some((f) => strings.some((h) => h.includes(f)));
+        if (!has(haystacks)) continue;
+        const source = lineSource(
+          parsed,
+          (block) => {
+            const strings: string[] = [];
+            collectStrings(block, strings);
+            return has(strings);
+          },
+          names,
+        );
+        const found: Finding = { envVar, sessionId, file, line: lineNo, timestamp: own, source };
+        if (own !== null) findings.push(found);
+        else pending.push(found);
+      }
+    },
+    end(): Finding[] {
+      emit(pending, previous);
+      pending = [];
+      // Held matches are emitted late, so restore line order.
+      return findings.sort((a, b) => a.line - b.line);
+    },
+  };
 }
 
 /** Scan JSONL text (already in memory). Lines are numbered from 1. */
 export function scanLines(text: string, opts: ScanLinesOptions): Finding[] {
   const prepared = prepare(opts.secrets);
   if (prepared.length === 0) return [];
-  const findings: Finding[] = [];
+  const scan = fileScanner(opts.file, prepared, opts.since);
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const lineNo = i + 1;
-    if (opts.afterLine !== undefined && lineNo <= opts.afterLine) continue;
-    findings.push(...scanOne(lines[i] as string, lineNo, opts.file, prepared, opts.since));
+    scan.line(lines[i] as string, lineNo, opts.afterLine !== undefined && lineNo <= opts.afterLine);
   }
-  return findings;
+  return scan.end();
 }
 
 /** Scan transcript files (streamed line by line) for the given name->value secrets. */
@@ -127,12 +177,13 @@ export async function scanTranscripts(
   for (const file of files) {
     const afterLine = opts.startLines?.[file] ?? 0;
     const rl = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Number.POSITIVE_INFINITY });
+    const scan = fileScanner(file, prepared, opts.since);
     let lineNo = 0;
     for await (const text of rl) {
       lineNo++;
-      if (lineNo <= afterLine) continue;
-      findings.push(...scanOne(text, lineNo, file, prepared, opts.since));
+      scan.line(text, lineNo, lineNo <= afterLine);
     }
+    for (const f of scan.end()) findings.push(f);
   }
   return findings;
 }
