@@ -226,7 +226,8 @@ export function readPoolObservabilityConfig(
 
 /**
  * Turns on connection-hold tracking (promise- and callback-style checkouts)
- * and the waiting-clients monitor for `pool`. Observability only — pool size and query behavior are untouched.
+ * and the waiting-clients monitor for `pool`. Observability only — pool size
+ * and query behavior are untouched.
  * Returns a function that stops the monitor and restores `pool.connect`.
  */
 export function enablePoolObservability(
