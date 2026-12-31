@@ -550,3 +550,70 @@ describe("bump-agent.yml defers while a task owns the bump branch (RCR-5.5)", ()
     expect(allRuns).toContain("platform-bump-branch-guard.ts");
   });
 });
+
+describe("bump-agent.yml waits for the platform images (release-image-guards 1.2)", () => {
+  const IMAGES = [
+    "ghcr.io/app-vitals/agent",
+    "ghcr.io/app-vitals/agent-admin",
+    "ghcr.io/app-vitals/agent-chat",
+  ];
+  const idx = steps.findIndex((s) => /docker manifest inspect/.test(s.run ?? ""));
+  const wait = steps[idx];
+  const run = wait?.run ?? "";
+
+  it("is a single step placed right after the npm wait and before the lock refresh, commit and push", () => {
+    const npmIdx = steps.findIndex((s) => /npm view/.test(s.run ?? ""));
+    const lockIdx = steps.findIndex((s) => s.name === "Refresh bun.lock");
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(idx).toBe(npmIdx + 1);
+    expect(idx).toBeLessThan(lockIdx);
+    expect(steps.filter((s) => /docker manifest inspect/.test(s.run ?? "")).length).toBe(1);
+    expect(allRuns.indexOf("git push")).toBeGreaterThan(
+      allRuns.indexOf("docker manifest inspect"),
+    );
+  });
+
+  it("is not gated on steps.diff, so dry runs and already-pinned runs still check the images", () => {
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(wait?.if).toBeUndefined();
+  });
+
+  it("checks all three platform images at the requested version", () => {
+    for (const image of IMAGES) {
+      expect(run).toContain(image);
+    }
+    expect(run).toContain('"${image}:${VERSION}"');
+    expect(run).toContain(`pending="${IMAGES.join(" ")}"`);
+  });
+
+  it("shares one budget of 40 attempts x 15s across all three images", () => {
+    expect(run.match(/seq 1 40/g)?.length).toBe(1);
+    expect(run).toContain("sleep 15");
+    expect(run.match(/for _ in/g)?.length).toBe(1);
+  });
+
+  it("treats a failing manifest inspect as not-yet-published inside an if, so bash -e does not abort", () => {
+    expect(run).toMatch(/if ! docker manifest inspect "\$\{image\}:\$\{VERSION\}"/);
+  });
+
+  it("fails with an error naming each missing image and the version, after the time limit", () => {
+    expect(run).toMatch(/ERROR:[^\n]*\$\{image\}:\$\{VERSION\}[^\n]*10 minutes/);
+    expect(run.indexOf("exit 1")).toBeGreaterThan(run.indexOf("ERROR:"));
+  });
+
+  it("reads the version via env only, needs no secret and no docker login", () => {
+    expect(run).not.toContain("${{");
+    expect(run).not.toContain("docker login");
+    expect(wait?.env).toBeUndefined();
+    expect(job.permissions).toEqual({
+      contents: "write",
+      "pull-requests": "write",
+    });
+  });
+
+  it("the header documents the image wait", () => {
+    const header = text.slice(0, text.indexOf("\non:"));
+    expect(header).toMatch(/ghcr\.io\/app-vitals\/agent/);
+    expect(header).toMatch(/platform images/);
+  });
+});
