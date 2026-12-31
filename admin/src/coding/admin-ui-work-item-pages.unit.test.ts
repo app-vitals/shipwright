@@ -5602,7 +5602,7 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
       title: "xss",
       status: "blocked",
       session: SESSION_ID,
-      prUrl: '"><script>xssPrUrl()</script>',
+      prUrl: 'https://git.example.test/pr/5"><script>xssPrUrl()</script>',
       updatedAt: "2026-05-09T00:00:00.000Z",
     };
     const html = renderWithRollup([xssPrUrlTask], {
@@ -5611,6 +5611,9 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
       waitingTasks: [{ id: "TASK-XSS-PRURL", kind: "blocked", title: "xss" }],
     });
     expect(html).not.toContain("<script>xssPrUrl()</script>");
+    expect(html).toContain(
+      'href="https://git.example.test/pr/5&quot;&gt;&lt;script&gt;xssPrUrl()&lt;/script&gt;"',
+    );
   });
 });
 
@@ -7239,9 +7242,9 @@ describe("task priority UI", () => {
   });
 });
 
-// ─── stored prUrl values that are not http(s) ────────────────────────────────
+// ─── stored prUrl links ──────────────────────────────────────────────────────
 
-describe("a stored prUrl that is not http(s) is never a link", () => {
+describe("a stored prUrl links only when http(s), and is escaped", () => {
   const BAD_URL = "javascript:alert(1)";
   const GOOD_URL = "https://git.example.test/pr/5";
   const task = (prUrl: string): TaskItem => ({
@@ -7299,6 +7302,14 @@ describe("a stored prUrl that is not http(s) is never a link", () => {
     test(`${name} renders no link for it and keeps http(s) links`, () => {
       expect(render(task(BAD_URL))).not.toContain(`href="${BAD_URL}"`);
       expect(render(task(GOOD_URL))).toContain(`href="${GOOD_URL}"`);
+    });
+
+    test(`${name} escapes an http(s) prUrl containing markup`, () => {
+      const html = render(task(`${GOOD_URL}"><script>xss()</script>`));
+      expect(html).not.toContain("<script>xss()</script>");
+      expect(html).toContain(
+        `href="${GOOD_URL}&quot;&gt;&lt;script&gt;xss()&lt;/script&gt;"`,
+      );
     });
   }
 
