@@ -11,6 +11,9 @@
  * RESULT.json is rewritten only when there is something to record, so a repo
  * without reliability.yml, or with no configured provider, is left as it was.
  *
+ * On success it prints one JSON line: the counts, and the name of the provider
+ * that supplied metrics, events and logs (null when none did).
+ *
  * A finding holds only structured data. No log or event message, reason text or
  * trace id is ever copied into one or printed.
  */
@@ -320,7 +323,15 @@ export async function runFindings(
         return state === "dead";
       },
     });
-    const summary = JSON.stringify({ reliability: merged.metrics });
+    // Provider names only: no URL, project id or credential is ever printed.
+    const summary = JSON.stringify({
+      reliability: merged.metrics,
+      providers: {
+        metrics: report.metrics.provider,
+        events: report.events.provider,
+        logs: report.logs.provider,
+      },
+    });
     if (merged.findings.length === 0) return done(0, summary);
 
     result.findings.push(...merged.findings);

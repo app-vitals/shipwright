@@ -663,4 +663,87 @@ describe("reliability findings", () => {
       expect(readFileSync(path, "utf8")).toBe("hunter2");
     });
   });
+
+  describe("names the provider for each kind in the printed summary", () => {
+    const named = <T>(
+      name: string,
+      items: T[],
+      reachable = true,
+    ): DataProvider<T>[] => [
+      { name, read: async () => ({ items, truncated: false, reachable }) },
+    ];
+
+    it("names the provider that supplied each kind", async () => {
+      const out = await run({
+        env: { SENTRY_AUTH_TOKEN: "token-made-up" },
+        providers: {
+          metrics: named("metrics-src", FIXTURE.metrics),
+          events: named("events-src", FIXTURE.events),
+          logs: named("logs-src", FIXTURE.logs),
+        } as ProviderSets,
+      });
+      expect(out.code).toBe(0);
+      const printed = JSON.parse(out.stdout);
+      expect(printed.providers).toEqual({
+        metrics: "metrics-src",
+        events: "events-src",
+        logs: "logs-src",
+      });
+      expect(printed.reliability).toEqual(out.result.metrics);
+      expect(printed.reliability.new).toBe(2);
+      expect(out.stdout).not.toContain("http");
+      expect(out.stdout).not.toContain("token-made-up");
+    });
+
+    it("gives null for a kind no provider supplied", async () => {
+      const out = await run({
+        providers: {
+          metrics: named("metrics-src", FIXTURE.metrics),
+          events: named("events-src", [], false),
+          logs: named("logs-src", FIXTURE.logs),
+        } as ProviderSets,
+      });
+      const printed = JSON.parse(out.stdout);
+      expect(printed.providers).toEqual({
+        metrics: "metrics-src",
+        events: null,
+        logs: "logs-src",
+      });
+      // Only the volume finding: the eviction needs the events kind.
+      expect(printed.reliability).toEqual(out.result.metrics);
+      expect(printed.reliability.new).toBe(1);
+    });
+
+    it("prints the names when there are no findings", async () => {
+      const out = await run({
+        providers: {
+          metrics: named("metrics-src", []),
+          events: named("events-src", []),
+          logs: named("logs-src", []),
+        } as ProviderSets,
+      });
+      expect(out.code).toBe(0);
+      expect(out.after).toBe(out.before);
+      const printed = JSON.parse(out.stdout);
+      expect(printed.reliability).toEqual({
+        new: 0,
+        regressed: 0,
+        unchanged: 0,
+        resolved: 0,
+      });
+      expect(printed.providers).toEqual({
+        metrics: "metrics-src",
+        events: "events-src",
+        logs: "logs-src",
+      });
+    });
+
+    it("prints nothing without reliability.yml or a configured provider", async () => {
+      expect((await run({ dir: workspace(null) })).stdout).toBe("");
+      const none = await run({
+        providers: { metrics: [], events: [], logs: [] },
+      });
+      expect(none.stdout).toBe("");
+    });
+  });
 });
