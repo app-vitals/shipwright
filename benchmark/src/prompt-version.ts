@@ -21,9 +21,9 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { contentHash, type HashedFile } from "./hash.ts";
 
 /** The folders of a plugin a run gets a copy of. */
-export const PLUGIN_COPY_DIRS = [".claude-plugin", "agents", "references"];
+const PLUGIN_COPY_DIRS = [".claude-plugin", "agents", "references"];
 /** Left out of that copy, so never part of a prompt. */
-export const INSTRUCTION_FILES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"];
+const INSTRUCTION_FILES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"];
 
 const REFERENCE =
   /(\$\{?CLAUDE_PLUGIN_ROOT\}?\/|<plugin-dir>\/)?([A-Za-z0-9_./-]+)/g;
