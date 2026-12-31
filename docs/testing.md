@@ -81,7 +81,7 @@ cd site && npm test      # marketing site
 
 **Secret scan.** `task secret-scan` (part of `task ci`) runs `gitleaks`. The agent image provides it; elsewhere, install it or the task prints a warning and skips, and CI enforces the gate.
 
-**SAST (Semgrep).** The CI `secret-scan` job also runs Semgrep Community Edition, pinned by `SEMGREP_VERSION` in `.github/workflows/ci.yml`, with the public `p/default` ruleset and no custom rules. The registry ruleset content is not version-pinned, so results can change without a repo change. It is CI-only, not part of `task ci`.
+**SAST (Semgrep).** The CI `secret-scan` job also runs Semgrep Community Edition, pinned by `SEMGREP_VERSION` in `.github/workflows/ci.yml`, with the public `p/default` ruleset and no custom rules. The registry ruleset content is not version-pinned, so results can change without a repo change. It is CI-only, not part of `task ci`. Test code is excluded from both scans via the root `.semgrepignore` (test and spec files, fixtures, e2e suites and test helpers); gitleaks still covers it.
 
 - The full scan runs on every PR and push to `main`, uploads all findings as the `semgrep-sarif` artifact, and fails only on a scanner error.
 - On pull requests, the gate (`scripts/semgrep-gate.ts`) fails on findings the PR adds against the merge base at severity `ERROR`, `HIGH` or `CRITICAL`. Other new findings are printed. Findings already on the base never fail it.

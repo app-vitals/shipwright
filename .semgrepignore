@@ -1,0 +1,63 @@
+# Semgrep ignore list for the CI scans in .github/workflows/ci.yml (secret-scan
+# job): the full scan and the pull-request gate. Test code is skipped here.
+# Shipped code, including site/src, stays scanned. Gitleaks is a separate scan
+# and still covers test files.
+#
+# A file here replaces Semgrep's built-in defaults, so the defaults that still
+# matter are carried over first. They were read from the pinned semgrep 1.190.0
+# by scanning a probe tree with --dryrun.
+
+# Carried over from Semgrep's defaults
+:include .gitignore
+# state/* is gitignored, but this file is tracked and the default scan kept it.
+!/state/docs-last-synced.json
+.git/
+.hg/
+.svn/
+.tox/
+.venv/
+.env/
+.npm/
+.yarn/
+node_modules/
+vendor/
+dist/
+build/
+_build/
+*.min.js
+*_test.go
+
+# Test and spec files
+*.test.*
+*.spec.*
+*.e2e.*
+playwright*.config.ts
+
+# Test directories (test/ and tests/ are already Semgrep defaults)
+test/
+tests/
+__tests__/
+__fixtures__/
+__snapshots__/
+e2e/
+test-helpers/
+
+# Test helpers and fixtures named explicitly. Each one is imported only by
+# test files. Paths are anchored so shipped siblings are not matched.
+*test-helpers.ts
+test-principal.ts
+/metrics/src/fixtures/two-account-fixtures.ts
+/mcp-server/src/testing.ts
+/mcp-server/src/tools/fixture-tool.ts
+/mcp-server/src/tools/chat/chat-fixture-tools.ts
+/benchmark/src/test-java-source.ts
+/benchmark/src/test-python-source.ts
+*.fixtures.ts
+/admin/src/fixtures/
+/admin/src/coding/fixtures/
+/benchmark/src/fixtures/
+/benchmark/sets/fixture/
+/plugins/shipwright/scripts/fixtures/
+/plugins/shipwright/scripts/error-patrol/fixtures/
+/.github/workflows/fixtures/
+/.github/workflows/test-*.sh
