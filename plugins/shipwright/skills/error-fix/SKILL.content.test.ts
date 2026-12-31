@@ -3,8 +3,7 @@
  * pagination gap).
  *
  * The dedup check queries `GET /tasks?state=open&repo=...`. task-store's plain
- * GET /tasks path defaults to
- * `limit=50` and signals truncation via `nextCursor` (task-service.ts
+ * GET /tasks path defaults to `limit=50` and signals truncation via `nextCursor` (task-service.ts
  * `list()`), but a consumer that doesn't raise the limit and follow `nextCursor`
  * to completion silently undercounts once the active
  * task count exceeds 50 — exactly the failure mode that let three

@@ -2,9 +2,8 @@
  * entropy-fix content tests — pagination-safe dedup query (task-store
  * /tasks pagination gap).
  *
- * Step 6q.1's dedup check queries `GET /tasks?state=open&repo=...`. task-store's
- * plain GET /tasks
- * path defaults to `limit=50` and signals truncation via `nextCursor`
+ * Step 6q.1's dedup check queries `GET /tasks?state=open&repo=...`. task-store's plain
+ * GET /tasks path defaults to `limit=50` and signals truncation via `nextCursor`
  * (task-service.ts `list()`), but a consumer that doesn't raise the limit
  * and follow `nextCursor` to completion silently undercounts
  * once a repo has more than 50 active tasks — exactly the failure mode that
