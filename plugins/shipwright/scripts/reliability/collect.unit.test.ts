@@ -57,6 +57,26 @@ describe("collect", () => {
     });
   });
 
+  it("uses a provider that shows it has no data for the services", async () => {
+    const calls: string[] = [];
+    const quiet: LogProvider = {
+      name: "quiet",
+      read: async () => ({ items: [], truncated: false, reachable: true }),
+    };
+    const report = await collect(
+      config,
+      sets([fake("empty", [], calls), quiet, fake("unused", [entry], calls)]),
+    );
+    expect(calls).toEqual(["empty"]);
+    expect(report.logs).toEqual({
+      provider: "quiet",
+      items: [],
+      truncated: false,
+      skipped: [{ provider: "empty", reason: "no data" }],
+    });
+    expect(report.unavailable).not.toContain("logs");
+  });
+
   it("skips and reports an unavailable data kind", async () => {
     const report = await collect(config, sets([fake("full", [entry])]));
     expect(report.metrics).toEqual({
@@ -139,7 +159,7 @@ describe("defaultProviders for Google Cloud", () => {
       fetchFn,
     );
     await events[0]?.read(config);
-    expect(bodies.map((b) => b.resourceNames)).toEqual([[logView]]);
+    expect(bodies.map((b) => b.resourceNames)).toEqual([[logView], [logView]]);
   });
 
   it("reports metrics and events unavailable with no configuration", async () => {

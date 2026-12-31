@@ -67,7 +67,8 @@ Order by `detail.count` descending.
 
 A finding whose fingerprint starts with `reliability-` comes from the reliability step of
 `/error-scan`, not from the error-tracking provider. Its `detail` holds `signal`, `service`,
-`value`, `threshold`, `count`, `firstSeen` and `lastSeen`. The steps below differ for it:
+`value`, `threshold`, `count`, `firstSeen` and `lastSeen`. The signal `unhealthy_count` means
+liveness probe failures only, not readiness or startup failures. The steps below differ for it:
 
 - **Step 2:** no provider detail call; use the finding's `detail`. Do not fetch logs or events for it.
 - **Step 3c and Step 5:** it is never held in Step 3c, and it has no companion task.

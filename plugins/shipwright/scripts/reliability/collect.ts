@@ -2,7 +2,8 @@
  * plugins/shipwright/scripts/reliability/collect.ts
  *
  * Reads each data kind from the first configured provider that returns data for
- * the watched services, and reports which supplied it and which were skipped.
+ * the watched services, or shows it has none, and reports which supplied it and
+ * which were skipped.
  * No repo file selects a provider: one is configured when its settings are in
  * the environment, and each list below is in its fixed default order.
  */
@@ -34,7 +35,7 @@ export interface ProviderSets {
 }
 
 export interface KindReport<T> extends ProviderRead<T> {
-  /** The provider that supplied `items`; null when none had data. */
+  /** The provider that supplied `items`; null when none had data or showed it has none. */
   provider: string | null;
   skipped: { provider: string; reason: string }[];
 }
@@ -94,7 +95,7 @@ export function defaultProviders(
   return { metrics, events, logs };
 }
 
-/** The first read that returns data is also the test read. */
+/** The first read that returns data, or shows there is none, is also the test read. */
 async function firstWithData<T>(
   providers: DataProvider<T>[],
   query: ReliabilityQuery,
@@ -102,8 +103,8 @@ async function firstWithData<T>(
   const skipped: KindReport<T>["skipped"] = [];
   for (const provider of providers) {
     try {
-      const { items, truncated } = await provider.read(query);
-      if (items.length > 0)
+      const { items, truncated, reachable } = await provider.read(query);
+      if (items.length > 0 || reachable)
         return { provider: provider.name, items, truncated, skipped };
       skipped.push({ provider: provider.name, reason: "no data" });
     } catch (e) {

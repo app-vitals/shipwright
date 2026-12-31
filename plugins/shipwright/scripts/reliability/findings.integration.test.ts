@@ -219,11 +219,16 @@ describe("reliability findings", () => {
       value,
       timestamp: at,
     });
-    const events = (service: string, reason: string, n: number) =>
+    const events = (
+      service: string,
+      reason: string,
+      n: number,
+      message = "m",
+    ) =>
       Array.from({ length: n }, () => ({
         service,
         reason,
-        message: "m",
+        message,
         timestamp: at,
       }));
     const logs = (service: string, severity: string, n: number) =>
@@ -247,8 +252,8 @@ describe("reliability findings", () => {
         events: [
           ...events("a", "OOMKilling", 1),
           ...events("c", "OOMKilled", 1),
-          ...events("a", "Unhealthy", 5),
-          ...events("b", "Unhealthy", 4),
+          ...events("a", "Unhealthy", 5, "Liveness probe failed: timeout"),
+          ...events("b", "Unhealthy", 4, "Liveness probe failed: timeout"),
         ],
         logs: [
           ...logs("a", "error", 5),
@@ -270,6 +275,68 @@ describe("reliability findings", () => {
       "a unhealthy_count 5",
       "c oom_kill_count 1",
     ]);
+  });
+
+  describe("unhealthy_count", () => {
+    const unhealthy = (message: string, n: number) =>
+      Array.from({ length: n }, () => ({
+        service: "storefront-api",
+        reason: "Unhealthy",
+        message,
+        timestamp: "2026-01-02T10:00:00Z",
+      }));
+    const only = (events: ReturnType<typeof unhealthy>) =>
+      run({ providers: providers({ metrics: [], logs: [], events }) });
+    const LIVENESS = "Liveness probe failed: HTTP probe failed with 500";
+
+    it.each([
+      ["at", 5],
+      ["over", 8],
+    ])("counts failed liveness probes %s the threshold", async (_, n) => {
+      const { result, after } = await only(unhealthy(LIVENESS, n));
+      expect(result.findings).toHaveLength(1);
+      expect(result.findings[0].detail).toMatchObject({
+        signal: "unhealthy_count",
+        value: n,
+        count: n,
+      });
+      expect(after).not.toContain("probe");
+    });
+
+    it("counts a liveness failure the cluster combined with others", async () => {
+      const { result } = await only(
+        unhealthy(`(combined from similar events): ${LIVENESS}`, 5),
+      );
+      expect(result.findings).toHaveLength(1);
+    });
+
+    it.each([
+      ["readiness", "Readiness probe failed: connection refused"],
+      ["startup", "Startup probe failed: connection refused"],
+      ["unrecognised", "Container is unhealthy"],
+      ["empty", ""],
+      ["quoted", "Readiness probe failed: Liveness probe failed: no"],
+    ])("ignores %s messages at and over the threshold", async (_, message) => {
+      for (const n of [5, 50]) {
+        const out = await only(unhealthy(message, n));
+        expect(out.result.findings).toEqual([]);
+        expect(out.after).toBe(out.before);
+      }
+    });
+
+    it("leaves other probe failures out of the value and count", async () => {
+      const others = [
+        ...unhealthy("Readiness probe failed: refused", 20),
+        ...unhealthy("Startup probe failed: refused", 20),
+      ];
+      const under = await only([...unhealthy(LIVENESS, 4), ...others]);
+      expect(under.result.findings).toEqual([]);
+      const at = await only([...unhealthy(LIVENESS, 5), ...others]);
+      expect(at.result.findings[0].detail).toMatchObject({
+        value: 5,
+        count: 5,
+      });
+    });
   });
 
   it("applies per-repo thresholds and warns about an unknown name", async () => {

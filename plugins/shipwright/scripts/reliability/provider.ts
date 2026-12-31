@@ -37,6 +37,11 @@ export interface ProviderRead<T> {
   items: T[];
   /** True when the provider held more than the read was bounded to. */
   truncated: boolean;
+  /**
+   * Set on a read with no items when the source is known to hold other data, so
+   * having none is the answer and not a sign of a source that is not reached.
+   */
+  reachable?: boolean;
 }
 
 export interface DataProvider<T> {

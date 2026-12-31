@@ -1,6 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fingerprintFor, runFindings } from "./findings.ts";
 import {
   createGoogleCloudEventProvider,
   createGoogleCloudMetricProvider,
@@ -23,6 +31,8 @@ interface Opts {
   status?: number;
   endless?: boolean;
   text?: string;
+  /** The answer to the read of one event of any kind; `text` when unset. */
+  anyEvent?: string;
   throws?: Error;
 }
 
@@ -40,6 +50,8 @@ function recorded(opts: Opts = {}): { fetchFn: typeof fetch; calls: Call[] } {
     if (opts.throws) throw opts.throws;
     if (opts.status)
       return new Response("denied secret-payload", { status: opts.status });
+    if (opts.anyEvent !== undefined && body?.pageSize === 1)
+      return new Response(opts.anyEvent);
     if (opts.text !== undefined) return new Response(opts.text);
     if (url.pathname.endsWith("/v2/entries:list")) {
       if (opts.endless)
@@ -179,7 +191,7 @@ describe("google cloud metric provider", () => {
 });
 
 describe("google cloud event provider", () => {
-  it("returns eviction, out-of-memory and failed probe events of watched services", async () => {
+  it("returns eviction, out-of-memory and failed liveness probe events of watched services", async () => {
     const { fetchFn } = recorded();
     const result = await events(fetchFn).read(watched);
     expect(result.truncated).toBe(false);
@@ -194,7 +206,7 @@ describe("google cloud event provider", () => {
       {
         service: "worker-mailer",
         reason: "Unhealthy",
-        message: "Readiness probe failed: connection refused",
+        message: "Liveness probe failed: connection refused",
         timestamp: "2026-01-02T09:00:00Z",
       },
       {
@@ -221,7 +233,7 @@ describe("google cloud event provider", () => {
       expect(call.body?.pageSize).toBe(1000);
       // Every clause is ANDed, so nothing outside this log can match.
       expect(call.body?.filter).toBe(
-        'logName="projects/acme-prod/logs/events" AND timestamp>="2026-01-01T12:00:00.000Z" AND jsonPayload.reason=("Evicted" OR "OOMKilling" OR "OOMKilled" OR "Unhealthy")',
+        'logName="projects/acme-prod/logs/events" AND timestamp>="2026-01-01T12:00:00.000Z" AND (jsonPayload.reason=("Evicted" OR "OOMKilling" OR "OOMKilled") OR (jsonPayload.reason="Unhealthy" AND jsonPayload.message:"Liveness probe failed"))',
       );
     }
     expect(calls[1]?.body?.pageToken).toBe("events-2");
@@ -236,6 +248,37 @@ describe("google cloud event provider", () => {
     expect(calls[0]?.body?.filter).toStartWith(
       'logName="projects/acme-prod/logs/events" AND ',
     );
+  });
+
+  it("reads one event of any kind, from the same log, when none matched", async () => {
+    const logView =
+      "projects/acme-logs/locations/global/buckets/_Default/views/cluster-events";
+    for (const [any, reachable] of [
+      [
+        '{"entries":[{"jsonPayload":{"reason":"Pulled"}}],"nextPageToken":"n"}',
+        true,
+      ],
+      ["{}", false],
+    ] as const) {
+      const { fetchFn, calls } = recorded({ text: "{}", anyEvent: any });
+      const result = await events(fetchFn, { logView }).read(watched);
+      expect(result).toEqual({ items: [], truncated: false, reachable });
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.body).toEqual({
+        resourceNames: [logView],
+        filter:
+          'logName="projects/acme-prod/logs/events" AND timestamp>="2026-01-01T12:00:00.000Z"',
+        orderBy: "timestamp desc",
+        pageSize: 1,
+      });
+    }
+  });
+
+  it("needs no second read when only other services had events", async () => {
+    const { fetchFn, calls } = recorded();
+    const result = await events(fetchFn).read({ services: ["absent"] });
+    expect(result).toEqual({ items: [], truncated: false, reachable: true });
+    expect(calls).toHaveLength(2);
   });
 
   it("bounds empty pages that keep offering a next token", async () => {
@@ -338,5 +381,113 @@ describe("workloadName", () => {
     ["worker", "worker"],
   ])("%s -> %s", (pod, workload) => {
     expect(workloadName(pod)).toBe(workload);
+  });
+});
+
+/** The findings recorded from one event page holding `n` of each message. */
+function findingsFrom(messages: string[], n: number) {
+  const entries = messages.flatMap((message) =>
+    Array.from({ length: n }, () => ({
+      timestamp: "2026-01-02T10:00:00Z",
+      jsonPayload: {
+        reason: "Unhealthy",
+        message,
+        involvedObject: { kind: "Pod", name: "storefront-api" },
+      },
+    })),
+  );
+  return findingsOf({ text: JSON.stringify({ entries }) });
+}
+
+/** The findings recorded from the given event responses. */
+async function findingsOf(opts: Opts, priorFindings: unknown[] = []) {
+  const { fetchFn } = recorded(opts);
+  const dir = mkdtempSync(join(tmpdir(), "reliability-gc-"));
+  try {
+    mkdirSync(join(dir, ".shipwright"));
+    writeFileSync(
+      join(dir, ".shipwright", "reliability.yml"),
+      "services:\n  - storefront-api\n",
+    );
+    const prior = join(dir, "prior.json");
+    const result = join(dir, "result.json");
+    writeFileSync(prior, JSON.stringify(priorFindings));
+    writeFileSync(result, '{"metrics":{},"findings":[]}');
+    await runFindings(
+      [
+        "--repo",
+        "acme/storefront",
+        "--prior",
+        prior,
+        "--result",
+        result,
+        "--dir",
+        dir,
+      ],
+      {
+        env: {},
+        now: () => clock.now().getTime(),
+        providers: { metrics: [], events: [events(fetchFn)], logs: [] },
+      },
+    );
+    return JSON.parse(readFileSync(result, "utf8")).findings;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("google cloud events counted as unhealthy", () => {
+  const LIVENESS = "Liveness probe failed: HTTP probe failed with 500";
+  const OTHERS = [
+    "Readiness probe failed: connection refused",
+    "Startup probe failed: connection refused",
+    "Container is unhealthy",
+  ];
+
+  it.each([5, 8])("counts only the %i liveness failures", async (n) => {
+    const findings = await findingsFrom([LIVENESS, ...OTHERS], n);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].detail).toMatchObject({
+      signal: "unhealthy_count",
+      count: n,
+    });
+  });
+
+  it.each([5, 8])("records nothing for %i of each other message", async (n) => {
+    expect(await findingsFrom(OTHERS, n)).toEqual([]);
+  });
+});
+
+describe("open event findings after an empty google cloud read", () => {
+  const prior = ["unhealthy_count", "eviction_count", "oom_kill_count"].map(
+    (signal) => ({
+      fingerprint: fingerprintFor(signal, "storefront-api"),
+      status: "open",
+      detail: { signal, service: "storefront-api" },
+    }),
+  );
+
+  it("resolves them when the events log holds other events", async () => {
+    const findings = await findingsOf(
+      { text: "{}", anyEvent: '{"entries":[{}]}' },
+      prior,
+    );
+    expect(findings).toEqual(
+      prior.map((p) => ({
+        ...p,
+        status: "resolved",
+        detail: { ...p.detail, resolvedAt: clock.now().toISOString() },
+      })),
+    );
+  });
+
+  it("leaves them open when the events log is empty, cut short or unread", async () => {
+    for (const opts of [
+      { text: "{}" },
+      { endless: true },
+      { status: 403 },
+      { text: "{}", anyEvent: "not json" },
+    ])
+      expect(await findingsOf(opts, prior)).toEqual([]);
   });
 });
