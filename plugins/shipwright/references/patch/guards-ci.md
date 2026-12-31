@@ -12,6 +12,8 @@ subagent would contradict the recorded HITL decision every cycle.
 
 1. Fetch the PR record fresh (do not trust a possibly-stale claim response):
    ```bash
+   PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+   [[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
    PR_RECORD=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID")
    PR_BLOCKED=$(echo "$PR_RECORD" | jq -r '.blocked // false')
@@ -94,9 +96,12 @@ Bounded poll (not the full CI gate; 6b.9's single rerun reuses this loop): every
 on each iteration:
 
 ```bash
-curl -s -o /dev/null -X POST \
-  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat"
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+if [[ $PR_RECORD_ID == [!{]* ]]; then
+  curl -s -o /dev/null -X POST \
+    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat"
+else echo "PR_RECORD_ID is empty - not sending request" >&2; fi
 
 gh run view "$CANCELLED_RUN_ID" --repo {org}/{repo} --json status,conclusion
 ```
@@ -176,8 +181,12 @@ HEAD_SHA=$(gh pr view {pr} --repo {org}/{repo} --json headRefOid --jq .headRefOi
 RETRY_REF="ci-retry:$HEAD_SHA:$CI_FAILURE_SIGNATURE"
 FAILED_RUN_ID="$RUN_ID"  # the latest failed run lane-ci.md 6b resolved and read logs from
 # Fail closed: a failed curl, a jq error, or any output other than "false" counts as retried.
-PR_RECORD_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID") || PR_RECORD_JSON=""
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+PR_RECORD_JSON=""  # an empty id leaves this empty, which counts as retried
+if [[ $PR_RECORD_ID == [!{]* ]]; then
+  PR_RECORD_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID") || PR_RECORD_JSON=""
+else echo "PR_RECORD_ID is empty - not sending request" >&2; fi
 ALREADY_RETRIED=$(printf '%s' "$PR_RECORD_JSON" | \
   jq -r --arg r "$RETRY_REF" '[.findings[]? | select(.ref == $r)] | length > 0' 2>/dev/null) \
   || ALREADY_RETRIED=true
@@ -188,9 +197,19 @@ ALREADY_RETRIED=$(printf '%s' "$PR_RECORD_JSON" | \
   brought patch back) → do not rerun. Record why by blocking again: `ci_flaky: {failing check} failed
   again after it was already retried once at {HEAD_SHA}; no new commit since` with the comment below.
 - **Otherwise** POST the marker (`"ref": "$RETRY_REF"`, `"disposition": "rejected"`, `"source":
-  "patch"`, `"evidence": "retrying possibly intermittent failure of {failing check}"`, same curl shape as
-  other findings posts; if the POST fails, block instead of rerunning). Record the run's current
-  attempt, then rerun:
+  "patch"`, `"evidence": "retrying possibly intermittent failure of {failing check}"`; if the POST fails,
+  block instead of rerunning):
+
+  ```bash
+  PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+  [[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
+  curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/findings" \
+    -d '{"ref": "{RETRY_REF}", "disposition": "rejected", "source": "patch", "evidence": "retrying possibly intermittent failure of {failing check}"}' \
+    > /dev/null || echo "⚠ retry marker POST failed — block instead of rerunning"
+  ```
+
+  Record the run's current attempt, then rerun:
 
   ```bash
   PRE_RERUN_ATTEMPT=$(gh run view "$FAILED_RUN_ID" --repo {org}/{repo} --json attempt --jq .attempt)

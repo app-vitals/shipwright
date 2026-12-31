@@ -24,7 +24,7 @@ blocking; there is no wakeup or poll step. Each response is parsed independently
 
 A reviewer whose response is malformed, or whose dispatch itself fails, is retried once by re-dispatching the same
 `subagent_type` and model with a reminder of the schema. If the retry also fails, that reviewer fails the whole review: print one
-line naming it, release the claim (`POST "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/release"`), emit
+line naming it, release the claim (`POST /prs/${PR_RECORD_ID}/release`, with [step7-dispatch.md](step7-dispatch.md)'s snippet, which sets the id in the same Bash call), emit
 `[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` (bare subagent type, no model suffix) immediately before `[silent]`, and stop (no file, post or
 PATCH, no later steps). Survivors are not merged and no built-in reviewer is substituted.
 

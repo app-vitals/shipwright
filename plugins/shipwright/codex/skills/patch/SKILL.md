@@ -21,7 +21,7 @@ An optional trailing `[preclaim:{recordId}:{commitSha}]` marker (loop orchestrat
 ## Steps 1–2.5: Own Login, Target PR, BEHIND / DIRTY
 
 Step 1: `CURRENT_USER=$(bun run "../../../scripts/login-identity.ts" {org}/{repo})`; fetch `PATCH_AUTHOR_ALLOWLIST` (`.patchAuthorAllowlist // []`
-from `GET /agents/{id}/config`) as a JSON array, fail-closed to `[]`. Mechanics: [classification.md](../../references/patch/classification.md).
+from `GET /agents/$SHIPWRIGHT_AGENT_ID/config`; there is no `AGENT_ID` variable) as a JSON array, fail-closed to `[]`. Mechanics: [classification.md](../../references/patch/classification.md).
 Step 2: `gh pr view {number} --repo {org}/{repo} --json number,title,headRefName,headRefOid,additions,deletions,mergeStateStatus,state,author`;
 capture `PR_AUTHOR`, `PR_TITLE`, `PR_HEAD_REF`. In scope iff the canonical author equals `CURRENT_USER` or **exactly** equals an
 allowlist entry (`jq -e` element-wise, never a substring test). Not found, `state != "OPEN"`, or out of scope → print
@@ -49,8 +49,9 @@ lockfile, Read [dependency-risk.md](../../references/patch/dependency-risk.md) a
 If all three lists are empty, print `No PRs need attention.` and, if `PRECLAIM_RECORD_ID` is set, release the pre-claim by record id
 first (regardless of head SHA; a failure is non-fatal; no marker → call nothing):
 ```bash
-[ -n "$PRECLAIM_RECORD_ID" ] && curl -s -o /dev/null -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PRECLAIM_RECORD_ID/release" || true
+PRECLAIM_RECORD_ID="{PRECLAIM_RECORD_ID}"  # literal marker value; empty when there was no marker
+if [[ $PRECLAIM_RECORD_ID == [!{]* ]]; then curl -s -o /dev/null -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PRECLAIM_RECORD_ID/release" || true; else echo "PRECLAIM_RECORD_ID is empty - not sending request"; fi
 ```
 Then emit `[silent]` with `[skip-reason:patch:deferred:no-op-at-dispatch:{pr}]`. `[silent]` is reserved for this genuinely-empty case:
 a List A PR with nothing to fix ends settle-with-rejected (5c.5), never `[silent]`. Otherwise print the `Found {A} PR(s)...` summary.
@@ -60,7 +61,7 @@ a List A PR with nothing to fix ends settle-with-rejected (5c.5), never `[silent
 
 Lanes run in order 4 (List C) → 5 (List A) → 6 (List D); fully finish one (fix → push) before the next. Each lane runs this
 skeleton, parameterized by lane (full text: [lane-shared.md](../../references/patch/lane-shared.md)). Every guard that stops a lane
-releases the claim (`POST /prs/{id}/release`) before moving on.
+releases the claim (`POST /prs/{id}/release`) before moving on. Shell variables never carry over: run each id-in-path call as its reference snippet, which sets the id in the same Bash call and sends nothing when it is empty.
 
 1. **Setup** — `fetch`, then `worktree add` `{repo}-{branch-slug}` (`/` → `-`), removing a leftover worktree first.
 2. **Toolchain** — cache-first detection per [toolchain-patterns.md](../../references/toolchain-patterns.md); prefer cached `lintScoped`.

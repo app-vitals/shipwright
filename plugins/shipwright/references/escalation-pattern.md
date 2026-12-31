@@ -39,6 +39,8 @@ PR record, never the linked task. `PR_TASK_ID` is still resolved (it drives mode
 is not a block target:
 
 ```bash
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+[[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
 curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
@@ -73,7 +75,9 @@ to step 4.
 **4. Release the pre-work claim.**
 
 ```bash
-[ -n "$PR_RECORD_ID" ] && curl -s -o /dev/null -X POST \
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+[[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
+curl -s -o /dev/null -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
 ```

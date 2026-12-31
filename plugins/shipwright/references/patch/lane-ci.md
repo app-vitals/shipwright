@@ -135,7 +135,8 @@ INSTRUCTIONS — follow in order:
 Same as the shared upsert (including the `scripts/stamp.ts` run stamp), but the patch body carries the signature only when one was computed:
 
 ```bash
-if [ -n "$PR_RECORD_ID" ]; then
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+if [[ $PR_RECORD_ID == [!{]* ]]; then
   curl -s -o /dev/null -X POST \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat" || \
@@ -152,6 +153,6 @@ if [ -n "$PR_RECORD_ID" ]; then
     -d "$PATCH_BODY" > /dev/null 2>&1 || \
     echo "⚠ POST /prs/$PR_RECORD_ID/patch failed — continuing"
 else
-  echo "⚠ no PR_RECORD_ID from pre-work claim — skipping PR record update"
+  echo "PR_RECORD_ID is empty - not sending request; skipping PR record update"
 fi
 ```

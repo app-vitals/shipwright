@@ -62,7 +62,7 @@ finding rows.
 - Scan record: pass `{status, reason, durationMs}` from the check as `scan` to `write-review-pass.ts`; it is stored as `privateScanStatus`, `privateScanReason` and `privateScanDurationMs` on the pass (omitted when the scan was skipped). A `skipped` pass's duration is not a scan time, so the usefulness view leaves it out of the p50/p95.
 - Posted review: Step 11a as usual.
 - Staged review: no pass is written today, so when the current head's disclosure file lists rewrites, write the pass at staging time
-  (`POST /prs/${PR_RECORD_ID}/review-passes`, `commitSha` = `headRefOid`, `staged: true`, no `postedComments`) before the
+  (`POST /prs/${PR_RECORD_ID}/review-passes` through `write-review-pass.ts`, never a hand-built call in another Bash call; `commitSha` = `headRefOid`, `staged: true`, no `postedComments`) before the
   staging PATCH. `staged: true` records every finding `posted: false`, so the posted-comment scorer never reads the
   staged pass as a posted review with missing comment ids.
   The warning `Warning: review pass write failed — continuing (non-fatal)` prints only on a real failure (build exits non-zero, POST non-2xx, no `PR_RECORD_ID`); a failed build skips the POST. A staged review with no rewrites writes no pass.
@@ -74,7 +74,13 @@ When a prior qualifying review body, or an unresolved thread comment, contains `
 fixed sentence. Read the original:
 
 1. `GET $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes?commitSha={review.commit.oid}` (the commit the prior
-   review was made on).
+   review was made on), with the id set in the same Bash call:
+   ```bash
+   PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+   [[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
+   curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+     "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes?commitSha={review.commit.oid}"
+   ```
 2. For a thread, take the `findings[]` row whose `file` and `line` match the thread's `path` and `line`; for a review
    body, take every row of that pass with a non-null `originalText`.
 3. Add the result as `originalText` on that entry of `priorQualifyingReviews` (a thread becomes an entry with its

@@ -10,6 +10,8 @@ Every ledger write uses the spine's single form, built with `jq -n --arg` so sub
 JSON:
 
 ```bash
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+[[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
 curl -sf -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \
@@ -73,7 +75,7 @@ persisted as a dedup field.
 
 ## Review pass record (Step 11a)
 
-One `POST /prs/${PR_RECORD_ID}/review-passes` per pass (quality-recording-2.2). It runs once, after the review POST and
+One `POST /prs/${PR_RECORD_ID}/review-passes` per pass, sent by the script in step 4 (never a hand-built call; other calls here set the id in the same Bash call) (quality-recording-2.2). It runs once, after the review POST and
 every ledger POST (so the posted comment ids exist) and before Step 11b's `/complete`. Staged reviews (`auto_post_reviews`
 false) post nothing, so they write no pass, except when the private-detail check rewrote a finding
 ([private-detail-check.md](private-detail-check.md)). Re-sending the same commit replaces the pass (`200`), so a retry never

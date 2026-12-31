@@ -18,8 +18,14 @@ The allowlist is an additive list of GitHub logins, beyond `CURRENT_USER`, whose
 agent may patch. It mirrors `check-patch.ts`'s `patchAuthorAllowlistRef` (RAS-1.1/DBR-1.4):
 
 ```bash
-PATCH_AUTHOR_ALLOWLIST=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY" \
-  "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config" | jq -c '.patchAuthorAllowlist // []')
+# The agent id variable is SHIPWRIGHT_AGENT_ID; there is no `AGENT_ID` variable.
+PATCH_AUTHOR_ALLOWLIST=""
+if [[ $SHIPWRIGHT_AGENT_ID == [!{]* ]]; then
+  PATCH_AUTHOR_ALLOWLIST=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY" \
+    "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config" | jq -c '.patchAuthorAllowlist // []')
+else
+  echo "SHIPWRIGHT_AGENT_ID is empty - not reading agent config" >&2
+fi
 PATCH_AUTHOR_ALLOWLIST=${PATCH_AUTHOR_ALLOWLIST:-[]}
 ```
 
@@ -160,7 +166,8 @@ COMMENTS_JSON=$(jq -c '.data.repository.pullRequest.comments' <<< "$RESPONSE")
 Fetch the PR record's findings ledger (fail soft to `[]`, never a hard stop):
 
 ```bash
-if [ -n "$PRECLAIM_RECORD_ID" ]; then
+PRECLAIM_RECORD_ID="{PRECLAIM_RECORD_ID}"  # literal marker value; empty when there was no marker
+if [[ $PRECLAIM_RECORD_ID == [!{]* ]]; then
   PR_FINDINGS_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PRECLAIM_RECORD_ID" | jq -c '.findings // []' 2>/dev/null || echo '[]')
 else
@@ -194,8 +201,18 @@ after the review (`isAddressedByAuthorReply`) or within the thread (`isThreadAdd
 **Semantic "no finding" classification (DTA-11.1).** When the script prints `true`, re-run it with the extra
 `--candidates` argument; it adds `unclassifiedCandidates[]` (`{kind, ref, author, body}`) — only reviews/threads the exclusions above
 already qualified. For each, ask ONE question: does the body raise an actual concern, or is it purely descriptive with no findings (any
-doubt = a concern)? For each purely descriptive one, `POST $SHIPWRIGHT_TASK_STORE_URL/prs/{id}/findings` with
-`{"ref": "<candidate.ref>", "disposition": "resolved", "source": "review", "evidence": "no finding: <reason>"}` (non-fatal on failure),
+doubt = a concern)? For each purely descriptive one, run this once, setting the record id in the same Bash call (the claim has not happened yet: use the marker's record id, else `.prs[0].id` from the list query above):
+
+```bash
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal id of this PR's task-store record
+[[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
+curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
+  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/findings" \
+  -d '{"ref": "{candidate.ref}", "disposition": "resolved", "source": "review", "evidence": "no finding: {reason}"}' \
+  > /dev/null || echo "⚠ ledger POST failed — continuing"
+```
+
+(non-fatal on failure), then
 add the entries to `PR_FINDINGS_JSON`, and re-run the script without `--candidates`: `isResolvedByLedger` now excludes them, so each is
 judged once. If that leaves `false`, the PR is not List A. Candidates that raise a concern get no entry and stay in List A.
 

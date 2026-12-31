@@ -22,9 +22,11 @@ curl -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
 curl -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/prs?repo={org}/{repo}&staged=true"
 
-# Fetch one PR record
+# Fetch one PR record (set the id in the same Bash call)
+PR_RECORD_ID="{id}"
+[[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
 curl -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/{id}"
+  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID"
 
 # Claim a PR at its current head
 curl -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
