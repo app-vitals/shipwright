@@ -189,9 +189,9 @@ function stripRemovedFields(body: Record<string, unknown>): void {
   moveReasonCode(body);
 }
 
-// Every Task scalar column a PATCH body may carry. Any other key (e.g. `notes`
-// for the real `note` field) would reach prisma.task.update() and throw a
-// PrismaClientValidationError, which is not an ApiError and surfaces as a raw
+// Every Task scalar column a create or PATCH body may carry. Any other key (e.g.
+// `notes` for the real `note` field) would reach prisma.task.create()/update()
+// and throw a PrismaClientValidationError, which is not an ApiError and surfaces as a raw
 // 500 plus a Sentry exception (VITALS-OS-5W). Reject it with a 400 instead —
 // not aliased or silently stripped, so the caller learns the field is wrong.
 // Kept in lockstep with Prisma.TaskScalarFieldEnum by a parity unit test.
@@ -267,8 +267,14 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "updatedAt",
 ]);
 
-function assertKnownTaskFields(body: Record<string, unknown>): void {
-  const unknown = Object.keys(body).filter((k) => !TASK_PATCH_FIELDS.has(k));
+// `alsoAllow` names non-column keys the caller's service consumes before the write.
+function assertKnownTaskFields(
+  body: Record<string, unknown>,
+  alsoAllow: readonly string[] = [],
+): void {
+  const unknown = Object.keys(body).filter(
+    (k) => !TASK_PATCH_FIELDS.has(k) && !alsoAllow.includes(k),
+  );
   if (unknown.length > 0) {
     throw new BadRequestError(
       `unknown task field(s): ${unknown.map((k) => `'${k}'`).join(", ")}`,
@@ -412,13 +418,17 @@ function validateRepoFormat(repo: unknown): void {
 
 /**
  * Per-item validation shared by POST /tasks/bulk and POST
- * /sessions/{slug}/plan (PWE-3.1): status/repo presence and format, field
- * types and pr normalization. Mutates each task in place. Shape only: repo
+ * /sessions/{slug}/plan (PWE-3.1): unknown keys, status/repo presence and
+ * format, field types and pr normalization. Mutates each task in place. Shape only: repo
  * scope and account stamping are TaskService.bulk()'s job.
  */
-export function validateBulkTasks(tasks: Record<string, unknown>[]): void {
+export function validateBulkTasks(
+  tasks: Record<string, unknown>[],
+  alsoAllow: readonly string[] = [],
+): void {
   for (const task of tasks) {
     stripRemovedFields(task);
+    assertKnownTaskFields(task, alsoAllow);
     if (typeof task.status !== "string" || !task.status) {
       throw new BadRequestError("status is required");
     }
@@ -518,7 +528,7 @@ const createTaskRoute = createRoute({
   tags: ["tasks"],
   summary: "Create a task",
   description:
-    "Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account; admin tokens get `?accountId=`, else the deployment's only account, else the one account the task's repo resolves to (account lookup by repo) — otherwise `422` listing the choices, or `503` when the lookup fails (never the default account). A task may be created blocked (`status: \"blocked\"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. " +
+    "Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. A body key that is not a task field is a `400` naming it. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account; admin tokens get `?accountId=`, else the deployment's only account, else the one account the task's repo resolves to (account lookup by repo) — otherwise `422` listing the choices, or `503` when the lookup fails (never the default account). A task may be created blocked (`status: \"blocked\"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. " +
     `${TASK_SIZE_LIMITS_DESCRIPTION} ` +
     "Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller's account or another.",
   request: {
@@ -563,7 +573,7 @@ const bulkRoute = createRoute({
   path: "/bulk",
   tags: ["tasks"],
   summary: "Bulk insert tasks",
-  description: `Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. At most ${MAX_BULK_TASKS} tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's \`accountId\` is stamped from the caller exactly as for \`POST /tasks\` — for an admin token without \`?accountId=\`, every repo in the batch must resolve to the same one account, else \`422\` naming the repos; an agent token's id collision returns the generic \`task id unavailable\` 409 body. Tasks created with \`status: "blocked"\` get \`blockedAt\` stamped by the server when none is supplied (a supplied value wins), same as \`POST /tasks\`. ${TASK_SIZE_LIMITS_DESCRIPTION} One oversized task rejects the whole batch.`,
+  description: `Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. A task key that is not a task field is a \`400\` naming it, and nothing is inserted. At most ${MAX_BULK_TASKS} tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's \`accountId\` is stamped from the caller exactly as for \`POST /tasks\` — for an admin token without \`?accountId=\`, every repo in the batch must resolve to the same one account, else \`422\` naming the repos; an agent token's id collision returns the generic \`task id unavailable\` 409 body. Tasks created with \`status: "blocked"\` get \`blockedAt\` stamped by the server when none is supplied (a supplied value wins), same as \`POST /tasks\`. ${TASK_SIZE_LIMITS_DESCRIPTION} One oversized task rejects the whole batch.`,
   request: {
     query: WriteAccountQuerySchema,
     body: {
@@ -577,7 +587,7 @@ const bulkRoute = createRoute({
       content: { "application/json": { schema: BulkInsertResponseSchema } },
     },
     400: {
-      description: `Bad request — malformed body, a missing repo key, or more than ${MAX_BULK_TASKS} tasks in one batch`,
+      description: `Bad request — malformed body, an unknown task field, a missing repo key, or more than ${MAX_BULK_TASKS} tasks in one batch`,
       content: { "application/json": { schema: ErrorSchema } },
     },
     401: {
@@ -1329,6 +1339,7 @@ export function createTasksRoutes(
     const principal = principalFromContext(c);
     const body = await readJson(c);
     stripRemovedFields(body);
+    assertKnownTaskFields(body);
     if (typeof body.title !== "string" || !body.title) {
       throw new BadRequestError("title is required");
     }

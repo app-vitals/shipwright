@@ -1899,7 +1899,7 @@ export const SessionPlanBodySchema = z
     plan: SessionPlanDocumentSchema,
     tasks: z.array(BulkInsertItemSchema).openapi({
       maxItems: MAX_BULK_TASKS,
-      description: `Tasks to create, same shape and validation as POST /tasks/bulk (at most ${MAX_BULK_TASKS}). Each is stamped with the session, \`planDocumentId\` and \`originRef\` (both the plan document id) and \`originKind: document\`; a task's own \`session\` must be absent or equal the slug. A task's \`owner\`, \`ownerId\` and \`ownerType\` are accepted and ignored: a task's owner is its session's. A task may carry \`specNumber\` (the number of a spec in \`specs\`; resolved to \`specDocumentId\` and not stored) instead of \`specDocumentId\`.`,
+      description: `Tasks to create, same shape and validation as POST /tasks/bulk (at most ${MAX_BULK_TASKS}). Each is stamped with the session, \`planDocumentId\` and \`originRef\` (both the plan document id) and \`originKind: document\`; a task's own \`session\` must be absent or equal the slug. A task's \`owner\`, \`ownerId\` and \`ownerType\` are accepted and ignored: a task's owner is its session's. A task may carry \`specNumber\` (the number of a spec in \`specs\`; resolved to \`specDocumentId\` and not stored) instead of \`specDocumentId\`. Any other key that is not a task field is a 400 naming it.`,
     }),
     specs: z
       .array(z.number().int().positive())
