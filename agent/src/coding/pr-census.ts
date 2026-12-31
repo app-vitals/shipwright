@@ -530,7 +530,8 @@ export async function runPrCensus(deps: PrCensusDeps): Promise<void> {
       await processRepoCensus(deps, repo);
     } catch (err) {
       console.error(
-        `[pr-census] failed to process ${repo}:`,
+        "[pr-census] failed to process %s:",
+        repo,
         err instanceof Error ? err.message : String(err),
       );
     }

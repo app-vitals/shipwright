@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, it, spyOn } from "bun:test";
+import { format } from "node:util";
 import { callerLabel } from "@app-vitals/agent-lib/request-context";
 import type { ErrorCapturingClient } from "@app-vitals/agent-lib/sentry";
 import {
@@ -274,6 +275,30 @@ describe("makeOnError", () => {
         expect(consoleErrorSpy).toHaveBeenCalled();
         const loggedArgs = consoleErrorSpy.mock.calls.flat().join(" ");
         expect(loggedArgs).toContain(callerLabel(caller));
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+  });
+
+  describe("format characters in logged values", () => {
+    it("prints a value containing %s literally and keeps the error", () => {
+      const consoleErrorSpy = spyOn(console, "error").mockImplementation(
+        () => {},
+      );
+      try {
+        const caller = { name: "agent-%s", scope: "agent-%s" };
+        const handler = makeOnError("svc-%s");
+        const { ctx } = makeCtx({ caller });
+        handler(
+          new Error("Something unexpected"),
+          ctx as Parameters<ReturnType<typeof makeOnError>>[1],
+        );
+        const printed = format(...consoleErrorSpy.mock.calls[0]);
+        expect(printed).toStartWith(
+          `[svc-%s] unhandled error (caller: ${callerLabel(caller)}): `,
+        );
+        expect(printed).toContain("Something unexpected");
       } finally {
         consoleErrorSpy.mockRestore();
       }

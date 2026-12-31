@@ -90,7 +90,7 @@ export function makeOnError(
     }
     if (err instanceof ApiError) {
       if (err.statusCode >= 500) {
-        console.error(`[${servicePrefix}] error:`, err);
+        console.error("[%s] error:", servicePrefix, err);
         sentryClient?.captureException(err);
       }
       return c.json(
@@ -99,7 +99,9 @@ export function makeOnError(
       );
     }
     console.error(
-      `[${servicePrefix}] unhandled error (caller: ${callerLabel(c.get("caller"))}):`,
+      "[%s] unhandled error (caller: %s):",
+      servicePrefix,
+      callerLabel(c.get("caller")),
       err,
     );
     sentryClient?.captureException(err);

@@ -118,7 +118,8 @@ export async function cleanupFinishedPrWorktrees(
         } catch (err) {
           summary.errored++;
           console.error(
-            `[worktree-finished-pr-cleanup] ${dirName} failed:`,
+            "[worktree-finished-pr-cleanup] %s failed:",
+            dirName,
             err instanceof Error ? err.message : String(err),
           );
         }
@@ -126,7 +127,8 @@ export async function cleanupFinishedPrWorktrees(
     } catch (err) {
       summary.errored++;
       console.error(
-        `[worktree-finished-pr-cleanup] ${repo} failed:`,
+        "[worktree-finished-pr-cleanup] %s failed:",
+        repo,
         err instanceof Error ? err.message : String(err),
       );
     }

@@ -2943,7 +2943,7 @@ export function createMetricsApp(
         if ((err as NodeJS.ErrnoException).code === "ENOENT") {
           return c.json({ error: "Not found" }, 404);
         }
-        console.error(`Static file error [${file}]:`, err);
+        console.error("Static file error [%s]:", file, err);
         return c.json({ error: "Internal server error" }, 500);
       }
     });
@@ -3219,7 +3219,7 @@ export function createPublicMetricsApp(
         if ((err as NodeJS.ErrnoException).code === "ENOENT") {
           return c.json({ error: "Not found" }, 404);
         }
-        console.error(`Static file error [${file}]:`, err);
+        console.error("Static file error [%s]:", file, err);
         return c.json({ error: "Internal server error" }, 500);
       }
     });

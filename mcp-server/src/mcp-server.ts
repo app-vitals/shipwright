@@ -144,7 +144,7 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
       if (err instanceof UpstreamError || err instanceof ToolInputError)
         return errorResult(err.message);
       // Operator-side only; the client sees the generic message below.
-      console.error(`Tool ${name} failed:`, err);
+      console.error("Tool %s failed:", name, err);
       return errorResult(`Tool ${name} failed`);
     }
   };
