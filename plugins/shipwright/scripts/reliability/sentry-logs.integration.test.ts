@@ -86,7 +86,7 @@ describe("sentry log provider", () => {
     expect(q?.get("project")).toBe("-1");
     expect(q?.get("sort")).toBe("-timestamp");
     expect(q?.get("query")).toBe(
-      "service:storefront-* OR service:worker-* OR project:storefront-api",
+      "(service:storefront-* OR service:worker-* OR project:storefront-api) severity:[error,fatal,ERROR,FATAL,Error,Fatal]",
     );
     expect(logs[1]?.url.searchParams.get("cursor")).toBe("0:100:0");
     for (const c of calls) {
@@ -102,6 +102,27 @@ describe("sentry log provider", () => {
     expect(
       calls.filter((c) => c.url.pathname.endsWith("/events/")),
     ).toHaveLength(10);
+  });
+
+  it("reads one page of any severity when there are no errors", async () => {
+    const queries: string[] = [];
+    const { fetchFn: all } = recorded({ endless: true });
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith("/events/")) return all(input, init);
+      const query = url.searchParams.get("query") ?? "";
+      queries.push(query);
+      return query.includes("severity:")
+        ? new Response(JSON.stringify({ data: [] }))
+        : all(input, init);
+    }) as unknown as typeof fetch;
+    const result = await provider(fetchFn).read({ services: ["worker-*"] });
+    expect(queries).toEqual([
+      "(service:worker-*) severity:[error,fatal,ERROR,FATAL,Error,Fatal]",
+      "service:worker-*",
+    ]);
+    expect(result.items.map((e) => e.severity)).toEqual(["warn"]);
+    expect(result.truncated).toBe(false);
   });
 
   it("fails with the status only", async () => {

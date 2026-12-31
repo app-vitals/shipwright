@@ -202,8 +202,13 @@ root) and adds one `reliability-` finding per service and signal to the result, 
 Without that file, or with no configured provider, the result is left as it was. A finding holds
 only structured data: no log or event message is copied into it, and you add none.
 
-It prints the reliability counts, and on stderr any skipped or unavailable provider and unknown
-threshold name. A non-zero exit leaves the result unchanged: note it in the summary and carry on; it
+A finding that no longer fires is resolved when its data was read in full and it has no task, or its
+task is cancelled or missing (the link is then cleared, so a recurrence is filed again). A resolved
+finding reopens only on data from after its `resolvedAt`.
+
+It prints the reliability counts, and on stderr any skipped or unavailable provider, truncated read
+(its values may be too low), failed task lookup and unknown threshold name. Repeat a truncated read
+in the summary. A non-zero exit leaves the result unchanged: note it in the summary and carry on; it
 never fails the scan. Under `--dry-run`, list the `reliability-` findings in the result; nothing is
 recorded.
 

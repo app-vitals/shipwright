@@ -149,7 +149,7 @@ A member with no finding in the store (never recorded, or already resolved) need
 
 **Reliability findings** (fingerprint starts with `reliability-`; Step 6 resolves them without a
 provider call) need two more things. `"taskId":null` clears the link, so a recurrence is filed
-again, and `detail.resolvedAt` stops data from before the fix reopening it for 24 hours. The store
+again, and `detail.resolvedAt` stops data from before the fix reopening it; later data still can. The store
 replaces `detail`, so send the Step 1 finding's whole `detail` with `resolvedAt` added. Use this
 write in place of the one above, with `FINDINGS` holding the Step 1 `findings` array as JSON and
 `ISSUE_ID` the fingerprint:

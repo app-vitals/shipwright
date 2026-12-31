@@ -35,7 +35,7 @@ export interface SubcommandResult {
 const STORE_ENV_MESSAGE =
   "SHIPWRIGHT_TASK_STORE_URL and SHIPWRIGHT_TASK_STORE_TOKEN must be set";
 
-function storeEnv(env: Record<string, string | undefined>) {
+export function storeEnv(env: Record<string, string | undefined>) {
   const baseUrl = env.SHIPWRIGHT_TASK_STORE_URL?.trim().replace(/\/$/, "");
   const token = env.SHIPWRIGHT_TASK_STORE_TOKEN?.trim();
   return baseUrl && token ? { baseUrl, token } : null;

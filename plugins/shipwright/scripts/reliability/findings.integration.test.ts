@@ -64,6 +64,8 @@ async function run(
     providers?: ProviderSets;
     now?: number;
     raw?: string;
+    env?: Record<string, string>;
+    fetchFn?: typeof fetch;
   } = {},
 ) {
   const dir = opts.dir ?? workspace();
@@ -84,7 +86,8 @@ async function run(
       dir,
     ],
     {
-      env: {},
+      env: opts.env ?? {},
+      fetchFn: opts.fetchFn,
       providers: opts.providers ?? providers(),
       now: () => opts.now ?? NOW,
     },
@@ -319,7 +322,84 @@ describe("reliability findings", () => {
       expect(result.outcome).toBe("ok");
     });
 
-    it("leaves one with a task, or whose data was unread or truncated", async () => {
+    const store = (respond: () => Response) => {
+      const calls: string[] = [];
+      return {
+        calls,
+        env: {
+          SHIPWRIGHT_TASK_STORE_URL: "https://store.example",
+          SHIPWRIGHT_TASK_STORE_TOKEN: "store-token",
+        },
+        fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          calls.push(`${init?.method ?? "GET"} ${String(input)}`);
+          return respond();
+        }) as unknown as typeof fetch,
+      };
+    };
+    const task = (status: string) => () =>
+      new Response(JSON.stringify({ status }));
+
+    it("resolves and unlinks one whose task is cancelled or missing", async () => {
+      for (const respond of [
+        task("cancelled"),
+        () => new Response("", { status: 404 }),
+      ]) {
+        const s = store(respond);
+        const { result } = await run({
+          prior: open({ taskId: "error-x" }),
+          providers: healthy(),
+          ...s,
+        });
+        expect(s.calls).toEqual(["GET https://store.example/tasks/error-x"]);
+        expect(result.findings).toHaveLength(1);
+        expect(result.findings[0]).toMatchObject({
+          fingerprint: VOLUME,
+          status: "resolved",
+          taskId: null,
+          detail: { resolvedAt: new Date(NOW).toISOString() },
+        });
+        expect(result.metrics.resolved).toBe(1);
+      }
+    });
+
+    it("leaves one whose task is live, finished or could not be read", async () => {
+      const cases: [() => Response, boolean][] = [
+        [task("in_progress"), false],
+        [task("deployed"), false],
+        [() => new Response("", { status: 500 }), true],
+        [
+          () => {
+            throw new TypeError("hunter2");
+          },
+          true,
+        ],
+      ];
+      for (const [respond, noted] of cases) {
+        const out = await run({
+          prior: open({ taskId: "error-x" }),
+          providers: healthy(),
+          ...store(respond),
+        });
+        expect(out.code).toBe(0);
+        expect(out.after).toBe(out.before);
+        expect(out.stderr.includes("task lookup failed: error-x")).toBe(noted);
+        expect(out.stderr).not.toContain("hunter2");
+      }
+    });
+
+    it("looks up no task while the signal fires or its data was cut", async () => {
+      const s = store(task("cancelled"));
+      const prior = open({ taskId: "error-x" });
+      await run({ prior, providers: providers({ events: [] }), ...s });
+      const cut = providers(
+        { events: [], metrics: [FIXTURE.metrics[2]] },
+        true,
+      );
+      await run({ prior, providers: cut, ...s });
+      expect(s.calls).toEqual([]);
+    });
+
+    it("leaves one with a task and no store, or whose data was unread or truncated", async () => {
       const cases = [
         { prior: open({ taskId: "error-x" }), providers: healthy() },
         { prior: open(), providers: quiet() },
@@ -353,9 +433,51 @@ describe("reliability findings", () => {
     ];
     const only = () => providers({ events: [] });
 
-    it("stays resolved inside the read window", async () => {
+    it("reopens inside the read window on data from after the fix alone", async () => {
+      const resolvedAt = NOW - 5 * HOUR;
+      const fingerprint = fingerprintFor("error_count", "storefront-api");
+      const prior = [
+        {
+          fingerprint,
+          status: "resolved",
+          detail: { resolvedAt: new Date(resolvedAt).toISOString() },
+        },
+      ];
+      const logs = (n: number, at: number) =>
+        Array.from({ length: n }, () => ({
+          service: "storefront-api",
+          severity: "error",
+          message: "m",
+          timestamp: new Date(at).toISOString(),
+        }));
+      const read = (after: number) =>
+        providers({
+          metrics: [],
+          events: [],
+          logs: [
+            ...logs(20, resolvedAt),
+            ...logs(after, resolvedAt + HOUR),
+            { ...logs(1, NOW)[0], timestamp: "unreadable" },
+          ],
+        });
+
+      const below = await run({ prior, providers: read(9) });
+      expect(below.after).toBe(below.before);
+
+      const { result } = await run({ prior, providers: read(10) });
+      expect(result.findings).toHaveLength(1);
+      expect(result.findings[0]).toMatchObject({
+        fingerprint,
+        status: "open",
+        taskId: null,
+        detail: { value: 10, count: 10 },
+      });
+      expect(result.metrics.regressed).toBe(1);
+    });
+
+    it("stays resolved on data from before the fix", async () => {
       const out = await run({
-        prior: resolved(NOW - 23 * HOUR),
+        prior: resolved(NOW - HOUR),
         providers: only(),
       });
       expect(out.after).toBe(out.before);
@@ -373,6 +495,13 @@ describe("reliability findings", () => {
         expect(result.metrics.regressed).toBe(1);
       }
     });
+  });
+
+  it("notes a truncated read", async () => {
+    const cut = await run({ providers: providers({}, true) });
+    for (const kind of ["metrics", "events", "logs"])
+      expect(cut.stderr).toContain(`${kind}: read truncated`);
+    expect((await run()).stderr).not.toContain("truncated");
   });
 
   it("leaves a held or suppressed finding alone", async () => {

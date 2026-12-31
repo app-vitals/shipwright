@@ -16,7 +16,8 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { arg } from "../error-patrol/cli.ts";
+import { arg, storeEnv } from "../error-patrol/cli.ts";
+import { client, linkedTaskState } from "../error-patrol/quiet-close.ts";
 import {
   type PriorFinding,
   RELIABILITY_PREFIX,
@@ -100,8 +101,14 @@ interface Observation {
   at: number;
 }
 
-/** One observation per (signal, service): the highest metric, or the count. */
-function observe(report: ReliabilityReport): Map<string, Observation> {
+/**
+ * One observation per (signal, service): the highest metric, or the count.
+ * `since` holds, per fingerprint, the time at or before which data is ignored.
+ */
+function observe(
+  report: ReliabilityReport,
+  since: Map<string, number>,
+): Map<string, Observation> {
   const seen = new Map<string, Observation>();
   const add = (
     signal: Signal,
@@ -111,6 +118,8 @@ function observe(report: ReliabilityReport): Map<string, Observation> {
   ) => {
     const id = fingerprintFor(signal, service);
     const at = Date.parse(timestamp);
+    const cutoff = since.get(id);
+    if (cutoff !== undefined && !(at > cutoff)) return;
     const before = seen.get(id);
     if (!before) {
       const value = metric ?? 1;
@@ -150,12 +159,17 @@ interface MergeResult {
 }
 
 /** The findings to record, given what fired now and what the store holds. */
-function mergeFindings(
+async function mergeFindings(
   report: ReliabilityReport,
   thresholds: Thresholds,
   prior: PriorFinding[],
-  opts: { repo: string; now: number },
-): MergeResult {
+  opts: {
+    repo: string;
+    now: number;
+    /** Whether a linked task is known to be cancelled or missing. */
+    isDeadTask: (taskId: string) => Promise<boolean>;
+  },
+): Promise<MergeResult> {
   const metrics = { new: 0, regressed: 0, unchanged: 0, resolved: 0 };
   const findings: MergeResult["findings"] = [];
   const known = new Map(
@@ -164,8 +178,15 @@ function mergeFindings(
       .map((p) => [p.fingerprint, p]),
   );
   const firing = new Set<string>();
+  // Data from before a recent fix is still in the read; it must not reopen it.
+  const since = new Map<string, number>();
+  for (const [fingerprint, p] of known) {
+    const resolvedAt = Date.parse(String(p.detail?.resolvedAt ?? ""));
+    if (p.status === "resolved" && opts.now - resolvedAt < WINDOW_MS)
+      since.set(fingerprint, resolvedAt);
+  }
 
-  for (const [fingerprint, o] of observe(report)) {
+  for (const [fingerprint, o] of observe(report, since)) {
     const threshold = thresholds[o.signal];
     if (o.value < threshold) continue;
     firing.add(fingerprint);
@@ -174,9 +195,6 @@ function mergeFindings(
     if (!before) metrics.new++;
     else if (before.status === "open") metrics.unchanged++;
     else if (before.status === "resolved") {
-      const since =
-        opts.now - Date.parse(String(before.detail?.resolvedAt ?? ""));
-      if (since < WINDOW_MS) continue;
       reopened = true;
       metrics.regressed++;
     } else continue; // held or suppressed
@@ -208,15 +226,18 @@ function mergeFindings(
   }
 
   for (const [fingerprint, p] of known) {
-    if (p.status !== "open" || p.taskId || firing.has(fingerprint)) continue;
+    if (p.status !== "open" || firing.has(fingerprint)) continue;
     const signal = String(p.detail?.signal ?? "");
     if (!isSignal(signal)) continue;
     const read = report[SIGNAL_KIND[signal]];
     if (read.provider === null || read.truncated) continue;
+    // error-resolve closes a finding whose task is live or finished.
+    if (p.taskId && !(await opts.isDeadTask(p.taskId))) continue;
     metrics.resolved++;
     findings.push({
       fingerprint,
       status: "resolved",
+      ...(p.taskId ? { taskId: null } : {}),
       detail: {
         ...p.detail,
         resolvedAt: new Date(opts.now).toISOString(),
@@ -266,17 +287,28 @@ export async function runFindings(
     }
 
     const report = await collect(config, providers);
-    for (const kind of ["metrics", "events", "logs"] as const)
+    for (const kind of ["metrics", "events", "logs"] as const) {
       for (const s of report[kind].skipped)
         notes.push(`${kind}: skipped ${s.provider}: ${s.reason}`);
+      if (report[kind].truncated)
+        notes.push(`${kind}: read truncated; values may be too low`);
+    }
     if (report.unavailable.length > 0)
       notes.push(`unavailable: ${report.unavailable.join(", ")}`);
 
     const prior = JSON.parse(readFileSync(priorPath, "utf8"));
     const result: ScanResult = JSON.parse(readFileSync(resultPath, "utf8"));
-    const merged = mergeFindings(report, thresholds, prior, {
+    const env = storeEnv(deps.env);
+    const store = env && client({ ...env, fetchFn: deps.fetchFn });
+    const merged = await mergeFindings(report, thresholds, prior, {
       repo,
       now: (deps.now ?? Date.now)(),
+      isDeadTask: async (taskId) => {
+        const state = store ? await linkedTaskState(store, taskId) : "unknown";
+        if (state === "unknown")
+          notes.push(`task lookup failed: ${taskId}; its finding stays open`);
+        return state === "dead";
+      },
     });
     const summary = JSON.stringify({ reliability: merged.metrics });
     if (merged.findings.length === 0) return done(0, summary);
