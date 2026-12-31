@@ -360,6 +360,11 @@ git -C "$CW3" checkout -q gh-pages
 compact_gh_pages_history "$CW3" 1 origin >/dev/null
 assert_eq "a large other branch and tag do not trigger a squash" "2" "$(git -C "$CB2" rev-list --count gh-pages)"
 
+# The limit is in MB: about 100 KB is far under 1 MB (but over 1 KB).
+CW4="$T/cwork4"; git init -q "$CW4"
+head -c 102400 /dev/urandom > "$CW4/page.bin"; git -C "$CW4" add -A; git -C "$CW4" -c user.name=t -c user.email=t@t commit -q -m "chart: publish shipwright 1.32.1"
+assert_fails "about 100 KB is under a 1 MB limit" gh_pages_needs_compaction "$CW4" 1
+
 # Now put gh-pages itself over the limit.
 head -c 2097152 /dev/urandom > "$CW3/page.bin"; git -C "$CW3" add -A; git -C "$CW3" commit -q -m "chart: publish shipwright 1.32.3"
 git -C "$CW3" push -q origin gh-pages
