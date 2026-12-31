@@ -5133,6 +5133,143 @@
           "avgContextTokens"
         ]
       },
+      "CronRunRecoveryReport": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CronRunRecoveryGroup"
+            }
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "integer",
+                "example": 40
+              },
+              "cutOff": {
+                "type": "integer",
+                "example": 5
+              },
+              "resumed": {
+                "type": "integer",
+                "example": 2
+              },
+              "startedOver": {
+                "type": "object",
+                "properties": {
+                  "sameAgent": {
+                    "type": "integer",
+                    "example": 1
+                  },
+                  "otherAgent": {
+                    "type": "integer",
+                    "example": 1
+                  }
+                },
+                "required": [
+                  "sameAgent",
+                  "otherAgent"
+                ]
+              },
+              "notPickedUp": {
+                "type": "integer",
+                "example": 1
+              },
+              "minutesLost": {
+                "type": "number",
+                "example": 37.5
+              },
+              "maxInARow": {
+                "type": "integer",
+                "example": 2
+              }
+            },
+            "required": [
+              "runs",
+              "cutOff",
+              "resumed",
+              "startedOver",
+              "notPickedUp",
+              "minutesLost",
+              "maxInARow"
+            ]
+          }
+        },
+        "required": [
+          "groups",
+          "totals"
+        ]
+      },
+      "CronRunRecoveryGroup": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "dev-task"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "integer",
+            "example": 40
+          },
+          "cutOff": {
+            "type": "integer",
+            "example": 5
+          },
+          "resumed": {
+            "type": "integer",
+            "example": 2
+          },
+          "startedOver": {
+            "type": "object",
+            "properties": {
+              "sameAgent": {
+                "type": "integer",
+                "example": 1
+              },
+              "otherAgent": {
+                "type": "integer",
+                "example": 1
+              }
+            },
+            "required": [
+              "sameAgent",
+              "otherAgent"
+            ]
+          },
+          "notPickedUp": {
+            "type": "integer",
+            "example": 1
+          },
+          "minutesLost": {
+            "type": "number",
+            "example": 37.5
+          },
+          "maxInARow": {
+            "type": "integer",
+            "example": 2
+          }
+        },
+        "required": [
+          "command",
+          "agentId",
+          "runs",
+          "cutOff",
+          "resumed",
+          "startedOver",
+          "notPickedUp",
+          "minutesLost",
+          "maxInARow"
+        ]
+      },
       "ChatTokenStats": {
         "type": "object",
         "properties": {
@@ -14676,6 +14813,86 @@
           },
           "403": {
             "description": "Forbidden — requires admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/all/cron-runs/recovery": {
+      "get": {
+        "summary": "Report what happened to cron runs a restart cut off",
+        "description": "Admin or a `platform.read` / `platform.ops` key. A run is cut off when it is not skipped, has no completedAt, and either has outcome `interrupted` or has shown no sign of life (lastHeartbeatAt, else startedAt) for more than 2 hours. Each cut-off run is classified by the next run for the same item and phase on any agent: `resumed` (same session id), `startedOver` (another session id, split by same or other agent) or `notPickedUp` (no later run, or no item to match). `notPickedUp` is not always lost work: a merge run may be cut off after the merge itself succeeded. Counts are grouped by command and agent, with totals. `minutesLost` is start to last sign of life over the runs that started over; `maxInARow` is the most cut-offs in a row for one item. Optional `from` (inclusive) / `to` (exclusive) ISO datetime query params and `accountId` restrict which runs are reported, not where the next run is looked for.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-01T00:00:00Z"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-02-01T00:00:00Z"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "acct_123"
+            },
+            "required": false,
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cut-off run counts by command and agent, with totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CronRunRecoveryReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — requires admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Report not available",
             "content": {
               "application/json": {
                 "schema": {
