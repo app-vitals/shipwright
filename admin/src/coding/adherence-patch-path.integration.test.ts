@@ -434,18 +434,27 @@ describe("an item with several patch runs", () => {
       expect(dispatched?.notJudged).toBeUndefined();
     });
 
-    it("does not judge an item whose skip is held by a later cut-off run", async () => {
-      const rows = {
-        ...facts([write(20)]),
-        closingEvents: [closing("p1", "5a.7")],
-      };
-      const got = await report(rows, [
-        p1,
-        runWith(p2, { completedAt: null, skillUsage: agent(1) }),
-      ]);
-      expect(got?.missingSteps).toEqual([]);
-      expect(got?.notJudged).toBe(true);
-    });
+    it.each([
+      ["5b", "5a.7"],
+      ["6c", "6b.6"],
+    ])(
+      "does not judge an item whose %s skip is held by a later cut-off run",
+      async (step, line) => {
+        const rows = {
+          ...facts([write(20)]),
+          closingEvents: [closing("p1", line)],
+        };
+        const got = await report(rows, [
+          p1,
+          runWith(p2, { completedAt: null, skillUsage: agent(1) }),
+        ]);
+        expect(got?.steps.find((s) => s.stepNumber === step)?.status).toBe(
+          "unmeasured",
+        );
+        expect(got?.missingSteps).toEqual([]);
+        expect(got?.notJudged).toBe(true);
+      },
+    );
 
     it("takes a skip's reason from the run that skipped, not a later one", async () => {
       const rows = {
