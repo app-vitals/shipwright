@@ -1428,6 +1428,31 @@ describe("task-store API (smoke)", () => {
     expect(called).toBe(false);
   });
 
+  it("POST /tasks/:id/unblock still returns 415 for a non-JSON content type or a body without one", async () => {
+    let called = false;
+    const app = makeApp({
+      taskService: fakeTaskService({
+        getResult: makeTask({ id: "task-1", status: "blocked" }),
+        onUnblock: () => {
+          called = true;
+        },
+      }),
+    });
+    const body = new TextEncoder().encode(JSON.stringify({ to: "merged" }));
+    for (const headers of [
+      { ...auth(), "Content-Type": "text/plain" },
+      auth(),
+    ]) {
+      const res = await app.request("/tasks/task-1/unblock", {
+        method: "POST",
+        headers,
+        body,
+      });
+      expect(res.status).toBe(415);
+    }
+    expect(called).toBe(false);
+  });
+
   it("POST /tasks/:id/unblock forwards a valid {to} body to the service (UBL-1.1)", async () => {
     let seen: { to?: string } | undefined;
     const app = makeApp({
