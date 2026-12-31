@@ -12,6 +12,7 @@ import {
   type SkillUsageRow,
   type StoredProof,
 } from "./adherence.ts";
+import type { PatchStepStatus } from "./adherence-patch-path.ts";
 import type { AdherenceFactPrRunFacts } from "./task-store-fetchers.ts";
 
 const T0 = Date.parse("2026-01-01T00:00:00.000Z");
@@ -83,6 +84,11 @@ function score(o: Scenario) {
     "5b": status("5b"),
     "6c": status("6c"),
     "4c.5": status("4c.5"),
+    "5a.6": status("5a.6"),
+    "6b.5": status("6b.5"),
+    "5c.5": status("5c.5"),
+    "6d.5": status("6d.5"),
+    status,
   };
 }
 
@@ -223,5 +229,168 @@ describe("patch path: unfinished runs", () => {
     expect(r["5b"]).toBe("ran");
     expect(r.run.notJudged).toBeUndefined();
     expect(r.run.adherent).toBe(true);
+  });
+});
+
+describe("patch proofs: claim (5a.6, 6b.5)", () => {
+  const claim = (min: number, o: Partial<Write> = {}) =>
+    patch({ method: "claim", claimPhase: "patch", ...o }, min);
+
+  const lanes = [
+    ["5a.6", "5a.7", "6b.5"],
+    ["6b.5", "6b.6", "5a.6"],
+  ] as const;
+
+  describe.each(lanes)("%s", (step, stated, other) => {
+    const read = (writes: Write[]) => score({ stated: [stated], writes })[step];
+
+    it.each([
+      ["the loop's claim just before the run", [claim(-1)]],
+      ["a claimNext just before the run", [claim(-1, { method: "claimNext" })]],
+      ["a claim at the start of the run", [claim(0)]],
+      ["a claim inside the run window", [claim(3)]],
+      ["a claim released inside the run", [claim(-1), patch({}, 5)]],
+      [
+        "a claim after an earlier release",
+        [patch({ method: "release" }, -3), claim(-2)],
+      ],
+      ["a claim as old as the claim TTL", [claim(-65)]],
+    ])("reads ran from %s", (_n, writes) => {
+      expect(read(writes)).toBe("ran");
+    });
+
+    it.each([
+      ["no events", []],
+      ["a claim after the run", [claim(11)]],
+      ["a claim older than the claim TTL", [claim(-66)]],
+      [
+        "a claim released before the run",
+        [claim(-3), patch({ method: "release" }, -2)],
+      ],
+      ["a claim ended by a patch before the run", [claim(-3), patch({}, -2)]],
+      [
+        "a claim ended by a complete before the run",
+        [claim(-3), patch({ method: "complete" }, -2)],
+      ],
+      ["a review claim", [claim(-1, { claimPhase: "review" })]],
+      ["a merge claim in the window", [claim(3, { claimPhase: "merge" })]],
+      ["a claim of unknown phase", [claim(-1, { claimPhase: null })]],
+      [
+        "a patch claim superseded by a review claim",
+        [claim(-3), claim(-2, { claimPhase: "review" })],
+      ],
+    ])("is unmeasured from %s", (_n, writes) => {
+      expect(read(writes)).toBe("unmeasured");
+    });
+
+    it("is unmeasured off its path, never skipped", () => {
+      const r = score({ stated: [stated], writes: [claim(-1), pushed] });
+      expect(r[step]).toBe("ran");
+      expect(r[other]).toBe("unmeasured");
+      expect(score({ writes: [claim(-1)] })[step]).toBe("unmeasured");
+      expect(r.run.missingSteps).not.toContain(step);
+    });
+  });
+});
+
+describe("patch proofs: upsert (5c.5, 6d.5)", () => {
+  it("reads 5c.5 ran from a patch event on the review path", () => {
+    const r = score({ stated: ["5a.7"], writes: [patch()] });
+    expect(r["5c.5"]).toBe("ran");
+    expect(r["6d.5"]).toBe("unmeasured");
+  });
+
+  it("reads 5c.5 ran from a patch-source resolved finding", () => {
+    expect(score({ resolved: [4] })["5c.5"]).toBe("ran");
+  });
+
+  it("reads 6d.5 ran from a patch event on the CI path", () => {
+    for (const o of [
+      { stated: ["6b.6"], writes: [patch()] },
+      { writes: [ciPatch] },
+    ]) {
+      const r = score(o);
+      expect(r["6d.5"]).toBe("ran");
+      expect(r["5c.5"]).toBe("unmeasured");
+    }
+  });
+
+  describe("on a run that took both paths", () => {
+    const stated = ["5a.7", "6b.6"];
+
+    it.each([
+      [
+        "a review write only",
+        { stated, writes: [pushed] },
+        "ran",
+        "unmeasured",
+      ],
+      ["a CI write only", { stated, writes: [ciPush] }, "unmeasured", "ran"],
+      ["a write per path", { stated, writes: [pushed, ciPatch] }, "ran", "ran"],
+      ["no write", { stated }, "unmeasured", "unmeasured"],
+      [
+        "a resolved finding and a CI write",
+        { resolved: [4], writes: [ciPatch] },
+        "ran",
+        "ran",
+      ],
+      [
+        "a resolved finding and a review write",
+        { stated: ["6b.6"], resolved: [4], writes: [pushed] },
+        "ran",
+        "unmeasured",
+      ],
+      [
+        "a CI write outside the window",
+        {
+          stated,
+          writes: [pushed, patch({ ciFailureChanged: true }, 11)],
+        },
+        "ran",
+        "unmeasured",
+      ],
+    ] as [string, Scenario, PatchStepStatus, PatchStepStatus][])(
+      "%s proves only its own path",
+      (_n, scenario, review, ci) => {
+        const r = score(scenario);
+        expect(r["5c.5"]).toBe(review);
+        expect(r["6d.5"]).toBe(ci);
+        expect(r.run.missingSteps).not.toContain("5c.5");
+        expect(r.run.missingSteps).not.toContain("6d.5");
+      },
+    );
+  });
+
+  it.each(["5c.5", "6d.5"] as const)("%s is otherwise unmeasured", (step) => {
+    const stated = [step === "5c.5" ? "5a.7" : "6b.6"];
+    for (const o of [
+      { writes: [patch()] },
+      { stated },
+      { stated, writes: [patch({}, 11)] },
+      { stated, writes: [patch({ method: "release" })] },
+    ]) {
+      const r = score(o);
+      expect(r[step]).toBe("unmeasured");
+      expect(r.run.missingSteps).not.toContain(step);
+    }
+  });
+});
+
+describe("patch proofs: CI dispatch (6c)", () => {
+  it("reads ran when a CI-path run dispatched, even with no push", () => {
+    expect(score({ stated: ["6b.6"], dispatches: 1 })["6c"]).toBe("ran");
+  });
+});
+
+describe("patch proofs: unprovable steps", () => {
+  it("never reads 3d, 4a.6, 4b or 6.5 as anything but unmeasured", () => {
+    const r = score({
+      stated: ["5a.7", "6b.6"],
+      dispatches: 2,
+      writes: [patch({ method: "claim", claimPhase: "patch" }, -1), ciPush],
+    });
+    for (const n of ["3d", "4a.6", "4b", "6.5"]) {
+      expect(r.status(n)).toBe("unmeasured");
+    }
   });
 });

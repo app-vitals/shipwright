@@ -4,27 +4,27 @@
       "stepNumber": "3d",
       "title": "Pre-Claim Release on No-Op Exit",
       "mandatory": true,
-      "proofOfRunning": "POST /prs/{id}/release on no-op exit when all lists empty",
-      "measurable": true,
-      "proofKind": "apiCall",
+      "proofOfRunning": "POST /prs/{id}/release on no-op exit when all lists empty. Not measurable: the step runs only on no-op runs, which are not scored",
+      "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "any"
     },
     {
       "stepNumber": "4a.6",
       "title": "Claim PR Record (pre-work lock)",
       "mandatory": true,
-      "proofOfRunning": "POST /prs/claim with phase: 'patch' (or pre-claim marker validation)",
-      "measurable": true,
-      "proofKind": "apiCall",
-      "lane": "any"
+      "proofOfRunning": "POST /prs/claim with phase: 'patch' (or pre-claim marker validation). Not measurable: nothing identifies the merge-conflict path",
+      "measurable": false,
+      "proofKind": "unmeasured",
+      "lane": "conflict"
     },
     {
       "stepNumber": "4b",
       "title": "Dispatch Conflict Resolution Subagent",
       "mandatory": true,
-      "proofOfRunning": "agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline conflict resolution counts as skipping the subagent — no size exemption",
-      "measurable": true,
-      "proofKind": "dispatch",
+      "proofOfRunning": "Conflict-resolution agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline conflict resolution counts as skipping the subagent — no size exemption. Not measurable: nothing identifies the merge-conflict path",
+      "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "conflict"
     },
     {
@@ -34,16 +34,16 @@
       "proofOfRunning": "POST /prs/{id}/patch with commitSha and heartbeat renewal. Read ran from a patch write in the run window unless the run is known to be review-only or CI-only; otherwise unmeasured, never skipped",
       "measurable": true,
       "proofKind": "apiCall",
-      "lane": "any"
+      "lane": "conflict"
     },
     {
       "stepNumber": "5a.6",
       "title": "Claim PR Record (pre-work lock)",
       "mandatory": true,
-      "proofOfRunning": "POST /prs/claim with phase: 'patch' (or pre-claim marker validation)",
+      "proofOfRunning": "POST /prs/claim with phase: 'patch' (or pre-claim marker validation). Scored on the review path only: read ran from a patch claim event covering the run (in the run window, or still held at its start, usually the loop's claim, which the step allows); otherwise unmeasured, never skipped",
       "measurable": true,
       "proofKind": "apiCall",
-      "lane": "any"
+      "lane": "review"
     },
     {
       "stepNumber": "5a.6b",
@@ -52,7 +52,7 @@
       "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:5a.6b] <result>` line. No line reads unmeasured, never skipped",
       "measurable": true,
       "proofKind": "selfReported",
-      "lane": "any"
+      "lane": "review"
     },
     {
       "stepNumber": "5a.7",
@@ -61,7 +61,7 @@
       "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:5a.7] <result>` line. No line reads unmeasured, never skipped",
       "measurable": true,
       "proofKind": "selfReported",
-      "lane": "any"
+      "lane": "review"
     },
     {
       "stepNumber": "5b",
@@ -76,7 +76,7 @@
       "stepNumber": "5c.5",
       "title": "Upsert PR Record",
       "mandatory": true,
-      "proofOfRunning": "POST /prs/{id}/patch with commitSha and heartbeat renewal; POST /prs/{id}/findings for rejected findings ledger settlement",
+      "proofOfRunning": "POST /prs/{id}/patch with commitSha and heartbeat renewal; POST /prs/{id}/findings for rejected findings ledger settlement. Scored on the review path only: read ran from a patch event or a patch-source resolved finding in the run window (on a run that also took the CI path, the patch event must not have changed the CI failure fields); otherwise unmeasured, never skipped",
       "measurable": true,
       "proofKind": "apiCall",
       "lane": "review"
@@ -85,10 +85,10 @@
       "stepNumber": "6b.5",
       "title": "Claim PR Record (pre-work lock)",
       "mandatory": true,
-      "proofOfRunning": "POST /prs/claim with phase: 'patch' (or pre-claim marker validation)",
+      "proofOfRunning": "POST /prs/claim with phase: 'patch' (or pre-claim marker validation). Scored on the CI path only: read ran from a patch claim event covering the run (in the run window, or still held at its start, usually the loop's claim, which the step allows); otherwise unmeasured, never skipped",
       "measurable": true,
       "proofKind": "apiCall",
-      "lane": "any"
+      "lane": "ci"
     },
     {
       "stepNumber": "6b.6",
@@ -97,13 +97,13 @@
       "proofOfRunning": "self-reported: the run's closing message carries a `[step-ran:6b.6] <result>` line. No line reads unmeasured, never skipped",
       "measurable": true,
       "proofKind": "selfReported",
-      "lane": "any"
+      "lane": "ci"
     },
     {
       "stepNumber": "6c",
       "title": "Dispatch Fix Subagent",
       "mandatory": true,
-      "proofOfRunning": "agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline CI fix counts as skipping the subagent — no size exemption. Scored on the CI path only (stated 6b.6, or a patch that changed the CI failure fields): skipped only when a CI-only run pushed a commit and dispatched none",
+      "proofOfRunning": "agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline CI fix counts as skipping the subagent — no size exemption. Scored on the CI path only (stated 6b.6, or a patch that changed the CI failure fields): skipped only when a CI-only run pushed a commit and dispatched none; ran when the run dispatched an agent for each path it took, otherwise unmeasured",
       "measurable": true,
       "proofKind": "dispatch",
       "lane": "ci"
@@ -112,7 +112,7 @@
       "stepNumber": "6d.5",
       "title": "Upsert PR Record",
       "mandatory": true,
-      "proofOfRunning": "POST /prs/{id}/patch with commitSha, ciFailureSignature, and heartbeat renewal",
+      "proofOfRunning": "POST /prs/{id}/patch with commitSha, ciFailureSignature, and heartbeat renewal. Scored on the CI path only: read ran from a patch event in the run window (on a run that also took the review path, one that changed the CI failure fields); otherwise unmeasured, never skipped",
       "measurable": true,
       "proofKind": "apiCall",
       "lane": "ci"
@@ -121,9 +121,9 @@
       "stepNumber": "6.5",
       "title": "Verify CI After Patch",
       "mandatory": true,
-      "proofOfRunning": "is-ci-green.ts classifier run on polled CI results; optional bonus subagent dispatch if still-red",
-      "measurable": true,
-      "proofKind": "apiCall",
+      "proofOfRunning": "is-ci-green.ts classifier run on polled CI results; optional bonus subagent dispatch if still-red. Not measurable: verifying CI writes nothing to the record",
+      "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "ci"
     }
   ]

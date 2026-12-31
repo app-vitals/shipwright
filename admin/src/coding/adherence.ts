@@ -66,11 +66,16 @@
  * and the run is not known to be review-only or CI-only, else unmeasured. An
  * item's merged row scores each run (session) on its own stated lines, writes
  * and dispatches, then combines the statuses: ran if any run ran the step,
- * else skipped if any run skipped it, else unmeasured. The
- * merge-conflict path leaves no mark, so 4b stays unmeasured, as do the
- * claim/release steps (3d, 4a.6, 5a.6, 6b.5) and the ledger and CI upserts
- * (5c.5, 6d.5). A patch run's itemId is "org/repo#N" (or a task id, resolved
- * via getTask) and keys the PR's run facts (GET /adherence-facts).
+ * else skipped if any run skipped it, else unmeasured. The claim steps (5a.6
+ * review, 6b.5 CI) read ran on their path when a patch claim covers the run,
+ * the upserts when a patch write falls in the window (5c.5 review, also from a
+ * resolved finding; 6d.5 CI; on a run that took both paths, 6d.5 needs a write
+ * that changed the CI failure fields and 5c.5 one that did not, or a resolved
+ * finding), else unmeasured, never skipped. 3d (runs only on
+ * no-op runs, which are not scored), 4a.6 and 4b (the merge-conflict path
+ * leaves no mark) and 6.5 (verifying CI writes nothing) are not measurable. A
+ * patch run's itemId is "org/repo#N" (or a task id, resolved via getTask) and
+ * keys the PR's run facts (GET /adherence-facts).
  *
  * Cost and patch guardrails (DTA-9.3): each series carries `cost` — mean cost
  * per run and token totals, summed from the run's modelBreakdown rows (a
@@ -199,7 +204,9 @@ import {
   derivePatchPath,
   type PatchRun,
   type PatchStepStatus,
+  patchClaimStatus,
   patchDispatchStatus,
+  patchPathUpsertStatus,
   patchRunWindows,
   patchUpsertStatus,
 } from "./adherence-patch-path.ts";
@@ -1108,9 +1115,23 @@ const PATCH_DISPATCH_LANES: Record<string, "review" | "ci"> = {
   "5b": "review",
   "6c": "ci",
 };
+/** Patch steps proven by a write on the PR record, on one path. */
+const PATCH_PROOF_STEPS: Record<
+  string,
+  {
+    lane: "review" | "ci";
+    status: typeof patchClaimStatus;
+  }
+> = {
+  "5a.6": { lane: "review", status: patchClaimStatus },
+  "5c.5": { lane: "review", status: patchPathUpsertStatus },
+  "6b.5": { lane: "ci", status: patchClaimStatus },
+  "6d.5": { lane: "ci", status: patchPathUpsertStatus },
+};
 const PATCH_UPSERT_STEP = "4c.5";
 const PATCH_MEASURED_STEPS = new Set([
   ...Object.keys(PATCH_DISPATCH_LANES),
+  ...Object.keys(PATCH_PROOF_STEPS),
   PATCH_UPSERT_STEP,
 ]);
 
@@ -1311,6 +1332,8 @@ function patchRunStepStatus(
     // A cut-off run may have been about to dispatch.
     return run.cutOff && status === "skipped" ? "unmeasured" : status;
   }
+  const proof = PATCH_PROOF_STEPS[step.stepNumber];
+  if (proof) return proof.status(derivePatchPath(run), proof.lane);
   return step.stepNumber === PATCH_UPSERT_STEP
     ? patchUpsertStatus(derivePatchPath(run))
     : "unmeasured";

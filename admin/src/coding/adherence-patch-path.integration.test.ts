@@ -511,6 +511,39 @@ it("reports a skip in summary and trend only when a run skipped", async () => {
   }
 });
 
+it.each([false, true])(
+  "reads the claim and upsert proofs from the facts, bulk %p",
+  async (bulk) => {
+    const rows = facts([
+      { method: "claim", at: at(-1).toISOString(), claimPhase: "patch" },
+      {
+        method: "patch",
+        at: at(20).toISOString(),
+        commitChanged: true,
+        ciFailureChanged: true,
+      },
+    ]);
+    const report = await service(rows).report(
+      undefined,
+      undefined,
+      undefined,
+      "patch",
+      { scope: ALL_ACCOUNTS, bulk },
+    );
+    const steps = report.runs[0]?.steps ?? [];
+    const status = (n: string) => steps.find((s) => s.stepNumber === n)?.status;
+    expect(status("6b.5")).toBe("ran");
+    expect(status("6d.5")).toBe("ran");
+    expect(status("5a.6")).toBe("unmeasured");
+    expect(status("5c.5")).toBe("unmeasured");
+    for (const n of ["6b.5", "6d.5", "5a.6", "5c.5"]) {
+      expect(
+        report.overall.steps.find((s) => s.stepNumber === n)?.measured,
+      ).toBe(true);
+    }
+  },
+);
+
 it("reads patch steps unmeasured when the facts read fails", async () => {
   let reads = 0;
   const svc = service(
