@@ -10,17 +10,18 @@
 import { describe, expect, it } from "bun:test";
 import { ALL_ACCOUNTS } from "./account-scope.ts";
 import {
-  type AdherenceFactRows,
-  adherenceFactsResponse,
-} from "./adherence-facts-double.ts";
-import {
-  adherenceItemRuns,
+  type AdherenceFetchers,
   AdherenceService,
+  adherenceItemRuns,
   adherenceSkippedSteps,
   adherenceSummary,
   adherenceTrend,
   REQUIRED_STEPS,
 } from "./adherence.ts";
+import {
+  type AdherenceFactRows,
+  adherenceFactsResponse,
+} from "./adherence-facts-double.ts";
 import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 const ITEM = "o/r#5";
@@ -77,21 +78,25 @@ const facts = (lifecycleEvents: object[]): AdherenceFactRows => ({
   ],
 });
 
-function service(rows: AdherenceFactRows, runs: Run[] = [run]) {
+function service(
+  rows: AdherenceFactRows,
+  runs: Run[] = [run],
+  getAdherenceFacts?: AdherenceFetchers["getAdherenceFacts"],
+) {
   const store = createTaskStoreFetchers({
     url: "http://task-store.test",
     adminToken: "tok",
     fetch: async (input) => adherenceFactsResponse(new URL(input), rows),
   });
   return new AdherenceService(prismaOf(runs), REQUIRED_STEPS, {
-    getAdherenceFacts: store.getAdherenceFacts,
+    getAdherenceFacts: getAdherenceFacts ?? store.getAdherenceFacts,
     getPrById: async () => ({ repo: "o/r", prNumber: 5 }),
     getPrByNumber: async () => ({ id: "pr-5", commitsCiFix: null }),
     getPrEvents: async () =>
-      (rows.closingEvents ?? []).map(({ runId, stepsRan }) => ({
+      (rows.closingEvents ?? []).map(({ runId, stepsRan, statedReasons }) => ({
         field: "closingMessage",
         method: "recordClosingMessage",
-        newValue: JSON.stringify({ runId, stepsRan, statedReasons: [] }),
+        newValue: JSON.stringify({ runId, stepsRan, statedReasons }),
       })),
   });
 }
@@ -244,5 +249,287 @@ describe("an item with several patch runs", () => {
       expect((await read(rows, runs, bulk, "5a.7")).merged).toBe("ran");
       expect((await read(rows, runs, bulk, "6b.6")).merged).toBe("ran");
     });
+
+    const agent = (n: number) => [
+      {
+        kind: "agent",
+        name: "general-purpose",
+        invocations: n,
+        model: null,
+      },
+    ];
+    const runWith = (r: Run, over: Partial<Run>): Run => ({ ...r, ...over });
+    const p1 = runAt("p1", 0, 30);
+    const p2 = runAt("p2", 40, 60);
+    type Case = {
+      runs?: Run[];
+      writes?: number[];
+      closings?: [string, string][];
+      step: string;
+      perRun: string[];
+      merged: string;
+    };
+    const cases: [string, Case][] = [
+      ...(
+        [
+          ["6c", "6b.6"],
+          ["5b", "5a.7"],
+        ] as const
+      ).flatMap(([step, line]): [string, Case][] => [
+        [
+          `${step}: an unidentified push, then a run on the path that pushed nothing`,
+          {
+            writes: [20],
+            closings: [["p2", line]],
+            step,
+            perRun: ["unmeasured", "unmeasured"],
+            merged: "unmeasured",
+          },
+        ],
+        [
+          `${step}: the same two runs in the other order`,
+          {
+            writes: [50],
+            closings: [["p1", line]],
+            step,
+            perRun: ["unmeasured", "unmeasured"],
+            merged: "unmeasured",
+          },
+        ],
+        [
+          `${step}: a dispatch of an unidentified run is not the path run's`,
+          {
+            runs: [runWith(p1, { skillUsage: agent(1) }), p2],
+            writes: [50],
+            closings: [["p2", line]],
+            step,
+            perRun: ["unmeasured", "skipped"],
+            merged: "skipped",
+          },
+        ],
+        [
+          `${step}: a skip of a cut-off run stays held once a later run completes`,
+          {
+            runs: [runWith(p1, { completedAt: null }), p2],
+            writes: [20],
+            closings: [["p1", line]],
+            step,
+            perRun: ["unmeasured", "unmeasured"],
+            merged: "unmeasured",
+          },
+        ],
+        [
+          `${step}: a run that dispatched outweighs one that skipped`,
+          {
+            runs: [runWith(p1, { skillUsage: agent(1) }), p2],
+            writes: [20, 50],
+            closings: [
+              ["p1", line],
+              ["p2", line],
+            ],
+            step,
+            perRun: ["ran", "skipped"],
+            merged: "ran",
+          },
+        ],
+        [
+          `${step}: a stalled run and its resume are one run`,
+          {
+            runs: [
+              runWith(p1, { completedAt: null, sessionId: "s" }),
+              runWith(p2, { sessionId: "s" }),
+            ],
+            writes: [20],
+            closings: [["p2", line]],
+            step,
+            perRun: ["skipped"],
+            merged: "skipped",
+          },
+        ],
+      ]),
+      [
+        "5b: a review-only run that skipped it, then a CI-only run",
+        {
+          writes: [20],
+          closings: [
+            ["p1", "5a.7"],
+            ["p2", "6b.6"],
+          ],
+          step: "5b",
+          perRun: ["skipped", "unmeasured"],
+          merged: "skipped",
+        },
+      ],
+      [
+        "6c: spare dispatches of a review run are not the CI run's",
+        {
+          runs: [runWith(p1, { skillUsage: agent(2) }), p2],
+          writes: [20],
+          closings: [
+            ["p1", "5a.7"],
+            ["p2", "6b.6"],
+          ],
+          step: "6c",
+          perRun: ["unmeasured", "unmeasured"],
+          merged: "unmeasured",
+        },
+      ],
+      [
+        "4c.5: a review-only and a CI-only run are not a run on both paths",
+        {
+          writes: [20, 50],
+          closings: [
+            ["p1", "5a.7"],
+            ["p2", "6b.6"],
+          ],
+          step: "4c.5",
+          perRun: ["unmeasured", "unmeasured"],
+          merged: "unmeasured",
+        },
+      ],
+      [
+        "4c.5: an unidentified run's write counts beside a review-only run",
+        {
+          writes: [20, 50],
+          closings: [["p2", "5a.7"]],
+          step: "4c.5",
+          perRun: ["ran", "unmeasured"],
+          merged: "ran",
+        },
+      ],
+    ];
+    it.each(cases)("%s", async (_name, c) => {
+      const rows = {
+        ...facts((c.writes ?? []).map(write)),
+        closingEvents: (c.closings ?? []).map(([id, s]) => closing(id, s)),
+      };
+      const got = await read(rows, c.runs ?? [p1, p2], bulk, c.step);
+      expect(got).toEqual({ merged: c.merged, perRun: c.perRun });
+    });
+
+    const report = async (rows: AdherenceFactRows, runs: Run[]) =>
+      (
+        await service(rows, runs).report(
+          undefined,
+          undefined,
+          undefined,
+          "patch",
+          { scope: ALL_ACCOUNTS, bulk },
+        )
+      ).runs[0];
+
+    it("does not judge an item whose latest run was cut off with no dispatch", async () => {
+      // The earlier run's dispatch says nothing about what the cut-off one owed.
+      const rows = { ...facts([]), closingEvents: [closing("p1", "5a.7")] };
+      const first = runWith(p1, { skillUsage: agent(1) });
+      const cut = await report(rows, [
+        first,
+        runWith(p2, { completedAt: null }),
+      ]);
+      expect(cut?.notJudged).toBe(true);
+      const dispatched = await report(rows, [
+        first,
+        runWith(p2, { completedAt: null, skillUsage: agent(1) }),
+      ]);
+      expect(dispatched?.notJudged).toBeUndefined();
+    });
+
+    it("does not judge an item whose skip is held by a later cut-off run", async () => {
+      const rows = {
+        ...facts([write(20)]),
+        closingEvents: [closing("p1", "5a.7")],
+      };
+      const got = await report(rows, [
+        p1,
+        runWith(p2, { completedAt: null, skillUsage: agent(1) }),
+      ]);
+      expect(got?.missingSteps).toEqual([]);
+      expect(got?.notJudged).toBe(true);
+    });
+
+    it("takes a skip's reason from the run that skipped, not a later one", async () => {
+      const rows = {
+        ...facts([write(20)]),
+        closingEvents: [
+          {
+            ...closing("p1", "5a.7"),
+            statedReasons: [{ step: "5b", reason: "one-line fix" }],
+          },
+          closing("p2", "6b.6"),
+        ],
+      };
+      const step = (await report(rows, [p1, p2]))?.steps.find(
+        (s) => s.stepNumber === "5b",
+      );
+      expect(step).toMatchObject({
+        status: "skipped",
+        reasonSource: "self-reported",
+      });
+    });
   });
+});
+
+it("reports a skip in summary and trend only when a run skipped", async () => {
+  const second = {
+    ...run,
+    id: "p2",
+    sessionId: "s2",
+    startedAt: at(40),
+    completedAt: at(60),
+  };
+  // The first run pushed on no known path; the CI-only second pushed nothing.
+  const rows = facts([
+    {
+      method: "patch",
+      at: at(20).toISOString(),
+      commitChanged: true,
+      ciFailureChanged: false,
+    },
+  ]);
+  for (const e of rows.closingEvents ?? []) e.runId = "p2";
+  const svc = service(rows, [run, second]);
+  const window = { scope: ALL_ACCOUNTS };
+  const summary = await adherenceSummary(svc, window);
+  const trend = await adherenceTrend(svc, { ...window, command: "patch" });
+  for (const steps of [
+    summary.commands.find((c) => c.command === "patch")?.steps,
+    trend.commands[0]?.buckets[0]?.steps,
+  ]) {
+    expect(steps?.find((s) => s.stepNumber === "6c")).toMatchObject({
+      skipped: 0,
+      unmeasured: 1,
+    });
+  }
+});
+
+it("reads patch steps unmeasured when the facts read fails", async () => {
+  let reads = 0;
+  const svc = service(
+    {
+      ...facts([]),
+      closingEvents: [
+        {
+          repo: "o/r",
+          prNumber: 5,
+          runId: "p1",
+          statedReasons: [],
+          stepsRan: [{ step: "5a.7", result: "done" }],
+        },
+      ],
+    },
+    [run],
+    async () => {
+      reads++;
+      throw new Error("task store down");
+    },
+  );
+  const report = await svc.report(undefined, undefined, undefined, "patch", {
+    scope: ALL_ACCOUNTS,
+  });
+  expect(reads).toBe(1);
+  for (const n of ["5b", "6c", "4c.5"]) {
+    expect(report.runs[0]?.steps.find((s) => s.stepNumber === n)?.status).toBe(
+      "unmeasured",
+    );
+  }
 });

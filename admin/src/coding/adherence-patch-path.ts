@@ -6,6 +6,8 @@
  * merge-conflict path leaves no mark and cannot be identified. A rejected
  * finding is no evidence: classification writes them on CI-only runs too.
  * Absent data proves nothing, so it never makes a step read skipped.
+ * Each run (a session: a stalled run and its resume) is scored on its own
+ * evidence; an item's merged row combines the statuses, never the evidence.
  */
 
 import { type StepRan, statedIdMatchesStep } from "./adherence-reasons.ts";
@@ -23,6 +25,18 @@ export interface PatchEvidence {
   facts?: AdherenceFactPrRunFacts;
 }
 
+/** One patch run (one session's rows) and everything it is scored on. */
+export interface PatchRun extends PatchEvidence {
+  /** Cron-run ids of its rows. */
+  ids: string[];
+  /** Steps its own closing messages stated. */
+  stepsRan: StepRan[];
+  /** Agent dispatches its own rows recorded. */
+  dispatches: number;
+  /** Cut off: its latest recorded row never completed. */
+  cutOff: boolean;
+}
+
 interface PatchPath {
   review: boolean;
   ci: boolean;
@@ -32,7 +46,7 @@ interface PatchPath {
   pushed: boolean;
 }
 
-type PatchStepStatus = "ran" | "skipped" | "unmeasured";
+export type PatchStepStatus = "ran" | "skipped" | "unmeasured";
 
 /**
  * Windows of `runs`. A run that never completed ends where the item's next run
@@ -60,12 +74,11 @@ export function patchRunWindows(
 }
 
 export function derivePatchPath(
-  stepsRan: StepRan[],
-  evidence: PatchEvidence | undefined,
+  run: Pick<PatchRun, "stepsRan" | "windows" | "facts">,
 ): PatchPath {
   const inWindow = (at: string) => {
     const t = Date.parse(at);
-    return (evidence?.windows ?? []).some(
+    return run.windows.some(
       (w) =>
         w.startedAt !== null &&
         t >= w.startedAt.getTime() &&
@@ -73,19 +86,31 @@ export function derivePatchPath(
     );
   };
   const stated = (id: string) =>
-    stepsRan.some((r) => statedIdMatchesStep(r.step, id));
-  const patches = (evidence?.facts?.lifecycleEvents ?? []).filter(
+    run.stepsRan.some((r) => statedIdMatchesStep(r.step, id));
+  const patches = (run.facts?.lifecycleEvents ?? []).filter(
     (e) => e.method === "patch" && inWindow(e.at),
   );
   return {
     review:
       stated("5a.6b") ||
       stated("5a.7") ||
-      (evidence?.facts?.resolvedFindings ?? []).some((f) => inWindow(f.at)),
+      (run.facts?.resolvedFindings ?? []).some((f) => inWindow(f.at)),
     ci: stated("6b.6") || patches.some((e) => e.ciFailureChanged),
     patched: patches.length > 0,
     pushed: patches.some((e) => e.commitChanged),
   };
+}
+
+/**
+ * An item's status for a step from its runs' statuses. A run that did the step
+ * outweighs one that skipped it, as in the other commands' merged rows; skipped
+ * therefore always names a run that skipped it.
+ */
+export function combinePatchStatuses(
+  statuses: PatchStepStatus[],
+): PatchStepStatus {
+  if (statuses.includes("ran")) return "ran";
+  return statuses.includes("skipped") ? "skipped" : "unmeasured";
 }
 
 /**

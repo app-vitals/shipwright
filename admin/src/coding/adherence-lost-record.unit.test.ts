@@ -308,21 +308,33 @@ describe("cut-off run scoring", () => {
       undefined,
       undefined,
       {
-        stepsRan: [{ step: "5a.7", result: "done" }],
-        patch: {
-          windows: [{ startedAt: T, endedAt: null }],
-          facts: {
-            lifecycleEvents: [
-              {
-                method: "patch",
-                at: T.toISOString(),
-                claimPhase: null,
-                commitChanged: true,
-                ciFailureChanged: false,
-              },
-            ],
+        patch: [
+          {
+            ids: ["a"],
+            stepsRan: [],
+            dispatches: 0,
+            cutOff: true,
+            windows: [],
           },
-        },
+          {
+            ids: ["b"],
+            stepsRan: [{ step: "5a.7", result: "done" }],
+            dispatches: 0,
+            cutOff: false,
+            windows: [{ startedAt: T, endedAt: null }],
+            facts: {
+              lifecycleEvents: [
+                {
+                  method: "patch",
+                  at: T.toISOString(),
+                  claimPhase: null,
+                  commitChanged: true,
+                  ciFailureChanged: false,
+                },
+              ],
+            },
+          },
+        ],
       },
     );
     expect(status(completed, "5b")).toBe("skipped");

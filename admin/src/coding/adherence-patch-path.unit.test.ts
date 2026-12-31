@@ -38,7 +38,7 @@ interface Scenario {
   stated?: string[];
   writes?: Write[];
   resolved?: number[];
-  completed?: boolean;
+  cutOff?: boolean;
 }
 
 function score(o: Scenario) {
@@ -47,20 +47,24 @@ function score(o: Scenario) {
     itemId: "o/r#5",
     contextFingerprint: null,
     skillUsage: agents(o.dispatches ?? 0),
+    ...(o.cutOff ? { cutOff: true } : {}),
   };
   const stored: StoredProof = {
-    stepsRan: (o.stated ?? []).map((step) => ({ step, result: "done" })),
-    patch: {
-      windows: [
-        { startedAt: at(0), endedAt: o.completed === false ? null : at(10) },
-      ],
-      facts: {
-        ...(o.writes ? { lifecycleEvents: o.writes } : {}),
-        ...(o.resolved
-          ? { resolvedFindings: o.resolved.map((m) => ({ at: iso(m) })) }
-          : {}),
+    patch: [
+      {
+        ids: ["p1"],
+        stepsRan: (o.stated ?? []).map((step) => ({ step, result: "done" })),
+        dispatches: o.dispatches ?? 0,
+        cutOff: o.cutOff ?? false,
+        windows: [{ startedAt: at(0), endedAt: o.cutOff ? null : at(10) }],
+        facts: {
+          ...(o.writes ? { lifecycleEvents: o.writes } : {}),
+          ...(o.resolved
+            ? { resolvedFindings: o.resolved.map((m) => ({ at: iso(m) })) }
+            : {}),
+        },
       },
-    },
+    ],
   };
   const run = buildRunAdherence(
     PATCH_REQUIRED_STEPS,
@@ -102,6 +106,14 @@ describe("patch path: none known", () => {
     expect(score({ writes: [patch({}, -1)] })["4c.5"]).toBe("unmeasured");
     expect(score({ writes: [] })["4c.5"]).toBe("unmeasured");
     expect(score({})["4c.5"]).toBe("unmeasured");
+  });
+
+  it("does not read 4c.5 ran from claim and release writes alone", () => {
+    const writes = [
+      patch({ method: "claim", claimPhase: "patch" }, 1),
+      patch({ method: "release" }, 9),
+    ];
+    expect(score({ writes })["4c.5"]).toBe("unmeasured");
   });
 });
 
@@ -199,33 +211,17 @@ describe("patch path: unfinished runs", () => {
   it.each([
     ["5b", "5a.7"],
     ["6c", "6b.6"],
-  ])("holds a would-be %s skip of a cut-off run", (step, stated) => {
-    const row: CronRunRow = {
-      id: "p1",
-      itemId: "o/r#5",
-      contextFingerprint: null,
-      skillUsage: [{ kind: "skill", name: "shipwright:patch", invocations: 1 }],
-    };
-    const run = buildRunAdherence(
-      PATCH_REQUIRED_STEPS,
-      { ...row, cutOff: true },
-      row.skillUsage,
-      undefined,
-      "patch",
-      undefined,
-      undefined,
-      {
-        stepsRan: [{ step: stated, result: "done" }],
-        patch: {
-          windows: [{ startedAt: at(0), endedAt: null }],
-          facts: { lifecycleEvents: [pushed] },
-        },
-      },
-    );
-    expect(run.steps.find((s) => s.stepNumber === step)?.status).toBe(
-      "unmeasured",
-    );
-    expect(run.missingSteps).toEqual([]);
-    expect(run.notJudged).toBe(true);
+  ] as const)("holds a would-be %s skip of a cut-off run", (step, stated) => {
+    const r = score({ stated: [stated], writes: [pushed], cutOff: true });
+    expect(r[step]).toBe("unmeasured");
+    expect(r.run.missingSteps).toEqual([]);
+    expect(r.run.notJudged).toBe(true);
+  });
+
+  it("judges a cut-off run that recorded a dispatch", () => {
+    const r = score({ dispatches: 1, stated: ["5a.7"], cutOff: true });
+    expect(r["5b"]).toBe("ran");
+    expect(r.run.notJudged).toBeUndefined();
+    expect(r.run.adherent).toBe(true);
   });
 });

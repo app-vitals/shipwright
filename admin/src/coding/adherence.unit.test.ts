@@ -927,23 +927,28 @@ describe("patch adherence (DTA-9.2)", () => {
   });
 
   it("reproduces ~5% fix dispatch over task-bearing runs, grouped by commandVariant", () => {
-    const reviewPushed: StoredProof = {
-      stepsRan: [{ step: "5a.7", result: "done" }],
-      patch: {
-        windows: [{ startedAt: new Date(0), endedAt: null }],
-        facts: {
-          lifecycleEvents: [
-            {
-              method: "patch",
-              at: "2026-01-01T00:00:00.000Z",
-              claimPhase: null,
-              commitChanged: true,
-              ciFailureChanged: false,
-            },
-          ],
+    const reviewPushed = (dispatches: number): StoredProof => ({
+      patch: [
+        {
+          ids: ["p"],
+          stepsRan: [{ step: "5a.7", result: "done" }],
+          dispatches,
+          cutOff: false,
+          windows: [{ startedAt: new Date(0), endedAt: null }],
+          facts: {
+            lifecycleEvents: [
+              {
+                method: "patch",
+                at: "2026-01-01T00:00:00.000Z",
+                claimPhase: null,
+                commitChanged: true,
+                ciFailureChanged: false,
+              },
+            ],
+          },
         },
-      },
-    };
+      ],
+    });
     const runs = Array.from({ length: 20 }, (_, i) =>
       buildRunAdherence(
         PATCH_REQUIRED_STEPS,
@@ -953,7 +958,7 @@ describe("patch adherence (DTA-9.2)", () => {
         "patch",
         undefined,
         undefined,
-        reviewPushed,
+        reviewPushed(i === 3 ? 1 : 0),
       ),
     );
     runs.push(
