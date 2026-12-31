@@ -5602,7 +5602,7 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
       title: "xss",
       status: "blocked",
       session: SESSION_ID,
-      prUrl: '"><script>xssPrUrl()</script>',
+      prUrl: 'https://git.example.test/pr/5"><script>xssPrUrl()</script>',
       updatedAt: "2026-05-09T00:00:00.000Z",
     };
     const html = renderWithRollup([xssPrUrlTask], {
@@ -5611,6 +5611,9 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
       waitingTasks: [{ id: "TASK-XSS-PRURL", kind: "blocked", title: "xss" }],
     });
     expect(html).not.toContain("<script>xssPrUrl()</script>");
+    expect(html).toContain(
+      'href="https://git.example.test/pr/5&quot;&gt;&lt;script&gt;xssPrUrl()&lt;/script&gt;"',
+    );
   });
 });
 
@@ -7236,5 +7239,87 @@ describe("task priority UI", () => {
   test("list rows show a priority badge; null renders as medium", () => {
     expect(list("high")).toContain('data-priority="high"');
     expect(list(null)).toContain('data-priority="medium"');
+  });
+});
+
+// ─── stored prUrl links ──────────────────────────────────────────────────────
+
+describe("a stored prUrl links only when http(s), and is escaped", () => {
+  const BAD_URL = "javascript:alert(1)";
+  const GOOD_URL = "https://git.example.test/pr/5";
+  const task = (prUrl: string): TaskItem => ({
+    ...TASK_ITEM,
+    status: "blocked",
+    prUrl,
+  });
+
+  const pages: [string, (t: TaskItem) => string][] = [
+    ["task table", (t) => renderTasksPage([t], {}, false, USER_NAME)],
+    [
+      "task board",
+      (t) =>
+        renderTasksPage(
+          [t],
+          {},
+          false,
+          USER_NAME,
+          {},
+          undefined,
+          undefined,
+          undefined,
+          false,
+          "UTC",
+          {},
+          "board",
+        ),
+    ],
+    [
+      "task detail",
+      (t) => renderTaskDetailPage({ ...t, pr: 5 }, USER_NAME, {}, "UTC"),
+    ],
+    [
+      "session needs-you panel",
+      (t) =>
+        renderSessionDetailPage(
+          "session-abc",
+          [t],
+          USER_NAME,
+          false,
+          "/admin/tasks",
+          {},
+          undefined,
+          "",
+          {
+            state: "waiting",
+            waitingSince: "2026-05-09T00:00:00.000Z",
+            waitingTasks: [{ id: t.id, kind: "blocked", title: t.title }],
+          },
+        ),
+    ],
+  ];
+
+  for (const [name, render] of pages) {
+    test(`${name} renders no link for it and keeps http(s) links`, () => {
+      expect(render(task(BAD_URL))).not.toContain(`href="${BAD_URL}"`);
+      expect(render(task(GOOD_URL))).toContain(`href="${GOOD_URL}"`);
+    });
+
+    test(`${name} escapes an http(s) prUrl containing markup`, () => {
+      const html = render(task(`${GOOD_URL}"><script>xss()</script>`));
+      expect(html).not.toContain("<script>xss()</script>");
+      expect(html).toContain(
+        `href="${GOOD_URL}&quot;&gt;&lt;script&gt;xss()&lt;/script&gt;"`,
+      );
+    });
+  }
+
+  test("task detail falls back to the GitHub link from repo and pr", () => {
+    const html = renderTaskDetailPage(
+      { ...task(BAD_URL), pr: 5 },
+      USER_NAME,
+      {},
+      "UTC",
+    );
+    expect(html).toContain('href="https://github.com/org/repo/pull/5"');
   });
 });

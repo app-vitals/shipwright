@@ -1600,7 +1600,7 @@ export interface paths {
     };
     /**
      * List all tokens
-     * @description Admin-only. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation. `lastUsedAt` is the last successful authentication, accurate to about an hour; it is null when the token has not been used since tracking began (tracking starts when this field ships, so null does not mean an older token was never used).
+     * @description Admin-only; read-only tokens get `403`. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation. `lastUsedAt` is the last successful authentication, accurate to about an hour; it is null when the token has not been used since tracking began (tracking starts when this field ships, so null does not mean an older token was never used).
      */
     get: {
       parameters: {
@@ -1620,7 +1620,7 @@ export interface paths {
             "application/json": components["schemas"]["TaskToken"][];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1634,7 +1634,7 @@ export interface paths {
     put?: never;
     /**
      * Create a new token — raw value returned exactly once
-     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token that can only call GET routes (every POST/PATCH/DELETE returns `403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Returns `400` for a body that is not a JSON object, a wrongly typed field, or a blank `agentId`. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
+     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token limited to GET/HEAD/OPTIONS that also cannot call any `/tokens` route (`403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Returns `400` for a body that is not a JSON object, a wrongly typed field, or a blank `agentId`. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
      */
     post: {
       parameters: {
@@ -1667,7 +1667,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1718,7 +1718,7 @@ export interface paths {
             "application/json": components["schemas"]["TaskToken"];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1777,7 +1777,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1797,6 +1797,54 @@ export interface paths {
         };
       };
     };
+    trace?: never;
+  };
+  "/whoami": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Describe the calling token
+     * @description Returns the caller's own `readOnly` flag and `agentId`, and nothing about any other token. Any valid token, read-only ones included, may call it.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The calling token */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["CallerIdentity"];
+          };
+        };
+        /** @description Missing or invalid token */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/prs": {
@@ -7080,7 +7128,7 @@ export interface components {
       /** @example agent-id-123 */
       agentId?: string | null;
       /**
-       * @description true = read-only token (GET only; writes return 403)
+       * @description true = read-only token (GET only; writes and /tokens routes return 403)
        * @example false
        */
       readOnly?: boolean;
@@ -7111,10 +7159,19 @@ export interface components {
       /** @example agent-id-123 */
       agentId?: string;
       /**
-       * @description Mint a read-only token: GET/HEAD/OPTIONS only, every write returns 403. Defaults to false (writable).
+       * @description Mint a read-only token: GET/HEAD/OPTIONS only; every write and every /tokens route returns 403. Defaults to false (writable).
        * @example false
        */
       readOnly?: boolean;
+    };
+    CallerIdentity: {
+      /** @example true */
+      readOnly: boolean;
+      /**
+       * @description null = admin token
+       * @example null
+       */
+      agentId: string | null;
     };
     PrListResponse: {
       /** @description Array of pull requests */

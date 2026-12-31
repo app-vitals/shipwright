@@ -48,27 +48,33 @@ describeOrSkip("seed token rotation (smoke)", () => {
     expect((await get("seed-b")).status).toBe(200);
   });
 
-  it("read-only seed: GET succeeds, POST gets 403, admin seed stays valid", async () => {
+  it("read-only seed: reads succeed, writes and /tokens get 403, admin seed stays valid", async () => {
     const app = createTaskStoreApp({
       taskService: {} as never,
       sessionService: {} as never,
       tokenService,
       scopeResolver: async () => ({ repos: [], accountId: null }),
     });
-    const call = (token: string, method: string) =>
-      app.request("/tokens", {
+    const call = (token: string, method: string, path: string) =>
+      app.request(path, {
         method,
         headers: { Authorization: `Bearer ${token}` },
       });
+    const status = async (token: string, method: string, path: string) =>
+      (await call(token, method, path)).status;
 
     await tokenService.seed("admin-seed");
     await tokenService.seedReadOnly("ro-seed-a");
-    expect((await call("ro-seed-a", "GET")).status).toBe(200);
-    expect((await call("ro-seed-a", "POST")).status).toBe(403);
+    const whoami = await call("ro-seed-a", "GET", "/whoami");
+    expect(whoami.status).toBe(200);
+    expect(await whoami.json()).toEqual({ readOnly: true, agentId: null });
+    expect(await status("ro-seed-a", "POST", "/tasks")).toBe(403);
+    expect(await status("ro-seed-a", "GET", "/tokens")).toBe(403);
+    expect(await status("ro-seed-a", "POST", "/tokens")).toBe(403);
 
     await tokenService.seedReadOnly("ro-seed-b");
-    expect((await call("ro-seed-a", "GET")).status).toBe(401);
-    expect((await call("ro-seed-b", "GET")).status).toBe(200);
-    expect((await call("admin-seed", "GET")).status).toBe(200);
+    expect(await status("ro-seed-a", "GET", "/whoami")).toBe(401);
+    expect(await status("ro-seed-b", "GET", "/whoami")).toBe(200);
+    expect(await status("admin-seed", "GET", "/tokens")).toBe(200);
   });
 });

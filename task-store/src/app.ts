@@ -13,6 +13,7 @@
  *   * /*               — bearer auth middleware (everything else)
  *   * /tasks/*         — task CRUD + claim/heartbeat/complete/fail/release
  *   * /tokens/*        — token create/list/revoke
+ *   * /whoami          — the calling token's own readOnly and agentId
  *   * /documents/* — register/list/patch planning documents (PLU-2.2)
  *   * /verification-checks/* — record/list structured per-check verification outcomes
  *   * /block-episodes/* — read block episodes and their summary
@@ -102,6 +103,7 @@ import { createSystemCronsRoutes } from "./routes/system-crons.ts";
 import { createTaskSummariesRoutes } from "./routes/task-summaries.ts";
 import { createTasksRoutes } from "./routes/tasks.ts";
 import { createTokensRoutes } from "./routes/tokens.ts";
+import { createWhoamiRoutes } from "./routes/whoami.ts";
 import { createVerificationChecksRoutes } from "./routes/verification-checks.ts";
 import type { SessionPlanServiceLike } from "./session-plan-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -682,6 +684,7 @@ export function createTaskStoreApp(
   const accountLookup = deps.accountLookup;
   app.route("/tasks", createTasksRoutes(deps.taskService, { accountLookup }));
   app.route("/tokens", createTokensRoutes(deps.tokenService));
+  app.route("/whoami", createWhoamiRoutes());
   app.route(
     "/prs",
     createPrsRoutes(

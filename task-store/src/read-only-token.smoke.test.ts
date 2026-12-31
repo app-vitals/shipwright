@@ -11,6 +11,8 @@
  *   - writable tokens (admin and agent) keep their behavior, including a
  *     token record that predates the column (readOnly undefined)
  *   - POST /tokens accepts `readOnly` and passes it to TokenService.create
+ *   - a read-only token gets 403 on every /tokens route, reads included
+ *   - GET /whoami returns only the caller's own readOnly and agentId
  */
 
 import { describe, expect, it } from "bun:test";
@@ -210,5 +212,57 @@ describe("read-only token scope (smoke)", () => {
     });
     expect(res.status).toBe(201);
     expect(calls[0]?.readOnly).toBeUndefined();
+  });
+});
+
+describe("token routes and read-only tokens", () => {
+  const TOKEN_REQUESTS: [string, string][] = [
+    ["GET", "/tokens"],
+    ["HEAD", "/tokens"],
+    ["OPTIONS", "/tokens"],
+    ["GET", "/tokens/x"],
+    ["POST", "/tokens"],
+    ["PATCH", "/tokens/x"],
+    ["DELETE", "/tokens/x"],
+  ];
+
+  for (const token of ["ro-admin", "ro-agent"]) {
+    for (const [method, path] of TOKEN_REQUESTS) {
+      it(`${token}: ${method} ${path} is 403`, async () => {
+        const res = await makeApp().request(path, {
+          method,
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        expect(res.status).toBe(403);
+      });
+    }
+  }
+
+  it("a writable admin token can still list tokens", async () => {
+    for (const token of ["rw-admin", "legacy-admin"]) {
+      expect((await req(makeApp(), "GET", "/tokens", token)).status).toBe(200);
+    }
+  });
+});
+
+describe("GET /whoami", () => {
+  const CASES: [string, { readOnly: boolean; agentId: string | null }][] = [
+    ["ro-admin", { readOnly: true, agentId: null }],
+    ["ro-agent", { readOnly: true, agentId: "agent-1" }],
+    ["rw-admin", { readOnly: false, agentId: null }],
+    ["legacy-admin", { readOnly: false, agentId: null }],
+  ];
+
+  for (const [token, expected] of CASES) {
+    it(`${token}: returns only its own readOnly and agentId`, async () => {
+      const res = await req(makeApp(), "GET", "/whoami", token);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(expected);
+    });
+  }
+
+  it("rejects a request with no token or an unknown token", async () => {
+    expect((await makeApp().request("/whoami")).status).toBe(401);
+    expect((await req(makeApp(), "GET", "/whoami", "nope")).status).toBe(401);
   });
 });

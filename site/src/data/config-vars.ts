@@ -325,7 +325,7 @@ export const agentDevVars: ConfigVar[] = [
     name: "TASK_STORE_SEED_READONLY_TOKEN",
     type: "string",
     def: "—",
-    desc: "Bootstrap read-only, all-accounts token seeded into the task-store on startup (label seed-readonly). Reads succeed; every write gets 403. Authoritative: rotating it revokes other non-revoked seed-readonly tokens, never the admin seed. Must differ from TASK_STORE_SEED_ADMIN_TOKEN. Ignored if empty.",
+    desc: "Bootstrap read-only, all-accounts token seeded into the task-store on startup (label seed-readonly). Reads succeed; every write and every /tokens route gets 403. Authoritative: rotating it revokes other non-revoked seed-readonly tokens, never the admin seed. Must differ from TASK_STORE_SEED_ADMIN_TOKEN. Ignored if empty.",
   },
 ];
 

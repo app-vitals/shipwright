@@ -5,6 +5,14 @@
  * admin UI, coding admin UI and coding API) must reject an unauthenticated
  * request, or be on the explicit public list with a reason. Mounted in-process
  * with fakes that throw if an unauthenticated request reaches them.
+ *
+ * Route modules swept:
+ *   admin/src/coding/admin-ui-coding.ts
+ *   admin/src/coding/admin-ui-session-admin-actions.ts
+ *   admin/src/coding/admin-ui-sessions-list.ts
+ *   admin/src/coding/admin-ui-system-crons.ts
+ *   admin/src/coding/admin-ui-version.ts
+ *   admin/src/coding/agents-api-coding.ts
  */
 
 import { describe, expect, it } from "bun:test";

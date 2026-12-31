@@ -53,6 +53,7 @@ import { createTaskSummariesRoutes } from "./routes/task-summaries.ts";
 import { createTasksRoutes } from "./routes/tasks.ts";
 import { createTokensRoutes } from "./routes/tokens.ts";
 import { createVerificationChecksRoutes } from "./routes/verification-checks.ts";
+import { createWhoamiRoutes } from "./routes/whoami.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { SystemCronServiceLike } from "./system-cron-service.ts";
 import type { TaskServiceLike } from "./task-service.ts";
@@ -443,6 +444,7 @@ function prefixPaths(
 export function buildTaskStoreSpec(): Record<string, unknown> {
   const tasksApp = createTasksRoutes(stubTaskService);
   const tokensApp = createTokensRoutes(stubTokenService);
+  const whoamiApp = createWhoamiRoutes();
   const prsApp = createPrsRoutes(stubPrService);
   const sessionsApp = createSessionsRoutes(stubSessionService);
   const documentsApp = createDocumentsRoutes(stubDocumentService);
@@ -501,6 +503,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
 
   const tasksSpec = tasksApp.getOpenAPI31Document(innerDocInfo);
   const tokensSpec = tokensApp.getOpenAPI31Document(innerDocInfo);
+  const whoamiSpec = whoamiApp.getOpenAPI31Document(innerDocInfo);
   const prsSpec = prsApp.getOpenAPI31Document(innerDocInfo);
   const sessionsSpec = sessionsApp.getOpenAPI31Document(innerDocInfo);
   const documentsSpec = documentsApp.getOpenAPI31Document(innerDocInfo);
@@ -543,6 +546,10 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     ...prefixPaths(
       (tokensSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
       "/tokens",
+    ),
+    ...prefixPaths(
+      (whoamiSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
+      "/whoami",
     ),
     ...prefixPaths(
       (prsSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
@@ -686,6 +693,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       schemas: {
         ...(tasksSpec.components?.schemas ?? {}),
         ...(tokensSpec.components?.schemas ?? {}),
+        ...(whoamiSpec.components?.schemas ?? {}),
         ...(prsSpec.components?.schemas ?? {}),
         ...(sessionsSpec.components?.schemas ?? {}),
         ...(documentsSpec.components?.schemas ?? {}),

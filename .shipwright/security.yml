@@ -1,0 +1,139 @@
+version: 1
+auth:
+  model: >-
+    Per service. task-store: a bearer token on every route except the health
+    probes; admin tokens are unrestricted, agent tokens are limited to their
+    account and repo scope, and read-only tokens cannot write or use /tokens.
+    metrics: /metrics/* takes a wildcard-scope API key or a signed
+    admin_session cookie (a non-platform-admin session sees only its own
+    account; METRICS_REQUIRE_OWNER_ROLE further limits sessions to owners);
+    /dashboard takes the session cookie; public mode adds unauthenticated,
+    single-repo /public/* routes beside these. mcp-server: the static service
+    token or an OAuth access token (JWT). admin: platform sign-in and API keys
+    from the @app-vitals/agent-admin package, composed with this repo's coding
+    extension (admin/src/coding), whose pages and API need a session or a
+    token apart from the public task board.
+  default_policy: deny
+  public_routes:
+    - path: /health
+      reason: >-
+        Liveness probe of each service (task-store, metrics, mcp-server, and
+        the platform-provided admin and agent); returns status only
+    - path: /health/ready
+      reason: task-store readiness probe; returns ready or not_ready only
+    - path: /openapi.json
+      reason: metrics API description; route and schema definitions, no data
+    - path: /public/metrics/summary
+      reason: Public-mode metrics, read-only and scoped to one configured repo
+    - path: /public/metrics/trends
+      reason: Public-mode metrics, read-only and scoped to one configured repo
+    - path: /public/metrics/features
+      reason: Public-mode metrics, read-only and scoped to one configured repo
+    - path: /public/metrics/merged-prs
+      reason: Public-mode metrics, read-only and scoped to one configured repo
+    - path: /public/dashboard
+      reason: Read-only public dashboard page over the public metrics
+    - path: /public/dashboard/
+      reason: Read-only public dashboard page over the public metrics
+    - path: /public/dashboard/styles.css
+      reason: Static asset of the public dashboard
+    - path: /public/dashboard/app.js
+      reason: Static asset of the public dashboard
+    - path: /public/dashboard/chart.js
+      reason: Static asset of the public dashboard
+    - path: /public/tasks
+      reason: >-
+        Read-only task board of one configured repo, rendered from an
+        allow-list of task fields
+    - path: /mcp/oauth/register
+      reason: OAuth client registration; the client holds no token yet
+    - path: /mcp/oauth/authorize
+      reason: >-
+        OAuth authorization request; the handler validates it and identifies
+        the user by browser session
+    - path: /mcp/oauth/resume
+      reason: Return from sign-in; the handler checks the session and request
+    - path: /mcp/oauth/consent
+      reason: >-
+        Consent submission; the handler checks the session cookie and a signed
+        request
+    - path: /mcp/oauth/token
+      reason: OAuth code exchange; the handler verifies the code and PKCE
+    - path: /.well-known/oauth-protected-resource
+      reason: OAuth discovery document
+    - path: /.well-known/oauth-protected-resource/mcp
+      reason: OAuth discovery document
+    - path: /.well-known/oauth-authorization-server
+      reason: OAuth discovery document
+  # Files that register routes, listed one by one so helpers are not reviewed as
+  # routes. scripts/security-contract.content.test.ts fails when one is missing.
+  route_sources:
+    - "task-store/src/app.ts"
+    - "task-store/src/routes/adherence-facts.ts"
+    - "task-store/src/routes/advisory-sibling-findings.ts"
+    - "task-store/src/routes/block-episodes.ts"
+    - "task-store/src/routes/blocked-summary.ts"
+    - "task-store/src/routes/ci-result-reads.ts"
+    - "task-store/src/routes/coverage-snapshots.ts"
+    - "task-store/src/routes/cron-runs.ts"
+    - "task-store/src/routes/documents.ts"
+    - "task-store/src/routes/gate-events.ts"
+    - "task-store/src/routes/patrol-findings.ts"
+    - "task-store/src/routes/prs.ts"
+    - "task-store/src/routes/readiness-catalogue.ts"
+    - "task-store/src/routes/readiness-snapshots.ts"
+    - "task-store/src/routes/readiness-summary.ts"
+    - "task-store/src/routes/review-findings.ts"
+    - "task-store/src/routes/review-pass-sibling-usage.ts"
+    - "task-store/src/routes/review-pass-summary.ts"
+    - "task-store/src/routes/sessions.ts"
+    - "task-store/src/routes/system-crons.ts"
+    - "task-store/src/routes/task-summaries.ts"
+    - "task-store/src/routes/tasks.ts"
+    - "task-store/src/routes/tokens.ts"
+    - "task-store/src/routes/verification-checks.ts"
+    - "task-store/src/routes/whoami.ts"
+    - "metrics/src/api.ts"
+    - "metrics/src/export-routes.ts"
+    - "metrics/src/lib/api-utils.ts"
+    - "metrics/src/server.ts"
+    - "mcp-server/src/http-transport.ts"
+    - "mcp-server/src/index.ts"
+    - "mcp-server/src/oauth/metadata.ts"
+    - "admin/src/coding/admin-ui-coding.ts"
+    - "admin/src/coding/admin-ui-session-admin-actions.ts"
+    - "admin/src/coding/admin-ui-sessions-list.ts"
+    - "admin/src/coding/admin-ui-system-crons.ts"
+    - "admin/src/coding/admin-ui-version.ts"
+    - "admin/src/coding/agents-api-coding.ts"
+  sweep_tests:
+    - "task-store/src/route-auth-sweep.smoke.test.ts"
+    - "metrics/src/route-auth-sweep.smoke.test.ts"
+    - "mcp-server/src/route-auth.smoke.test.ts"
+    - "admin/src/route-auth-sweep.smoke.test.ts"
+custom_rules:
+  - id: token-records-writable-admin-only
+    description: >-
+      Token records carry the stored hash. Every /tokens route requires an
+      admin token that is not read-only; a caller learns about its own token
+      from GET /whoami.
+    severity: high
+  - id: stored-urls-linked-only-when-http
+    description: >-
+      A stored URL is rendered as a link only when it is http(s), and a task
+      prUrl is only accepted as one.
+    severity: high
+  - id: public-board-field-allow-list
+    description: >-
+      The public task board renders only allow-listed task fields: no agent or
+      claimer ids, owner or blocked-reason text.
+    severity: medium
+notes: >-
+  A read-only admin token reading tasks across accounts is intentional: it is
+  the seeded credential for read-only consumers. The chat service is not in
+  this repository, and the platform's admin routes (including its public
+  sign-in, PWA asset and webhook routes, listed with reasons in
+  admin/src/route-auth-sweep.smoke.test.ts) come from app-vitals/agent.
+  Metrics offline and dashboard dev-auth modes drop sign-in for local use;
+  dev auth is refused in production. The metrics sweep does not mount
+  /openapi.json, which server.ts adds.

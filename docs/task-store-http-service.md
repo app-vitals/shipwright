@@ -4,7 +4,7 @@ Split out of [`task-store.md`](./task-store.md) to stay under the docs line-coun
 
 ## Authentication
 
-Two `Bearer`-authenticated token types: **Admin** (`agentId: null`) — unrestricted, all endpoints and agents; **Agent** (`agentId` set) — scoped to its own tasks and repos. Tokens are minted via `POST /tokens` (admin only); the raw value is returned once and only its SHA-256 hash is stored. Either type can also be minted read-only (`readOnly: true`), which limits it to `GET`/`HEAD`/`OPTIONS` (see [Token management](#token-management)).
+Two `Bearer`-authenticated token types: **Admin** (`agentId: null`) — unrestricted, all endpoints and agents; **Agent** (`agentId` set) — scoped to its own tasks and repos. Tokens are minted via `POST /tokens` (admin only); the raw value is returned once and only its SHA-256 hash is stored. Either type can also be minted read-only (`readOnly: true`), which limits it to `GET`/`HEAD`/`OPTIONS` and closes the `/tokens` routes to it (see [Token management](#token-management)).
 
 Agent tokens are repo-scoped via a remote scope resolver. If the resolver call fails (network error, timeout, non-2xx, malformed JSON), the agent's `repos` array is forced to `[]` as a fail-safe, and the response's `scopeDegraded` flag is set to `true` so callers can distinguish "resolver outage" from "this agent genuinely has zero repos."
 
@@ -76,6 +76,8 @@ The task store can notify a downstream service of task writes via a generic `{ t
 
 `POST /tasks`, `POST /tasks/bulk` and `PATCH /tasks/:id` also type-check the non-string columns that the passthrough body schemas leave untyped (`assertTaskFieldTypes` in `task-store/src/routes/tasks.ts`): integer fields such as `complexity`, `skipCount` and the token counters must be an integer or `null`; `hours`, `coverageDelta` and `costUsd` a finite number or `null`; `hitl` a boolean or `null`; `acceptanceCriteria` and `dependencies` an array of strings. A mistyped value (e.g. `complexity: "S"`) is a `400` naming the field — there is no string-to-number coercion — rather than a Prisma `500`.
 
+`Task.prUrl` is checked by the same routes (`prUrlError` in `task-store/src/validate.ts`, called from `POST /tasks`, `POST /tasks/bulk` and `PATCH /tasks/:id`). It must be an `http://` or `https://` URL, or `null` or `""` to clear it; anything else, such as a `javascript:` URL, is a `400`. Admin pages link a stored PR URL only when it is http(s).
+
 ### Dev-task reporting fields (`specComplianceResult`, `ciGateResult`, `docsSkipReason`)
 
 These three optional fields ride the dev-task hand-off `PATCH`. `specComplianceResult` is an array of `{ criterion: string, result }` with `result` one of `met`, `partial`, `not_met`; `ciGateResult` and `docsSkipReason` are strings (or `null`, which clears).
@@ -137,7 +139,7 @@ All `/tokens` endpoints are admin-only — create, list, update (relabel/rescope
 
 **Request bodies.** On create and update, a body that is not a JSON object, a wrongly typed field (including `null`) or a blank `agentId` returns `400` and nothing is written. A body needs a JSON `Content-Type` (`415` without one). An empty body with no `Content-Type` on create makes an unlabeled admin token.
 
-**Read-only tokens.** `POST /tokens` accepts `readOnly?: boolean` (default `false`). A token minted with `readOnly: true` can call any `GET`, `HEAD` or `OPTIONS` route (tasks, PRs, sessions, and so on) but gets `403` on every `POST`, `PATCH` and `DELETE`, including `/tokens` management. The check runs in the bearer auth middleware by HTTP method, so it also covers `POST` routes that only read. The flag is stored in `TaskToken.readOnly` (`NOT NULL DEFAULT false`), so tokens minted before it existed stay writable, and the flag is returned by `GET /tokens`. It cannot be changed after creation: mint a new token instead.
+**Read-only tokens.** `POST /tokens` accepts `readOnly?: boolean` (default `false`). A token minted with `readOnly: true` can call `GET`, `HEAD` and `OPTIONS` routes (tasks, PRs, sessions, and so on) but gets `403` on every `POST`, `PATCH` and `DELETE`, and on every `/tokens` route whatever the method, because token records carry the stored hash. The method check runs in the bearer auth middleware, so it also covers `POST` routes that only read; the `/tokens` rule is `assertTokenRouteAccess` in `task-store/src/token-service.ts`. A caller learns about its own token from `GET /whoami`, which any valid token may call and which returns only `{ readOnly, agentId }`. The flag is stored in `TaskToken.readOnly` (`NOT NULL DEFAULT false`), so tokens minted before it existed stay writable, and the flag is returned by `GET /tokens`. It cannot be changed after creation: mint a new token instead.
 
 ## Health
 
