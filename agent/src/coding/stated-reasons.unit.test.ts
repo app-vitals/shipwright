@@ -139,3 +139,107 @@ describe("parseStepsRan", () => {
     ]);
   });
 });
+
+describe("several markers on one line", () => {
+  test("splits step-ran entries on middle-dot separators", () => {
+    const msg = [
+      "[step-ran:1a] own PR · [step-ran:1b] no in-flight siblings · [step-ran:2a] approved",
+      "[step-ran:3a] clean",
+    ].join("\n");
+    expect(parseStepsRan(msg)).toEqual([
+      { step: "1a", result: "own PR" },
+      { step: "1b", result: "no in-flight siblings" },
+      { step: "2a", result: "approved" },
+      { step: "3a", result: "clean" },
+    ]);
+  });
+
+  test("reads markers split over two lines that each carry several", () => {
+    const msg = [
+      "[step-ran:1a] own PR · [step-ran:1b] no siblings",
+      "[step-ran:2a] approved · [step-ran:2b] posted",
+    ].join("\n");
+    expect(parseStepsRan(msg)).toEqual([
+      { step: "1a", result: "own PR" },
+      { step: "1b", result: "no siblings" },
+      { step: "2a", result: "approved" },
+      { step: "2b", result: "posted" },
+    ]);
+  });
+
+  test("splits entries on spaces only", () => {
+    const msg =
+      "[step-ran:1a] authored by us [step-ran:1b] bundle complete [step-ran:2a] approved";
+    expect(parseStepsRan(msg)).toEqual([
+      { step: "1a", result: "authored by us" },
+      { step: "1b", result: "bundle complete" },
+      { step: "2a", result: "approved" },
+    ]);
+  });
+
+  test("splits missed-step reasons on other listed separators", () => {
+    const msg =
+      "[missed-step:1a] why | [missed-step:1b] more, here ; [missed-step:1c] last ,";
+    expect(parseStatedReasons(msg)).toEqual([
+      { step: "1a", reason: "why" },
+      { step: "1b", reason: "more, here" },
+      { step: "1c", reason: "last ," },
+    ]);
+  });
+
+  test("reads markers from lines that start with a marker, not continuation lines", () => {
+    const msg = [
+      "[step-ran:1a] own PR · [step-ran:1b] x",
+      "continued text [step-ran:2a] ignored",
+      "  [missed-step:3a] why · [missed-step:3b] also",
+    ].join("\n");
+    expect(parseStepsRan(msg)).toEqual([
+      { step: "1a", result: "own PR" },
+      { step: "1b", result: "x" },
+    ]);
+    expect(parseStatedReasons(msg)).toEqual([
+      { step: "3a", reason: "why" },
+      { step: "3b", reason: "also" },
+    ]);
+  });
+
+  test("a marker with empty text yields no entry", () => {
+    expect(parseStepsRan("[step-ran:1a] [step-ran:1b] ok")).toEqual([
+      { step: "1b", result: "ok" },
+    ]);
+  });
+
+  test("a final marker with no text still ends the entry before it", () => {
+    expect(parseStepsRan("[step-ran:1a] ok · [step-ran:1b]")).toEqual([
+      { step: "1a", result: "ok" },
+    ]);
+  });
+
+  test("step-ran followed by missed-step: missed-step counts and ends the result", () => {
+    const msg = "[step-ran:1a] done · [missed-step:2b] skipped because X";
+    expect(parseStepsRan(msg)).toEqual([{ step: "1a", result: "done" }]);
+    expect(parseStatedReasons(msg)).toEqual([
+      { step: "2b", reason: "skipped because X" },
+    ]);
+    expect(parseStepsRan("[step-ran:1a] done [missed-step:2b] why")).toEqual([
+      { step: "1a", result: "done" },
+    ]);
+  });
+
+  test("a missed-step reason that mentions a step-ran marker credits nothing", () => {
+    const msg = "[missed-step:6.5] skipped, see [step-ran:9.5] earlier";
+    expect(parseStatedReasons(msg)).toEqual([
+      { step: "6.5", reason: "skipped, see [step-ran:9.5] earlier" },
+    ]);
+    expect(parseStepsRan(msg)).toEqual([]);
+    expect(parseStepsRan("[missed-step:6.5] why · [step-ran:9.5] ok")).toEqual(
+      [],
+    );
+    // Even when the missed-step marker itself is malformed.
+    expect(
+      parseStepsRan("[step-ran:1a] x [missed-step:2b]: see [step-ran:9.5] ok"),
+    ).toEqual([
+      { step: "1a", result: "x [missed-step:2b]: see [step-ran:9.5] ok" },
+    ]);
+  });
+});

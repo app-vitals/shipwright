@@ -139,6 +139,7 @@ release_record() {
   printf 'Release shipwright chart %s\n\n' "$version"
   printf 'Chart: %s\n' "$version"
   printf 'Source-Commit: %s\n' "$sha"
+  # nosemgrep: bash.lang.security.ifs-tampering.ifs-tampering -- IFS is local to release_record and only splits the comma-separated pins
   local IFS=','
   for pin in $pins; do
     printf 'Pin: %s\n' "$pin"

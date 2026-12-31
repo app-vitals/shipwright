@@ -31,6 +31,7 @@ function fakeTokenService(): TokenServiceLike {
           agentId: null,
           createdAt: new Date(),
           revokedAt: null,
+          lastUsedAt: null,
         },
         rawToken: "raw",
       };
@@ -342,5 +343,67 @@ describe("task priority enum validation (smoke)", () => {
       base,
     ]);
     expect(bulk.status).toBe(200);
+  });
+});
+
+describe("task prUrl scheme validation (smoke)", () => {
+  const BAD: unknown[] = [
+    "javascript:alert(1)",
+    "JavaScript:alert(1)",
+    " javascript:alert(1)",
+    "data:text/html,x",
+    "ftp://example.test/pull/1",
+    "//example.test/pull/1",
+    "https://",
+    "not a url",
+    7,
+  ];
+
+  async function expectRejected(res: Response) {
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error?: string };
+    expect(body.error).toContain("prUrl");
+  }
+
+  it("POST /tasks rejects a prUrl that is not http(s)", async () => {
+    for (const prUrl of BAD) {
+      await expectRejected(
+        await send(makeApp(fakeTaskService()), "/tasks", "POST", {
+          ...base,
+          prUrl,
+        }),
+      );
+    }
+  });
+
+  it("POST /tasks/bulk rejects a bad prUrl in any item", async () => {
+    await expectRejected(
+      await send(makeApp(fakeTaskService()), "/tasks/bulk", "POST", [
+        base,
+        { ...base, prUrl: "javascript:alert(1)" },
+      ]),
+    );
+  });
+
+  it("PATCH rejects a prUrl that is not http(s)", async () => {
+    await expectRejected(
+      await patch(makeApp(fakeTaskService()), {
+        prUrl: "javascript:alert(1)",
+      }),
+    );
+  });
+
+  it("accepts http(s) URLs and clearing", async () => {
+    const app = makeApp(fakeTaskService());
+    for (const prUrl of [
+      "https://github.com/org/repo/pull/1",
+      "http://example.test/pr/2",
+      null,
+      "",
+    ]) {
+      expect((await patch(app, { prUrl })).status).toBe(200);
+      const created = await send(app, "/tasks", "POST", { ...base, prUrl });
+      expect(created.status).toBe(201);
+    }
   });
 });

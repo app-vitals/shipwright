@@ -31,6 +31,7 @@ function anySpelling(char: string): string {
 export function redactor(credential: Credential): (text: string) => string {
   const secret =
     "oauthToken" in credential ? credential.oauthToken : credential.apiKey;
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the pattern is this run's own credential with each character written as a unicode escape, so none of it is read as regex syntax
   const pattern = new RegExp(secret.split("").map(anySpelling).join(""), "g");
   return (text) => text.replace(pattern, "[credential]");
 }

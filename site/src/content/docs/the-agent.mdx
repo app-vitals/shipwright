@@ -83,7 +83,8 @@ All child models cascade-delete with their parent `Agent`.
 
 Secrets at rest (env values, Slack/Anthropic keys) are AES-256-GCM encrypted at the service layer.
 Set `SHIPWRIGHT_ENCRYPTION_KEY` to a 64-char hex string (32 bytes) in any real deployment — if
-unset, secrets are stored in plain text with a logged warning.
+unset, secrets are stored in plain text with a logged warning. The secret store also needs the key:
+without it, a new credential route cannot be given a credential of its own.
 
 ## System crons
 

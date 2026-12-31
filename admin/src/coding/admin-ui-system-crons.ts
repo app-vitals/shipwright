@@ -866,8 +866,17 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       active: SYSTEM_CRONS_SETTINGS_PATH,
       isAdmin: opts.viewer !== "owner",
       isOwner: opts.viewer === "owner",
-      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${opts.viewer !== "owner" && opts.stranded ? renderStrandedBanner(opts.stranded) : ""}${degraded}${notice}${error}${warnings}${failuresUnavailable}
-    ${opts.crons.length > 0 ? renderFieldGuide() : ""}${createCard}${cards}${opts.crons.length > 0 || createCard ? SCOPE_SCRIPT : ""}`,
+      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${opts.viewer !== "owner" && opts.stranded ? renderStrandedBanner(opts.stranded) : ""}${degraded}${notice}${error}${
+        // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- each warning is passed through escapeHtml where this string is built above
+        warnings
+      }${failuresUnavailable}
+    ${opts.crons.length > 0 ? renderFieldGuide() : ""}${
+      // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- server-built card: renderCreateCard escapes the account name, draft values and repo names
+      createCard
+    }${cards}${
+      // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- createCard is only tested for truthiness here; the appended script is a constant
+      opts.crons.length > 0 || createCard ? SCOPE_SCRIPT : ""
+    }`,
     }),
   });
 }

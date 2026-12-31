@@ -63,6 +63,7 @@ FROM ${CHAT_IMAGE} AS chat
 # ─── assembled: agent base + PostgreSQL + services ────────────────────────────
 FROM ${AGENT_IMAGE} AS assembled
 ARG LOCAL_IMAGE_VERSION=dev
+# nosemgrep: dockerfile.security.last-user-is-root.last-user-is-root -- build stage that installs packages; the final image's entrypoint needs root to chown the data volume and runs services and agents under other users with setpriv
 USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql curl util-linux procps \

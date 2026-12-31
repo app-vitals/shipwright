@@ -98,6 +98,16 @@ describe("renderDocumentsBlock", () => {
     expect(html).not.toContain("<script>");
   });
 
+  it("escapes an open document's prUrl", () => {
+    const html = renderDocumentsBlock([
+      doc({ prState: "open", prUrl: `${PR}"><script>xss()</script>` }),
+    ]);
+    expect(html).not.toContain("<script>");
+    expect(html).toContain(
+      `href="${PR}&quot;&gt;&lt;script&gt;xss()&lt;/script&gt;"`,
+    );
+  });
+
   it("is empty with no documents", () => {
     expect(renderDocumentsBlock([])).toBe("");
     expect(renderDocumentsBlock(undefined)).toBe("");

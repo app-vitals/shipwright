@@ -6599,17 +6599,17 @@ describe("resolvePhaseCommand merge alternate", () => {
     }
   }
 
-  test("picks /shipwright:merge-lean via the real plugin existence check", () => {
-    withEnv("/shipwright:merge-lean", "100", () => {
+  test("picks /shipwright:patch via the real plugin existence check", () => {
+    withEnv("/shipwright:patch", "100", () => {
       expect(resolvePhaseCommand("merge", () => 0)).toEqual({
-        command: "/shipwright:merge-lean",
+        command: "/shipwright:patch",
         variant: "alternate",
       });
     });
   });
 
   test("keeps /shipwright:merge when the draw is outside the share", () => {
-    withEnv("/shipwright:merge-lean", "50", () => {
+    withEnv("/shipwright:patch", "50", () => {
       expect(resolvePhaseCommand("merge", () => 0.99)).toEqual({
         command: "/shipwright:merge",
         variant: "default",

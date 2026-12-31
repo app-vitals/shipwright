@@ -1,9 +1,10 @@
 /**
  * task-store/src/routes/tokens.ts
- * Token management routes — admin tokens only.
+ * Token management routes — writable admin tokens only.
  *
  * Returns an OpenAPIHono sub-app mounted at /tokens by app.ts. Auth is applied
- * by the parent app. All routes here require an admin token (agentId === null).
+ * by the parent app. All routes here require an admin token (agentId === null) that is not
+ * read-only.
  *
  * Routes:
  *   GET    /tokens       list (hash + metadata, never raw values)
@@ -17,7 +18,10 @@ import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError, NotFoundError } from "../errors.ts";
 import { ErrorSchema, TaskTokenSchema } from "../openapi-schemas.ts";
-import { assertTokenAdmin, type TokenServiceLike } from "../token-service.ts";
+import {
+  assertTokenRouteAccess,
+  type TokenServiceLike,
+} from "../token-service.ts";
 
 // ─── Extra schemas for token routes ───────────────────────────────────────────
 
@@ -32,7 +36,7 @@ const TokenBodySchema = z
     readOnly: z.boolean().optional().openapi({
       example: false,
       description:
-        "Mint a read-only token: GET/HEAD/OPTIONS only, every write returns 403. Defaults to false (writable).",
+        "Mint a read-only token: GET/HEAD/OPTIONS only; every write and every /tokens route returns 403. Defaults to false (writable).",
     }),
   })
   .openapi("TokenBody");
@@ -49,7 +53,7 @@ const listTokensRoute = createRoute({
   tags: ["tokens"],
   summary: "List all tokens",
   description:
-    "Admin-only. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation.",
+    "Admin-only; read-only tokens get `403`. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation. `lastUsedAt` is the last successful authentication, accurate to about an hour; it is null when the token has not been used since tracking began (tracking starts when this field ships, so null does not mean an older token was never used).",
   security: [{ bearerAuth: [] }],
   responses: {
     200: {
@@ -57,7 +61,7 @@ const listTokensRoute = createRoute({
       content: { "application/json": { schema: z.array(TaskTokenSchema) } },
     },
     403: {
-      description: "Forbidden — admin token required",
+      description: "Forbidden — writable admin token required",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -69,7 +73,7 @@ const createTokenRoute = createRoute({
   tags: ["tokens"],
   summary: "Create a new token — raw value returned exactly once",
   description:
-    "Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token that can only call GET routes (every POST/PATCH/DELETE returns `403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Returns `400` for a body that is not a JSON object, a wrongly typed field, or a blank `agentId`. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.",
+    "Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token limited to GET/HEAD/OPTIONS that also cannot call any `/tokens` route (`403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Returns `400` for a body that is not a JSON object, a wrongly typed field, or a blank `agentId`. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.",
   security: [{ bearerAuth: [] }],
   request: {
     body: {
@@ -87,7 +91,7 @@ const createTokenRoute = createRoute({
       content: { "application/json": { schema: ErrorSchema } },
     },
     403: {
-      description: "Forbidden — admin token required",
+      description: "Forbidden — writable admin token required",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -118,7 +122,7 @@ const updateTokenRoute = createRoute({
       content: { "application/json": { schema: ErrorSchema } },
     },
     403: {
-      description: "Forbidden — admin token required",
+      description: "Forbidden — writable admin token required",
       content: { "application/json": { schema: ErrorSchema } },
     },
     404: {
@@ -145,7 +149,7 @@ const revokeTokenRoute = createRoute({
       content: { "application/json": { schema: TaskTokenSchema } },
     },
     403: {
-      description: "Forbidden — admin token required",
+      description: "Forbidden — writable admin token required",
       content: { "application/json": { schema: ErrorSchema } },
     },
     404: {
@@ -167,11 +171,10 @@ export function createTokensRoutes(
     },
   });
 
-  // Token management is admin-only; TokenService enforces it per operation
-  // and the middleware below repeats it ahead of body validation.
-  // Gate before zod-openapi body validation so an agent gets 403, not 400.
+  // Token management is admin-only and closed to read-only tokens.
+  // Gate before zod-openapi body validation so a denied caller gets 403, not 400.
   app.use("*", async (c, next) => {
-    assertTokenAdmin(principalFromContext(c));
+    assertTokenRouteAccess(principalFromContext(c), c.get("readOnly"));
     return next();
   });
 

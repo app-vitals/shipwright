@@ -187,6 +187,33 @@ Under `--dry-run`, print what would be held: each held or awaiting-close id with
 
 ---
 
+## Step 4.6: Reliability Findings
+
+Run after Step 4.5 (which rewrites the result), also under `--dry-run`:
+
+```bash
+bun "../../../scripts/reliability/findings.ts" --repo "$REPO" \
+  --prior "$TMP/prior.json" --result "$TMP/result.json"
+```
+
+It reads the signals of the services named in the checkout's `.shipwright/reliability.yml`, applies
+the default or per-repo thresholds (`references/reliability-config-schema.md`, relative to the plugin
+root) and adds one `reliability-` finding per service and signal to the result, which Step 5 records.
+Without that file, or with no configured provider, the result is left as it was. A finding holds
+only structured data: no log or event message is copied into it, and you add none.
+
+A finding that no longer fires is resolved when its data was read in full and it has no task, or its
+task is cancelled or missing (the link is then cleared, so a recurrence is filed again). A resolved
+finding reopens only on data from after its `resolvedAt`.
+
+It prints the reliability counts, and on stderr any skipped or unavailable provider, truncated read
+(its values may be too low), failed task lookup and unknown threshold name. Repeat a truncated read
+in the summary. A non-zero exit leaves the result unchanged: note it in the summary and carry on; it
+never fails the scan. Under `--dry-run`, list the `reliability-` findings in the result; nothing is
+recorded.
+
+---
+
 ## Step 5: Record the Run
 
 Skip this step if `--dry-run` was passed (dry runs record nothing). `--summary` alone does
@@ -211,7 +238,8 @@ which then only lists what would change. An issue still unresolved for this repo
 with `status: "open"` (or `"tracking"` while held or awaiting close); any other issue a task was filed for is gone. A task covering several
 issues (an error-fix cluster) stays open until all of them are gone. An issue whose project the
 Step 3 map does not map to this repo could not be checked, however long ago the mapping was lost,
-so it is listed as skipped. With no prior findings there is nothing to check against: skip
+so it is listed as skipped. A reliability finding (`reliability-`) is not the provider's, so it is
+always listed as skipped and nothing here closes its task. With no prior findings there is nothing to check against: skip
 everything (`["*"]`).
 
 ```bash
@@ -221,7 +249,8 @@ jq --arg repo "$REPO" --slurpfile prior "$TMP/prior.json" --slurpfile map "$TMP/
    reported: [.findings[] | select(.status == "open" or .status == "tracking") | .fingerprint],
    skipped: (if ($prior[0] | length) == 0 then ["*"] else
      [$prior[0][]
-      | select(($map[0][.detail.project // ""] // "" | ascii_downcase) != ($repo | ascii_downcase))
+      | select((.fingerprint | startswith("reliability-"))
+          or ($map[0][.detail.project // ""] // "" | ascii_downcase) != ($repo | ascii_downcase))
       | .fingerprint] end)}' \
   "$TMP/result.json" > "$TMP/close.json"
 bun "../../../scripts/patrol-close.ts" --patrol error --repo "$REPO" --report "$TMP/close.json"
@@ -241,7 +270,7 @@ response at 3-5 lines**: a status line, the counts, and a hint. Detail stays in 
 
 ```
 ERROR SCAN COMPLETE — {org/repo}: {N} new, {M} regressed ({U} unchanged, not reported)
-Held: {N} · Awaiting close: {N} · Unmapped: {N} · Other repo: {N} · Tasks closed: {N}
+Held: {N} · Awaiting close: {N} · Unmapped: {N} · Other repo: {N} · Tasks closed: {N} · Reliability: {N}
 {If new/regressed: "Next: /error-fix --repo {org/repo} to queue tasks."}  {If zero: "✓ No new or regressed issues."}
 {If --dry-run: "Dry run — nothing recorded."}  {Else: "Recorded to the task store."}
 ```

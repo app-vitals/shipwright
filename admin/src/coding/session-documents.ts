@@ -9,6 +9,7 @@
 import { escapeHtml } from "@app-vitals/agent-admin/ui";
 import { renderHelpTip } from "./help-catalogue.ts";
 import { UNKNOWN_OWNER } from "./owner-display.ts";
+import { httpUrl } from "./http-url.ts";
 import type { components } from "./task-store-types.ts";
 
 /** The slice of the task-store PlanDocumentView this UI reads. */
@@ -34,7 +35,7 @@ export interface SessionOwnership {
 export function documentLink(doc: SessionDocument): string | null {
   if (doc.prState === "closed") return null;
   if (doc.prState === "open") {
-    return doc.prUrl && /^https?:\/\//i.test(doc.prUrl) ? doc.prUrl : null;
+    return httpUrl(doc.prUrl);
   }
   return `https://github.com/${doc.repo}/blob/main/${doc.path}`;
 }

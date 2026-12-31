@@ -4,6 +4,56 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: read-only tokens cannot list `/tokens`, and `prUrl` must be http(s) _(security-posture-security-contract-missing)_
+
+**Version**: next (security-posture-security-contract-missing)
+
+**Who this affects**: scripts and self-hosted tools that call the task-store API and do either of these:
+
+- **Call `GET /tokens` with a read-only admin token**, such as the one seeded by
+  `TASK_STORE_SEED_READONLY_TOKEN`: this is now a `403`. Read-only tokens now get `403` on every
+  `/tokens` route; the writes already returned it.
+- **Write a task `prUrl` that is not an `http://` or `https://` URL** through `POST /tasks`,
+  `POST /tasks/bulk` or `PATCH /tasks/:id`: this is now a `400`. `null` and `""` are still accepted.
+  One bad `prUrl` rejects the whole request, so a `PATCH` changes nothing and a bulk insert creates
+  no tasks.
+
+**Upgrade step**: to check what a token is, call `GET /whoami`, which returns only that token's
+`{ readOnly, agentId }`. To list tokens, use a writable admin token. Send a full PR URL in `prUrl`,
+or leave it out. Stored values need no change: a stored `prUrl` that is not http(s) stays readable,
+but admin pages do not link it.
+
+If the MCP server and the task-store run different versions during the upgrade, the MCP server still
+starts but may warn that its token could not be verified as read-only.
+
+---
+
+## Breaking: platform 20.0.0 removes the old credential paths
+
+**Version**: `@app-vitals/agent-*` 20.0.0
+
+**Who this affects**:
+
+- Automation that sends a literal `credentialValue` to an agent's credential routes or to a
+  template: a new literal is a 422. Stored literals are still served.
+- Installs without `SHIPWRIGHT_ENCRYPTION_KEY`: there is no secret store, so a new route cannot
+  be given a credential of its own.
+- Routes still on an `agent-env:KEY` source: they are not served.
+- Anything that writes a variable whose name an enabled credential route already sets: a new or
+  changed value is a 422.
+- Accounts with an all-types template: the admin converts it into per-type templates at boot and
+  does not start if it cannot.
+
+**Upgrade step**: create a secret and send `credentialSource: "secret:NAME"` instead of a
+literal, repoint `agent-env:` routes, and check the list in
+[upgrade-secrets-and-connections.md](./platform/upgrade-secrets-and-connections.md#breaking-change-old-credential-paths-are-removed)
+before upgrading.
+
+Platform 19.0.0 (included in this bump) removed `runtime/workspace/mise.toml.template`.
+Shipwright does not read it, so no action is needed.
+
+---
+
 ## Breaking: platform 18.0.0 refuses managed names as variables
 
 **Version**: `@app-vitals/agent-*` 18.0.0

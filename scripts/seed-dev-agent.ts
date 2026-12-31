@@ -3,7 +3,9 @@
  * Idempotent seed script for the local dev agent.
  *
  * Upserts a dev agent (id: "dev-agent") into the admin Prisma DB with its
- * AgentEnv (CLAUDE_CODE_OAUTH_TOKEN, optional GH_TOKEN), and its
+ * AgentEnv (CLAUDE_CODE_OAUTH_TOKEN), its optional GH_TOKEN in the runtime
+ * credential record (a managed name the runtime never reads from a variable;
+ * encrypted with SHIPWRIGHT_ENCRYPTION_KEY, which must match the admin's), and its
  * AgentPlugin/AgentTool rows resolved from the coding specialty's code
  * defaults (admin/src/coding/coding-specialty-defaults.ts) — the same
  * source of truth used by the admin console's agent-creation form,
@@ -50,6 +52,13 @@ interface SeedPrisma {
       update: { value: string };
     }): Promise<unknown>;
   };
+  agentRuntimeCredential: {
+    upsert(args: {
+      where: { agentId_name: { agentId: string; name: string } };
+      create: { agentId: string; name: string; valueEncrypted: string };
+      update: { valueEncrypted: string };
+    }): Promise<unknown>;
+  };
   agentPlugin: {
     upsert(args: {
       where: { agentId_name: { agentId: string; name: string } };
@@ -77,6 +86,8 @@ interface SeedPrisma {
 export interface SeedDeps {
   /** Prisma client (or double). */
   prisma: SeedPrisma;
+  /** Encrypts a runtime credential value as the admin service stores it. */
+  encrypt: (value: string) => string;
   /** Read the env file contents — throws on missing file. */
   readEnvFile: () => string;
   /**
@@ -179,9 +190,6 @@ export async function seedDevAgent(deps: SeedDeps): Promise<void> {
   const envToSeed: Record<string, string> = {
     CLAUDE_CODE_OAUTH_TOKEN: envVars.CLAUDE_CODE_OAUTH_TOKEN,
   };
-  if (envVars.GH_TOKEN) {
-    envToSeed.GH_TOKEN = envVars.GH_TOKEN;
-  }
 
   await prisma.$transaction(
     Object.entries(envToSeed).map(([key, value]) =>
@@ -195,6 +203,16 @@ export async function seedDevAgent(deps: SeedDeps): Promise<void> {
   console.log(
     `[seed-dev-agent] upserted env vars: ${Object.keys(envToSeed).join(", ")}`,
   );
+
+  if (envVars.GH_TOKEN) {
+    const valueEncrypted = deps.encrypt(envVars.GH_TOKEN);
+    await prisma.agentRuntimeCredential.upsert({
+      where: { agentId_name: { agentId: DEV_AGENT_ID, name: "GH_TOKEN" } },
+      create: { agentId: DEV_AGENT_ID, name: "GH_TOKEN", valueEncrypted },
+      update: { valueEncrypted },
+    });
+    console.log("[seed-dev-agent] stored GH_TOKEN as a runtime credential");
+  }
 
   // 5. Upsert plugins from the code defaults
   await prisma.$transaction(
@@ -236,6 +254,7 @@ if (import.meta.main) {
   const { createAdminPrismaClient } = await import(
     "@app-vitals/agent-admin/services"
   );
+  const { makeTokenCrypto } = await import("@app-vitals/agent-admin/auth");
   const { codingSpecialtyDefaults } = await import(
     "@shipwright/admin/coding/coding-specialty-defaults"
   );
@@ -259,6 +278,7 @@ if (import.meta.main) {
   try {
     await seedDevAgent({
       prisma,
+      encrypt: makeTokenCrypto().encrypt,
       readEnvFile: () => fs.readFileSync(envFilePath, "utf8"),
       specialtyDefaults: codingSpecialtyDefaults,
       exit: (code, message) => {

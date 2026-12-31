@@ -95,6 +95,25 @@ export function client(o: StoreOpts) {
   return { send, list };
 }
 
+/**
+ * A linked task is dead when it is cancelled or missing. It may carry any id,
+ * so it is looked up on its own. A lookup that fails says nothing: `unknown`.
+ */
+export async function linkedTaskState(
+  store: Pick<ReturnType<typeof client>, "send">,
+  taskId: string,
+): Promise<"live" | "dead" | "unknown"> {
+  try {
+    const res = await store.send(`/tasks/${encodeURIComponent(taskId)}`);
+    if (res.status === 404) return "dead";
+    if (!res.ok) return "unknown";
+    const { status } = (await res.json()) as { status?: string };
+    return status === "cancelled" ? "dead" : "live";
+  } catch {
+    return "unknown";
+  }
+}
+
 export async function runQuietClose(
   input: QuietCloseInput,
   o: StoreOpts,
@@ -133,17 +152,6 @@ export async function runQuietClose(
     (await provider.listUnresolvedIssues()).map((i) => [i.id, i.lastSeen]),
   );
 
-  /**
-   * The linked task may carry any id, so it is looked up on its own. A lookup
-   * that fails counts as live: the error is left for a later run.
-   */
-  const linkedTaskIsLive = async (taskId: string): Promise<boolean> => {
-    const res = await store.send(`/tasks/${encodeURIComponent(taskId)}`);
-    if (res.status === 404) return false;
-    if (!res.ok) return true;
-    return ((await res.json()) as { status?: string }).status !== "cancelled";
-  };
-
   const quiet = findings
     .map((f) => ({ f, seen: lastSeen.get(f.fingerprint) ?? "" }))
     .filter(({ seen }) => isQuiet(seen, nowMs))
@@ -160,7 +168,9 @@ export async function runQuietClose(
       break;
     }
     if (isIssueActive(id, tasks)) continue;
-    if (f.taskId && (await linkedTaskIsLive(f.taskId))) continue;
+    // An unknown state is left for a later run.
+    if (f.taskId && (await linkedTaskState(store, f.taskId)) !== "dead")
+      continue;
     if (input.dryRun) {
       summary.wouldClose.push(id);
       continue;

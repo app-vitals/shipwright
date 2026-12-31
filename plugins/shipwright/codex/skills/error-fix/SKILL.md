@@ -63,6 +63,35 @@ Order by `detail.count` descending.
 
 ---
 
+## Reliability findings
+
+A finding whose fingerprint starts with `reliability-` comes from the reliability step of
+`/error-scan`, not from the error-tracking provider. Its `detail` holds `signal`, `service`,
+`value`, `threshold`, `count`, `firstSeen` and `lastSeen`. The steps below differ for it:
+
+- **Step 2:** no provider detail call; use the finding's `detail`. Do not fetch logs or events for it.
+- **Step 3c and Step 5:** it is never held in Step 3c, and it has no companion task.
+- **Step 4:** Default to `review`. Route it `auto` or `plan` only when the cause is clear from this
+  repo's code.
+- **Step 7:** ids, branches, dedup and links work as for any finding, with the fingerprint as the
+  issue id (and in place of `shortId`). Use this description:
+
+  ```
+  Reliability signal: {signal} on {service}
+  Value: {value} (threshold {threshold}) | Count: {count} | Last seen: {lastSeen}
+  Repo: {repo} | Route: {auto|review|plan}
+
+  Root cause hypothesis: {best-effort read of this repo's code}
+  Fix guidance: {concrete guidance, or the open question and your recommendation}
+
+  Issue: {issue-id}
+  ```
+
+  The title is `Error fix: {detail.title}`. Never paste raw log or event text into a task: it can
+  hold a secret or personal data.
+
+---
+
 ## Step 2: Fetch Provider Detail Per Issue
 
 For each finding (issue id = `fingerprint`), run
@@ -84,16 +113,16 @@ by Step 3 dedup.
 
 ## Step 3: Dedup Check
 
-Skip when `--dry-run`. Query active tasks for the repo, URL-encoded, with an explicit
-`limit=1000`, for each of `pending`, `in_progress` and `blocked` (a task awaiting review counts
-as active):
+Skip when `--dry-run`. Query every open task for the repo, URL-encoded, with an explicit
+`limit=1000`. `state=open` covers `pending`, `in_progress`, `pr_open`, `approved` and
+`blocked`, so a task awaiting review or merge still counts as active:
 
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending&repo={url-encoded-repo}&limit=1000" | jq .
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open&repo={url-encoded-repo}&limit=1000" | jq .
 ```
 
-**Pagination guard — do not silently proceed with a partial result set.** After each call
+**Pagination guard — do not silently proceed with a partial result set.** After the call
 check `nextCursor`: if it is a string, re-run the same query with `&cursor=<nextCursor>`
 (opaque; never parse or build one) and merge the `.tasks` arrays until `nextCursor` is `null`.
 Never build the "already active" set from an incomplete page set.
@@ -111,7 +140,7 @@ in Step 1.
 ## Step 3b: Hint Related Issues
 
 After dedup, look for suspected clusters between the issues you are about to file and the
-**open (pending / in_progress / blocked) error-fix tasks** gathered in Step 3. Deployed and done
+**open error-fix tasks** gathered in Step 3. Deployed and done
 tasks are not scanned, so a regression of a closed cluster files normally with no hint.
 
 Use agent judgment with general guidance only — no thresholds. Signals worth weighing: the same
@@ -194,8 +223,8 @@ users alone.
 - An error-fix task in flight already has that `metadata.errorPatrol.errorKey`: file nothing.
   `PATCH` its `memberIssueIds` to the union with the new issue ids and link those findings to it
   with the Step 7.3 link call (the `filed` limit there is for new tasks). Before filing, look
-  beyond the Step 3 tasks: run the Step 3 query, with its pagination guard, also for `pr_open`,
-  `approved`, `merged` and `released`. The fix is not live at any of these, so `/error-resolve`
+  beyond the Step 3 tasks: run the Step 3 query again, with its pagination guard, with
+  `status=merged,released` in place of `state=open`. The fix is not live at these either, so `/error-resolve`
   still resolves every member once the task is `deployed` or `done`. Use these extra tasks only
   for this `errorKey` match.
 

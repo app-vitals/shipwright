@@ -9,12 +9,13 @@ run-name: ${{ inputs.run_id && format('Bump Agent ({0})', inputs.run_id) || 'Bum
 # and shares these scripts (scripts/platform-release-bump.ts,
 # platform-docs-snapshot.ts, platform-bump-branch-guard.ts,
 # platform-bump-gate.sh) rather than forking the logic: re-pins every
-# @app-vitals/agent-* package and the agent/Dockerfile platform image, refreshes
-# bun.lock, the committed admin spec/types and the docs/platform snapshot, opens
-# or updates the PR on the fixed branch chore/platform-release, waits for the
-# required checks and merges it. When the pin is already at `version` nothing
-# changes, no PR is opened, and the run succeeds. With `dry_run` the bump is
-# generated and reported but nothing is pushed.
+# @app-vitals/agent-* package and the agent/Dockerfile platform image, waits for
+# the platform images (ghcr.io/app-vitals/agent, -admin, -chat) at `version`,
+# refreshes bun.lock, the committed admin spec/types and the docs/platform
+# snapshot, opens or updates the PR on the fixed branch chore/platform-release,
+# waits for the required checks and merges it. When the pin is already at
+# `version` nothing changes, no PR is opened, and the run succeeds. With
+# `dry_run` the bump is generated and reported but nothing is pushed.
 #
 # A CONFLICTING bump PR is rebuilt once from fresh main (attempt 2), then fails.
 # The `platform-release` concurrency group name is kept from the removed
@@ -205,6 +206,34 @@ jobs:
             fi
             echo "Found ${pkg}@${VERSION}"
           done
+
+      # The three platform images are published by the same release, but a bump
+      # once merged while one was missing (18.1.0: agent-chat). Check all of
+      # them at VERSION against one shared budget (40 x 15s, ~10 minutes in
+      # total) before anything is pushed. Anonymous pulls need no login. A
+      # failing inspect is a "not yet" inside `if`, so bash -e does not abort.
+      - name: Wait for platform images on ghcr.io
+        run: |
+          pending="ghcr.io/app-vitals/agent ghcr.io/app-vitals/agent-admin ghcr.io/app-vitals/agent-chat"
+          for _ in $(seq 1 40); do
+            still=""
+            for image in $pending; do
+              if ! docker manifest inspect "${image}:${VERSION}" >/dev/null 2>&1; then
+                still="$still $image"
+              fi
+            done
+            pending="${still# }"
+            [ -z "$pending" ] && break
+            echo "Waiting for ${pending} at ${VERSION} on ghcr.io..."
+            sleep 15
+          done
+          if [ -n "$pending" ]; then
+            for image in $pending; do
+              echo "ERROR: ${image}:${VERSION} not available on ghcr.io after ~10 minutes" >&2
+            done
+            exit 1
+          fi
+          echo "Found all platform images at ${VERSION}"
 
       # Even after the wait, a registry edge can still 404 a tarball. Retry
       # only on registry 404 / resolve failures; any other error fails fast.

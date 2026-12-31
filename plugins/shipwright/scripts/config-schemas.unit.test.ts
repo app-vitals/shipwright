@@ -199,6 +199,17 @@ colour: red
     invalid: `{"version": 1, "entries": [{"file": "a.ts"}]}`,
     fields: ["entries[0].snippet"],
   },
+  reliability: {
+    file: "r.yml",
+    valid: `services: [storefront-api, "worker-*"]
+thresholds: { error_rate: 0.05 }
+`,
+    invalid: `services: ["two words"]
+thresholds: { error_rate: high }
+provider: sentry
+`,
+    fields: ["services[0]", "thresholds.error_rate", "provider"],
+  },
 };
 
 const names = Object.keys(SAMPLES) as SchemaName[];

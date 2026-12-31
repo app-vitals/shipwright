@@ -46,6 +46,7 @@ function jobNamePattern(id: string, job: unknown): RegExp | null {
   const parts = name.split(/\$\{\{.*?\}\}/s);
   if (parts.join("").trim() === "") return null;
   const literal = parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the job name from the workflow file is escaped piece by piece; only fixed wildcards join the pieces
   return new RegExp(`^${literal.join(".*")}( \\(.*\\))?( / .*)?$`, "s");
 }
 

@@ -159,3 +159,25 @@ describe("renovate.json mirror manifest custom manager", () => {
     for (const k of ["depName", "currentValue", "currentDigest"]) expect(expr).toContain(k);
   });
 });
+
+describe("renovate.json minimum release age for undated images", () => {
+  type AgeRule = {
+    matchDatasources?: string[];
+    matchPackageNames?: string[];
+    minimumReleaseAgeBehaviour?: string;
+  };
+
+  it("lets docker releases without a timestamp through, and only docker ones", () => {
+    const config = loadConfig() as {
+      minimumReleaseAgeBehaviour?: string;
+      packageRules?: AgeRule[];
+    };
+    const optional = (config.packageRules ?? []).filter(
+      (r) => r.minimumReleaseAgeBehaviour === "timestamp-optional",
+    );
+    expect(config.minimumReleaseAgeBehaviour).toBeUndefined();
+    expect(optional).toHaveLength(1);
+    expect(optional[0].matchDatasources).toEqual(["docker"]);
+    expect(optional[0].matchPackageNames).toBeUndefined();
+  });
+});

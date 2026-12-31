@@ -43,7 +43,7 @@ contract: the same shape whether the backend is GitHub Issues, Jira, or the loca
 |---|---|---|
 | `startedAt` | ISO string | → `in_progress` |
 | `pr` | number | → `pr_open` (PR number) |
-| `prUrl` | string | → `pr_open` (alternative to `pr`) |
+| `prUrl` | string (http/https URL) | → `pr_open` (alternative to `pr`) |
 | `prCreatedAt` | ISO string | → `pr_open` |
 | `ciFixAttempts` | number | before `pr_open` → `approved` / `merged` |
 | `mergedAt` | ISO string | → `merged` |

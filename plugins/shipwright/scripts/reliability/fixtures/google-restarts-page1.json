@@ -1,0 +1,93 @@
+{
+  "timeSeries": [
+    {
+      "metric": {
+        "type": "kubernetes.io/container/restart_count"
+      },
+      "resource": {
+        "type": "k8s_container",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "storefront-api-7d9f8b6c5d-x2x4z",
+          "container_name": "app"
+        }
+      },
+      "metricKind": "DELTA",
+      "valueType": "INT64",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "int64Value": "3"
+          }
+        }
+      ]
+    },
+    {
+      "metric": {
+        "type": "kubernetes.io/container/restart_count"
+      },
+      "resource": {
+        "type": "k8s_container",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "storefront-api-7d9f8b6c5d-q8w7r",
+          "container_name": "app"
+        }
+      },
+      "metricKind": "DELTA",
+      "valueType": "INT64",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "int64Value": "2"
+          }
+        }
+      ]
+    },
+    {
+      "metric": {
+        "type": "kubernetes.io/container/restart_count"
+      },
+      "resource": {
+        "type": "k8s_container",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "billing-6c9d7f5b48-kk2lm",
+          "container_name": "app"
+        }
+      },
+      "metricKind": "DELTA",
+      "valueType": "INT64",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "int64Value": "9"
+          }
+        }
+      ]
+    }
+  ],
+  "nextPageToken": "restarts-2",
+  "unit": "1"
+}

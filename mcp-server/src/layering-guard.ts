@@ -170,7 +170,9 @@ const OPS = "(?:===|!==|==|!=)";
 function comparesRowMember(param: string, body: string): boolean {
   // p.a / p.a.b / p.a.toLowerCase() / p?.a, optionally wrapped in one call
   const member = String.raw`(?<!typeof\s)(?:\w+\()?\b${param}\s*\??\.\s*\w+(?:\s*\??\.\s*\w+(?:\([^()]*\))?)*\)?`;
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- param is a callback or loop variable name read from this repo's own source by the layering test; identifier characters carry no quantifier or group
   const eq = new RegExp(`${member}\\s*${OPS}|${OPS}\\s*${member}`);
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- same captured identifier as the pattern above, inside a fixed template
   const membership = new RegExp(
     String.raw`\.(?:has|includes)\(\s*${member}\s*\)`,
   );
@@ -522,6 +524,7 @@ export function scanRepeatedUpstreamSource(
         (i) => i >= body.start && i < body.end,
       );
       const hitsHelper = [...reaching].some((h) =>
+        // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- h is a function name captured with an identifier-only regex from this repo's own source, so it carries no quantifier or group
         new RegExp(`\\b${h}\\s*\\(`).test(src.slice(body.start, body.end)),
       );
       if (hitsUpstream || hitsHelper) {

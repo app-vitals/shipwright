@@ -709,7 +709,7 @@
     render: (key, res) => SECTION_REGISTRY[key].render(res),
     onState: setSectionState,
     onError: (key, err) => {
-      console.error(`${key} section failed to load:`, err);
+      console.error("%s section failed to load:", key, err);
     },
   });
 
@@ -1022,6 +1022,7 @@
     let cur = stages;
     for (const part of key.split(".")) {
       if (cur == null) return undefined;
+      // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop -- read-only walk: nothing is assigned through cur, and the keys come from data-stage-value attributes the dashboard renders from constants
       cur = cur[part];
     }
     return cur;

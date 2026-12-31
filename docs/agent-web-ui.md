@@ -82,7 +82,7 @@ The initiative / idea **quick-add** form has an editable **Owner** field pre-fil
 
 ## Public read-only task board (`coding/admin-ui-coding.ts`) — unauthenticated
 
-Mounted at `/public/tasks`. **No authentication required** — renders a read-only task list scoped to a configurable repository. When `SHIPWRIGHT_ADMIN_PUBLIC_REPO` is set, fetches tasks for that repo from the task-store and displays them in a static HTML page with no mutation controls (create/edit/status-change disabled). When the config is absent or task-store access fails, the page renders in degraded mode (empty table + warning notice). The endpoint is always registered and always accessible; it gracefully degrades when prerequisites are missing.
+Mounted at `/public/tasks`. **No authentication required** — renders a read-only task list scoped to a configurable repository. When `SHIPWRIGHT_ADMIN_PUBLIC_REPO` is set, fetches tasks for that repo from the task-store and displays them in a static HTML page with no mutation controls (create/edit/status-change disabled). Each task passes through an allow-list (`toPublicTask` in `admin/src/coding/public-task-view.ts`) before it is rendered, so agent and claimer ids, owner, blocked-reason text and notes never reach the page; a blocked entry keeps its type with no reason, and a human origin's `originRef` is dropped. A PR is linked only when its stored `prUrl` is http(s). When the config is absent or task-store access fails, the page renders in degraded mode (empty table + warning notice). The endpoint is always registered and always accessible; it gracefully degrades when prerequisites are missing.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|

@@ -46,6 +46,7 @@ function makePrismaDouble() {
   const agentEnvUpserts: UpsertCall[] = [];
   const agentPluginUpserts: UpsertCall[] = [];
   const agentToolUpserts: UpsertCall[] = [];
+  const runtimeCredentialUpserts: UpsertCall[] = [];
   const transactions: TransactionCall[] = [];
 
   const prisma = {
@@ -58,6 +59,12 @@ function makePrismaDouble() {
     agentEnv: {
       upsert: async (args: UpsertCall) => {
         agentEnvUpserts.push(args);
+        return args.create;
+      },
+    },
+    agentRuntimeCredential: {
+      upsert: async (args: UpsertCall) => {
+        runtimeCredentialUpserts.push(args);
         return args.create;
       },
     },
@@ -91,6 +98,7 @@ function makePrismaDouble() {
     agentEnvUpserts,
     agentPluginUpserts,
     agentToolUpserts,
+    runtimeCredentialUpserts,
     transactions,
   };
 }
@@ -114,6 +122,7 @@ describe("seedDevAgent", () => {
       prisma: double.prisma as never,
       readEnvFile: () => envFileContent,
       specialtyDefaults: fakeSpecialtyDefaults(),
+      encrypt: (value) => value,
       exit: (_code: number, _msg: string): never => {
         throw new Error("should not exit");
       },
@@ -134,13 +143,13 @@ describe("seedDevAgent", () => {
       (double.agentUpserts[0].create as { specialty: string }).specialty,
     ).toBe("coding");
 
-    // AgentEnv upserts — CLAUDE_CODE_OAUTH_TOKEN + GH_TOKEN
-    expect(double.agentEnvUpserts.length).toBeGreaterThanOrEqual(2);
+    // AgentEnv upserts — the model sign-in value only: GH_TOKEN is a managed
+    // name, not a variable.
     const envKeys = double.agentEnvUpserts.map(
       (u) => (u.where as { agentId_key: { key: string } }).agentId_key.key,
     );
     expect(envKeys).toContain("CLAUDE_CODE_OAUTH_TOKEN");
-    expect(envKeys).toContain("GH_TOKEN");
+    expect(envKeys).not.toContain("GH_TOKEN");
 
     // AgentPlugin upsert — "shipwright"
     expect(double.agentPluginUpserts).toHaveLength(1);
@@ -161,6 +170,31 @@ describe("seedDevAgent", () => {
     }
   });
 
+  it("stores GH_TOKEN encrypted in the runtime credential record, where the runtime reads it", async () => {
+    await seedDevAgent({
+      prisma: double.prisma as never,
+      readEnvFile: () =>
+        "CLAUDE_CODE_OAUTH_TOKEN=test-oauth-token\nGH_TOKEN=ghp_test123",
+      specialtyDefaults: fakeSpecialtyDefaults(),
+      encrypt: (value) => `encrypted:${value}`,
+      exit: (_code: number, _msg: string): never => {
+        throw new Error("should not exit");
+      },
+    });
+
+    expect(double.runtimeCredentialUpserts).toEqual([
+      {
+        where: { agentId_name: { agentId: "dev-agent", name: "GH_TOKEN" } },
+        create: {
+          agentId: "dev-agent",
+          name: "GH_TOKEN",
+          valueEncrypted: "encrypted:ghp_test123",
+        },
+        update: { valueEncrypted: "encrypted:ghp_test123" },
+      },
+    ]);
+  });
+
   // ─── Code-defaults parity ───────────────────────────────────
 
   it("resolves its tool set from the injected specialty defaults rather than a hardcoded constant", async () => {
@@ -174,6 +208,7 @@ describe("seedDevAgent", () => {
       prisma: double.prisma as never,
       readEnvFile: () => "CLAUDE_CODE_OAUTH_TOKEN=test-oauth-token",
       specialtyDefaults: customDefaults,
+      encrypt: (value) => value,
       exit: (_code: number, _msg: string): never => {
         throw new Error("should not exit");
       },
@@ -196,6 +231,7 @@ describe("seedDevAgent", () => {
       prisma: double.prisma as never,
       readEnvFile: () => "CLAUDE_CODE_OAUTH_TOKEN=test-oauth-token",
       specialtyDefaults: codingSpecialtyDefaults,
+      encrypt: (value) => value,
       exit: (_code: number, _msg: string): never => {
         throw new Error("should not exit");
       },
@@ -229,6 +265,7 @@ describe("seedDevAgent", () => {
       prisma: double.prisma as never,
       readEnvFile: () => envFileContent,
       specialtyDefaults: fakeSpecialtyDefaults(),
+      encrypt: (value) => value,
       exit: (_code: number, _msg: string): never => {
         throw new Error("should not exit");
       },
@@ -241,6 +278,7 @@ describe("seedDevAgent", () => {
     );
     expect(envKeys).toContain("CLAUDE_CODE_OAUTH_TOKEN");
     expect(envKeys).not.toContain("GH_TOKEN");
+    expect(double.runtimeCredentialUpserts).toEqual([]);
   });
 
   it("exits non-zero with clear message when state/dev-agent.env is missing", async () => {
@@ -253,6 +291,7 @@ describe("seedDevAgent", () => {
         throw new Error("ENOENT: no such file or directory");
       },
       specialtyDefaults: fakeSpecialtyDefaults(),
+      encrypt: (value) => value,
       exit: (code: number, msg: string): never => {
         exitCode = code;
         exitMessage = msg;
@@ -275,6 +314,7 @@ describe("seedDevAgent", () => {
       prisma: double.prisma as never,
       readEnvFile: () => "GH_TOKEN=ghp_test123\n# just a comment",
       specialtyDefaults: fakeSpecialtyDefaults(),
+      encrypt: (value) => value,
       exit: (code: number, msg: string): never => {
         exitCode = code;
         exitMessage = msg;
@@ -296,6 +336,7 @@ describe("seedDevAgent", () => {
       prisma: double.prisma as never,
       readEnvFile: () => envFileContent,
       specialtyDefaults: fakeSpecialtyDefaults(),
+      encrypt: (value) => value,
       exit: (_code: number, _msg: string): never => {
         throw new Error("should not exit");
       },

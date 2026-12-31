@@ -3,6 +3,9 @@
  *
  * Default-deny, proven on the live route table: every registered route answers
  * 401 to a caller with no token unless it is listed below.
+ *
+ * Route module swept from outside this directory:
+ *   mcp-server/src/oauth/metadata.ts
  */
 
 import { describe, expect, it } from "bun:test";

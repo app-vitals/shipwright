@@ -112,7 +112,7 @@ export interface paths {
     put?: never;
     /**
      * Create a task
-     * @description Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account; admin tokens get `?accountId=`, else the deployment's only account, else the one account the task's repo resolves to (account lookup by repo) — otherwise `422` listing the choices, or `503` when the lookup fails (never the default account). A task may be created blocked (`status: "blocked"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points). Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller's account or another.
+     * @description Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. A body key that is not a task field is a `400` naming it. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account; admin tokens get `?accountId=`, else the deployment's only account, else the one account the task's repo resolves to (account lookup by repo) — otherwise `422` listing the choices, or `503` when the lookup fails (never the default account). A task may be created blocked (`status: "blocked"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points). Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller's account or another.
      */
     post: {
       parameters: {
@@ -221,7 +221,7 @@ export interface paths {
     put?: never;
     /**
      * Bulk insert tasks
-     * @description Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. At most 500 tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's `accountId` is stamped from the caller exactly as for `POST /tasks` — for an admin token without `?accountId=`, every repo in the batch must resolve to the same one account, else `422` naming the repos; an agent token's id collision returns the generic `task id unavailable` 409 body. Tasks created with `status: "blocked"` get `blockedAt` stamped by the server when none is supplied (a supplied value wins), same as `POST /tasks`. Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points). One oversized task rejects the whole batch.
+     * @description Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. A task key that is not a task field is a `400` naming it, and nothing is inserted. At most 500 tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's `accountId` is stamped from the caller exactly as for `POST /tasks` — for an admin token without `?accountId=`, every repo in the batch must resolve to the same one account, else `422` naming the repos; an agent token's id collision returns the generic `task id unavailable` 409 body. Tasks created with `status: "blocked"` get `blockedAt` stamped by the server when none is supplied (a supplied value wins), same as `POST /tasks`. Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points). One oversized task rejects the whole batch.
      */
     post: {
       parameters: {
@@ -248,7 +248,7 @@ export interface paths {
             "application/json": components["schemas"]["BulkInsertResponse"];
           };
         };
-        /** @description Bad request — malformed body, a missing repo key, or more than 500 tasks in one batch */
+        /** @description Bad request — malformed body, an unknown task field, a missing repo key, or more than 500 tasks in one batch */
         400: {
           headers: {
             [name: string]: unknown;
@@ -1600,7 +1600,7 @@ export interface paths {
     };
     /**
      * List all tokens
-     * @description Admin-only. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation.
+     * @description Admin-only; read-only tokens get `403`. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation. `lastUsedAt` is the last successful authentication, accurate to about an hour; it is null when the token has not been used since tracking began (tracking starts when this field ships, so null does not mean an older token was never used).
      */
     get: {
       parameters: {
@@ -1620,7 +1620,7 @@ export interface paths {
             "application/json": components["schemas"]["TaskToken"][];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1634,7 +1634,7 @@ export interface paths {
     put?: never;
     /**
      * Create a new token — raw value returned exactly once
-     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token that can only call GET routes (every POST/PATCH/DELETE returns `403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Returns `400` for a body that is not a JSON object, a wrongly typed field, or a blank `agentId`. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
+     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token limited to GET/HEAD/OPTIONS that also cannot call any `/tokens` route (`403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Returns `400` for a body that is not a JSON object, a wrongly typed field, or a blank `agentId`. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
      */
     post: {
       parameters: {
@@ -1667,7 +1667,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1718,7 +1718,7 @@ export interface paths {
             "application/json": components["schemas"]["TaskToken"];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1777,7 +1777,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Forbidden — admin token required */
+        /** @description Forbidden — writable admin token required */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1797,6 +1797,54 @@ export interface paths {
         };
       };
     };
+    trace?: never;
+  };
+  "/whoami": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Describe the calling token
+     * @description Returns the caller's own `readOnly` flag and `agentId`, and nothing about any other token. Any valid token, read-only ones included, may call it.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The calling token */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["CallerIdentity"];
+          };
+        };
+        /** @description Missing or invalid token */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/prs": {
@@ -3559,7 +3607,7 @@ export interface paths {
     put?: never;
     /**
      * Write a session's plan document, tasks and planned specs atomically
-     * @description One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. When the plan lists exactly one spec, a task that names neither `specNumber` nor `specDocumentId` is linked to that spec by default; with several specs only explicitly named tasks are linked, and an explicit link is kept. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one (a spec registered with `originTaskId` has already closed that task, so the later `closes` only adds the plan link); anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=`; without it the plan goes to the deployment's only account, else to the one account every repo involved (plan `repo` and `repos`, every task `repo`) resolves to — repos spanning accounts are a `422` naming them, and a failed account lookup a `503` (never the default account). Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points). One oversized task rejects the whole plan.
+     * @description One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A task key that is neither a task field nor `specNumber` is a `400` naming it. A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. When the plan lists exactly one spec, a task that names neither `specNumber` nor `specDocumentId` is linked to that spec by default; with several specs only explicitly named tasks are linked, and an explicit link is kept. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one (a spec registered with `originTaskId` has already closed that task, so the later `closes` only adds the plan link); anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=`; without it the plan goes to the deployment's only account, else to the one account every repo involved (plan `repo` and `repos`, every task `repo`) resolves to — repos spanning accounts are a `422` naming them, and a failed account lookup a `503` (never the default account). Size limits: `description` at most 50000 characters and `metadata` at most 50000 characters as compact JSON (characters are Unicode code points). One oversized task rejects the whole plan.
      */
     post: {
       parameters: {
@@ -7080,7 +7128,7 @@ export interface components {
       /** @example agent-id-123 */
       agentId?: string | null;
       /**
-       * @description true = read-only token (GET only; writes return 403)
+       * @description true = read-only token (GET only; writes and /tokens routes return 403)
        * @example false
        */
       readOnly?: boolean;
@@ -7094,6 +7142,12 @@ export interface components {
        * @example null
        */
       revokedAt?: string | null;
+      /**
+       * Format: date-time
+       * @description Last successful authentication with this token, accurate to about an hour. null = not used since tracking began (tracking starts when this field ships; earlier use is not recorded).
+       * @example 2026-01-01T12:00:00.000Z
+       */
+      lastUsedAt: string | null;
     };
     TaskTokenWithRaw: components["schemas"]["TaskToken"] & {
       /** @example raw-token-value-shown-once */
@@ -7105,10 +7159,19 @@ export interface components {
       /** @example agent-id-123 */
       agentId?: string;
       /**
-       * @description Mint a read-only token: GET/HEAD/OPTIONS only, every write returns 403. Defaults to false (writable).
+       * @description Mint a read-only token: GET/HEAD/OPTIONS only; every write and every /tokens route returns 403. Defaults to false (writable).
        * @example false
        */
       readOnly?: boolean;
+    };
+    CallerIdentity: {
+      /** @example true */
+      readOnly: boolean;
+      /**
+       * @description null = admin token
+       * @example null
+       */
+      agentId: string | null;
     };
     PrListResponse: {
       /** @description Array of pull requests */
@@ -8772,7 +8835,7 @@ export interface components {
     };
     SessionPlanBody: {
       plan: components["schemas"]["SessionPlanDocument"];
-      /** @description Tasks to create, same shape and validation as POST /tasks/bulk (at most 500). Each is stamped with the session, `planDocumentId` and `originRef` (both the plan document id) and `originKind: document`; a task's own `session` must be absent or equal the slug. A task's `owner`, `ownerId` and `ownerType` are accepted and ignored: a task's owner is its session's. A task may carry `specNumber` (the number of a spec in `specs`; resolved to `specDocumentId` and not stored) instead of `specDocumentId`. */
+      /** @description Tasks to create, same shape and validation as POST /tasks/bulk (at most 500). Each is stamped with the session, `planDocumentId` and `originRef` (both the plan document id) and `originKind: document`; a task's own `session` must be absent or equal the slug. A task's `owner`, `ownerId` and `ownerType` are accepted and ignored: a task's owner is its session's. A task may carry `specNumber` (the number of a spec in `specs`; resolved to `specDocumentId` and not stored) instead of `specDocumentId`. Any other key that is not a task field is a 400 naming it. */
       tasks: ({
         /** @example Implement feature X */
         title?: string;

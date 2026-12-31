@@ -169,6 +169,8 @@ async function startServer(): Promise<void> {
   // reported, and re-initializing with identical options in app.ts is a safe
   // no-op (same client config, no drift).
   initSentry({ service: "task-store" });
+  // Tags are not copied onto logs, so log queries by service need the attribute.
+  Sentry.getGlobalScope().setAttribute("service", "task-store");
 
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
 

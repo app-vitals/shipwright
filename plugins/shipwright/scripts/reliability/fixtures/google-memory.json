@@ -1,0 +1,101 @@
+{
+  "timeSeries": [
+    {
+      "metric": {
+        "type": "kubernetes.io/container/memory/limit_utilization",
+        "labels": {
+          "memory_type": "non-evictable"
+        }
+      },
+      "resource": {
+        "type": "k8s_container",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "storefront-api-7d9f8b6c5d-x2x4z",
+          "container_name": "app"
+        }
+      },
+      "metricKind": "GAUGE",
+      "valueType": "DOUBLE",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "doubleValue": 0.62
+          }
+        }
+      ]
+    },
+    {
+      "metric": {
+        "type": "kubernetes.io/container/memory/limit_utilization",
+        "labels": {
+          "memory_type": "non-evictable"
+        }
+      },
+      "resource": {
+        "type": "k8s_container",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "storefront-api-7d9f8b6c5d-q8w7r",
+          "container_name": "app"
+        }
+      },
+      "metricKind": "GAUGE",
+      "valueType": "DOUBLE",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "doubleValue": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "metric": {
+        "type": "kubernetes.io/container/memory/limit_utilization",
+        "labels": {
+          "memory_type": "non-evictable"
+        }
+      },
+      "resource": {
+        "type": "k8s_container",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "billing-6c9d7f5b48-kk2lm",
+          "container_name": "app"
+        }
+      },
+      "metricKind": "GAUGE",
+      "valueType": "DOUBLE",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "doubleValue": 0.99
+          }
+        }
+      ]
+    }
+  ],
+  "unit": "10^2.%"
+}

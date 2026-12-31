@@ -9,6 +9,7 @@
 import type { NormalizedCoverage } from "./types.ts";
 
 function attr(tag: string, name: string): number | null {
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- name is one of the literal attribute names passed by callers in this file
   const m = new RegExp(`\\b${name}="(\\d+)"`).exec(tag);
   return m ? Number.parseInt(m[1] as string, 10) : null;
 }

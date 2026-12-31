@@ -1,0 +1,14 @@
+{
+  "data": [
+    {
+      "id": "0190aaaa000000000000000000000004",
+      "timestamp": "2026-01-02T09:00:00+00:00",
+      "severity": "fatal",
+      "message": "worker crashed",
+      "trace": null,
+      "project": "shared-backend",
+      "service": "worker-images"
+    }
+  ],
+  "meta": { "fields": { "id": "string" } }
+}
