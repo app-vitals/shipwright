@@ -13,13 +13,10 @@ import type {
   WorkflowRun,
 } from "./readiness-api-detectors.ts";
 import type { ReadinessReader } from "./readiness-detectors.ts";
-import type { MetProof } from "./suppressions.ts";
+import { isMapping, type MetProof } from "./suppressions.ts";
 
 /** How many runs, and then merged pull requests, to search for a job result. */
 const LOOKBACK = 10;
-
-const isMapping = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** True when the workflow's `on` runs it while a pull request is open. */
 function runsOnPullRequests(on: unknown): boolean {

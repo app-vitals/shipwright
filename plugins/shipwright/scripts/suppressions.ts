@@ -148,7 +148,7 @@ export function defaultExpiry(
 const isNonBlank = (v: unknown): v is string =>
   typeof v === "string" && v.trim() !== "";
 
-const isMapping = (v: unknown): v is Record<string, unknown> =>
+export const isMapping = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The list under top-level `key`; empty when the file or the key is absent. */
