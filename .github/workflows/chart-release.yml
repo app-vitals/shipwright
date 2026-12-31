@@ -74,7 +74,8 @@ env:
   # plus the version being published plus those in chart-retention-pins.txt, so
   # gh-pages stays under the 1 GB Pages limit.
   CHART_RETENTION_KEEP: 200
-  # Only when the gh-pages .git exceeds this many MB is its history squashed.
+  # Only when the objects gh-pages (HEAD) reaches exceed this many MB is its
+  # history squashed. Other branches and tags in the checkout are not counted.
   GH_PAGES_HISTORY_MAX_MB: 300
 
 jobs:

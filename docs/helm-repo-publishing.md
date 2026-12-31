@@ -84,7 +84,8 @@ so there are no empty versions.
    version. So if the push to `gh-pages` succeeded but tagging failed, the next
    run (a re-run, or a later run that publishes a newer version) creates the
    missing tag from the record in the gh-pages commit. Finally, only if the
-   `gh-pages` `.git` exceeds 300 MB (`GH_PAGES_HISTORY_MAX_MB`), its history is
+   `gh-pages` objects (what `HEAD` reaches; other branches and tags in the
+   checkout are not counted) exceed 300 MB (`GH_PAGES_HISTORY_MAX_MB`), its history is
    squashed to one commit and force-pushed with `--force-with-lease` (the
    publish concurrency group serializes writers). Trade-off: release records
    live in the discarded commit bodies, so every recorded version above the tag

@@ -349,12 +349,16 @@ prune_chart_site() {
 }
 
 # gh_pages_needs_compaction <gh-pages-dir> <max-mb>
-# True (0) when the branch's .git exceeds <max-mb> MB: only then is history
-# rewritten (retention alone shrinks the site, not the pack of old packages).
+# True (0) when the objects HEAD (gh-pages) reaches weigh more than <max-mb> MB.
+# Only reachable objects count: the checkout's .git also holds every other
+# branch and tag (fetch-depth 0), which must not force a rewrite. Only then is
+# history rewritten (retention alone shrinks the site, not the pack of old
+# packages). A failed, empty or non-numeric measurement is false: never rewrite.
 gh_pages_needs_compaction() {
-  local dir="$1" max_mb="$2" kb
-  kb=$(du -sk "$dir/.git" 2>/dev/null | awk '{print $1}')
-  [ -n "$kb" ] && [ "$kb" -gt $(( max_mb * 1024 )) ]
+  local dir="$1" max_mb="$2" bytes
+  bytes=$(git -C "$dir" rev-list --disk-usage --objects HEAD 2>/dev/null) || return 1
+  [[ "$bytes" =~ ^[0-9]+$ ]] || return 1
+  [ "$bytes" -gt $(( max_mb * 1024 * 1024 )) ]
 }
 
 # compact_gh_pages_history <gh-pages-dir> <max-mb> [remote=origin] [tag-floor]
