@@ -191,8 +191,9 @@ function stripRemovedFields(body: Record<string, unknown>): void {
 
 // Every Task scalar column a create or PATCH body may carry. Any other key (e.g.
 // `notes` for the real `note` field) would reach prisma.task.create()/update()
-// and throw a PrismaClientValidationError, which is not an ApiError and surfaces as a raw
-// 500 plus a Sentry exception (VITALS-OS-5W). Reject it with a 400 instead —
+// and throw a PrismaClientValidationError, which is not an ApiError and
+// surfaces as a raw 500 plus a Sentry exception (VITALS-OS-5W). Reject it with
+// a 400 instead —
 // not aliased or silently stripped, so the caller learns the field is wrong.
 // Kept in lockstep with Prisma.TaskScalarFieldEnum by a parity unit test.
 export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
@@ -419,8 +420,8 @@ function validateRepoFormat(repo: unknown): void {
 /**
  * Per-item validation shared by POST /tasks/bulk and POST
  * /sessions/{slug}/plan (PWE-3.1): unknown keys, status/repo presence and
- * format, field types and pr normalization. Mutates each task in place. Shape only: repo
- * scope and account stamping are TaskService.bulk()'s job.
+ * format, field types and pr normalization. Mutates each task in place. Shape
+ * only: repo scope and account stamping are TaskService.bulk()'s job.
  */
 export function validateBulkTasks(
   tasks: Record<string, unknown>[],
