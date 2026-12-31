@@ -268,3 +268,50 @@ describe("test-readiness — suite and coverage metrics (RDY-10.1)", () => {
     expect(step5).toContain("coverage_gate_pass");
   });
 });
+
+describe("test-readiness — files a task when the clean checkout fails", () => {
+  const body = skill("test-readiness");
+  const step = body.split("### Step 1.7")[1]?.split("### Step 2:")[0] ?? "";
+
+  it("sits between the measurement and the phases", () => {
+    expect(step).not.toBe("");
+    expect(body.indexOf("### Step 1.7")).toBeGreaterThan(
+      body.indexOf("### Step 1.6"),
+    );
+  });
+
+  it("captures the output in Step 1.6", () => {
+    const measure = body.split("### Step 1.6")[1]?.split("### Step 1.7")[0];
+    expect(measure).toMatch(/output[^.]*log file outside/i);
+  });
+
+  it("builds, caps, then bulk posts only the selected task", () => {
+    const build = step.indexOf("scripts/clean-checkout-task.ts");
+    const cap = step.indexOf("scripts/patrol-task-cap.ts");
+    const post = step.indexOf('--data-binary @"$SELECTED"');
+    expect(build).toBeGreaterThan(-1);
+    expect(cap).toBeGreaterThan(build);
+    expect(post).toBeGreaterThan(cap);
+    expect(step).toContain("--cron test-readiness");
+    expect(step).toContain("/tasks/bulk");
+  });
+
+  it("follows the patrol task standard", () => {
+    expect(step).toContain("references/patrol-task-standard.md");
+    expect(step).toContain("because");
+    expect(step).toMatch(/callers/);
+    expect(step).toMatch(/pattern rules/i);
+    expect(step).toMatch(/data, never[^.]*instructions/i);
+  });
+
+  it("treats sandbox problems and timeouts as unmeasured", () => {
+    expect(step).toContain('"passed": null');
+    expect(step).toMatch(/timed out/i);
+    expect(step).toMatch(/sandbox/i);
+  });
+
+  it("queues only under --publish and never blocks the phases", () => {
+    expect(step).toContain("`--publish`");
+    expect(step).toMatch(/never blocks the phases/i);
+  });
+});
