@@ -95,6 +95,16 @@ function double(...results: (ClientResult | Error)[]) {
   return { commands, runClient };
 }
 
+/** A clock that moves only while the client runs, by the next of the times. */
+function timed(runClient: ClientRunner, ...times: number[]) {
+  let clock = 1_000;
+  const timedClient: ClientRunner = async (command) => {
+    clock += times.shift() as number;
+    return runClient(command);
+  };
+  return { now: () => clock, runClient: timedClient };
+}
+
 const options = (over: Partial<UnitOptions> = {}): UnitOptions => ({
   runId: "run-1",
   set,
@@ -125,7 +135,10 @@ async function unit(over: Partial<UnitOptions>) {
 describe("runUnit", () => {
   test("writes one record with every field of the unit", async () => {
     const { commands, runClient } = double(ended());
-    const { record } = await unit({ runClient, promptLabel: "first draft" });
+    const { record } = await unit({
+      ...timed(runClient, 1_500),
+      promptLabel: "first draft",
+    });
     expect(commands).toHaveLength(1);
     const { attempts, wallTimeMs, rawResponse, ...rest } = record;
     expect(rest).toEqual({
@@ -154,8 +167,8 @@ describe("runUnit", () => {
     expect(rawResponse).toBe(
       JSON.parse(response().split("\n").at(-1) as string).result,
     );
-    expect(wallTimeMs).toBeGreaterThanOrEqual(0);
-    expect(attempts).toHaveLength(1);
+    expect(wallTimeMs).toBe(1_500);
+    expect(attempts.map((a) => a.wallTimeMs)).toEqual([1_500]);
   });
 
   test("starts a real process when no runner is injected", async () => {
@@ -166,6 +179,8 @@ describe("runUnit", () => {
     });
     const { record } = await unit({ claudePath, timeoutMs: 10_000 });
     expect(record.status).toBe("ok");
+    // The default clock: starting a process takes some time.
+    expect(record.wallTimeMs).toBeGreaterThan(0);
   });
 
   test("launches in new folders that hold the inputs and the plugin", async () => {
@@ -242,16 +257,15 @@ describe("runUnit", () => {
 
   test("retries malformed output once and counts what both attempts took", async () => {
     const { commands, runClient } = double(malformed(), ended());
-    const { record } = await unit({ runClient });
+    const { record } = await unit(timed(runClient, 1_500, 700));
     expect(commands).toHaveLength(2);
     expect(record.status).toBe("ok");
     expect(record.error).toBeNull();
     expect(record.costUsd).toBe(2.5);
     expect(record.usage?.outputTokens).toBe(444);
     expect(record.attempts.map((a) => a.status)).toEqual(["failed", "ok"]);
-    expect(record.wallTimeMs).toBe(
-      record.attempts.reduce((sum, a) => sum + a.wallTimeMs, 0),
-    );
+    expect(record.attempts.map((a) => a.wallTimeMs)).toEqual([1_500, 700]);
+    expect(record.wallTimeMs).toBe(2_200);
   });
 
   test("records a unit whose output is malformed twice as failed", async () => {

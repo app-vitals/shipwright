@@ -62,6 +62,8 @@ export interface UnitOptions {
   log?: (line: string) => void;
   runClient?: ClientRunner;
   runGit?: GitRunner;
+  /** Milliseconds of a clock that only goes forward. */
+  now?: () => number;
   /** Where the unit's folder is made. */
   parentDir?: string;
   /** As in repoLocation; the environment's when absent. */
@@ -112,8 +114,9 @@ async function attempt(
   run: () => Promise<ClientResult>,
   timeoutMs: number,
   redact: Redact,
+  now: () => number,
 ): Promise<{ attempt: Attempt; retry: boolean }> {
-  const start = performance.now();
+  const start = now();
   let result: ClientResult | null = null;
   let error: string | null = null;
   try {
@@ -121,7 +124,7 @@ async function attempt(
   } catch (e) {
     error = `the client did not run: ${messageOf(e)}`;
   }
-  const wallTimeMs = Math.round(performance.now() - start);
+  const wallTimeMs = Math.round(now() - start);
 
   let response: LaunchResponse | null = null;
   if (result) {
@@ -183,7 +186,13 @@ async function review(
   prepared: PreparedCheckout,
   redact: Redact,
 ): Promise<{ attempts: Attempt[]; promptVersion: string }> {
-  const { reviewer, credential, timeoutMs, runClient = spawnClient } = options;
+  const {
+    reviewer,
+    credential,
+    timeoutMs,
+    runClient = spawnClient,
+    now = () => performance.now(),
+  } = options;
   const root = dirname(prepared.dir);
   const pluginDir = join(root, "plugin");
   writePluginCopy(readPluginCopy(reviewer.pluginDir), pluginDir);
@@ -227,6 +236,7 @@ async function review(
       () => runClient({ ...launch, timeoutMs }),
       timeoutMs,
       redact,
+      now,
     );
     attempts.push(ended.attempt);
     retry = ended.retry;
