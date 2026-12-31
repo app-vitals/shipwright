@@ -14,7 +14,15 @@
  * dot-directories.
  */
 import { describe, expect, it } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir);
@@ -548,5 +556,150 @@ describe("bump-agent.yml defers while a task owns the bump branch (RCR-5.5)", ()
 
   it("keeps the non-bot-commit guard in the bump job", () => {
     expect(allRuns).toContain("platform-bump-branch-guard.ts");
+  });
+});
+
+describe("bump-agent.yml waits for the platform images (release-image-guards 1.2)", () => {
+  const IMAGES = [
+    "ghcr.io/app-vitals/agent",
+    "ghcr.io/app-vitals/agent-admin",
+    "ghcr.io/app-vitals/agent-chat",
+  ];
+  const idx = steps.findIndex((s) => /docker manifest inspect/.test(s.run ?? ""));
+  const wait = steps[idx];
+  const run = wait?.run ?? "";
+
+  it("is a single step placed right after the npm wait and before the lock refresh, commit and push", () => {
+    const npmIdx = steps.findIndex((s) => /npm view/.test(s.run ?? ""));
+    const lockIdx = steps.findIndex((s) => s.name === "Refresh bun.lock");
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(idx).toBe(npmIdx + 1);
+    expect(idx).toBeLessThan(lockIdx);
+    expect(steps.filter((s) => /docker manifest inspect/.test(s.run ?? "")).length).toBe(1);
+    expect(allRuns.indexOf("git push")).toBeGreaterThan(
+      allRuns.indexOf("docker manifest inspect"),
+    );
+  });
+
+  it("is not gated on steps.diff, so dry runs and already-pinned runs still check the images", () => {
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(wait?.if).toBeUndefined();
+  });
+
+  it("checks all three platform images at the requested version", () => {
+    for (const image of IMAGES) {
+      expect(run).toContain(image);
+    }
+    expect(run).toContain('"${image}:${VERSION}"');
+    expect(run).toContain(`pending="${IMAGES.join(" ")}"`);
+  });
+
+  it("shares one budget of 40 attempts x 15s across all three images", () => {
+    expect(run.match(/seq 1 40/g)?.length).toBe(1);
+    expect(run).toContain("sleep 15");
+    expect(run.match(/for _ in/g)?.length).toBe(1);
+  });
+
+  it("treats a failing manifest inspect as not-yet-published inside an if, so bash -e does not abort", () => {
+    expect(run).toMatch(/if ! docker manifest inspect "\$\{image\}:\$\{VERSION\}"/);
+  });
+
+  it("fails with an error naming each missing image and the version, after the time limit", () => {
+    expect(run).toMatch(/ERROR:[^\n]*\$\{image\}:\$\{VERSION\}[^\n]*10 minutes/);
+    expect(run.indexOf("exit 1")).toBeGreaterThan(run.indexOf("ERROR:"));
+  });
+
+  it("reads the version via env only, needs no secret and no docker login", () => {
+    expect(run).not.toContain("${{");
+    expect(run).not.toContain("docker login");
+    expect(wait?.env).toBeUndefined();
+    expect(job.permissions).toEqual({
+      contents: "write",
+      "pull-requests": "write",
+    });
+  });
+
+  // Runs the real `run` script the way Actions does (bash -e), with fake
+  // `docker` and `sleep` on PATH that log every call. The fake docker fails the
+  // first `missingTimes` checks of `missingImage`, then finds it.
+  const runWait = (missingImage = "", missingTimes = Number.MAX_SAFE_INTEGER) => {
+    const bin = mkdtempSync(join(tmpdir(), "bump-agent-wait-"));
+    try {
+      const fakes = {
+        docker: [
+          'echo "$3" >> "${0%/*}/docker.log"',
+          '[ "$3" = "${MISSING_IMAGE}:1.2.3" ] || exit 0',
+          '[ "$(grep -cxF "$3" "${0%/*}/docker.log")" -gt "$MISSING_TIMES" ]',
+        ].join("\n"),
+        sleep: 'echo "$1" >> "${0%/*}/sleep.log"',
+      };
+      for (const [name, body] of Object.entries(fakes)) {
+        writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+        chmodSync(join(bin, name), 0o755);
+      }
+      const proc = Bun.spawnSync(["bash", "-e", "-c", run], {
+        env: {
+          PATH: `${bin}:${process.env.PATH ?? ""}`,
+          VERSION: "1.2.3",
+          MISSING_IMAGE: missingImage,
+          MISSING_TIMES: String(missingTimes),
+        },
+      });
+      const calls = (name: string): string[] => {
+        const log = join(bin, `${name}.log`);
+        return existsSync(log)
+          ? readFileSync(log, "utf8").trim().split("\n")
+          : [];
+      };
+      return {
+        exitCode: proc.exitCode,
+        stdout: proc.stdout.toString(),
+        stderr: proc.stderr.toString(),
+        inspected: calls("docker"),
+        sleeps: calls("sleep"),
+      };
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  };
+
+  it("exits 0 without sleeping when all images are present", () => {
+    const result = runWait();
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("Found all platform images at 1.2.3");
+    expect(result.inspected).toEqual(IMAGES.map((image) => `${image}:1.2.3`));
+    expect(result.sleeps).toEqual([]);
+  });
+
+  it("retries only the missing image until it is published", () => {
+    const late = "ghcr.io/app-vitals/agent-chat";
+    const result = runWait(late, 2);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("Found all platform images at 1.2.3");
+    expect(result.sleeps).toEqual(["15", "15"]);
+    expect(result.inspected).toEqual(
+      [...IMAGES, late, late].map((image) => `${image}:1.2.3`),
+    );
+  });
+
+  it.each(IMAGES)(
+    "exits 1 after 40 attempts and names only %s when it stays missing",
+    (missing) => {
+      const result = runWait(missing);
+      expect(result.exitCode).toBe(1);
+      expect(result.sleeps).toEqual(Array(40).fill("15"));
+      expect(
+        result.inspected.filter((ref) => ref === `${missing}:1.2.3`).length,
+      ).toBe(40);
+      expect(result.stderr.trim()).toBe(
+        `ERROR: ${missing}:1.2.3 not available on ghcr.io after ~10 minutes`,
+      );
+    },
+  );
+
+  it("the header documents the image wait", () => {
+    const header = text.slice(0, text.indexOf("\non:"));
+    expect(header).toMatch(/ghcr\.io\/app-vitals\/agent/);
+    expect(header).toMatch(/platform images/);
   });
 });
