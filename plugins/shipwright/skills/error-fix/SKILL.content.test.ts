@@ -394,6 +394,9 @@ describe("error-fix — files tasks to the patrol task standard", () => {
     const desc = section("### 7.2 Description", "### 7.3 Write");
     expect(desc).toContain("Verdict: {real debt | false alarm | rule weakness}");
     expect(desc).toContain("Evidence: {");
+    expect(desc.replace(/\s+/g, " ")).toContain(
+      "plan and many-accounts tasks included",
+    );
     expect(desc).toContain("Risk: {");
     expect(desc.lastIndexOf("Issue: {issue-id}")).toBeGreaterThan(
       desc.indexOf("Risk: {"),

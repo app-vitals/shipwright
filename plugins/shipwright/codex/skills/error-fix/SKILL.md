@@ -388,7 +388,8 @@ failure skip the issue this run and list it in the summary.
 
 ### 7.2 Description
 
-Enough context for `dev-task` to fix without re-reading the provider:
+Enough context for `dev-task` to fix without re-reading the provider. Every primary task uses this
+template, plan and many-accounts tasks included (reliability findings have their own, above):
 
 ```
 Issue: {shortId} — {issue title}
