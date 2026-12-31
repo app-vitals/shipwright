@@ -46,3 +46,17 @@ describe("error-resolve SKILL.md — quiet close (system-cron-improvements-3.1)"
     expect(skill).toContain('"quiet_closed":N');
   });
 });
+
+describe("error-resolve — reliability findings (system-cron-improvements-8.3)", () => {
+  const step = () =>
+    readFileSync(join(import.meta.dir, "SKILL.md"), "utf8").match(
+      /## Step 7: Mark the Finding Resolved[\s\S]*?\n---/,
+    )?.[0] ?? "";
+
+  it("clears the task link and stamps resolvedAt, keeping the detail", () => {
+    expect(step()).toContain("`reliability-`");
+    expect(step()).toContain('"taskId":null');
+    expect(step()).toContain("resolvedAt");
+    expect(step()).toContain(".detail + {resolvedAt:");
+  });
+});

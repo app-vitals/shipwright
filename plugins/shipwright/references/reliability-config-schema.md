@@ -90,3 +90,19 @@ StatefulSet, DaemonSet, Job or CronJob suffix), then the container name where th
 pod name matches only when listed exactly, without `*`.
 
 `pattern-check` fails a file that does not match [the JSON Schema](schemas/reliability.schema.json).
+
+## Default thresholds
+
+The reliability step of `error-scan` records a finding when a service's value is at or above the
+threshold. Set a name under `thresholds` to override it for this repo; an unknown name is reported
+and ignored.
+
+| Name | Default | Value compared |
+|---|---|---|
+| `restart_count` | 3 | `restart_count` metric |
+| `memory_limit_utilization` | 0.9 | `memory_limit_utilization` metric (0 to 1) |
+| `volume_utilization` | 0.85 | `volume_utilization` metric (0 to 1) |
+| `eviction_count` | 1 | `Evicted` events |
+| `oom_kill_count` | 1 | `OOMKilling` and `OOMKilled` events |
+| `unhealthy_count` | 5 | `Unhealthy` events |
+| `error_count` | 10 | log entries of severity `error` or `fatal` |

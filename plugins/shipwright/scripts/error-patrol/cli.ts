@@ -17,7 +17,7 @@ import { resolveAccountId } from "../account-id.ts";
 import { parseHolds, runHold } from "./hold.ts";
 import { SKIP_MESSAGE, selectProvider } from "./provider.ts";
 import { runQuietClose } from "./quiet-close.ts";
-import { parseSerious, scanRepo } from "./repo-filter.ts";
+import { parseSerious, RELIABILITY_PREFIX, scanRepo } from "./repo-filter.ts";
 
 export function arg(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(`--${name}`);
@@ -35,7 +35,7 @@ export interface SubcommandResult {
 const STORE_ENV_MESSAGE =
   "SHIPWRIGHT_TASK_STORE_URL and SHIPWRIGHT_TASK_STORE_TOKEN must be set";
 
-function storeEnv(env: Record<string, string | undefined>) {
+export function storeEnv(env: Record<string, string | undefined>) {
   const baseUrl = env.SHIPWRIGHT_TASK_STORE_URL?.trim().replace(/\/$/, "");
   const token = env.SHIPWRIGHT_TASK_STORE_TOKEN?.trim();
   return baseUrl && token ? { baseUrl, token } : null;
@@ -126,6 +126,13 @@ export async function runSubcommand(
   const issue = arg(argv, "issue");
   if (cmd !== "services" && !issue)
     return { code: 2, stdout: "", stderr: `Usage: cli.ts ${cmd} --issue ID` };
+  // A reliability finding has no provider issue: resolving it is store-only.
+  if (cmd === "resolve" && issue?.startsWith(RELIABILITY_PREFIX))
+    return {
+      code: 0,
+      stdout: JSON.stringify({ resolved: true, issue }),
+      stderr: "",
+    };
   const provider = selectProvider(env, fetchFn);
   if (!provider) return { code: 2, stdout: "", stderr: SKIP_MESSAGE };
   try {

@@ -15,6 +15,8 @@
  *   - an error the fix step held (hold.ts: the account owner's, or an outside
  *     service's) stays held until its reason no longer applies (releaseReason).
  *
+ * - reliability findings (reliability/findings.ts) share the store but are not
+ *   the provider's, so they are ignored here.
  * - fetch is injected; nothing is read from or written to the filesystem.
  * - Issues whose project has no mapping are counted in `metrics.unmapped` and
  *   dropped; issues mapped to a different repo are counted in
@@ -37,6 +39,9 @@ export const QUIET_MS = 14 * DAY_MS;
 
 /** Separate accounts with one configuration error that make it a product problem. */
 const MANY_ACCOUNTS = MANY_USERS;
+
+/** Fingerprint prefix of the findings the reliability step records. */
+export const RELIABILITY_PREFIX = "reliability-";
 
 /** Why error-fix holds an error: who can fix it, when this repo's code cannot. */
 export const HOLD_KINDS = ["owner", "outside"] as const;
@@ -269,7 +274,10 @@ export async function scanRepo(
     opts.repo,
   );
   const nowMs = (opts.now ?? Date.now)();
-  const prior = new Map(opts.prior.map((p) => [p.fingerprint, p]));
+  const providerPrior = opts.prior.filter(
+    (p) => !p.fingerprint.startsWith(RELIABILITY_PREFIX),
+  );
+  const prior = new Map(providerPrior.map((p) => [p.fingerprint, p]));
   const metrics = {
     new: 0,
     regressed: 0,
@@ -280,7 +288,7 @@ export async function scanRepo(
     unmapped,
     other_repo: otherRepo,
   };
-  const accounts = accountsByErrorKey(opts.prior);
+  const accounts = accountsByErrorKey(providerPrior);
   const findings: FindingRecord[] = [];
   let newlyTracked = 0;
 
@@ -315,7 +323,7 @@ export async function scanRepo(
 
   const listed = new Set(issues.map((i) => i.id));
   const mine = new Set(kept.map((i) => i.id));
-  for (const p of opts.prior) {
+  for (const p of providerPrior) {
     // A held finding is gone only when the provider no longer lists it at all:
     // losing its project mapping must not read as resolved, then returned.
     const gone =

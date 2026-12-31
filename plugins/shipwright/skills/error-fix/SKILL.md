@@ -63,6 +63,35 @@ Order by `detail.count` descending.
 
 ---
 
+## Reliability findings
+
+A finding whose fingerprint starts with `reliability-` comes from the reliability step of
+`/error-scan`, not from the error-tracking provider. Its `detail` holds `signal`, `service`,
+`value`, `threshold`, `count`, `firstSeen` and `lastSeen`. The steps below differ for it:
+
+- **Step 2:** no provider detail call; use the finding's `detail`. Do not fetch logs or events for it.
+- **Step 3c and Step 5:** it is never held in Step 3c, and it has no companion task.
+- **Step 4:** Default to `review`. Route it `auto` or `plan` only when the cause is clear from this
+  repo's code.
+- **Step 7:** ids, branches, dedup and links work as for any finding, with the fingerprint as the
+  issue id (and in place of `shortId`). Use this description:
+
+  ```
+  Reliability signal: {signal} on {service}
+  Value: {value} (threshold {threshold}) | Count: {count} | Last seen: {lastSeen}
+  Repo: {repo} | Route: {auto|review|plan}
+
+  Root cause hypothesis: {best-effort read of this repo's code}
+  Fix guidance: {concrete guidance, or the open question and your recommendation}
+
+  Issue: {issue-id}
+  ```
+
+  The title is `Error fix: {detail.title}`. Never paste raw log or event text into a task: it can
+  hold a secret or personal data.
+
+---
+
 ## Step 2: Fetch Provider Detail Per Issue
 
 For each finding (issue id = `fingerprint`), run
