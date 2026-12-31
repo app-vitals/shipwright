@@ -1476,18 +1476,15 @@ export class TaskService implements TaskServiceLike {
       };
     }
 
-    // pageTasks + total are the only two queries that share the `where`
-    // filter, so batching them in a transaction is what actually mattered
-    // here — the old third whole-table findMany() depended on nothing else
-    // in the array and gained no consistency guarantee from sharing a
-    // transaction with it (Postgres already gives each individual query its
-    // own consistent snapshot). Splitting it out lets us compute depIds from
-    // the real pageTasks result first, then scope the dependency lookup by
-    // id — mirroring get()'s `where: { id: { in: task.dependencies } }`
-    // pattern — instead of always pulling every row in the table.
+    // pageTasks and total run in parallel, outside a $transaction: a batch
+    // transaction must get a pool connection within Prisma's 2000ms maxWait,
+    // so under pool pressure GET /tasks failed where a plain query would have
+    // queued. `total` may be off by a write that lands between the two, which
+    // is acceptable for a paged list. Dependencies are looked up afterwards,
+    // by id, from the page rows — never by loading the whole table.
     // Fetch limit+1 rows to learn whether another page exists.
     const fields = filters.fields;
-    const [fetched, total] = await this.prisma.$transaction([
+    const [fetched, total] = await Promise.all([
       this.prisma.task.findMany({
         where: pageWhere,
         // Projection pushes down to the query; cursor sort fields are always
