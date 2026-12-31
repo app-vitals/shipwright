@@ -754,6 +754,9 @@ describe("security-fix — tasks follow the patrol task standard", () => {
 
   it("treats the table route as a minimum and names what goes to plan", () => {
     expect(route()).toContain("The table route is a minimum");
+    expect(route()).toContain(
+      "raise a group to `plan` when its fix involves any of",
+    );
     for (const trigger of [
       "more than one task",
       "a design choice",
@@ -762,6 +765,7 @@ describe("security-fix — tasks follow the patrol task standard", () => {
     ])
       expect(route()).toContain(trigger);
     expect(route()).toContain("never lower");
+    expect(route()).toContain("both findings go to a person: `plan`");
   });
 
   it("files a false alarm or weak rule for a person, one task per rule", () => {
