@@ -42,8 +42,8 @@ __snapshots__/
 e2e/
 test-helpers/
 
-# Test helpers and fixtures named explicitly. Each one is imported only by
-# test files. Paths are anchored so shipped siblings are not matched.
+# Test helpers, fixtures and CI test scripts that the patterns above miss. Only
+# tests use them. Check that before adding a file that a new pattern matches.
 *test-helpers.ts
 test-principal.ts
 /metrics/src/fixtures/two-account-fixtures.ts
