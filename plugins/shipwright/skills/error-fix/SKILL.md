@@ -15,8 +15,8 @@ before recording), so there is no unmapped group here and no guessed repo. Only 
 are read: a finding held as `tracking` (a single burst, a quiet error, or one this skill held in
 Step 3c because this repo's code cannot fix it) is never filed.
 
-Every task follows the patrol task standard, `references/patrol-task-standard.md` (relative to the
-plugin root). Every task follows it, for every finding; read it before routing.
+Every task follows it, for every finding: the patrol task standard,
+`references/patrol-task-standard.md` (relative to the plugin root). Read it before routing.
 
 **Prerequisites:**
 - Run `/error-scan --repo org/repo` first so open PatrolFindings exist.
@@ -295,11 +295,12 @@ route is a minimum: the agent may raise it and never lowers it. A `false alarm` 
 verdict is filed for a person, never `auto`: `review`, with the change it proposes in
 `blockedReason`, or `plan` if that change needs planning.
 
-This skill has no suppression entry. A closed task is not filed again while the issue keeps
-occurring: its finding keeps the task link and Step 1 skips it. Only after 14 days without an
-event, when the issue is closed as quiet, does a return file again, as `-r2`
-([Would it be filed again?](../system-cron-triage/SKILL.md#would-it-be-filed-again)). If the error is
-live and still needs a fix, do not close its task: release or hold it.
+This skill has no suppression entry, so the text of a `false alarm` or `rule weakness` task says
+so and names what stops it being filed again: closing it is enough while the issue keeps occurring,
+because its finding keeps the task link and Step 1 skips it. Only after 14 days without an event,
+when the issue is closed as quiet, does a return file again, as `-r2`
+([Would it be filed again?](../system-cron-triage/SKILL.md#would-it-be-filed-again)). The task text
+also says that an error which is live and still needs a fix is released or held, not closed.
 
 ---
 
