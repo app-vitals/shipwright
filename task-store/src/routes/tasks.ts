@@ -78,6 +78,7 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { AccountLookup } from "../account-lookup.ts";
 import { principalFromContext, resolveAccountScope } from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
@@ -1018,6 +1019,10 @@ const skipResetRoute = createRoute({
   },
 });
 
+// Same media types app.openapi accepts for an application/json body.
+const JSON_CONTENT_TYPE =
+  /^application\/([a-z-.]+\+)?json(;\s*[a-zA-Z0-9-]+=([^;]+))*$/i;
+
 const unblockRoute = createRoute({
   method: "post",
   path: "/:id/unblock",
@@ -1575,8 +1580,13 @@ export function createTasksRoutes(
   });
 
   // ─── Unblock (atomic) ──────────────────────────────────────────────────────
+  // Documented via registerPath, not app.openapi: zod-openapi's JSON body
+  // validator would reject `Content-Type: application/json` with an empty body
+  // as "Malformed JSON" before this handler runs. The handler reads the body
+  // itself, so the optional `{to}` is still documented and still validated.
+  app.openAPIRegistry.registerPath(unblockRoute);
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
-  app.openapi(unblockRoute, async (c): Promise<any> => {
+  app.post("/:id/unblock", async (c): Promise<any> => {
     const principal = principalFromContext(c);
     const id = c.req.param("id");
     // Ownership (404/403) is decided before the body is parsed.
@@ -1586,6 +1596,12 @@ export function createTasksRoutes(
     // sent, so read defensively and let the service reject unknown targets.
     let to: UnblockTarget | undefined;
     const raw = await c.req.text();
+    // Keep the 415 app.openapi applied: a non-JSON content type, or a body
+    // sent without one.
+    const contentType = c.req.header("content-type");
+    if (contentType ? !JSON_CONTENT_TYPE.test(contentType) : raw !== "") {
+      throw new HTTPException(415, { message: "Unsupported Media Type" });
+    }
     if (raw.trim() !== "") {
       let parsed: unknown;
       try {
