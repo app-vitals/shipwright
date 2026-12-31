@@ -1,6 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runFindings } from "./findings.ts";
 import {
   createGoogleCloudEventProvider,
   createGoogleCloudMetricProvider,
@@ -338,5 +346,74 @@ describe("workloadName", () => {
     ["worker", "worker"],
   ])("%s -> %s", (pod, workload) => {
     expect(workloadName(pod)).toBe(workload);
+  });
+});
+
+/** The findings recorded from one event page holding `n` of each message. */
+async function findingsFrom(messages: string[], n: number) {
+  const entries = messages.flatMap((message) =>
+    Array.from({ length: n }, () => ({
+      timestamp: "2026-01-02T10:00:00Z",
+      jsonPayload: {
+        reason: "Unhealthy",
+        message,
+        involvedObject: { kind: "Pod", name: "storefront-api" },
+      },
+    })),
+  );
+  const { fetchFn } = recorded({ text: JSON.stringify({ entries }) });
+  const dir = mkdtempSync(join(tmpdir(), "reliability-gc-"));
+  try {
+    mkdirSync(join(dir, ".shipwright"));
+    writeFileSync(
+      join(dir, ".shipwright", "reliability.yml"),
+      "services:\n  - storefront-api\n",
+    );
+    const prior = join(dir, "prior.json");
+    const result = join(dir, "result.json");
+    writeFileSync(prior, "[]");
+    writeFileSync(result, '{"metrics":{},"findings":[]}');
+    await runFindings(
+      [
+        "--repo",
+        "acme/storefront",
+        "--prior",
+        prior,
+        "--result",
+        result,
+        "--dir",
+        dir,
+      ],
+      {
+        env: {},
+        now: () => clock.now().getTime(),
+        providers: { metrics: [], events: [events(fetchFn)], logs: [] },
+      },
+    );
+    return JSON.parse(readFileSync(result, "utf8")).findings;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("google cloud events counted as unhealthy", () => {
+  const LIVENESS = "Liveness probe failed: HTTP probe failed with 500";
+  const OTHERS = [
+    "Readiness probe failed: connection refused",
+    "Startup probe failed: connection refused",
+    "Container is unhealthy",
+  ];
+
+  it.each([5, 8])("counts only the %i liveness failures", async (n) => {
+    const findings = await findingsFrom([LIVENESS, ...OTHERS], n);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].detail).toMatchObject({
+      signal: "unhealthy_count",
+      count: n,
+    });
+  });
+
+  it.each([5, 8])("records nothing for %i of each other message", async (n) => {
+    expect(await findingsFrom(OTHERS, n)).toEqual([]);
   });
 });
