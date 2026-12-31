@@ -4,7 +4,7 @@
  * id stops the request and that no value is expected from an earlier call.
  */
 
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   curlSpans,
   fences,
@@ -27,6 +27,7 @@ import {
 const REAL_ID = "rec123";
 const bin = mkdtempSync(join(tmpdir(), "api-id-guard-"));
 const calls = join(bin, "calls.log");
+const bodies = join(bin, "bodies.log");
 
 function stub(name: string, body: string) {
   writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
@@ -34,15 +35,20 @@ function stub(name: string, body: string) {
 }
 stub(
   "curl",
-  `for a in "$@"; do [[ $a == http* ]] && echo "$a" >> "${calls}"; done\necho '{}'`,
+  `for a in "$@"; do [[ $a == http* ]] && echo "$a" >> "${calls}"; [[ $a == "{"* ]] && printf '%s' "$a" > "${bodies}"; done\necho '{}'`,
 );
 // Nothing a snippet runs besides curl may reach the network or the worktree.
-for (const name of ["gh", "git", "bun", "sleep"]) stub(name, "echo '{}'");
+for (const name of ["git", "bun", "sleep"]) stub(name, "echo '{}'");
+stub(
+  "gh",
+  `if [[ -n \${GH_ERROR:-} ]]; then echo "$GH_ERROR" >&2; exit 1; fi\necho '{}'`,
+);
 afterAll(() => rmSync(bin, { recursive: true, force: true }));
 
 /** Runs with `set -u`, so a value left to an earlier call is an error. */
-function run(script: string, agentId = REAL_ID) {
+function run(script: string, agentId = REAL_ID, ghError = "") {
   rmSync(calls, { force: true });
+  rmSync(bodies, { force: true });
   const result = spawnSync("bash", ["-u", "-c", script], {
     env: {
       PATH: `${bin}:${process.env.PATH}`,
@@ -54,6 +60,7 @@ function run(script: string, agentId = REAL_ID) {
       SHIPWRIGHT_API_URL: "http://api.invalid",
       SHIPWRIGHT_AGENT_API_KEY: "test-key",
       SHIPWRIGHT_AGENT_ID: agentId,
+      GH_ERROR: ghError,
     },
     encoding: "utf8",
   });
@@ -62,6 +69,8 @@ function run(script: string, agentId = REAL_ID) {
     : [];
   return {
     output: `${result.stdout}${result.stderr}`,
+    // The last JSON request body sent.
+    body: existsSync(bodies) ? readFileSync(bodies, "utf8") : "",
     // Calls that take an id; `/prs?repo=` and `/prs/claim` do not.
     sent: urls.filter((u) => /\/(prs|tasks|agents)\/(?!claim$)/.test(u)),
   };
@@ -179,5 +188,42 @@ describe("merge failure reason", () => {
       "Squash merge failed — ${MERGE_OUTPUT:-no output captured}",
     );
     expect(snippet).toContain('MERGE_OUTPUT=$(cat "/tmp/merge_output_');
+  });
+
+  describe.each([
+    "plugins/shipwright/skills/merge/SKILL.md",
+    "plugins/shipwright/codex/skills/merge/SKILL.md",
+  ])("%s: Step 3b snippets, each in its own bash", (file) => {
+    // The snippets hand over through a fixed /tmp path; a unique repo name keeps it ours.
+    const repo = basename(bin);
+    const outputFile = `/tmp/merge_output_${repo}_7.txt`;
+    afterEach(() => rmSync(outputFile, { force: true }));
+
+    const step = (marker: string, ghError: string) => {
+      const found = fences(read(file)).filter((s) => s.includes(marker));
+      expect(found).toHaveLength(1);
+      return run(fill(found[0].replaceAll("{repo}", repo)), REAL_ID, ghError);
+    };
+    const failMerge = (ghError: string) => {
+      expect(step("gh pr merge", ghError).output).toContain("MERGE_EXIT=1");
+      return step("IS_BRANCH_PROTECTION_BLOCK=true", ghError).output;
+    };
+
+    it("classifies the branch policy message as a protection block", () => {
+      const output = failMerge(
+        "GraphQL: the base branch policy prohibits the merge. (mergePullRequest)",
+      );
+      expect(output).toContain("IS_BRANCH_PROTECTION_BLOCK=true");
+    });
+
+    it("carries any other error text into blockedReason", () => {
+      const error = 'GraphQL: "main" was modified.\nTry the merge again.';
+      expect(failMerge(error)).toContain("IS_BRANCH_PROTECTION_BLOCK=false");
+      const { body } = step("Squash merge failed", error);
+      expect(JSON.parse(body)).toEqual({
+        blocked: true,
+        blockedReason: `Squash merge failed — ${error}`,
+      });
+    });
   });
 });
