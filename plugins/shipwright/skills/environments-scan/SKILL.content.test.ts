@@ -85,3 +85,9 @@ describe("environments-fix SKILL.md", () => {
     expect(fix).toContain("docs/task-store.md");
   });
 });
+
+describe("environments-scan SKILL.md — planned tasks", () => {
+  it("says planned tasks follow the patrol task standard", () => {
+    expect(scan).toContain("patrol-task-standard.md");
+  });
+});

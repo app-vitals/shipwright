@@ -17,6 +17,11 @@
  * A chain with a filed `pattern` step has the pattern-first shape (pattern ->
  * build -> coexist -> eliminate, or pattern -> plan) and is continued in it.
  *
+ * Every task carries what references/patrol-task-standard.md asks. The builder
+ * scores each step and drafts defaults; the skill may pass its own `evidence`,
+ * `risk`, `recommendation` and `patternRules`. A `false alarm` or `rule
+ * weakness` verdict becomes one blocked `exempt` task and never a fix.
+ *
  * Route rules enforced here: a candidate with an open `question`, or routed to
  * review, has its first task created blocked (`needs-review:`) and the
  * dependency edges hold the rest.
@@ -41,6 +46,9 @@ import { SystemClock } from "./clock.ts";
 import { isoWeek } from "./entropy-baseline.ts";
 
 export type DuplicationRoute = "auto" | "review" | "plan";
+
+export type Verdict = "real debt" | "false alarm" | "rule weakness";
+type Model = "haiku" | "sonnet" | "opus";
 
 export interface DuplicationCandidate {
   fingerprint: string;
@@ -68,6 +76,17 @@ export interface DuplicationCandidate {
   coexist?: string[][];
   firstSeen?: string;
   lastSeen?: string;
+  /** Omitted means real debt. */
+  verdict?: Verdict;
+  /** What was read and showed, with callers. Required unless real debt. */
+  evidence?: string;
+  risk?: string;
+  /** "<what> because <why>", for a task a person gets. */
+  recommendation?: string;
+  /** The rule change proposed for a `rule weakness`. */
+  proposedChange?: string;
+  /** Repo pattern rules that apply, added to every task's criteria. */
+  patternRules?: string[];
 }
 
 /** A `duplication-` task already in the store. */
@@ -93,6 +112,8 @@ export interface DuplicationTask {
   blockedReason?: string;
   dependencies: string[];
   acceptanceCriteria: string[];
+  complexity: number;
+  model: Model;
   description: string;
 }
 
@@ -103,6 +124,7 @@ interface Step {
   acceptanceCriteria: string[];
   kind?: "prd";
   blockedReason?: string;
+  complexity: 1 | 2 | 3 | 4 | 5;
 }
 
 type ProposedPattern = Record<string, unknown> & { id: string };
@@ -112,6 +134,11 @@ const WEEK_RE = /^\d{4}-W\d{2}$/;
 const PATTERN_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 const ROUTES: readonly string[] = ["auto", "review", "plan"];
 const SIZES: readonly string[] = ["small", "large"];
+const VERDICTS: readonly string[] = [
+  "real debt",
+  "false alarm",
+  "rule weakness",
+];
 const MAX_OCCURRENCES = 20;
 const INPUT_LINE = "Chain input: ";
 /** Mirrors MAX_TASK_DESCRIPTION_CHARS in task-store/src/task-size.ts. */
@@ -129,11 +156,30 @@ const text = (v: unknown) => typeof v === "string" && v.trim() !== "";
 const list = (v: unknown) =>
   Array.isArray(v) && v.length > 0 && v.every((x) => text(x));
 
+/** Judged as something other than debt: the task proposes an exemption. */
+const isExemption = (c: DuplicationCandidate) =>
+  c.verdict != null && c.verdict !== "real debt";
+
+/** One line, so drafted text cannot pose as a `Chain input:` line. */
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+const noStop = (s: string) => oneLine(s).replace(/\.+$/, "");
+
+/** plan-session's table: the score fixes the model. */
+const modelFor = (complexity: number): Model =>
+  complexity <= 2 ? "haiku" : complexity <= 4 ? "sonnet" : "opus";
+
+/** Files a set of `file:line` sites spans, as a complexity score. */
+function sitesComplexity(sites: string[]): 2 | 3 | 4 {
+  const files = new Set(sites.map((s) => s.split(":")[0])).size;
+  return files <= 2 ? 2 : files <= 4 ? 3 : 4;
+}
+
 function validate(c: DuplicationCandidate): void {
   const hasBatches =
     Array.isArray(c.coexist) && c.coexist.length > 0 && c.coexist.every(list);
   // The plan route may omit batches, but any it passes must be well formed.
-  const needsBatches = c.route !== "plan" || Boolean(c.coexist?.length);
+  const needsBatches =
+    (c.route !== "plan" && !isExemption(c)) || Boolean(c.coexist?.length);
   const bad = [
     !/[a-z0-9]/i.test(c.fingerprint ?? "") && "fingerprint",
     !text(c.description) && "description",
@@ -145,7 +191,12 @@ function validate(c: DuplicationCandidate): void {
     ((c.size != null && !SIZES.includes(c.size)) ||
       (c.size === "small" && c.route === "plan")) &&
       "size",
-    c.size === "small" && !text(c.helper) && "helper",
+    c.size === "small" && !isExemption(c) && !text(c.helper) && "helper",
+    c.verdict != null && !VERDICTS.includes(c.verdict) && "verdict",
+    isExemption(c) && !text(c.evidence) && "evidence",
+    c.recommendation != null &&
+      !/\S\s+because\s+\S/.test(c.recommendation) &&
+      "recommendation",
   ].filter(Boolean);
   if (bad.length)
     throw new Error(
@@ -202,6 +253,51 @@ function recordable(c: DuplicationCandidate): DuplicationCandidate {
     : c;
 }
 
+const TEST_BUILD =
+  "Test decision: tests are added for the canonical implementation at the repo's matching layer; no test is retired";
+const TEST_COEXIST =
+  "Test decision: the tests covering the migrated call sites pass unchanged, and a call site with none gets one; no test is retired";
+const TEST_ELIMINATE =
+  "Test decision: a test of a removed copy is retired only when a test of the canonical implementation covers the same behaviour, and the PR lists each with why";
+const TEST_PLAN =
+  "Test decision: this planning task changes no tests; each queued task states its own test decision";
+const CALLERS =
+  "Every use of each removed copy, indirect ones included, is searched again and the result is recorded in the PR";
+
+/** A false alarm or weak rule: propose the exemption for a person to decide. */
+function exemptStep(c: DuplicationCandidate): Step {
+  const entry = [
+    "suppressions:",
+    "  - rule: duplication",
+    `    match: { pattern: ${JSON.stringify(oneLine(c.description))} }`,
+    "    status: false_positive",
+    `    reason: ${JSON.stringify(oneLine(c.evidence as string))}`,
+    "    addedBy: <the person who approves>",
+    "    date: <the day it is added, YYYY-MM-DD>",
+  ].join("\n");
+  return {
+    complexity: 1,
+    step: "exempt",
+    label: "propose exemption",
+    instructions: [
+      `This step: record that this finding is a ${c.verdict} and change no code.`,
+      "Add this entry under `suppressions:` in .shipwright/suppressions.yml (schema: the shipwright plugin's references/suppressions-schema.md). It never expires, and stops duplication-fix filing this pattern again:",
+      "```yaml",
+      entry,
+      "```",
+      ...(c.proposedChange
+        ? [`Proposed rule change: ${oneLine(c.proposedChange)}`]
+        : []),
+    ].join("\n"),
+    acceptanceCriteria: [
+      ".shipwright/suppressions.yml gains exactly the entry in the description and nothing else changes",
+      "The file passes the shipwright plugin's suppressions.ts check",
+      "Test decision: no test changes, only a config entry; no test is retired",
+    ],
+    blockedReason: `needs-review: Is "${oneLine(c.description)}" a ${c.verdict}? If so, unblock to record the exemption. Recommendation: ${noStop(c.recommendation ?? "unblock because the evidence in the description shows these copies should stay apart")}. To reject, cancel this task.`,
+  };
+}
+
 /** The pattern-first shape, for chains that already have a `pattern` task. */
 function patternFirstSteps(
   c: DuplicationCandidate,
@@ -217,6 +313,7 @@ function patternFirstSteps(
   const clean = `pattern-check reports no new or stale violations for ${patternId}`;
 
   const addPattern: Step = {
+    complexity: 3,
     step: "pattern",
     label: "add pattern",
     instructions: [
@@ -231,6 +328,7 @@ function patternFirstSteps(
       `${patternFile} is a kind: enforce pattern that pattern-check loads`,
       `${baseline} lists every non-canonical occurrence named in the finding (tighten the detector if it misses one)`,
       "Only the pattern file and its baseline are committed",
+      "Test decision: no test changes, only a pattern file and its baseline; pattern-check is the check; no test is retired",
     ],
     ...(question
       ? {
@@ -241,6 +339,7 @@ function patternFirstSteps(
 
   if (c.route === "plan") {
     const plan: Step = {
+      complexity: 5,
       step: "plan",
       label: "plan migration",
       kind: "prd",
@@ -252,6 +351,7 @@ function patternFirstSteps(
       acceptanceCriteria: [
         "Build, Coexist and Eliminate tasks are queued as separate PR-sized tasks with dependency edges",
         `The Eliminate task requires that ${emptyBaseline}`,
+        TEST_PLAN,
       ],
     };
     return [addPattern, plan];
@@ -261,6 +361,7 @@ function patternFirstSteps(
   return [
     addPattern,
     {
+      complexity: 3,
       step: "build",
       label: "build canonical",
       instructions: [
@@ -270,10 +371,12 @@ function patternFirstSteps(
       acceptanceCriteria: [
         "The canonical implementation exists with tests and no call site is changed",
         clean,
+        TEST_BUILD,
       ],
     },
     ...batches.map(
       (sites, i): Step => ({
+        complexity: sitesComplexity(sites),
         step: `coexist-${i + 1}`,
         label: `coexist ${i + 1}/${batches.length}`,
         instructions: [
@@ -285,10 +388,12 @@ function patternFirstSteps(
           `These call sites use the canonical implementation: ${sites.join("; ")}`,
           "Migrated and not-yet-migrated call sites pass the same tests",
           clean,
+          TEST_COEXIST,
         ],
       }),
     ),
     {
+      complexity: 2,
       step: "eliminate",
       label: "eliminate old",
       instructions: [
@@ -299,6 +404,8 @@ function patternFirstSteps(
         emptyBaseline,
         `pattern-check reports no new, known or stale violations for ${patternId}`,
         "Tests pass with the old implementation(s) removed",
+        CALLERS,
+        TEST_ELIMINATE,
       ],
     },
   ];
@@ -306,6 +413,14 @@ function patternFirstSteps(
 
 const REJECT_SUPPRESS =
   "add a rule: duplication entry to .shipwright/suppressions.yml.";
+
+function recommendationFor(c: DuplicationCandidate): string {
+  const fallback =
+    c.route === "plan"
+      ? "plan the Build, Coexist and Eliminate tasks because they cannot be written up front"
+      : "unblock to use the proposed canonical shape because it was drafted from the listed copies";
+  return `Recommendation: ${noStop(c.recommendation ?? fallback)}.`;
+}
 
 /** A small fix is one task; a large one is a chain, or a plan task. */
 function steps(
@@ -337,7 +452,7 @@ function steps(
   const blocked = (single: boolean) =>
     question
       ? {
-          blockedReason: `needs-review: ${question} To reject, ${
+          blockedReason: `needs-review: ${question} ${recommendationFor(c)} To reject, ${
             single
               ? "cancel this task"
               : "cancel every task in the chain (a cancelled dependency counts as satisfied, so cancelling only this one releases the next)"
@@ -349,6 +464,8 @@ function steps(
     const sites = (c.coexist ?? []).flat();
     return [
       {
+        // A new shared helper is one tier above the files it touches.
+        complexity: sitesComplexity(sites) === 4 ? 4 : 3,
         step: "fix",
         label: "fix",
         ...final(
@@ -363,6 +480,8 @@ function steps(
             `The shared helper ${c.helper} exists with tests`,
             `Every one of these call sites uses it: ${sites.join("; ")}`,
             "The old copies are removed and tests pass",
+            CALLERS,
+            "Test decision: tests are added for the shared helper, the call sites' tests pass unchanged, and a test of a removed copy is retired only when the helper's tests cover it, with why in the PR",
           ],
         ),
         ...blocked(true),
@@ -373,6 +492,7 @@ function steps(
   if (c.route === "plan") {
     return [
       {
+        complexity: 5,
         step: "plan",
         label: "plan migration",
         kind: "prd",
@@ -391,6 +511,7 @@ function steps(
           ...(patternCriterion
             ? [`The last task carries this criterion: ${patternCriterion}`]
             : []),
+          TEST_PLAN,
         ],
         ...blocked(true),
       },
@@ -400,17 +521,20 @@ function steps(
   const batches = c.coexist ?? [];
   return [
     {
+      complexity: 3,
       step: "build",
       label: "build canonical",
       instructions:
         "This step: land the canonical implementation in isolation, with tests. Change no call sites.",
       acceptanceCriteria: [
         "The canonical implementation exists with tests and no call site is changed",
+        TEST_BUILD,
       ],
       ...blocked(false),
     },
     ...batches.map(
       (sites, i): Step => ({
+        complexity: sitesComplexity(sites),
         step: `coexist-${i + 1}`,
         label: `coexist ${i + 1}/${batches.length}`,
         instructions: [
@@ -420,10 +544,13 @@ function steps(
         acceptanceCriteria: [
           `These call sites use the canonical implementation: ${sites.join("; ")}`,
           "Migrated and not-yet-migrated call sites pass the same tests",
+          TEST_COEXIST,
         ],
       }),
     ),
     {
+      // Writing and proving the pattern is more than a removal.
+      complexity: pattern ? 3 : 2,
       step: "eliminate",
       label: "eliminate old",
       ...final(
@@ -433,6 +560,8 @@ function steps(
         [
           "The old implementation(s) are removed and every call site uses the canonical one",
           "Tests pass with the old implementation(s) removed",
+          CALLERS,
+          TEST_ELIMINATE,
         ],
       ),
     },
@@ -496,7 +625,7 @@ function planChain(
     .at(-1);
   const chain = filed.filter((f) => f.week === latest);
   const complete = chain.some((f) =>
-    ["fix", "eliminate", "plan"].includes(f.step),
+    ["fix", "eliminate", "plan", "exempt"].includes(f.step),
   );
   // All cancelled means rejected, so there is nothing to continue.
   if (!complete && chain.some((f) => f.task.status !== "cancelled")) {
@@ -535,8 +664,31 @@ function buildChain(
         ? "The finding has no valid proposed_pattern: which detector, canonical home and paths should enforce this rule?"
         : `Which canonical shape should the ${patternFirst ? "migration" : "fix"} use, and are the listed occurrences right?`)
     : null;
-  const route =
-    c.route === "plan" ? "plan" : needsReview ? "review" : ("auto" as const);
+  const exempt = isExemption(c) && filed.size === 0;
+  const route = exempt
+    ? "review"
+    : c.route === "plan"
+      ? "plan"
+      : needsReview
+        ? "review"
+        : ("auto" as const);
+  const planned = exempt
+    ? [exemptStep(c)]
+    : patternFirst
+      ? patternFirstSteps(c, pattern, patternId, question)
+      : steps(c, pattern, question);
+  // The pattern-first shape predates the recommendation in blockedReason.
+  const reasoned = planned.map((s) =>
+    patternFirst && s.blockedReason
+      ? { ...s, blockedReason: `${s.blockedReason} ${recommendationFor(c)}` }
+      : s,
+  );
+  const evidence = text(c.evidence)
+    ? oneLine(c.evidence as string)
+    : `duplication-scan listed ${totalFiles(c)} copies (see Occurrences), rechecked before filing, starting at ${oneLine(c.files[0])}`;
+  const risk = text(c.risk)
+    ? oneLine(c.risk as string)
+    : "changing it can alter behaviour where the copies differ; leaving it means a fix made in one copy is missed in the others";
 
   const context = [
     `Duplication patrol finding: ${c.fingerprint} — ${c.description}`,
@@ -547,20 +699,26 @@ function buildChain(
     "Proposed canonical shape:",
     c.proposedShape.trim(),
     "",
-    ...(c.size === "small" && !patternFirst
-      ? [
-          "Small fix (one PR):",
-          `Add ${c.helper}, move every call site to it and remove the old copies.`,
-        ]
-      : [
-          "Strangler-fig chain (separate PRs, do not bundle):",
-          ...(patternFirst
-            ? [`0. Pattern — add ${patternId} and its baseline`]
-            : []),
-          `1. Build — ${c.build?.trim() || "the canonical implementation, no call sites changed"}`,
-          `2. Coexist — ${coexistLine(c.coexist)}`,
-          `3. Eliminate — remove the old implementation(s)${patternFirst ? "; complete only when the baseline is empty" : ""}`,
-        ]),
+    ...(exempt
+      ? ["No code change: an exemption is proposed."]
+      : c.size === "small" && !patternFirst
+        ? [
+            "Small fix (one PR):",
+            `Add ${c.helper}, move every call site to it and remove the old copies.`,
+          ]
+        : [
+            "Strangler-fig chain (separate PRs, do not bundle):",
+            ...(patternFirst
+              ? [`0. Pattern — add ${patternId} and its baseline`]
+              : []),
+            `1. Build — ${c.build?.trim() || "the canonical implementation, no call sites changed"}`,
+            `2. Coexist — ${coexistLine(c.coexist)}`,
+            `3. Eliminate — remove the old implementation(s)${patternFirst ? "; complete only when the baseline is empty" : ""}`,
+          ]),
+    "",
+    `Verdict: ${c.verdict ?? "real debt"}`,
+    `Evidence: ${evidence}`,
+    `Risk: ${risk}`,
     "",
     `Fingerprint: ${c.fingerprint} | First seen: ${c.firstSeen ?? "unknown"} | Last seen: ${c.lastSeen ?? "unknown"} | Route: ${route}`,
     // The pattern as used: a custom baseline path was dropped above.
@@ -568,10 +726,7 @@ function buildChain(
   ].join("\n");
 
   let previous: string | undefined;
-  const planned = patternFirst
-    ? patternFirstSteps(c, pattern, patternId, question)
-    : steps(c, pattern, question);
-  return planned.flatMap((s) => {
+  return reasoned.flatMap((s) => {
     const done = filed.get(s.step);
     if (done) {
       previous = done;
@@ -593,8 +748,21 @@ function buildChain(
       hitl: s.kind === "prd",
       ...(s.blockedReason ? { blockedReason: s.blockedReason } : {}),
       dependencies: previous ? [previous] : [],
-      acceptanceCriteria: s.acceptanceCriteria,
-      description: `${s.instructions}\n\n${context}`,
+      acceptanceCriteria: [
+        ...s.acceptanceCriteria,
+        ...(c.patternRules ?? []).map(oneLine),
+      ],
+      complexity: s.complexity,
+      model: modelFor(s.complexity),
+      // A blocked task carries its recommendation in blockedReason instead.
+      description: `${s.instructions}\n\n${
+        s.kind === "prd" && !s.blockedReason
+          ? context.replace(
+              `Risk: ${risk}\n`,
+              () => `Risk: ${risk}\n${recommendationFor(c)}\n`,
+            )
+          : context
+      }`,
     };
     previous = id;
     return [task];

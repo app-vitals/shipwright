@@ -323,3 +323,34 @@ describe("duplication-fix — one task for a small fix, a chain for a large one"
     expect(readSkill()).toContain("duplication-{fp8}-{repo-slug}-");
   });
 });
+
+describe("duplication-fix — patrol task standard", () => {
+  const flat = () => readSkill().replace(/\s+/g, " ");
+
+  it("links the standard", () => {
+    expect(flat()).toContain("references/patrol-task-standard.md");
+  });
+
+  it("drafts the judged fields the builder takes", () => {
+    for (const field of [
+      "verdict",
+      "evidence",
+      "risk",
+      "recommendation",
+      "patternRules",
+    ])
+      expect(readSkill()).toContain(`"${field}"`);
+    expect(flat()).toContain("callers");
+  });
+
+  it("shows complexity and model on the built tasks", () => {
+    expect(readSkill()).toContain('"complexity"');
+    expect(readSkill()).toContain('"model"');
+  });
+
+  it("files a false alarm or weak rule for a person as one exempt task", () => {
+    expect(flat()).toContain("`false alarm` or `rule weakness`");
+    expect(flat()).toContain("one `exempt` task");
+    expect(flat()).toContain("never `auto`");
+  });
+});
