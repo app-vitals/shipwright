@@ -233,6 +233,7 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 - **docs/platform/github-multi-org.md** — multi-org GitHub App: one App installed on several orgs, discovery and per-owner token routing, operator and org-admin setup, the admin installations card, and troubleshooting
 - **docs/platform/github-enterprise-apps.md** — enterprise GitHub apps (optional, per deployment): the installer and lookup Apps, exact permissions, setup, why there is no shared published App, the admin isolation exception, key storage, and the admin settings page
 - **docs/extending.md** — extending Shipwright without forking it: installing a companion plugin, command namespacing, custom crons for repo-specific automation, and the lightweight `.shipwright/principles.yml` override pattern
+- **docs/review-benchmark.md** — the review benchmark (`benchmark/`): registering a reviewer, checking that its answers meet the review contract, and running it on a labeled set (`task benchmark:*`)
 - **docs/patterns.md** — enforced repo patterns, baselines, the PR gate, where repo config lives, and the patrol contract
 - **docs/task-store.md** — task store service (D): the sole HTTP-service backend; overview and index of the task store docs
 - **docs/task-store-http-service.md** — task store (D) HTTP behavior: authentication, account scope, errors, outbound webhook, validation, paging, agent repo scoping, tokens and health — split out of docs/task-store.md to stay under the docs line-count threshold
