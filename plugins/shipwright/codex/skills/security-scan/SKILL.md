@@ -327,12 +327,16 @@ which uploads the artifact `image-scan-report` holding one Grype JSON report per
 CVEs — this step reads the reports. No binary is downloaded here (the reports were produced
 by the workflow's pinned Grype).
 
-1. **Find the latest successful run.** Skip this step quietly if the repo has no
-   `image-scan.yml` (Step 5 handles the posture side):
+1. **Find the latest successful default-branch run.** Skip this step quietly if the repo has no
+   `image-scan.yml` (Step 5 handles the posture side). Only runs on the default branch are read,
+   never a pull request branch's run:
    ```bash
-   gh run list --repo "$REPO" --workflow image-scan.yml --status success --limit 1 \
-     --json databaseId,createdAt,conclusion
+   DEFAULT_BRANCH=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
+   gh run list --repo "$REPO" --workflow image-scan.yml --branch "$DEFAULT_BRANCH" --status success \
+     --limit 1 --json databaseId,createdAt,conclusion
    ```
+   If the default branch cannot be resolved (the command fails or prints nothing), treat this step as
+   skipped and set the inconclusive note. `gh run list --branch ""` applies no filter, so never run unfiltered.
 2. **Download the artifact into a temp dir** — never in the repo:
    ```bash
    IMG_DIR="$TOOLS_DIR/image-scan-report"
@@ -354,11 +358,11 @@ by the workflow's pinned Grype).
    later reports no longer contain any qualifying CVE the `image-cve` record is absent and resolves;
    while some remain, the shrinking `detail.count`/`findings` list reflects the ones that vanished.
 5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails
-   (token lacks `actions: read`, 403/404, no successful run yet, artifact expired or missing
-   `image-scan-report`, unparseable JSON), count it in `tools_skipped`, name it in the Step 9
+   (token lacks `actions: read`, 403/404, no successful default-branch run yet, artifact expired or missing
+   `image-scan-report`, unparseable JSON, default branch unresolved), count it in `tools_skipped`, name it in the Step 9
    skipped list (e.g. `image-scan artifact`), set an **inconclusive** note for Step 5's
    image-scan posture check, and continue — never abort the scan. A skipped run produces no
-   `image-cve` findings and must **not** resolve existing ones: when this step is skipped,
+   `image-cve` findings and resolves no existing findings: when this step is skipped,
    carry the prior `image-cve` finding forward unchanged (omit it from the resolve set in Step 7).
 
 ### 3.7 dependency-scan artifact — lockfile CVEs (`osv-cve`)
@@ -373,15 +377,20 @@ does not scan the checkout's lockfiles itself. The rule, fingerprint
 in the store dedupe. A repo with no `dependency-scan.yml` gets no `osv-cve` findings until its
 add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that task.
 
-1. **Find the latest successful run.** If the repo has no `dependency-scan.yml`, this step
+1. **Find the latest successful default-branch run.** If the repo has no `dependency-scan.yml`, this step
    is **skipped, not empty**: count it in `tools_skipped`, name it in the Step 9 skipped list
    (`dependency-scan artifact: no workflow`), produce no entries, and keep every existing
    `osv-cve` finding — never resolve one because the workflow is missing (Step 5's
-   `posture-cve-scan-missing` handles the posture side):
+   `posture-cve-scan-missing` handles the posture side). Only runs on the default branch are read,
+   never a pull request branch's run:
    ```bash
-   gh run list --repo "$REPO" --workflow dependency-scan.yml --status success --limit 1 \
-     --json databaseId,createdAt,conclusion
+   DEFAULT_BRANCH=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
+   gh run list --repo "$REPO" --workflow dependency-scan.yml --branch "$DEFAULT_BRANCH" --status success \
+     --limit 1 --json databaseId,createdAt,conclusion
    ```
+   If the default branch cannot be resolved (the command fails or prints nothing), treat this step as
+   skipped and set the inconclusive note. `gh run list --branch ""` applies no filter, so never run unfiltered.
+   With no successful default-branch run yet, the read is a skip that resolves no existing findings (item 5).
 2. **Download the artifact into a temp dir** — never in the repo:
    ```bash
    DEP_DIR="$TOOLS_DIR/dependency-scan-report"
@@ -401,8 +410,8 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
    the description so a suppression keyed on any of those ids still matches.
 4. **Record** them as rule `osv-cve` (tier 1) via Step 6. Diff/resolve is Step 7, per rule record.
 5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails (token lacks
-   `actions: read`, 403/404, no successful run yet, artifact expired or missing
-   `dependency-scan-report`, unparseable JSON), count it in `tools_skipped`, name it in the
+   `actions: read`, 403/404, no successful default-branch run yet, artifact expired or missing
+   `dependency-scan-report`, unparseable JSON, default branch unresolved), count it in `tools_skipped`, name it in the
    Step 9 skipped list (`dependency-scan artifact`), set an **inconclusive** note for Step 5's
    dependency-scan posture check, and continue. A skipped read produces no entries and must
    **not** resolve existing `osv-cve` findings that only this step could confirm.
@@ -634,12 +643,13 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
    - **`posture-image-scan-missing`**: the repo publishes images but
      `.github/workflows/image-scan.yml` does not exist.
    - **`posture-image-scan-stale`**: the workflow exists but its latest run is stale or
-     failing (stale or failed). Using `gh run list --repo "$REPO" --workflow image-scan.yml --limit 5 --json databaseId,createdAt,conclusion,status`:
-     record a finding if there is no completed successful run, if the most recent
+     failing (stale or failed). Judge all of these over default-branch runs only. Resolve
+     `DEFAULT_BRANCH` as in Step 3.6, then list them with `gh run list --repo "$REPO" --workflow image-scan.yml --branch "$DEFAULT_BRANCH" --limit 5 --json databaseId,createdAt,conclusion,status`:
+     record a finding if there is no completed successful default-branch run, if the most recent
      successful run is older than **14 days**, or if the latest *completed* run's
      conclusion is `failure` (even when an older success is fresh). Note which of the three
-     applied. If the listing fails (token/permission, as in Step 3.6), record an
-     **inconclusive** posture note instead — never assert "stale" when you couldn't check.
+     applied. If the listing fails (token/permission, as in Step 3.6), or the default branch cannot be
+     resolved (never run unfiltered), record an **inconclusive** posture note instead — never assert "stale" when you couldn't check.
    - **`posture-image-scan-grype-pin`**: the workflow's `env` `GRYPE_VERSION` (read from
      `.github/workflows/image-scan.yml`) differs from the current pin in
      `references/image-scan-workflow-template.md` (its `GRYPE_VERSION=` line). Report both
@@ -661,9 +671,11 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      passes) gets no finding.
    - **`posture-cve-scan-stale`**: the workflow exists but its latest successful run is older
      than **14 days** (the image-scan staleness rule), or there is no completed successful
-     run. Use `gh run list --repo "$REPO" --workflow dependency-scan.yml --limit 5 --json databaseId,createdAt,conclusion,status`.
-     Note which applied. If the listing fails or Step 3.7 was skipped as unreadable, record an
-     **inconclusive** posture note instead — never a confirmed finding when you couldn't check.
+     default-branch run. Judge over default-branch runs only: resolve `DEFAULT_BRANCH` as in Step 3.6,
+     then list them with `gh run list --repo "$REPO" --workflow dependency-scan.yml --branch "$DEFAULT_BRANCH" --limit 5 --json databaseId,createdAt,conclusion,status`.
+     Note which applied. If the listing fails, Step 3.7 was skipped as unreadable, or the default
+     branch cannot be resolved (never run unfiltered), record an **inconclusive** posture note instead —
+     never a confirmed finding when you couldn't check.
 
 6. **Security contract.** The assessor already ran at the top of Step 4 (read-only; the starter
    it proposes is text for the finding and is never written to the repo). Use its output here.
