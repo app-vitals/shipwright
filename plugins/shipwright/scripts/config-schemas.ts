@@ -29,7 +29,8 @@ export type SchemaName =
   | "ci-escalations"
   | "contract"
   | "pattern"
-  | "pattern-baseline";
+  | "pattern-baseline"
+  | "reliability";
 
 const CONFIG_DIR = ".shipwright";
 const PATTERNS = `${CONFIG_DIR}/patterns`;
@@ -46,6 +47,7 @@ export const CONFIG_FILES: Record<string, SchemaName> = {
   [`${CONFIG_DIR}/coverage.json`]: "coverage",
   [`${CONFIG_DIR}/ci-escalations.json`]: "ci-escalations",
   [`${CONFIG_DIR}/contract.json`]: "contract",
+  [`${CONFIG_DIR}/reliability.yml`]: "reliability",
 };
 
 export interface FieldError {

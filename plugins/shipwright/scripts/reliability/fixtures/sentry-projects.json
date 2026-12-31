@@ -1,0 +1,5 @@
+[
+  { "id": "1", "slug": "storefront-api", "name": "storefront-api" },
+  { "id": "2", "slug": "shared-backend", "name": "shared-backend" },
+  { "id": "3", "slug": "docs-site", "name": "docs-site" }
+]
