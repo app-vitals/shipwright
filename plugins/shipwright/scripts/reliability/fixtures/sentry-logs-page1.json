@@ -1,0 +1,42 @@
+{
+  "data": [
+    {
+      "id": "0190aaaa000000000000000000000001",
+      "timestamp": "2026-01-02T10:00:00+00:00",
+      "severity": "error",
+      "message": "payment intent failed",
+      "trace": "aaaabbbbccccddddeeeeffff00001111",
+      "project": "storefront-api",
+      "service": null
+    },
+    {
+      "id": "0190aaaa000000000000000000000002",
+      "timestamp": "2026-01-02T09:59:00+00:00",
+      "severity": "warn",
+      "message": "queue depth high",
+      "trace": "aaaabbbbccccddddeeeeffff00002222",
+      "project": "shared-backend",
+      "service": "worker-mailer"
+    },
+    {
+      "id": "0190aaaa000000000000000000000003",
+      "timestamp": "2026-01-02T09:58:00+00:00",
+      "severity": "info",
+      "message": "nightly report built",
+      "trace": "aaaabbbbccccddddeeeeffff00003333",
+      "project": "shared-backend",
+      "service": "reports"
+    }
+  ],
+  "meta": {
+    "fields": {
+      "id": "string",
+      "timestamp": "string",
+      "severity": "string",
+      "message": "string",
+      "trace": "string",
+      "project": "string",
+      "service": "string"
+    }
+  }
+}
