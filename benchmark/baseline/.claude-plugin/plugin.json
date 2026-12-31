@@ -1,0 +1,6 @@
+{
+  "name": "benchmark-baseline",
+  "version": "0.1.0",
+  "description": "The review benchmark's plain baseline reviewer",
+  "license": "MIT"
+}
