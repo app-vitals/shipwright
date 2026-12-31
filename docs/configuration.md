@@ -41,6 +41,10 @@ Configuration for the Shipwright Claude Code plugin (`plugins/shipwright/`). The
 | `DD_API_KEY` | `string` | — | Datadog API key for the error-patrol skills. With `DD_APP_KEY`, selects the Datadog Error Tracking provider when the Sentry credentials are not both set. Env-var-only (secret). See [Datadog provider](./observability.md#datadog-provider). |
 | `DD_APP_KEY` | `string` | — | Datadog Application Key. Required (alongside `DD_API_KEY`). Scopes: `error_tracking_read` (error-scan, error-fix) and `error_tracking_write` (error-resolve). Env-var-only (secret). |
 | `DD_SITE` | `string` | `datadoghq.com` | Optional Datadog site (e.g. `datadoghq.eu`). Env-var-only. |
+| `GOOGLE_CLOUD_PROJECT` | `string` | — | Project id whose GKE metrics and cluster events the reliability providers read. See [reliability config](../plugins/shipwright/references/reliability-config-schema.md#google-cloud-metrics-and-cluster-events). Env-var-only. |
+| `GOOGLE_MONITORING_BASE_URL` | `string` | — | Cloud Monitoring API base URL, normally a credential broker route. With `GOOGLE_CLOUD_PROJECT`, turns on reliability metrics. Env-var-only. |
+| `GOOGLE_LOGGING_BASE_URL` | `string` | — | Cloud Logging API base URL, normally a credential broker route. With `GOOGLE_CLOUD_PROJECT`, turns on reliability cluster events. Env-var-only. |
+| `GOOGLE_LOG_VIEW` | `string` | — | Optional full log view resource name (`projects/P/locations/L/buckets/B/views/V`) that cluster events are read through. Env-var-only. |
 
 ---
 

@@ -1,0 +1,129 @@
+{
+  "timeSeries": [
+    {
+      "metric": {
+        "type": "kubernetes.io/pod/volume/utilization",
+        "labels": {
+          "volume_name": "data"
+        }
+      },
+      "resource": {
+        "type": "k8s_pod",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "worker-db-0"
+        }
+      },
+      "metricKind": "GAUGE",
+      "valueType": "DOUBLE",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "doubleValue": 0.93
+          }
+        }
+      ]
+    },
+    {
+      "metric": {
+        "type": "kubernetes.io/pod/volume/utilization",
+        "labels": {
+          "volume_name": "scratch"
+        }
+      },
+      "resource": {
+        "type": "k8s_pod",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "worker-db-0"
+        }
+      },
+      "metricKind": "GAUGE",
+      "valueType": "DOUBLE",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "doubleValue": 0.11
+          }
+        }
+      ]
+    },
+    {
+      "metric": {
+        "type": "kubernetes.io/pod/volume/utilization",
+        "labels": {
+          "volume_name": "data"
+        }
+      },
+      "resource": {
+        "type": "k8s_pod",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "worker-db-1"
+        }
+      },
+      "metricKind": "GAUGE",
+      "valueType": "DOUBLE",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "doubleValue": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "metric": {
+        "type": "kubernetes.io/pod/volume/utilization",
+        "labels": {
+          "volume_name": "data"
+        }
+      },
+      "resource": {
+        "type": "k8s_pod",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "billing-db-0"
+        }
+      },
+      "metricKind": "GAUGE",
+      "valueType": "DOUBLE",
+      "points": [
+        {
+          "interval": {
+            "startTime": "2026-01-01T12:00:00Z",
+            "endTime": "2026-01-02T12:00:00Z"
+          },
+          "value": {
+            "doubleValue": 0.97
+          }
+        }
+      ]
+    }
+  ],
+  "unit": "10^2.%"
+}

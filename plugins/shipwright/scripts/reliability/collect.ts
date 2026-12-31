@@ -3,11 +3,16 @@
  *
  * Reads each data kind from the first configured provider that returns data for
  * the watched services, and reports which supplied it and which were skipped.
- * No repo file selects a provider: one is configured when its credentials are in
+ * No repo file selects a provider: one is configured when its settings are in
  * the environment, and each list below is in its fixed default order.
  */
+import { type Clock, SystemClock } from "../clock.ts";
 import { DEFAULT_SENTRY_BASE_URL } from "../error-patrol/sentry.ts";
 import { loadReliabilityConfig, type ReliabilityConfig } from "./config.ts";
+import {
+  createGoogleCloudEventProvider,
+  createGoogleCloudMetricProvider,
+} from "./google-cloud.ts";
 import {
   type ClusterEvent,
   type DataProvider,
@@ -47,6 +52,7 @@ type Env = Record<string, string | undefined>;
 export function defaultProviders(
   env: Env,
   fetchFn: typeof fetch = fetch,
+  clock: Clock = SystemClock(),
 ): ProviderSets {
   const logs: LogProvider[] = [];
   const org = env.SENTRY_ORG;
@@ -60,7 +66,32 @@ export function defaultProviders(
         baseUrl: env.SENTRY_BASE_URL || DEFAULT_SENTRY_BASE_URL,
       }),
     );
-  return { metrics: [], events: [], logs };
+
+  const metrics: MetricProvider[] = [];
+  const events: EventProvider[] = [];
+  const project = env.GOOGLE_CLOUD_PROJECT;
+  const monitoringUrl = env.GOOGLE_MONITORING_BASE_URL;
+  const loggingUrl = env.GOOGLE_LOGGING_BASE_URL;
+  if (project && monitoringUrl)
+    metrics.push(
+      createGoogleCloudMetricProvider({
+        fetchFn,
+        clock,
+        project,
+        baseUrl: monitoringUrl,
+      }),
+    );
+  if (project && loggingUrl)
+    events.push(
+      createGoogleCloudEventProvider({
+        fetchFn,
+        clock,
+        project,
+        baseUrl: loggingUrl,
+        logView: env.GOOGLE_LOG_VIEW,
+      }),
+    );
+  return { metrics, events, logs };
 }
 
 /** The first read that returns data is also the test read. */

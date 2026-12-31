@@ -1,0 +1,73 @@
+{
+  "entries": [
+    {
+      "insertId": "id-2026-01-02T09:00:00Z",
+      "logName": "projects/acme-prod/logs/events",
+      "resource": {
+        "type": "k8s_pod",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "shared-backend-849d5c7b6-m4n5p"
+        }
+      },
+      "timestamp": "2026-01-02T09:00:00Z",
+      "receiveTimestamp": "2026-01-02T09:00:00Z",
+      "severity": "WARNING",
+      "jsonPayload": {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "type": "Warning",
+        "reason": "Unhealthy",
+        "message": "Readiness probe failed: connection refused",
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "Pod",
+          "name": "shared-backend-849d5c7b6-m4n5p",
+          "namespace": "default",
+          "fieldPath": "spec.containers{worker-mailer}"
+        },
+        "lastTimestamp": "2026-01-02T09:00:00Z",
+        "source": {
+          "component": "kubelet"
+        }
+      }
+    },
+    {
+      "insertId": "id-2026-01-02T08:00:00Z",
+      "logName": "projects/acme-prod/logs/events",
+      "resource": {
+        "type": "k8s_pod",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "worker-images-bx7kq"
+        }
+      },
+      "timestamp": "2026-01-02T08:00:00Z",
+      "receiveTimestamp": "2026-01-02T08:00:00Z",
+      "severity": "WARNING",
+      "jsonPayload": {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "type": "Warning",
+        "reason": "OOMKilled",
+        "message": "Container was OOM killed",
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "Pod",
+          "name": "worker-images-bx7kq",
+          "namespace": "default"
+        },
+        "lastTimestamp": "2026-01-02T08:00:00Z",
+        "source": {
+          "component": "kubelet"
+        }
+      }
+    }
+  ]
+}

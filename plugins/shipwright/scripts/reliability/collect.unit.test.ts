@@ -99,6 +99,57 @@ describe("defaultProviders", () => {
   });
 });
 
+describe("defaultProviders for Google Cloud", () => {
+  const project = { GOOGLE_CLOUD_PROJECT: "acme-prod" };
+
+  it("lists a kind only when the project and its base URL are set", () => {
+    const names = (env: Record<string, string>) => {
+      const got = defaultProviders(env);
+      return [got.metrics.map((p) => p.name), got.events.map((p) => p.name)];
+    };
+    const monitoring = { GOOGLE_MONITORING_BASE_URL: "http://127.0.0.1:1/m" };
+    const logging = { GOOGLE_LOGGING_BASE_URL: "http://127.0.0.1:1/l" };
+    expect(names({ ...project, ...monitoring, ...logging })).toEqual([
+      ["google-cloud"],
+      ["google-cloud"],
+    ]);
+    expect(names({ ...project, ...monitoring })).toEqual([
+      ["google-cloud"],
+      [],
+    ]);
+    expect(names({ ...project, ...logging })).toEqual([[], ["google-cloud"]]);
+    expect(names(project)).toEqual([[], []]);
+    expect(names({ ...monitoring, ...logging })).toEqual([[], []]);
+  });
+
+  it("reads events through GOOGLE_LOG_VIEW when it is set", async () => {
+    const logView =
+      "projects/acme-prod/locations/global/buckets/_Default/views/cluster-events";
+    const bodies: { resourceNames: string[] }[] = [];
+    const fetchFn = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    const { events } = defaultProviders(
+      {
+        ...project,
+        GOOGLE_LOGGING_BASE_URL: "http://127.0.0.1:1/l",
+        GOOGLE_LOG_VIEW: logView,
+      },
+      fetchFn,
+    );
+    await events[0]?.read(config);
+    expect(bodies.map((b) => b.resourceNames)).toEqual([[logView]]);
+  });
+
+  it("reports metrics and events unavailable with no configuration", async () => {
+    const report = await collect(config, defaultProviders({}));
+    expect(report.unavailable).toEqual(["metrics", "events", "logs"]);
+    expect(report.metrics.skipped).toEqual([]);
+    expect(report.events.skipped).toEqual([]);
+  });
+});
+
 describe("watches", () => {
   it("matches whole names, with * as the only wildcard", () => {
     expect(watches(["api"], "api")).toBe(true);

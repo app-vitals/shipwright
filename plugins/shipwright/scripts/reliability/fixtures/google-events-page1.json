@@ -1,0 +1,105 @@
+{
+  "entries": [
+    {
+      "insertId": "id-2026-01-02T11:00:00Z",
+      "logName": "projects/acme-prod/logs/events",
+      "resource": {
+        "type": "k8s_pod",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "storefront-api-7d9f8b6c5d-x2x4z"
+        }
+      },
+      "timestamp": "2026-01-02T11:00:00Z",
+      "receiveTimestamp": "2026-01-02T11:00:00Z",
+      "severity": "WARNING",
+      "jsonPayload": {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "type": "Warning",
+        "reason": "Evicted",
+        "message": "The node was low on resource: memory.",
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "Pod",
+          "name": "storefront-api-7d9f8b6c5d-x2x4z",
+          "namespace": "default"
+        },
+        "lastTimestamp": "2026-01-02T11:00:00Z",
+        "source": {
+          "component": "kubelet"
+        }
+      }
+    },
+    {
+      "insertId": "id-2026-01-02T10:30:00Z",
+      "logName": "projects/acme-prod/logs/events",
+      "resource": {
+        "type": "k8s_node",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "node_name": "gke-main-pool-1a2b3c4d-abcd"
+        }
+      },
+      "timestamp": "2026-01-02T10:30:00Z",
+      "receiveTimestamp": "2026-01-02T10:30:00Z",
+      "severity": "WARNING",
+      "jsonPayload": {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "type": "Warning",
+        "reason": "OOMKilling",
+        "message": "Memory cgroup out of memory: Killed process 123 (node)",
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "Node",
+          "name": "gke-main-pool-1a2b3c4d-abcd"
+        },
+        "lastTimestamp": "2026-01-02T10:30:00Z",
+        "source": {
+          "component": "kubelet"
+        }
+      }
+    },
+    {
+      "insertId": "id-2026-01-02T10:00:00Z",
+      "logName": "projects/acme-prod/logs/events",
+      "resource": {
+        "type": "k8s_pod",
+        "labels": {
+          "project_id": "acme-prod",
+          "location": "us-central1",
+          "cluster_name": "main",
+          "namespace_name": "default",
+          "pod_name": "billing-6c9d7f5b48-kk2lm"
+        }
+      },
+      "timestamp": "2026-01-02T10:00:00Z",
+      "receiveTimestamp": "2026-01-02T10:00:00Z",
+      "severity": "WARNING",
+      "jsonPayload": {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "type": "Warning",
+        "reason": "Unhealthy",
+        "message": "Liveness probe failed: HTTP probe failed with statuscode: 500",
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "Pod",
+          "name": "billing-6c9d7f5b48-kk2lm",
+          "namespace": "default"
+        },
+        "lastTimestamp": "2026-01-02T10:00:00Z",
+        "source": {
+          "component": "kubelet"
+        }
+      }
+    }
+  ],
+  "nextPageToken": "events-2"
+}
