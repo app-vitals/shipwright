@@ -32,6 +32,8 @@ export interface LaunchParams {
   /** The review contract's inputs. */
   prompt: string;
   maxBudgetUsd: number;
+  /** The client's tools; empty for none. Read-only file tools when absent. */
+  tools?: string;
 }
 
 export interface Launch {
@@ -73,7 +75,7 @@ export function buildLaunch(params: LaunchParams): Launch {
     "--permission-mode",
     "dontAsk",
     "--tools",
-    "Read,Glob,Grep",
+    params.tools ?? "Read,Glob,Grep",
     "--plugin-dir",
     params.pluginDir,
     "--add-dir",

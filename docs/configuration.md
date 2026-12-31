@@ -50,13 +50,13 @@ Configuration for the Shipwright Claude Code plugin (`plugins/shipwright/`). The
 
 ## Review Benchmark Config
 
-Configuration for the review benchmark workspace (`benchmark/`).
+Configuration for the review benchmark workspace (`benchmark/`). The judge that compares findings with labels uses the same credential. `task benchmark:judge-check` (manual, not part of `task ci`) makes one real judge call on the fixture set and prints only `pass` or `fail`.
 
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `SHIPWRIGHT_BENCHMARK_REPO_OVERRIDES` | `string` | — | JSON object of repository URL to the location to fetch it from instead, such as a local copy so a run stays offline. `bun benchmark/src/fixture.ts <repo-dir>` builds the fixture set's test repository and prints the value for it. |
-| `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN` | `string` | — | OAuth token for the reviewer's model calls, for example from `claude setup-token`. Handed only to each headless review, as `CLAUDE_CODE_OAUTH_TOKEN`; never put in a command line, log or record. Usage counts against the token's account. Env-var-only (secret). |
-| `ANTHROPIC_API_KEY` | `string` | — | Model key the benchmark uses only when `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN` is unset; a review gets exactly one of the two. Env-var-only (secret). |
+| `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN` | `string` | — | OAuth token for the reviewer's and the judge's model calls, for example from `claude setup-token`. Handed only to each headless review or judge run, as `CLAUDE_CODE_OAUTH_TOKEN`; never put in a command line, log or record. Usage counts against the token's account. Env-var-only (secret). |
+| `ANTHROPIC_API_KEY` | `string` | — | Model key the benchmark uses only when `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN` is unset; a review or judge run gets exactly one of the two. Env-var-only (secret). |
 
 ---
 
