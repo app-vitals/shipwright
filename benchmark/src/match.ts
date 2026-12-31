@@ -8,14 +8,15 @@ import type { Label } from "./format.ts";
 /** As live review's duplicate merge: references/review/multi-reviewer.md. */
 export const LINE_WINDOW = 3;
 
-const path = (file: string) => file.replace(/^(\.\/)+/, "");
+/** A repository path without a leading "./". */
+export const repoPath = (file: string) => file.replace(/^(\.\/)+/, "");
 
 /** A finding with no line matches on the file alone. */
 export function matchesLocation(
   finding: { file: string; line: number | null },
   label: Pick<Label, "file" | "lines">,
 ): boolean {
-  if (path(finding.file) !== path(label.file)) return false;
+  if (repoPath(finding.file) !== repoPath(label.file)) return false;
   if (finding.line === null) return true;
   const { start, end } = label.lines;
   return (

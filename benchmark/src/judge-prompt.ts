@@ -4,6 +4,7 @@
  * each in its own block that its text cannot close. No I/O.
  */
 import type { Label } from "./format.ts";
+import { repoPath } from "./match.ts";
 
 /** Only these fields of a finding are ever shown. */
 export interface JudgedText {
@@ -120,7 +121,7 @@ export function relevantDiff(
   file: string,
   line: number | null,
 ): string {
-  const name = file.replace(/^(\.\/)+/, "");
+  const name = repoPath(file);
   const sections = diff.split(/^(?=diff --git )/m);
   const own = sections.filter((section) => {
     const head = section.split(/^@@ /m)[0] ?? "";
