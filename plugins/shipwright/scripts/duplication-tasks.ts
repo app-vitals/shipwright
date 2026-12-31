@@ -42,13 +42,13 @@
  * same output.
  */
 import { readFileSync } from "node:fs";
+import { type Model, modelFor } from "./check-helpers.ts";
 import { SystemClock } from "./clock.ts";
 import { isoWeek } from "./entropy-baseline.ts";
 
 export type DuplicationRoute = "auto" | "review" | "plan";
 
 export type Verdict = "real debt" | "false alarm" | "rule weakness";
-type Model = "haiku" | "sonnet" | "opus";
 
 export interface DuplicationCandidate {
   fingerprint: string;
@@ -163,10 +163,6 @@ const isExemption = (c: DuplicationCandidate) =>
 /** One line, so drafted text cannot pose as a `Chain input:` line. */
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const noStop = (s: string) => oneLine(s).replace(/\.+$/, "");
-
-/** plan-session's table: the score fixes the model. */
-const modelFor = (complexity: number): Model =>
-  complexity <= 2 ? "haiku" : complexity <= 4 ? "sonnet" : "opus";
 
 /** Files a set of `file:line` sites spans, as a complexity score. */
 function sitesComplexity(sites: string[]): 2 | 3 | 4 {
@@ -690,40 +686,42 @@ function buildChain(
     ? oneLine(c.risk as string)
     : "changing it can alter behaviour where the copies differ; leaving it means a fix made in one copy is missed in the others";
 
-  const context = [
-    `Duplication patrol finding: ${c.fingerprint} — ${c.description}`,
-    "",
-    `Occurrences (${totalFiles(c)} total):`,
-    ...occurrences(c),
-    "",
-    "Proposed canonical shape:",
-    c.proposedShape.trim(),
-    "",
-    ...(exempt
-      ? ["No code change: an exemption is proposed."]
-      : c.size === "small" && !patternFirst
-        ? [
-            "Small fix (one PR):",
-            `Add ${c.helper}, move every call site to it and remove the old copies.`,
-          ]
-        : [
-            "Strangler-fig chain (separate PRs, do not bundle):",
-            ...(patternFirst
-              ? [`0. Pattern — add ${patternId} and its baseline`]
-              : []),
-            `1. Build — ${c.build?.trim() || "the canonical implementation, no call sites changed"}`,
-            `2. Coexist — ${coexistLine(c.coexist)}`,
-            `3. Eliminate — remove the old implementation(s)${patternFirst ? "; complete only when the baseline is empty" : ""}`,
-          ]),
-    "",
-    `Verdict: ${c.verdict ?? "real debt"}`,
-    `Evidence: ${evidence}`,
-    `Risk: ${risk}`,
-    "",
-    `Fingerprint: ${c.fingerprint} | First seen: ${c.firstSeen ?? "unknown"} | Last seen: ${c.lastSeen ?? "unknown"} | Route: ${route}`,
-    // The pattern as used: a custom baseline path was dropped above.
-    `${INPUT_LINE}${JSON.stringify({ ...recordable(c), proposedPattern: pattern })}`,
-  ].join("\n");
+  const context = (recommendation: string[]) =>
+    [
+      `Duplication patrol finding: ${c.fingerprint} — ${c.description}`,
+      "",
+      `Occurrences (${totalFiles(c)} total):`,
+      ...occurrences(c),
+      "",
+      "Proposed canonical shape:",
+      c.proposedShape.trim(),
+      "",
+      ...(exempt
+        ? ["No code change: an exemption is proposed."]
+        : c.size === "small" && !patternFirst
+          ? [
+              "Small fix (one PR):",
+              `Add ${c.helper}, move every call site to it and remove the old copies.`,
+            ]
+          : [
+              "Strangler-fig chain (separate PRs, do not bundle):",
+              ...(patternFirst
+                ? [`0. Pattern — add ${patternId} and its baseline`]
+                : []),
+              `1. Build — ${c.build?.trim() || "the canonical implementation, no call sites changed"}`,
+              `2. Coexist — ${coexistLine(c.coexist)}`,
+              `3. Eliminate — remove the old implementation(s)${patternFirst ? "; complete only when the baseline is empty" : ""}`,
+            ]),
+      "",
+      `Verdict: ${c.verdict ?? "real debt"}`,
+      `Evidence: ${evidence}`,
+      `Risk: ${risk}`,
+      ...recommendation,
+      "",
+      `Fingerprint: ${c.fingerprint} | First seen: ${c.firstSeen ?? "unknown"} | Last seen: ${c.lastSeen ?? "unknown"} | Route: ${route}`,
+      // The pattern as used: a custom baseline path was dropped above.
+      `${INPUT_LINE}${JSON.stringify({ ...recordable(c), proposedPattern: pattern })}`,
+    ].join("\n");
 
   let previous: string | undefined;
   return reasoned.flatMap((s) => {
@@ -755,14 +753,9 @@ function buildChain(
       complexity: s.complexity,
       model: modelFor(s.complexity),
       // A blocked task carries its recommendation in blockedReason instead.
-      description: `${s.instructions}\n\n${
-        s.kind === "prd" && !s.blockedReason
-          ? context.replace(
-              `Risk: ${risk}\n`,
-              () => `Risk: ${risk}\n${recommendationFor(c)}\n`,
-            )
-          : context
-      }`,
+      description: `${s.instructions}\n\n${context(
+        s.kind === "prd" && !s.blockedReason ? [recommendationFor(c)] : [],
+      )}`,
     };
     previous = id;
     return [task];

@@ -24,11 +24,12 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ghSettingsClient } from "./agent-readiness-scorer.ts";
+import { type Model, modelFor } from "./check-helpers.ts";
 import {
   isMaterialChange,
   renderPatrolDoc,
-  validatePatrolDoc,
   type Violation,
+  validatePatrolDoc,
 } from "./check-patrol-docs.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import type { EnvCheckId } from "./environments-checks.ts";
@@ -283,7 +284,7 @@ export interface PlannedTask {
   blockedReason?: string;
   acceptanceCriteria: string[];
   complexity: number;
-  model: "haiku" | "sonnet" | "opus";
+  model: Model;
   description: string;
 }
 
@@ -325,7 +326,7 @@ function standardFields(f: EnvFinding) {
       `Test decision: ${g.testDecision}`,
     ],
     complexity: g.complexity,
-    model: g.model,
+    model: modelFor(g.complexity),
   };
 }
 

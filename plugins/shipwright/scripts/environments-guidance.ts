@@ -35,9 +35,8 @@ export interface CheckGuidance {
   acceptance: string;
   /** Test layers affected, tests added and retired. */
   testDecision: string;
-  /** plan-session's complexity and model table. */
+  /** plan-session's table; the model follows from it. */
   complexity: 1 | 2 | 3 | 4 | 5;
-  model: "haiku" | "sonnet" | "opus";
   /** "<what> because <why>", for a task a person gets. */
   recommendation?: string;
 }
@@ -74,7 +73,6 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
     testDecision:
       "no new tests, since a lockfile adds no logic; the existing suite must pass on a clean install; none retired",
     complexity: 2,
-    model: "haiku",
   },
   "tool-versions": {
     goal: "every machine that builds the repo uses the tool versions the repo pins",
@@ -97,7 +95,6 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
     testDecision:
       "no test changes, since only a version file is added; the existing CI run covers it; none retired",
     complexity: 1,
-    model: "haiku",
   },
   "preview-environment": {
     goal: "a PR that breaks the running app fails CI",
@@ -114,7 +111,6 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
     testDecision:
       "add or reuse smoke or e2e tests that run against the started stack; none retired",
     complexity: 4,
-    model: "sonnet",
     recommendation:
       "extend an existing CI job to start the stack and run smoke tests against it because that costs fewer CI minutes than a new job",
   },
@@ -145,7 +141,6 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
     testDecision:
       "unit tests for the logger setup, and existing tests that assert log text are updated; none retired",
     complexity: 3,
-    model: "sonnet",
     recommendation:
       "use the idiomatic library for the repo's language (pino for Node, structlog for Python, slog for Go) because it needs the least setup",
   },
@@ -176,7 +171,6 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
     testDecision:
       "unit tests for the setup with the variable set and unset, with no network call; none retired",
     complexity: 3,
-    model: "sonnet",
     recommendation:
       "use Sentry unless the team already runs another provider, because the error patrol reads Sentry by default",
   },
@@ -207,7 +201,6 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
     testDecision:
       "unit or integration tests that the instrumentation records with an injected exporter; none retired",
     complexity: 4,
-    model: "sonnet",
     recommendation:
       "plan it against a backend the team already runs because a new backend is a standing cost",
   },
@@ -226,7 +219,6 @@ export const ENV_GUIDANCE: Readonly<Record<EnvCheckId, CheckGuidance>> = {
     testDecision:
       "a smoke check gates the promotion, with tests for any script the pipeline gains; none retired",
     complexity: 5,
-    model: "opus",
     recommendation:
       "gate the production job on a staging job in the existing workflow because it is the smallest change to the deploy path",
   },
