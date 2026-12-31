@@ -216,7 +216,7 @@ describe("SKILL.md — dedup check widened to recently-closed done tasks", () =>
     expect(content).toContain("still within 14-day dedup window");
   });
 
-  it("keeps the existing 'task already active' skip message unchanged for pending/in_progress", () => {
+  it("keeps the existing 'task already active' skip message unchanged for open tasks", () => {
     expect(content).toContain("Skipping {rule} — task already active");
   });
 
@@ -568,5 +568,21 @@ describe("SKILL.md — contract-driven rules are routed and scanned", () => {
 
   it("re-checks contract findings against contract suppressions", () => {
     expect(content).toContain('{rule: "contract", class, path}');
+  });
+});
+
+describe("security-fix — duplicate check counts every open task", () => {
+  it("queries all open tasks for the repo, following nextCursor", () => {
+    const text = content;
+    expect(text).toContain(
+      "/tasks?state=open&repo={url-encoded-repo}&limit=1000",
+    );
+    expect(text).toMatch(/until `nextCursor` is `null`/);
+  });
+
+  it("no longer lists a partial set of open statuses", () => {
+    expect(content).not.toMatch(
+      /status=(pending|in_progress|blocked)[,&]|pending ?\/ ?in[_-]progress|pending \+ in_progress|(two|three) active statuses/,
+    );
   });
 });

@@ -162,10 +162,11 @@ instead — no dedup query is made).
 
 Run (URL-encode the detected repo, e.g. `app-vitals%2Fshipwright`). `GET /tasks` defaults to
 `limit=50` and truncates silently unless the caller raises it — pass an explicit high
-`limit=1000`, and list both active statuses in one multi-value `status`:
+`limit=1000`. `state=open` returns every open task (`pending`, `in_progress`, `pr_open`,
+`approved` and `blocked`), so a task awaiting review or merge still counts as active:
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending,in_progress&repo={url-encoded-repo}&limit=1000" | jq .
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open&repo={url-encoded-repo}&limit=1000" | jq .
 ```
 
 The `&repo=` filter scopes dedup to tasks for the repo currently being scanned — without it,
@@ -202,10 +203,10 @@ what let one duplicate issue slip past dedup once the original had no task-store
 matching the narrow `source`/prefix filter.
 
 To close it, run a second, wider comparison — no new API calls, no `--repo=`-scope change:
-reuse the **same combined `.tasks` array** already fetched above (the `status=pending,in_progress`
+reuse the **same combined `.tasks` array** already fetched above (the `state=open`
 results, `&repo=`-scoped), but this time **do not** filter by
 `source == "test-fix"` or by the `"Test readiness:"` title prefix. Consider literally every
-active (pending + in_progress) task title for the repo, regardless of source or naming
+open task title for the repo, regardless of source or naming
 convention.
 
 For each row surviving the exact-ID check (i.e. not already skipped), compute its would-be
@@ -667,7 +668,7 @@ Tasks queued:
 
 {If any skipped:}
 Skipped (already active):
-  {T-NNN} — task already in queue or in progress
+  {T-NNN} — task already open (queued, in progress, in review or blocked)
 
 {If any flagged:}
 Flagged for review (possible near-duplicate, not skipped):

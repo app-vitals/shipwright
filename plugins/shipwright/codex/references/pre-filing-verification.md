@@ -127,7 +127,7 @@ uses dynamic path construction; needs human judgment."
 **Task IDs are scoped by repo slug; branches are not.** A bundle is repo + branch, so bundling
 never spans repos. Patrol and other cron-created tasks use a per-task branch derived from the
 task id (`fix/{task-id-lowercased}`), so two tasks never share a branch by accident. Verify that
-no existing pending or in-progress task in the **same repo** already owns this ID or branch.
+no existing open task in the **same repo** already owns this ID or branch.
 
 ### How to Apply It
 
@@ -137,7 +137,7 @@ no existing pending or in-progress task in the **same repo** already owns this I
 3. Compute the task ID your skill will generate (format varies per skill, but always
    includes `repo-slug` as a namespace segment — e.g.,
    `entropy-dead_exports-shipwright-2026-W23`).
-4. Query the task store for any existing pending/in-progress task with the same ID.
+4. Query the task store for any existing open task with the same ID.
 5. Also check for an active task in the same repo on the `fix/{task-id-lowercased}` branch
    (never compare across repos).
 6. If a match is found, skip this finding. Log it as "task already active."
@@ -207,7 +207,7 @@ Before a fix skill queues a finding as a task-store task, apply these four check
 2. **Confirm the described gap is still true in the current code.**
 3. **If existence/gap cannot be confirmed by a literal check, route to HITL (do not assume
    false-negatives are safe).**
-4. **Check for task ID and branch name collisions with existing pending/in-progress tasks
+4. **Check for task ID and branch name collisions with existing open tasks
    in the same repo.**
 
 Log results to your skill's existing tracking mechanism (dedup ledger, summary output,

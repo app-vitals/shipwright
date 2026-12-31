@@ -2,10 +2,8 @@
  * error-fix content tests — pagination-safe dedup query (task-store /tasks
  * pagination gap).
  *
- * The dedup check queries `GET /tasks?status=pending` and
- * `status=in_progress` unbounded (repo-unscoped — error-fix dedups
- * globally, not per-repo). task-store's plain GET /tasks path defaults to
- * `limit=50` and signals truncation via `nextCursor` (task-service.ts
+ * The dedup check queries `GET /tasks?state=open&repo=...`. task-store's plain
+ * GET /tasks path defaults to `limit=50` and signals truncation via `nextCursor` (task-service.ts
  * `list()`), but a consumer that doesn't raise the limit and follow `nextCursor`
  * to completion silently undercounts once the active
  * task count exceeds 50 — exactly the failure mode that let three
@@ -13,7 +11,7 @@
  * dedup query, same shape).
  *
  * These tests assert the dedup step documents: an explicit high `limit=1000` on
- * both dedup queries, and a guard that checks the response's `nextCursor`
+ * the dedup query, and a guard that checks the response's `nextCursor`
  * and pages via `cursor` until `nextCursor` is null.
  */
 import { describe, expect, it } from "bun:test";
@@ -271,7 +269,7 @@ describe("error-fix — decides who can fix an error (system-cron-improvements-3
 
   it("looks for the error key on tasks in every status before the fix is live", () => {
     expect(flat()).toContain(
-      "also for `pr_open`, `approved`, `merged` and `released`",
+      "with `status=merged,released` in place of `state=open`",
     );
     expect(flat()).toContain("with its pagination guard");
     expect(flat()).toContain("link those findings to it");
@@ -299,5 +297,21 @@ describe("error-fix — decides who can fix an error (system-cron-improvements-3
           " Recommendation: <what I would do> because <why>.",
         );
     }
+  });
+});
+
+describe("error-fix — duplicate check counts every open task", () => {
+  it("queries all open tasks for the repo, following nextCursor", () => {
+    const text = readSkill();
+    expect(text).toContain(
+      "/tasks?state=open&repo={url-encoded-repo}&limit=1000",
+    );
+    expect(text).toMatch(/until `nextCursor` is `null`/);
+  });
+
+  it("no longer lists a partial set of open statuses", () => {
+    expect(readSkill()).not.toMatch(
+      /status=(pending|in_progress|blocked)[,&]|pending ?\/ ?in[_-]progress|pending \+ in_progress|(two|three) active statuses/,
+    );
   });
 });
