@@ -380,6 +380,18 @@ describe("where an import is written", () => {
     expect(err.join("\n")).toContain("(benchmark/local/sets)");
   });
 
+  test("is refused inside the repository where git does not ignore it", async () => {
+    const dir = join(import.meta.dir, `../probe-sets-${process.pid}`);
+    try {
+      const { code, err } = await run(["--sets-dir", dir, "--id", "tracked"]);
+      expect(code).toBe(1);
+      expect(err).toContain("git does not ignore");
+      expect(existsSync(dir)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("may be a directory whose parents do not exist yet", async () => {
     const nested = join(scratch, "absent/local/sets");
     const { code, err } = await run([
