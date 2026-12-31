@@ -328,11 +328,11 @@ also the task JSON's `repo` field in 6.4. `repo-slug` is its last path segment, 
 
 Run (URL-encode the repo, e.g. `app-vitals%2Fshipwright`). `GET /tasks` defaults to
 `limit=50` and truncates silently unless the caller raises it — pass an explicit high
-`limit=1000`. Review tasks are created `blocked`, so one multi-value `status` list covers all
-three active statuses (`pending`, `in_progress` and `blocked`):
+`limit=1000`. `state=open` returns every open task (`pending`, `in_progress`, `pr_open`,
+`approved` and `blocked`), so a task awaiting review or merge still counts as active:
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending,in_progress,blocked&repo={url-encoded-repo}&limit=1000" | jq .
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open&repo={url-encoded-repo}&limit=1000" | jq .
 ```
 
 The `&repo=` filter scopes dedup to tasks for the repo being fixed.
@@ -360,7 +360,7 @@ Keep the `.tasks` arrays in memory — the task-store cross-check in 6.3 reuses 
 ### 6.3 Task-Store Cross-Check (dead-code deletion findings)
 
 Before enqueueing any finding for a **deletion** rule — `dead_exports`, `unreferenced_files`,
-or `commented_out_blocks` — cross-check it against the pending and in-progress tasks already
+or `commented_out_blocks` — cross-check it against the open tasks already
 fetched in 6.2. This prevents deleting code that another queued task is about to depend on.
 (`commented_out_blocks` is currently `pr_worthy: false` in principles.yml, so Step 3 filters
 it out before it ever reaches this cross-check — this reference applies if that flag is
@@ -370,7 +370,7 @@ For each candidate finding under one of those three rules:
 
 1. Extract the finding's flagged **file path** and, where the finding names one, its **symbol
    name** (e.g. the export name for `dead_exports`).
-2. Scan the `title` and `description` text of every pending/in-progress task for a reference
+2. Scan the `title` and `description` text of every open task for a reference
    to that file path or symbol name (substring match on the path, and whole-word match on the
    symbol name to avoid spurious hits).
 3. If a match is found, **skip** that finding — do not add it to the task's findings list.
@@ -505,7 +505,7 @@ ENTROPY FIX — QUEUED — {org/repo}
 
   QUEUED    {N} tasks   ({A} auto, {R} review, {P} plan)
   SKIPPED   {N} rule groups (already active)
-  DEFERRED  {N} findings (referenced by pending/in-progress tasks)
+  DEFERRED  {N} findings (referenced by open tasks)
   HELD BACK {N} tasks (open-task cap)
 
 {The cap script's `summary` line}
@@ -516,7 +516,7 @@ Tasks queued:
 
 {If any skipped:}
 Skipped (already active):
-  {rule_id} — task already in queue, blocked for review, or in progress
+  {rule_id} — task already open (queued, in progress, in review or blocked)
 
 {If any suppressed:}
 Skipped (suppressed in .shipwright/suppressions.yml):

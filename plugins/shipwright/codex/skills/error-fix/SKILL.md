@@ -84,16 +84,16 @@ by Step 3 dedup.
 
 ## Step 3: Dedup Check
 
-Skip when `--dry-run`. Query active tasks for the repo, URL-encoded, with an explicit
-`limit=1000`, for each of `pending`, `in_progress` and `blocked` (a task awaiting review counts
-as active):
+Skip when `--dry-run`. Query every open task for the repo, URL-encoded, with an explicit
+`limit=1000`. `state=open` covers `pending`, `in_progress`, `pr_open`, `approved` and
+`blocked`, so a task awaiting review or merge still counts as active:
 
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending&repo={url-encoded-repo}&limit=1000" | jq .
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open&repo={url-encoded-repo}&limit=1000" | jq .
 ```
 
-**Pagination guard — do not silently proceed with a partial result set.** After each call
+**Pagination guard — do not silently proceed with a partial result set.** After the call
 check `nextCursor`: if it is a string, re-run the same query with `&cursor=<nextCursor>`
 (opaque; never parse or build one) and merge the `.tasks` arrays until `nextCursor` is `null`.
 Never build the "already active" set from an incomplete page set.
@@ -111,7 +111,7 @@ in Step 1.
 ## Step 3b: Hint Related Issues
 
 After dedup, look for suspected clusters between the issues you are about to file and the
-**open (pending / in_progress / blocked) error-fix tasks** gathered in Step 3. Deployed and done
+**open error-fix tasks** gathered in Step 3. Deployed and done
 tasks are not scanned, so a regression of a closed cluster files normally with no hint.
 
 Use agent judgment with general guidance only — no thresholds. Signals worth weighing: the same
@@ -194,8 +194,8 @@ users alone.
 - An error-fix task in flight already has that `metadata.errorPatrol.errorKey`: file nothing.
   `PATCH` its `memberIssueIds` to the union with the new issue ids and link those findings to it
   with the Step 7.3 link call (the `filed` limit there is for new tasks). Before filing, look
-  beyond the Step 3 tasks: run the Step 3 query, with its pagination guard, also for `pr_open`,
-  `approved`, `merged` and `released`. The fix is not live at any of these, so `/error-resolve`
+  beyond the Step 3 tasks: run the Step 3 query again, with its pagination guard, with
+  `status=merged,released` in place of `state=open`. The fix is not live at these either, so `/error-resolve`
   still resolves every member once the task is `deployed` or `done`. Use these extra tasks only
   for this `errorKey` match.
 

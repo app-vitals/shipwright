@@ -266,22 +266,27 @@ critical and high groups are never cut by this limit.
 
 Query active and recently-closed tasks for the repo (URL-encode `REPO`):
 
-Run (URL-encoded repo, e.g. `app-vitals%2Fshipwright`; also query `status=blocked` the same way so an awaiting-review task counts as active):
+Run (URL-encoded repo, e.g. `app-vitals%2Fshipwright`). `state=open` returns every open task
+(`pending`, `in_progress`, `pr_open`, `approved` and `blocked`), so a task awaiting review or
+merge still counts as active:
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending&repo={url-encoded-repo}" | jq '.tasks'
-curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=in_progress&repo={url-encoded-repo}" | jq '.tasks'
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open&repo={url-encoded-repo}&limit=1000" | jq .
 ```
+
+**Pagination guard — do not silently proceed with a partial result set.** Check the response's
+`nextCursor`: if it is a string, re-run the same query with `&cursor=<nextCursor>` (opaque;
+never parse or build one) and merge the `.tasks` arrays until `nextCursor` is `null`. Never
+build the "already active" set from an incomplete page set.
 
 The `&repo=` filter scopes dedup to tasks for the repo currently being scanned — without it, a
 rule active for one repo would incorrectly block or interfere with dedup for a different repo.
 
-Then run a third query for recently-closed `status=done` tasks, so a finding a human already
+Then run a second query for recently-closed `status=done` tasks, so a finding a human already
 triaged (e.g. a HITL task closed as a false positive, with no code change because there was
 nothing to fix) doesn't get silently re-filed the next time the same pattern is still
-detectable — this is a coarse, rule-level check, the same granularity as the pending/
-in_progress dedup above, not finding-level. Compute `updatedSince` as 14 days ago in ISO 8601
+detectable — this is a coarse, rule-level check, the same granularity as the open-task
+dedup above, not finding-level. Compute `updatedSince` as 14 days ago in ISO 8601
 (`date -u`), then run:
 ```bash
 UPDATED_SINCE=$(date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-14d +%Y-%m-%dT%H:%M:%SZ)
@@ -292,7 +297,7 @@ The 14-day window is long enough to span two full weeks of daily security-patrol
 short enough that a genuinely-regressed finding from months ago still gets re-filed rather than
 silently suppressed forever.
 
-Parse all three `.tasks` arrays. From the pending/in_progress results, collect tasks where:
+Parse both sets of `.tasks` arrays. From the open-task results, collect tasks where:
 - `source == "shipwright"`, OR
 - `title` starts with `"Security fix:"`
 
