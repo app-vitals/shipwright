@@ -76,7 +76,7 @@
       "stepNumber": "5c.5",
       "title": "Upsert PR Record",
       "mandatory": true,
-      "proofOfRunning": "POST /prs/{id}/patch with commitSha and heartbeat renewal; POST /prs/{id}/findings for rejected findings ledger settlement. Scored on the review path only: read ran from a patch event or a patch-source resolved finding in the run window; otherwise unmeasured, never skipped",
+      "proofOfRunning": "POST /prs/{id}/patch with commitSha and heartbeat renewal; POST /prs/{id}/findings for rejected findings ledger settlement. Scored on the review path only: read ran from a patch event or a patch-source resolved finding in the run window (on a run that also took the CI path, the patch event must not have changed the CI failure fields); otherwise unmeasured, never skipped",
       "measurable": true,
       "proofKind": "apiCall",
       "lane": "review"
@@ -112,7 +112,7 @@
       "stepNumber": "6d.5",
       "title": "Upsert PR Record",
       "mandatory": true,
-      "proofOfRunning": "POST /prs/{id}/patch with commitSha, ciFailureSignature, and heartbeat renewal. Scored on the CI path only: read ran from a patch event in the run window; otherwise unmeasured, never skipped",
+      "proofOfRunning": "POST /prs/{id}/patch with commitSha, ciFailureSignature, and heartbeat renewal. Scored on the CI path only: read ran from a patch event in the run window (on a run that also took the review path, one that changed the CI failure fields); otherwise unmeasured, never skipped",
       "measurable": true,
       "proofKind": "apiCall",
       "lane": "ci"

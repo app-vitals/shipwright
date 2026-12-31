@@ -12,6 +12,7 @@ import {
   type SkillUsageRow,
   type StoredProof,
 } from "./adherence.ts";
+import type { PatchStepStatus } from "./adherence-patch-path.ts";
 import type { AdherenceFactPrRunFacts } from "./task-store-fetchers.ts";
 
 const T0 = Date.parse("2026-01-01T00:00:00.000Z");
@@ -312,6 +313,52 @@ describe("patch proofs: upsert (5c.5, 6d.5)", () => {
       expect(r["6d.5"]).toBe("ran");
       expect(r["5c.5"]).toBe("unmeasured");
     }
+  });
+
+  describe("on a run that took both paths", () => {
+    const stated = ["5a.7", "6b.6"];
+
+    it.each([
+      [
+        "a review write only",
+        { stated, writes: [pushed] },
+        "ran",
+        "unmeasured",
+      ],
+      ["a CI write only", { stated, writes: [ciPush] }, "unmeasured", "ran"],
+      ["a write per path", { stated, writes: [pushed, ciPatch] }, "ran", "ran"],
+      ["no write", { stated }, "unmeasured", "unmeasured"],
+      [
+        "a resolved finding and a CI write",
+        { resolved: [4], writes: [ciPatch] },
+        "ran",
+        "ran",
+      ],
+      [
+        "a resolved finding and a review write",
+        { stated: ["6b.6"], resolved: [4], writes: [pushed] },
+        "ran",
+        "unmeasured",
+      ],
+      [
+        "a CI write outside the window",
+        {
+          stated,
+          writes: [pushed, patch({ ciFailureChanged: true }, 11)],
+        },
+        "ran",
+        "unmeasured",
+      ],
+    ] as [string, Scenario, PatchStepStatus, PatchStepStatus][])(
+      "%s proves only its own path",
+      (_n, scenario, review, ci) => {
+        const r = score(scenario);
+        expect(r["5c.5"]).toBe(review);
+        expect(r["6d.5"]).toBe(ci);
+        expect(r.run.missingSteps).not.toContain("5c.5");
+        expect(r.run.missingSteps).not.toContain("6d.5");
+      },
+    );
   });
 
   it.each(["5c.5", "6d.5"] as const)("%s is otherwise unmeasured", (step) => {

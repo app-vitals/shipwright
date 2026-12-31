@@ -204,8 +204,12 @@ describe("patch.json — proofs and lanes", () => {
   it.each([
     ["5a.6", "review", ["patch claim", "covering the run"]],
     ["6b.5", "ci", ["patch claim", "covering the run"]],
-    ["5c.5", "review", ["patch event", "resolved finding"]],
-    ["6d.5", "ci", ["patch event"]],
+    [
+      "5c.5",
+      "review",
+      ["patch event", "resolved finding", "CI failure fields"],
+    ],
+    ["6d.5", "ci", ["patch event", "CI failure fields"]],
     ["6c", "ci", ["agent dispatch"]],
   ] as const)(
     "step %s describes its proof on the %s lane",

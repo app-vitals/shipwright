@@ -69,7 +69,9 @@
  * else skipped if any run skipped it, else unmeasured. The claim steps (5a.6
  * review, 6b.5 CI) read ran on their path when a patch claim covers the run,
  * the upserts when a patch write falls in the window (5c.5 review, also from a
- * resolved finding; 6d.5 CI), else unmeasured, never skipped. 3d (runs only on
+ * resolved finding; 6d.5 CI; on a run that took both paths, 6d.5 needs a write
+ * that changed the CI failure fields and 5c.5 one that did not, or a resolved
+ * finding), else unmeasured, never skipped. 3d (runs only on
  * no-op runs, which are not scored), 4a.6 and 4b (the merge-conflict path
  * leaves no mark) and 6.5 (verifying CI writes nothing) are not measurable. A
  * patch run's itemId is "org/repo#N" (or a task id, resolved via getTask) and

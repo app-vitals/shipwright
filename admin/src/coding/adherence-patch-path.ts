@@ -53,6 +53,10 @@ interface PatchPath {
   ci: boolean;
   /** A patch write falls in the run window. */
   patched: boolean;
+  /** A patch write in the run window changed the CI failure fields. */
+  ciPatched: boolean;
+  /** A patch write in the run window left the CI failure fields alone. */
+  otherPatched: boolean;
   /** A patch write in the run window changed the commit. */
   pushed: boolean;
   /** A patch-source resolved finding falls in the run window. */
@@ -140,10 +144,13 @@ export function derivePatchPath(
   const resolved = (run.facts?.resolvedFindings ?? []).some((f) =>
     inWindow(f.at),
   );
+  const ciPatched = patches.some((e) => e.ciFailureChanged);
   return {
     review: stated("5a.6b") || stated("5a.7") || resolved,
-    ci: stated("6b.6") || patches.some((e) => e.ciFailureChanged),
+    ci: stated("6b.6") || ciPatched,
     patched: patches.length > 0,
+    ciPatched,
+    otherPatched: patches.some((e) => !e.ciFailureChanged),
     pushed: patches.some((e) => e.commitChanged),
     resolved,
     claimed: claimCovers(writes, run.windows, inWindow),
@@ -190,13 +197,20 @@ export function patchClaimStatus(
 /**
  * A path's PR upsert: ran on a patch write in the run window (review path:
  * or a patch-source resolved finding, written by the same step); never skipped.
+ * When the run took both paths, one path's write must not prove the other's:
+ * CI needs a write that changed the CI failure fields (every upsert that sends
+ * a signature does, a repeated one too), review one that did not. A CI upsert
+ * with no signature is then indistinguishable from a review one.
  */
 export function patchPathUpsertStatus(
   path: PatchPath,
   lane: "review" | "ci",
 ): PatchStepStatus {
-  const written = path.patched || (lane === "review" && path.resolved);
-  return path[lane] && written ? "ran" : "unmeasured";
+  if (!path[lane]) return "unmeasured";
+  if (lane === "review" && path.resolved) return "ran";
+  const own = lane === "ci" ? path.ciPatched : path.otherPatched;
+  const written = path.review && path.ci ? own : path.patched;
+  return written ? "ran" : "unmeasured";
 }
 
 /**
