@@ -207,9 +207,12 @@ A finding that no longer fires is resolved when its data was read in full and it
 task is cancelled or missing (the link is then cleared, so a recurrence is filed again). A resolved
 finding reopens only on data from after its `resolvedAt`.
 
-It prints the reliability counts, and on stderr any skipped or unavailable provider, truncated read
-(its values may be too low), failed task lookup and unknown threshold name. Repeat a truncated read
-in the summary. A non-zero exit leaves the result unchanged: note it in the summary and carry on; it
+It prints the reliability counts and `providers`: the name of the provider that supplied metrics, events
+and logs (`null` when none did). Name them in the summary as `metrics: {name|none}, events: {name|none},
+logs: {name|none}`, whether or not there are findings. If the script printed nothing (no `reliability.yml`,
+or no configured provider), say nothing about providers. On stderr it reports any skipped or unavailable
+provider, truncated read (its values may be too low), failed task lookup and unknown threshold name. Repeat
+a truncated read in the summary. A non-zero exit leaves the result unchanged: note it in the summary and carry on; it
 never fails the scan. Under `--dry-run`, list the `reliability-` findings in the result; nothing is
 recorded.
 
@@ -272,6 +275,7 @@ response at 3-5 lines**: a status line, the counts, and a hint. Detail stays in 
 ```
 ERROR SCAN COMPLETE — {org/repo}: {N} new, {M} regressed ({U} unchanged, not reported)
 Held: {N} · Awaiting close: {N} · Unmapped: {N} · Other repo: {N} · Tasks closed: {N} · Reliability: {N}
+{If the reliability step printed providers: "Reliability providers: metrics {name|none} · events {name|none} · logs {name|none}"}
 {If new/regressed: "Next: /error-fix --repo {org/repo} to queue tasks."}  {If zero: "✓ No new or regressed issues."}
 {If --dry-run: "Dry run — nothing recorded."}  {Else: "Recorded to the task store."}
 ```
