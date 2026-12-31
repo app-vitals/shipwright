@@ -4075,7 +4075,7 @@
               "gh",
               "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `secret:NAME` source (a stored `literal` is kept), and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string",
@@ -4083,7 +4083,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`).",
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (a value stored earlier: a route that has one keeps it, but a new literal or a switch to `literal` is a 422; use `secret:NAME`, or move the stored value into a secret with `POST /agents/{id}/secret-moves`).",
             "example": "literal"
           },
           "credentialValue": {
@@ -4233,7 +4233,7 @@
               "gh",
               "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `secret:NAME` source (a stored `literal` is kept), and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string",
@@ -4241,11 +4241,11 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (a value stored earlier: a route that has one keeps it, but a new literal or a switch to `literal` is a 422; use `secret:NAME`, or move the stored value into a secret with `POST /agents/{id}/secret-moves`)."
           },
           "credentialValue": {
             "type": "string",
-            "description": "Required with (and only allowed for) a `literal` source. Write-only: encrypted at rest, shown as `***`."
+            "description": "Not accepted: a new literal is a 422. Create a secret and set `credentialSource` to `secret:NAME`."
           },
           "policy": {
             "$ref": "#/components/schemas/CredentialRoutePolicy"
@@ -4323,7 +4323,7 @@
               "gh",
               "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `secret:NAME` source (a stored `literal` is kept), and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string"
@@ -4388,18 +4388,18 @@
               "gh",
               "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `secret:NAME` source (a stored `literal` is kept), and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string"
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (a value stored earlier: a route that has one keeps it, but a new literal or a switch to `literal` is a 422; use `secret:NAME`, or move the stored value into a secret with `POST /agents/{id}/secret-moves`)."
           },
           "credentialValue": {
             "type": "string",
-            "description": "Rotates a stored literal. Write-only. Changing `credentialSource` away from `literal` clears the stored value."
+            "description": "Only for a route that stores a literal: `***` (or omitting the field) keeps it, and any other value is a 422. To change the value, set `credentialSource` to `secret:NAME`, which clears the stored literal, or move it into a secret with `POST /agents/{id}/secret-moves`."
           },
           "policy": {
             "$ref": "#/components/schemas/CredentialRoutePolicy"
@@ -8725,7 +8725,7 @@
               "string",
               "null"
             ],
-            "description": "Agent type (specialty) the template applies to. Required to create a template: null or omitted (every type) is a 422 unless the account still has an unconverted template for every type, which it then updates."
+            "description": "Agent type (specialty) the template applies to. Required: null or omitted is a 422."
           },
           "items": {
             "type": "array",
@@ -8752,7 +8752,7 @@
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value); mcpServer: {transport, command?, args?, url?, toolAllowlist?, authType?: none|header|oauth, enabled?, credentials?, settings?, secretHeaders?, secretScope?} (key = server name; same rules as POST /agents/:id/mcp-servers, 422 otherwise; credentials only with authType header and returned masked as \"***\", sending \"***\" back keeps the stored value; oauth is http only; builtin must be named slack with no command, url or credentials; secretHeaders (http only, header name to {secret, scheme?}) need secretScope shared|agent, and no value); credentialRoute: {kind: http|git|gh|npm, upstream, policy: {methods, paths, rules?}, enabled?, scopes? and publicUpstream? (npm only; one enabled npm item per template), credentialSource?: literal|secret:NAME, credentialValue?, secretScope?, urlEnvVar?, tokenEnvVar?} (omitting both env variable names keeps the stored ones, null clears them; key = route name; same rules as POST /agents/:id/credential-routes, 422 otherwise; the source must be a literal or secret:NAME (agent-env:, github-app and platform: sources are rejected); secret:NAME takes secretScope shared (the account secret of that name, which the template then attaches with delivery broker; 422 when the account has none) or agent (each agent supplies its own) and never a credentialValue, the name may not be a platform-generated route name (task-store, admin, chat, git, gh); credentialValue is returned masked as \"***\", sending \"***\" back keeps the stored value).",
+            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value); mcpServer: {transport, command?, args?, url?, toolAllowlist?, authType?: none|header|oauth, enabled?, credentials?, settings?, secretHeaders?, secretScope?} (key = server name; same rules as POST /agents/:id/mcp-servers, 422 otherwise; credentials only with authType header and returned masked as \"***\", sending \"***\" back keeps the stored value; oauth is http only; builtin must be named slack with no command, url or credentials; secretHeaders (http only, header name to {secret, scheme?}) need secretScope shared|agent, and no value); credentialRoute: {kind: http|git|gh|npm, upstream, policy: {methods, paths, rules?}, enabled?, scopes? and publicUpstream? (npm only; one enabled npm item per template), credentialSource: secret:NAME (literal, or omitted, only to keep a stored literal), credentialValue?, secretScope?, urlEnvVar?, tokenEnvVar?} (omitting both env variable names keeps the stored ones, null clears them; key = route name; same rules as POST /agents/:id/credential-routes, 422 otherwise; the source must be secret:NAME (a new literal is a 422, and agent-env:, github-app and platform: sources are rejected); POST /templates/{id}/secret-moves moves a stored literal into a secret; secret:NAME takes secretScope shared (the account secret of that name, which the template then attaches with delivery broker; 422 when the account has none) or agent (each agent supplies its own) and never a credentialValue, the name may not be a platform-generated route name (task-store, admin, chat, git, gh); a stored credentialValue is returned masked as \"***\", and sending \"***\" back keeps it).",
             "example": {
               "value": "lin_abc",
               "secret": true
@@ -10793,7 +10793,7 @@
     "/agents/{id}/envs": {
       "post": {
         "summary": "Replace all env vars",
-        "description": "Bulk-replaces all env vars for the agent atomically. Values are stored encrypted (AES-256-GCM). Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret). Names managed elsewhere (`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `GH_TOKEN`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY`, `SHIPWRIGHT_AGENT_API_KEY`, `SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`) are refused with 422, saying where to set them, and nothing is written. A leftover variable of such a name may be re-submitted unchanged (a secret one as `***`, and it stays secret); deleting it, including by omitting it from a bulk replace, removes only the variable.",
+        "description": "Bulk-replaces all env vars for the agent atomically. Values are stored encrypted (AES-256-GCM). Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret). Names managed elsewhere (`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `GH_TOKEN`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY`, `SHIPWRIGHT_AGENT_API_KEY`, `SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`) are refused with 422, saying where to set them, and nothing is written. A leftover variable of such a name may be re-submitted unchanged (a secret one as `***`, and it stays secret); deleting it, including by omitting it from a bulk replace, removes only the variable. The same goes for a name an enabled credential route of the agent sets (its `urlEnvVar` or `tokenEnvVar`).",
         "parameters": [
           {
             "schema": {
@@ -10876,7 +10876,7 @@
       },
       "patch": {
         "summary": "Update specific env vars",
-        "description": "Updates only the specified keys, leaving other existing env vars untouched. Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret). Names managed elsewhere (`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `GH_TOKEN`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY`, `SHIPWRIGHT_AGENT_API_KEY`, `SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`) are refused with 422, saying where to set them, and nothing is written. A leftover variable of such a name may be re-submitted unchanged (a secret one as `***`, and it stays secret); deleting it, including by omitting it from a bulk replace, removes only the variable.",
+        "description": "Updates only the specified keys, leaving other existing env vars untouched. Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret). Names managed elsewhere (`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `GH_TOKEN`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY`, `SHIPWRIGHT_AGENT_API_KEY`, `SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`) are refused with 422, saying where to set them, and nothing is written. A leftover variable of such a name may be re-submitted unchanged (a secret one as `***`, and it stays secret); deleting it, including by omitting it from a bulk replace, removes only the variable. The same goes for a name an enabled credential route of the agent sets (its `urlEnvVar` or `tokenEnvVar`).",
         "parameters": [
           {
             "schema": {
@@ -13443,7 +13443,7 @@
       },
       "post": {
         "summary": "Add a credential route",
-        "description": "Adds a credential route to the agent. A literal credential is encrypted and never returned. 409 when the agent already has this `name`; 422 on an invalid or unknown field. Only the agent's owner or an admin may call this (403 otherwise).",
+        "description": "Adds a credential route to the agent. The credential is a reference such as `secret:NAME`: a new literal `credentialValue` is a 422. 409 when the agent already has this `name`; 422 on an invalid or unknown field. Only the agent's owner or an admin may call this (403 otherwise).",
         "parameters": [
           {
             "schema": {
@@ -13580,7 +13580,7 @@
     "/agents/{id}/credential-routes/{routeId}": {
       "patch": {
         "summary": "Update a credential route",
-        "description": "Partial update: omitted fields are unchanged. `credentialValue` rotates a stored literal and is never returned. Editing a route added by the agent's template (`source` `template`) makes it `custom`, so the template no longer changes it.",
+        "description": "Partial update: omitted fields are unchanged. A stored literal is kept when `credentialValue` is omitted or `***`; a new literal, or a switch to `literal`, is a 422. For a new value use `credentialSource` `secret:NAME`, or move the stored one with `POST /agents/{id}/secret-moves`. Editing a route added by the agent's template (`source` `template`) makes it `custom`, so the template no longer changes it.",
         "parameters": [
           {
             "schema": {
@@ -17472,7 +17472,7 @@
           "secrets"
         ],
         "summary": "List an agent's secrets",
-        "description": "Anyone admitted to the agent. `secrets` are the agent's own; `effective` is what the agent receives (own secrets override account secrets of the same name; then direct attachments, the type template, the all-types template). `templateSecrets` lists what the items of the agent's template need (empty for a detached agent) and `incomplete` is true when one is missing. Never a value.",
+        "description": "Anyone admitted to the agent. `secrets` are the agent's own; `effective` is what the agent receives (own secrets override account secrets of the same name; then direct attachments, the type template). `templateSecrets` lists what the items of the agent's template need (empty for a detached agent) and `incomplete` is true when one is missing. Never a value.",
         "parameters": [
           {
             "schema": {
