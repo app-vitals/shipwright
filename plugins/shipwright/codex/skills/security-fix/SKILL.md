@@ -164,6 +164,32 @@ finding against `.shipwright/suppressions.yml` in the **repo being fixed** (sche
 
 ---
 
+## Step 3.6: Judge Test-Code Results
+
+A result is one entry in a finding's `detail.findings` list. For every rule, judge each result
+that points at a file in test code (tests, fixtures, end-to-end suites) before it counts towards
+a task. Read the code and use judgment, not a fixed path list. Results outside test code are
+handled as before.
+
+File a test-code result only when there is a real risk, for example:
+
+- a real-looking credential (an obvious fake placeholder is not one);
+- a helper that also ships;
+- CI code that can reach secrets.
+
+When unsure, keep it.
+
+- Leave each skipped result out of the task's findings list and `{count}`; a group with other
+  results still files with those. Do not rewrite the stored PatrolFinding.
+- A finding whose results are all skipped files no task and is not marked resolved: it stays
+  `open` with no `taskId`, so a later run judges it again. It counts towards `skipped`; a partly
+  skipped group does not.
+- Report skipped results, one line per rule and reason (never quote a credential value):
+  `Skipped (test code): {rule} — {file}:{line}[, {file}:{line}] — {reason}`
+- If no groups remain, print those lines and `No PR-worthy findings to queue.` and stop.
+
+---
+
 ## Step 4: Route Each Group
 
 Decide the route per group using the Step 2 table:
@@ -250,6 +276,7 @@ Print, then stop without writing tasks, findings or a run:
 SECURITY FIX — DRY RUN ({repo})
 Would route {N} tasks:
   1. security-{rule}-{repo-slug}-{YYYY-Www}  [auto | review | plan | credential]  {rule} ({severity}, {count} instances)
+{Step 3.6 lines, if any: "Skipped (test code): {rule} — {file}:{line} — {reason}"}
 No tasks written. Re-run without --dry-run to queue.
 ```
 
@@ -455,6 +482,7 @@ Rule: {rule} | Severity: {severity} | Tier: {tier} | HITL: true | requires-crede
 SECURITY FIX — {repo}: {A} auto, {R} review, {P} plan, {C} credential (hitl); {S} skipped, {H} held back
 {The cap script's `summary` line}
 {If any skipped: one line per rule — "Skipped (already active)", "Skipped (recently closed, within 14-day dedup window): {rule} — closed {date} as {outcome}", or "Skipped (suppressed in .shipwright/suppressions.yml): {rule} — {status}: {reason}".}
+{Step 3.6 lines, if any: "Skipped (test code): {rule} — {file}:{line} — {reason}"}
 Auto tasks run via the loop; review tasks wait for a human unblock; plan and credential tasks go to $shipwright:prd | $shipwright:plan-session and $shipwright:hitl.
 ```
 
