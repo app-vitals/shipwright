@@ -190,6 +190,60 @@ When unsure, keep it.
 
 ---
 
+## Step 3.7: Judge Each Group (patrol task standard)
+
+Follow `references/patrol-task-standard.md` (relative to the plugin root) for every task this skill
+files, including review, plan, credential and Step 4.5 tasks. Read the code behind each surviving
+result and give it a verdict (`real debt`, `false alarm` or `rule weakness`) with evidence and
+risk. A result Step 3 drops as gone or already fixed stays dropped. A test-code result Step 3.6
+skips is not filed as a false alarm either: it follows Step 3.6.
+
+Before filing:
+
+- **List the callers** before removing or tightening anything (`over-broad-grant`,
+  `authorization-gap`, a stricter input check). Put the list in `Evidence:` and add an acceptance
+  criterion that re-checks it and records the result in the PR.
+- **Add the repo pattern rules** that apply to the task's files to `acceptanceCriteria`, worded as
+  the standard says.
+
+### False alarms and weak rules
+
+A group with a `false alarm` or `rule weakness` is filed for a person, never `auto`: route `review`,
+or `plan` when the change itself needs planning. Credential groups stay on the credential route.
+The description gives the evidence and the exact proposed entry or rule change.
+
+It is still one task per rule (the task id is the rule's fingerprint). When a group mixes real debt
+with either of the others, the one task carries both: a Verdict / Evidence / Risk block per verdict,
+each naming its findings, acceptance criteria for the fixes and the exemptions, and it is routed for
+a person.
+
+For a rule Step 3.5 has match keys for, propose this entry for `.shipwright/suppressions.yml`, one
+per match key, filled in (schema: `references/suppressions-schema.md`), and say why it exempts the
+finding:
+
+```yaml
+suppressions:
+  - rule: {osv | grype | posture | contract}
+    match: { {the Step 3.5 match key fields} }
+    status: {false_positive | accepted_risk}  # contract takes accepted_risk only
+    reason: {why this is not a problem, or why the risk is accepted}
+    addedBy: {the person who approves}
+    date: {YYYY-MM-DD}
+    expires: {date + 90 days}  # accepted_risk only; omit for false_positive
+```
+
+The other rules have no suppression entry. Say so, and name what would stop it being filed again:
+
+- `gitleaks-secret`: the `commit:file:rule:startLine` fingerprint in `.gitleaksignore`.
+- `zizmor-lint`: an `ignore` entry in `.github/zizmor.yml`.
+- `hardcoded-credential`: nothing exempts it; the flagged value has to leave the code.
+- `authz-missing-check`: an intentionally public route declared in `auth.public_routes` of
+  `.shipwright/security.yml`, with the reason.
+
+Closing the task is not an exemption.
+
+---
+
 ## Step 4: Route Each Group
 
 Decide the route per group using the Step 2 table:
@@ -208,12 +262,18 @@ Decide the route per group using the Step 2 table:
   `authz-missing-check`, `access-control-undeclared-route`,
   `access-control-sweep-missing`, `access-control-custom-rule`, every security-question rule the Step 2
   table routes `review or plan` (or any group failing pre-filing verification) where
-  multiple plausible fixes exist, intent is unclear (public vs authenticated), there is no
-  precedent, or you are unsure. State the specific question in `blockedReason`
-  (`needs-review: <question>`).
+  intent is unclear (public vs authenticated), there is no precedent, or you are unsure. State the
+  specific question and your recommendation in `blockedReason`
+  (`needs-review: <question> Recommendation: <what> because <why>.`).
 - **plan** → the fix is bigger than one task: it would cross repo or service boundaries or
   needs a design decision first. `kind: prd`, `hitl: true`, description = draft problem
   statement plus the findings.
+
+**The table route is a minimum.** After the bullets above, raise a group to `plan` when its fix
+involves any of: more than one task; a design choice; a change to access or behavior (adding an
+authorization or signature check, narrowing a grant, rejecting input that was accepted); or a new
+blocking check. Adding a test needs no person. You may raise a route and never lower it; credential
+groups keep the credential route.
 
 Default toward `review` (or `plan` if large) when genuinely unsure — never toward `auto`.
 
@@ -225,8 +285,9 @@ had auth wired up — a judgment call. Per the criterion above, this finding is 
 no clear precedent, ambiguous intent. Contrast that with a second finding at
 `src/routes/billing-export.ts:19`, where the file already imports `requireAuth()` and uses
 it on every other route in the same file except this one — the fix is a single, obvious,
-mechanical addition of the same middleware call already used throughout the file, so this
-finding is `hitl: false`.
+mechanical addition of the same middleware call already used throughout the file. The shape is
+clear, but adding it changes who can reach the route, so both findings go to a person: `plan`,
+with that fix as the recommendation for the second.
 
 ---
 
@@ -250,19 +311,27 @@ the job is neither accepted nor refused. Any other exit refuses the job. Print w
 
 - **A job is accepted:** queue the same task id, but propose the entry instead of a second scanner.
   Route `review`: `kind: dev`, `status: blocked`, `hitl: false`,
-  `blockedReason: "needs-review: Does job {job-id} in {workflow} scan all of this repo's dependencies? If so, unblock to propose it as a met entry."`
+  `blockedReason: "needs-review: Does job {job-id} in {workflow} scan all of this repo's dependencies? If so, unblock to propose it as a met entry. Recommendation: unblock because {how the job scans the dependencies}, so a second scanner would duplicate it."`
+  If your reading of the job shows it misses dependencies, recommend adding the workflow instead and
+  say which it misses.
   Title: `Security fix: record the CI job that scans dependencies`. The description names the job and
   what it scans, and says to add exactly the printed entry under `suppressions:` in
   `.shipwright/suppressions.yml`, to change nothing else, and that a person approves it by merging
   the PR. It also says: do not merge until every agent and CI job that reads the file runs a plugin
-  version that accepts this entry, because older versions reject the whole file. It keeps the
-  `Rule: posture-cve-scan-missing | ...` trailer of 6.3.
+  version that accepts this entry, because older versions reject the whole file. Above the
+  `Rule: posture-cve-scan-missing | ...` trailer of 6.3, which it keeps, it carries
+  `Verdict: false alarm`, `Evidence:` (the workflow file and line, and what the job and the script
+  showed) and `Risk:` (dependencies the job does not read go unscanned; a second scanner
+  duplicates alerts). Its `acceptanceCriteria`: the file gains exactly that entry and nothing else
+  changes; it passes `suppressions.ts`; `Test decision: no test changes, only a config entry`.
+  `complexity: 1`, `model: haiku`.
 - **No job is accepted and any check exited 3:** drop the group for this run and print
   `Skipping {rule} — {the script's error}`. Queue neither task: the job may already cover the scan, and
   the next run checks it again.
 - **Every job is refused, or there is none:** queue the add-the-workflow task from the Step 2 table. If Step 3.5
   returned `report` (an existing `met` entry no longer holds), route it `review` instead and ask in
-  `blockedReason` whether to repair that job or add the workflow, quoting the script's `reason`.
+  `blockedReason` whether to repair that job or add the workflow, quoting the script's `reason`, then
+  `Recommendation: {repair the job | add the workflow} because {why}.`
 
 Under `--dry-run`, run these checks too and show which task would be queued.
 
@@ -366,12 +435,22 @@ For each rule group:
   "layer": "Shared",
   "priority": "low",
   "status": "pending | blocked",
-  "blockedReason": "needs-review: <question>  (review route only)",
+  "blockedReason": "needs-review: <question> Recommendation: <what> because <why>.  (review route only)",
   "hitl": false,
   "capSeverity": "<detail.severity: critical | high | medium | low>",
+  "acceptanceCriteria": [
+    "<specific, testable outcome>",
+    "Test decision: <layers affected; tests added; tests retired and why, or why none change>"
+  ],
+  "complexity": "<integer 1-5>",
+  "model": "haiku | sonnet | opus",
   "description": "<see 6.3 / 6.4>"
 }
 ```
+
+Every route carries `acceptanceCriteria`, `complexity` (a JSON number) and `model`, plan and
+credential tasks included. Score them with the
+[plan-session table](../plan-session/SKILL.md#complexity-and-model-scoring).
 
 Route shapes: auto = `kind: dev`, `status: pending`, `hitl: false`; review = `kind: dev`,
 `status: blocked`, `blockedReason` set, `hitl: false` (a human unblocks with
@@ -390,6 +469,11 @@ Findings ({count} total):
 {First 20 only; append "(+N more — see the PatrolFinding {fingerprint} in the task store)"}
 
 Fix guidance: {rule's fix guidance from the Step 2 table}
+
+Verdict: real debt | false alarm | rule weakness
+Evidence: {what was read or run, with file:line, and what it showed; callers when listed}
+Risk: {what can go wrong if this is changed, and if it is left}
+Recommendation: {what} because {why}.  (plan only; a review task has it in blockedReason)
 
 Rule: {rule} | Severity: {severity} | Tier: {tier} | Route: {auto|review|plan}
 ```
@@ -413,6 +497,11 @@ For review, open with the question; for plan, open with a draft problem statemen
 Filing the task with `hitl: true` plus a well-formed `## Human steps` block IS the routing
 mechanism: `/shipwright:hitl {task-id}` finds and displays this section.
 
+Never quote a secret value in any field; redact it if a `{finding_description}` holds one. The
+`acceptanceCriteria` cover the outcome: the old value is revoked, no live system or tracked file
+uses it, and the test decision (rotation happens outside the code, so name tests only for a code
+change). For a `false alarm` they cover the Step 3.7 exemption instead.
+
 ```
 Security patrol finding: {rule} — {rule description} ({severity}, tier {tier})
 
@@ -425,6 +514,11 @@ Findings ({count} total):
 - {file}:{line} — {finding_description}
 {Include ALL findings that survived filtering. If there are more than 20, include the first
 20 and append: "(+N more — re-run /security-fix to see all)"}
+
+Verdict: real debt | false alarm | rule weakness
+Evidence: {what was read, with file:line, and what it showed; never the value}
+Risk: {what can go wrong if the credential is rotated, and if it is left}
+Recommendation: {what} because {why}.
 
 ## Human steps
 
@@ -504,6 +598,8 @@ Stop after printing.
 
 - **`--repo` is required** — no fallback to the current directory.
 - **One task per rule** — never bundle multiple rule findings into one task.
+- **Patrol task standard** — every task carries what Step 3.7 requires; a false alarm or weak rule
+  goes to a person.
 - **Store only** — findings are read from, and linked back to, the task store; no finding
   detail is written to any repo path, and no other local state is read or written.
 - **Queue only** — never opens PRs and never leaves the base branch.
