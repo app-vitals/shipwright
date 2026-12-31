@@ -28,6 +28,7 @@ import type {
 import { readCredential } from "./credential.ts";
 import { buildFixture, FIXTURE_REPO_URL } from "./fixture.ts";
 import type { Case } from "./format.ts";
+import { pluginVersion } from "./plugin-copy.ts";
 import { promptVersion } from "./prompt-version.ts";
 import { RecordExistsError, type UnitRecord } from "./record.ts";
 import { loadReviewers, type Reviewer } from "./reviewers.ts";
@@ -47,6 +48,7 @@ const parentDir = join(scratch, "units");
 const fixtureRepo = join(scratch, "repo");
 const overrides = JSON.stringify({ [FIXTURE_REPO_URL]: fixtureRepo });
 let reviewer: Reviewer;
+let otherReviewer: Reviewer;
 let resultsDir: string;
 let count = 0;
 
@@ -55,7 +57,10 @@ beforeAll(() => {
   buildFixture(fixtureRepo);
   const loaded = loadReviewers({ localFile: join(scratch, "none.json") });
   if (!loaded.ok) throw new Error("the committed reviewers do not load");
-  reviewer = loaded.reviewers.find((r) => r.id === "baseline") as Reviewer;
+  const byId = (id: string) =>
+    loaded.reviewers.find((r) => r.id === id) as Reviewer;
+  reviewer = byId("baseline");
+  otherReviewer = byId("code-reviewer");
 });
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 beforeEach(() => {
@@ -169,6 +174,57 @@ describe("runUnit", () => {
     );
     expect(wallTimeMs).toBe(1_500);
     expect(attempts.map((a) => a.wallTimeMs)).toEqual([1_500]);
+  });
+
+  test("launches the reviewer, model and budget that it records", async () => {
+    const flag = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
+    // Two units that differ in each value, so that no fixed one can pass.
+    for (const [over, type, budget] of [
+      [{}, "benchmark-baseline:reviewer", "0.5"],
+      [
+        {
+          reviewer: otherReviewer,
+          model: "opus",
+          repetition: 2,
+          maxBudgetUsd: 0.75,
+        },
+        "shipwright:code-reviewer",
+        "0.75",
+      ],
+    ] as const) {
+      const given = options(over);
+      const { commands, runClient } = double(malformed(), ended());
+      const { record } = await unit({ ...over, runClient });
+      expect(commands).toHaveLength(2);
+      for (const { argv, cwd } of commands) {
+        const root = dirname(cwd);
+        expect(cwd).toBe(join(root, "checkout"));
+        expect(argv[0]).toBe(given.claudePath);
+        expect(flag(argv, "--agent")).toBe(type);
+        expect(flag(argv, "--model")).toBe(given.model);
+        expect(flag(argv, "--max-budget-usd")).toBe(budget);
+        // The copy, not the reviewer's own folder.
+        expect(flag(argv, "--plugin-dir")).toBe(join(root, "plugin"));
+        const added = argv.indexOf("--add-dir") + 1;
+        expect(argv.slice(added, added + 2)).toEqual([
+          join(root, "inputs"),
+          join(root, "plugin"),
+        ]);
+      }
+      expect(record).toMatchObject({
+        reviewerId: given.reviewer.id,
+        model: given.model,
+        repetition: given.repetition,
+        promptVersion: promptVersion(
+          given.reviewer.pluginDir,
+          given.reviewer.agent,
+        ),
+        versions: {
+          harness: "0.1.0",
+          plugin: pluginVersion(given.reviewer.pluginDir),
+        },
+      });
+    }
   });
 
   test("starts a real process when no runner is injected", async () => {
@@ -371,7 +427,7 @@ describe("runUnit", () => {
       expect(kept).not.toContain("0123456789");
       expect(kept).not.toContain("made/up");
     }
-    expect(lines[0]).toContain("failed");
+    expect(lines[0]).toBe("case-001 baseline sonnet 1: failed, attempts: 2");
   });
 
   test("keeps the credential out of the errors it throws", async () => {
