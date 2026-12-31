@@ -47,6 +47,9 @@ describe("duplication-tasks CLI", () => {
         "duplication-a1b2c3d4-widgets-2026-W48-plan",
       ]);
       expect(tasks[0].description).toContain("(+2 more");
+      expect(tasks[0].description).toContain("Verdict: real debt");
+      expect(tasks[0].description).toMatch(/Recommendation: .+ because /);
+      expect(tasks[0]).toMatchObject({ complexity: 5, model: "opus" });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
