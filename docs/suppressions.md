@@ -48,7 +48,7 @@ An entry matches a finding when the `rule` is equal and every match-key field is
 | Rule | Match key | Comparison | Produced from scanner rule |
 |---|---|---|---|
 | `osv` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `osv-cve` |
-| `grype` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `grype-cve`, and `image-cve` (published-image CVEs reuse the `grype` key; one candidate per CVE + package + image) |
+| `grype` | `cve` + `package` | advisory id case-insensitive and alias-aware (CVE, GHSA or GO id), package exact | `image-cve` (published-image CVEs reuse the `grype` key; one candidate per CVE + package + image). `security-scan` no longer runs a local Grype scan, so it produces no `grype-cve`; open legacy `grype-cve` records still match this key |
 | `posture` | `path` | exact | `posture-*` |
 | `contract` | `class` + `path` | exact | `access-control-*` and `sast-finding` (`class` is the catalog class id), and the security questions such as `secret-in-log` (`class` is the entry id in `principles.yml`, e.g. `secrets_in_logs`). Must be `accepted_risk`, because the key covers the whole file |
 | `entropy` | `file` + `symbol` | exact, no wildcards | every entropy principle |
