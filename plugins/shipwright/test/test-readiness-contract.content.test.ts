@@ -288,7 +288,7 @@ describe("test-readiness — files a task when the clean checkout fails", () => 
   it("builds, caps, then bulk posts only the selected task", () => {
     const build = step.indexOf("scripts/clean-checkout-task.ts");
     const cap = step.indexOf("scripts/patrol-task-cap.ts");
-    const post = step.indexOf('--data-binary @"$SELECTED"');
+    const post = step.indexOf("--data-binary @/tmp/clean-checkout-{org}-{repo}/selected.json");
     expect(build).toBeGreaterThan(-1);
     expect(cap).toBeGreaterThan(build);
     expect(post).toBeGreaterThan(cap);
