@@ -31,7 +31,7 @@
       "stepNumber": "4c.5",
       "title": "Upsert PR Record",
       "mandatory": true,
-      "proofOfRunning": "POST /prs/{id}/patch with commitSha and heartbeat renewal",
+      "proofOfRunning": "POST /prs/{id}/patch with commitSha and heartbeat renewal. Read ran from a patch write in the run window unless the run is known to be review-only or CI-only; otherwise unmeasured, never skipped",
       "measurable": true,
       "proofKind": "apiCall",
       "lane": "any"
@@ -67,7 +67,7 @@
       "stepNumber": "5b",
       "title": "Dispatch Fix Subagent",
       "mandatory": true,
-      "proofOfRunning": "agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline fix counts as skipping the subagent — no size exemption",
+      "proofOfRunning": "agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline fix counts as skipping the subagent — no size exemption. Scored on the review path only (stated 5a.6b or 5a.7, or a patch-source resolved finding): skipped only when a review-only run pushed a commit and dispatched none",
       "measurable": true,
       "proofKind": "dispatch",
       "lane": "review"
@@ -103,7 +103,7 @@
       "stepNumber": "6c",
       "title": "Dispatch Fix Subagent",
       "mandatory": true,
-      "proofOfRunning": "agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline CI fix counts as skipping the subagent — no size exemption",
+      "proofOfRunning": "agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline CI fix counts as skipping the subagent — no size exemption. Scored on the CI path only (stated 6b.6, or a patch that changed the CI failure fields): skipped only when a CI-only run pushed a commit and dispatched none",
       "measurable": true,
       "proofKind": "dispatch",
       "lane": "ci"

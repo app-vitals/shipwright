@@ -56,7 +56,20 @@ function taskStoreDouble(tasks: Row[]) {
     const acct = url.searchParams.get("accountId");
     const inAcct = (r: Row) => !acct || r.accountId === acct;
     if (url.pathname === "/adherence-facts") {
-      return adherenceFactsResponse(url, { tasks });
+      // The patch run on A#1: a review-path run that pushed a commit.
+      const at = "2026-01-07T09:30:00.000Z";
+      return adherenceFactsResponse(url, {
+        tasks,
+        prs: [{ repo: REPO_A, prNumber: 1, accountId: tasks[0]?.accountId }],
+        prRunFacts: [
+          {
+            repo: REPO_A,
+            prNumber: 1,
+            lifecycleEvents: [{ method: "patch", at, commitChanged: true }],
+            resolvedFindings: [{ at }],
+          },
+        ],
+      });
     }
     const byId = url.pathname.match(/^\/tasks\/([^/]+)$/);
     if (byId) {

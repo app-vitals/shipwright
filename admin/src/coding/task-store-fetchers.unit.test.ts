@@ -471,6 +471,27 @@ describe("getAdherenceFacts (GET /adherence-facts walk)", () => {
     expect(calls[0]?.url.searchParams.has("accountId")).toBe(false);
   });
 
+  it("sends prRefs comma-joined on every page, and none when not given", async () => {
+    const { calls, fetchers } = make((url) =>
+      Response.json({
+        tasks: [],
+        prs: [],
+        nextCursor: url.searchParams.has("cursor") ? null : "c1",
+      }),
+    );
+    await fetchers.getAdherenceFacts(
+      { prRefs: ["org/r#3", "org/r#4"] },
+      ALL_ACCOUNTS,
+    );
+    expect(calls.map((c) => c.url.searchParams.get("prRefs"))).toEqual([
+      "org/r#3,org/r#4",
+      "org/r#3,org/r#4",
+    ]);
+    calls.length = 0;
+    await fetchers.getAdherenceFacts({}, ALL_ACCOUNTS);
+    expect(calls[0]?.url.searchParams.has("prRefs")).toBe(false);
+  });
+
   it("follows nextCursor to the end with no page cap", async () => {
     const pages = 40;
     const { calls, fetchers } = make((url) => {

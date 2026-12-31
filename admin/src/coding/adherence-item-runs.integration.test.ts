@@ -819,8 +819,7 @@ describe("one row per run (adherence-reasons 3.3)", () => {
 });
 
 describe("PR-wide steps on items with several rows (adherence-reasons 3.3)", () => {
-  // A PR record that fails the PR-wide proof: no pushed patch cycle (4c.5).
-  // Alone, it reads skipped.
+  // A PR record with no pushed patch cycle: the run window decides, not this.
   const prFetchers = {
     getPrById: async (id: string) =>
       id === "pr-rec-7" ? { repo: "o/r", prNumber: 7 } : null,
@@ -832,34 +831,34 @@ describe("PR-wide steps on items with several rows (adherence-reasons 3.3)", () 
     }),
   };
 
-  for (const [command, step] of [["patch", "4c.5"]] as const) {
-    it(`${command} step ${step} is skipped on a lone row and unmeasured on every row of a multi-row item`, async () => {
-      const status = (r: { steps: { stepNumber: string; status: string }[] }) =>
-        r.steps.find((s) => s.stepNumber === step)?.status;
-      const one = await makeService(
-        [row("x1", "o/r#7", 1, { sessionId: "s1", phase: command })],
-        prFetchers,
-      ).report(undefined, undefined, undefined, command, {
-        scope: ALL_ACCOUNTS,
-        itemId: "pr-rec-7",
-      });
-      expect((one.itemRuns ?? []).map(status)).toEqual(["skipped"]);
-      const two = await makeService(
-        [
-          row("x1", "o/r#7", 1, { sessionId: "s1", phase: command }),
-          row("x2", "o/r#7", 30, { sessionId: "s2", phase: command }),
-        ],
-        prFetchers,
-      ).report(undefined, undefined, undefined, command, {
-        scope: ALL_ACCOUNTS,
-        itemId: "pr-rec-7",
-      });
-      expect((two.itemRuns ?? []).map(status)).toEqual([
-        "unmeasured",
-        "unmeasured",
-      ]);
+  it("patch step 4c.5 is attributed to the run whose window holds the patch", async () => {
+    const report = await makeService(
+      [
+        row("x1", "o/r#7", 1, { sessionId: "s1", phase: "patch" }),
+        row("x2", "o/r#7", 30, { sessionId: "s2", phase: "patch" }),
+      ],
+      {
+        ...prFetchers,
+        getAdherenceFacts: async () => ({
+          prRunFacts: [
+            {
+              repo: "o/r",
+              prNumber: 7,
+              lifecycleEvents: [{ method: "patch", at: at(32).toISOString() }],
+            },
+          ],
+        }),
+      },
+    ).report(undefined, undefined, undefined, "patch", {
+      scope: ALL_ACCOUNTS,
+      itemId: "pr-rec-7",
     });
-  }
+    expect(
+      (report.itemRuns ?? []).map(
+        (r) => r.steps.find((s) => s.stepNumber === "4c.5")?.status,
+      ),
+    ).toEqual(["unmeasured", "ran"]);
+  });
 });
 
 describe("review 11b on per-item rows: the complete write of the run's window", () => {
@@ -1024,15 +1023,26 @@ describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
       }),
       getPrEvents: async () => [
         closing("other", "not mine", {
-          statedReasons: [{ step: "4c.5", reason: "other run" }],
+          statedReasons: [{ step: "5b", reason: "other run" }],
         }),
         closing("x1", "patch done", {
           statedReasons: [
-            { step: "4c.5", reason: "nothing to push" },
             { step: "fix-dispatch", reason: "no findings to fix" },
           ],
+          stepsRan: [{ step: "5a.7", result: "done" }],
         }),
       ],
+      getAdherenceFacts: async () => ({
+        prRunFacts: [
+          {
+            repo: "o/r",
+            prNumber: 7,
+            lifecycleEvents: [
+              { method: "patch", at: at(3).toISOString(), commitChanged: true },
+            ],
+          },
+        ],
+      }),
     });
     const steps =
       (
@@ -1042,11 +1052,7 @@ describe("hand-off fields and closing message (adherence-reasons 5.4)", () => {
         })
       ).itemRuns?.[0].steps ?? [];
     const by = (n: string) => steps.find((s) => s.stepNumber === n);
-    expect(by("4c.5")).toMatchObject({
-      status: "skipped",
-      reason: "nothing to push",
-      reasonSource: "self-reported",
-    });
+    expect(by("4c.5")?.status).toBe("unmeasured");
     expect(by("5b")).toMatchObject({
       status: "skipped",
       reason: "no findings to fix",

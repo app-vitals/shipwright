@@ -129,7 +129,16 @@ The admin service computes the adherence figures the Quality tab shows (`admin/s
 
 - A **lost** run (no completion and no skill usage) says nothing: its missing dispatch-proven steps are not counted as skipped.
 - A **cut-off** run (recorded dispatches but no completion) counts those dispatches as ran. While it is the item's latest run (lost runs aside), missing dispatch-proven steps read unmeasured and the run is not judged, unless another mandatory step was skipped. Once a later run completes, missing steps are judged as usual across all the item's runs.
-- On the per-run list, a cut-off run's own missing dispatch-proven steps read unmeasured, as does the PR-record step it did not reach (patch 4c.5). In the rates, that step still counts as skipped, as for a lost run. For dev-task, missing dispatch-proven steps of any later run of the same task also read unmeasured, since the unfinished run may have done them.
+- On the per-run list, a cut-off run's own missing dispatch-proven steps read unmeasured. For dev-task, missing dispatch-proven steps of any later run of the same task also read unmeasured, since the unfinished run may have done them.
+
+## Adherence: patch steps
+
+A patch run is scored by the path it took. The **review** path is a stated `5a.6b` or `5a.7` line, or a patch-source `resolved` finding in the run window. The **CI** path is a stated `6b.6` line, or a patch write in the window that changed the CI failure fields. Rejected findings do not count, and the merge-conflict path cannot be identified.
+
+- **5b** (review) and **6c** (CI) read ran when the run dispatched an agent for each path it took. They read skipped only when a run on that one path pushed a commit and dispatched none. Otherwise, including a step outside the known path, they read unmeasured.
+- **4c.5** reads ran when a patch write falls in the run window and the run is not known to be review-only or CI-only. Otherwise it reads unmeasured, never skipped.
+- **An item with several patch runs** has each run (a stalled run and its resume count as one) scored on its own stated lines, writes and dispatches. The merged figures then read ran if any run ran the step, else skipped if any run skipped it, else unmeasured. A skip's reason comes from the run that skipped.
+- **Cut-off patch runs:** while the latest run is cut off, the item is not judged when that run recorded no dispatch, whatever earlier runs dispatched, or when an earlier run's skip is held unmeasured. A cut-off run's own missing dispatch stays unmeasured after a later run completes.
 
 ## Adherence: review steps judged from the PR record
 
