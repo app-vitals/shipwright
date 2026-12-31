@@ -10,12 +10,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const REFERENCE_PATH = join(import.meta.dir, "image-scan-workflow-template.md");
-const SECURITY_SCAN_PATH = join(
+const WORKFLOW_PATH = join(
   import.meta.dir,
   "..",
-  "skills",
-  "security-scan",
-  "SKILL.md",
+  "..",
+  "..",
+  ".github",
+  "workflows",
+  "image-scan.yml",
 );
 
 let content: string;
@@ -56,10 +58,10 @@ describe("image-scan-workflow-template.md", () => {
     expect(content).not.toMatch(/^\s*"?\$RUNNER_TEMP\/grype.*--fail-on/m);
   });
 
-  it("tracks the Grype pin used by the security-scan skill", () => {
-    const skill = readFileSync(SECURITY_SCAN_PATH, "utf-8");
-    const version = skill.match(/download\/v([\d.]+)\/grype_/)?.[1];
-    const sha = skill.match(/([0-9a-f]{64})\s+\$TOOLS_DIR\/grype\.tar\.gz/)?.[1];
+  it("tracks the Grype pin used by this repo's image-scan workflow", () => {
+    const workflow = readFileSync(WORKFLOW_PATH, "utf-8");
+    const version = workflow.match(/GRYPE_VERSION: "([\d.]+)"/)?.[1];
+    const sha = workflow.match(/GRYPE_SHA256: "([0-9a-f]{64})"/)?.[1];
     expect(version).toBeDefined();
     expect(sha).toBeDefined();
     expect(content).toContain(`GRYPE_VERSION=${version}`);

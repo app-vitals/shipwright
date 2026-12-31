@@ -23,8 +23,9 @@ two. Nothing here is executed from the plugin — copy the workflow into the tar
 
 ## Grype pin
 
-Copies of this template are expected to track this pin. When the `security-scan` skill's pin
-changes, update the version and checksum here, then update copies.
+Copies of this template are expected to track this pin. When this repo's
+`.github/workflows/image-scan.yml` pin changes, update the version and checksum here, then update
+copies.
 
 ```
 GRYPE_VERSION=0.116.0

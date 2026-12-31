@@ -67,7 +67,7 @@ describe("SKILL.md — three-tier structure", () => {
 });
 
 describe("SKILL.md — Tier 1 pinned-version + sha256 download steps", () => {
-  const tools = ["gitleaks", "grype", "syft", "zizmor"];
+  const tools = ["gitleaks", "syft", "zizmor"];
 
   for (const tool of tools) {
     it(`documents a download step for ${tool}`, () => {
@@ -89,7 +89,6 @@ describe("SKILL.md — Tier 1 pinned-version + sha256 download steps", () => {
 
   it("references pinned release download URLs for each tool", () => {
     expect(content).toContain("github.com/gitleaks/gitleaks/releases/download");
-    expect(content).toContain("github.com/anchore/grype/releases/download");
     expect(content).toContain("github.com/anchore/syft/releases/download");
     expect(content).toContain("github.com/zizmorcore/zizmor/releases/download");
   });
@@ -251,24 +250,6 @@ describe("SKILL.md — Tier 3 posture checks", () => {
 });
 
 describe("SKILL.md — environment-artifact noise filtering (Tier 1 scan targets)", () => {
-  it("excludes node_modules from grype's scan target via --exclude", () => {
-    const grypeSection = content.slice(
-      content.indexOf("### 3.3 grype"),
-      content.indexOf("### 3.4 syft"),
-    );
-    expect(grypeSection).toContain("--exclude");
-    expect(grypeSection).toContain("node_modules");
-  });
-
-  it("excludes worktrees from grype's scan target via --exclude", () => {
-    const grypeSection = content.slice(
-      content.indexOf("### 3.3 grype"),
-      content.indexOf("### 3.4 syft"),
-    );
-    expect(grypeSection).toContain("--exclude");
-    expect(grypeSection).toContain("worktrees");
-  });
-
   it("excludes node_modules and worktrees from syft's scan target via --exclude", () => {
     const syftSection = content.slice(
       content.indexOf("### 3.4 syft"),
@@ -304,9 +285,9 @@ describe("SKILL.md — Tier 1 tool binaries staged outside the scan target", () 
     expect(content).toMatch(/TOOLS_DIR=.*mktemp -d/);
   });
 
-  for (const tool of ["gitleaks", "grype", "syft", "zizmor"]) {
+  for (const tool of ["gitleaks", "syft", "zizmor"]) {
     it(`downloads ${tool} into the staging directory, not the repo root`, () => {
-      const sectionHeader = `### 3.${{ gitleaks: 1, grype: 3, syft: 4, zizmor: 5 }[tool]} ${tool}`;
+      const sectionHeader = `### 3.${{ gitleaks: 1, syft: 4, zizmor: 5 }[tool]} ${tool}`;
       const startIndex = content.indexOf(sectionHeader);
       expect(startIndex).toBeGreaterThan(-1);
       const nextHeaderMatch = content
@@ -327,29 +308,12 @@ describe("SKILL.md — Tier 1 tool binaries staged outside the scan target", () 
     });
   }
 
-  it("invokes grype from the staging directory while still scanning the repo root (dir:.)", () => {
-    const grypeSection = content.slice(
-      content.indexOf("### 3.3 grype"),
-      content.indexOf("### 3.4 syft"),
-    );
-    expect(grypeSection).toMatch(/\$TOOLS_DIR\/grype"? dir:\./);
-  });
-
   it("invokes syft from the staging directory while still scanning the repo root (dir:.)", () => {
     const syftSection = content.slice(
       content.indexOf("### 3.4 syft"),
       content.indexOf("### 3.5 zizmor"),
     );
     expect(syftSection).toMatch(/\$TOOLS_DIR\/syft"? dir:\./);
-  });
-
-  it("still passes the node_modules/worktrees --exclude flags on grype's dir:. invocation", () => {
-    const grypeSection = content.slice(
-      content.indexOf("### 3.3 grype"),
-      content.indexOf("### 3.4 syft"),
-    );
-    expect(grypeSection).toContain("--exclude './node_modules/**'");
-    expect(grypeSection).toContain("--exclude './worktrees/**'");
   });
 
   it("still passes the node_modules/worktrees --exclude flags on syft's dir:. invocation", () => {
@@ -371,31 +335,70 @@ describe("SKILL.md — Tier 1 tool binaries staged outside the scan target", () 
   });
 });
 
-describe("SKILL.md — osv-cve authoritative for bun.lock dependency CVEs", () => {
-  it("documents osv-scanner/osv-cve as the authoritative dependency-CVE source for Bun-lockfile repos", () => {
-    const text = content.toLowerCase();
-    expect(text).toContain("bun.lock");
-    const hasAuthority =
-      text.includes("authoritative") || text.includes("authority");
-    expect(hasAuthority).toBe(true);
+const section = (start: string, end: string) => {
+  const i = content.indexOf(start);
+  return content.slice(i, content.indexOf(end, i));
+};
+
+describe("SKILL.md — no local dependency scan (SSCR-1.3)", () => {
+  it("downloads and runs no grype binary and no vulnerability database", () => {
+    expect(content).not.toContain("anchore/grype/releases");
+    expect(content).not.toContain("$TOOLS_DIR/grype");
+    expect(content).not.toContain("grype.tar.gz");
+    expect(content).not.toContain("grype db");
+    expect(content).not.toContain("### 3.3 ");
+    expect(content).not.toContain("### 3.7a");
+    expect(content).not.toContain("grype-osv-overlap");
   });
 
-  it("documents grype-cve as a narrow, non-independent subset rather than corroboration", () => {
-    const text = content.toLowerCase();
-    const hasSubset = text.includes("subset");
-    const hasNotCorroboration =
-      text.includes("not independent") ||
-      text.includes("non-independent") ||
-      text.includes("not corroborat");
-    expect(hasSubset).toBe(true);
-    expect(hasNotCorroboration).toBe(true);
+  it("says in the summary that dependencies were not checked", () => {
+    const step9 = content
+      .slice(content.indexOf("## Step 9:"))
+      .replace(/\s+/g, " ");
+    expect(step9).toContain(
+      "{If Step 3.7 read no dependency report and Step 5's proof was not `waived`: \"Dependencies were not checked ({no dependency-scan.yml | dependency report unreadable}).\"}",
+    );
+    expect(step9).toContain("Tools run: {N} / 6 ");
+  });
+});
+
+describe("SKILL.md — open grype-cve records are held or resolved (SSCR-1.3)", () => {
+  const between = (start: string, end: string) =>
+    section(start, end).replace(/\s+/g, " ");
+  const step7 = () => between("## Step 7:", "## Step 8:");
+
+  it("resolves them only when this run read the dependency report", () => {
+    expect(step7()).toContain(
+      "resolve an open `grype-cve` record only when Step 3.7 read the dependency report this run",
+    );
   });
 
-  it("explains the root cause: syft/grype only partially parse this org's bun.lock format", () => {
-    const text = content.toLowerCase();
-    const mentionsParsing =
-      text.includes("partially parse") || text.includes("only partially");
-    expect(mentionsParsing).toBe(true);
+  it("holds them otherwise, without sending them", () => {
+    expect(step7()).toContain(
+      "Otherwise it is held: do not send it at all, and never mark it resolved",
+    );
+  });
+
+  it("closes their unstarted tasks only when the report was read", () => {
+    const step85 = between("## Step 8.5:", "## Step 9:");
+    const skipped = step85.slice(
+      step85.indexOf("- `skipped`:"),
+      step85.indexOf("```bash"),
+    );
+    expect(skipped).toContain(
+      "Step 3.7 (including no `dependency-scan.yml`) → `osv-cve`, `grype-cve`,",
+    );
+    expect(step85).toContain("never a claimed, in-progress or PR-open one");
+  });
+
+  it("keeps their tasks open while one is blocked, or when that cannot be read", () => {
+    const step85 = between("## Step 8.5:", "## Step 9:");
+    expect(step85).toContain(
+      "unless it prints exactly `0` (a blocked task exists, or the query failed), add `grype-cve` to `skipped` even though the report was read.",
+    );
+    expect(step85).toContain(
+      '--data-urlencode "repo=$REPO" -d idPrefix=security-grype-cve- -d status=blocked -d limit=1 | jq \'.tasks | arrays | length\'',
+    );
   });
 });
 
@@ -1047,62 +1050,10 @@ describe("SKILL.md — Step 5.5 contract suppression mapping", () => {
   });
 });
 
-describe("SKILL.md — Step 3.7a grype/osv overlap", () => {
-  const section = () =>
-    content.slice(content.indexOf("### 3.7a "), content.indexOf("### 3.8 "));
-
-  it("runs the overlap script and records grype-cve from the filtered report", () => {
-    expect(section()).toContain("grype-osv-overlap.ts");
-    expect(section()).toContain("grype-filtered.json");
-  });
-
-  it("never resolves a held record and leaves image-cve alone", () => {
-    expect(section()).toContain("**Never mark it resolved.**");
-    expect(section()).toContain("never `image-cve`");
-  });
-
-  it("moves held entries into this run's record, once each, across week rollovers", () => {
-    const s = section().replace(/\s+/g, " ");
-    expect(s).toContain(
-      "If this run has a `grype-cve` record, append them to it, even when they come from an older week's fingerprint, and include them in its `count`",
-    );
-    expect(s).toContain("Add each CVE + package + version once");
-    expect(s).toContain(
-      "whose held entries moved here is no longer held: Step 7 resolves it",
-    );
-    expect(s).toContain("Otherwise the older record stays held");
-  });
-
-  it("Step 7 never resolves a record Step 3.7a holds", () => {
-    const step7 = content.slice(
-      content.indexOf("## Step 7:"),
-      content.indexOf("## Step 8:"),
-    );
-    expect(step7.replace(/\s+/g, " ")).toContain(
-      "never a `grype-cve` record Step 3.7a holds",
-    );
-  });
-
-  it("Step 8.5 skips grype-cve while any entry is held, so its task stays open", () => {
-    const step85 = content.slice(
-      content.indexOf("## Step 8.5:"),
-      content.indexOf("## Step 9:"),
-    );
-    const skipped = step85
-      .slice(step85.indexOf("- `skipped`:"), step85.indexOf("```bash"))
-      .replace(/\s+/g, " ");
-    expect(skipped).toContain("Any entry held by Step 3.7a → `grype-cve`");
-  });
-});
-
 describe("SKILL.md — scan report reads use default-branch runs only", () => {
-  const sub = (start: string, end: string) => {
-    const i = content.indexOf(start);
-    return content.slice(i, content.indexOf(end, i));
-  };
-  const step36 = () => sub("### 3.6 ", "### 3.7 ");
-  const step37 = () => sub("### 3.7 ", "### 3.7a ");
-  const step5 = () => sub("## Step 5: Tier 3", "## Step 5.5:");
+  const step36 = () => section("### 3.6 ", "### 3.7 ");
+  const step37 = () => section("### 3.7 ", "### 3.8 ");
+  const step5 = () => section("## Step 5: Tier 3", "## Step 5.5:");
 
   it("Step 3.6 image-scan run lookup filters on the default branch", () => {
     expect(step36()).toMatch(
