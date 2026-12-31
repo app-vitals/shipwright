@@ -335,6 +335,11 @@ describe("SKILL.md — Tier 1 tool binaries staged outside the scan target", () 
   });
 });
 
+const section = (start: string, end: string) => {
+  const i = content.indexOf(start);
+  return content.slice(i, content.indexOf(end, i));
+};
+
 describe("SKILL.md — no local dependency scan (SSCR-1.3)", () => {
   it("downloads and runs no grype binary and no vulnerability database", () => {
     expect(content).not.toContain("anchore/grype/releases");
@@ -355,9 +360,7 @@ describe("SKILL.md — no local dependency scan (SSCR-1.3)", () => {
 
 describe("SKILL.md — open grype-cve records are held or resolved (SSCR-1.3)", () => {
   const between = (start: string, end: string) =>
-    content
-      .slice(content.indexOf(start), content.indexOf(end))
-      .replace(/\s+/g, " ");
+    section(start, end).replace(/\s+/g, " ");
   const step7 = () => between("## Step 7:", "## Step 8:");
 
   it("resolves them only when this run read the dependency report", () => {
@@ -1034,13 +1037,9 @@ describe("SKILL.md — Step 5.5 contract suppression mapping", () => {
 });
 
 describe("SKILL.md — scan report reads use default-branch runs only", () => {
-  const sub = (start: string, end: string) => {
-    const i = content.indexOf(start);
-    return content.slice(i, content.indexOf(end, i));
-  };
-  const step36 = () => sub("### 3.6 ", "### 3.7 ");
-  const step37 = () => sub("### 3.7 ", "### 3.8 ");
-  const step5 = () => sub("## Step 5: Tier 3", "## Step 5.5:");
+  const step36 = () => section("### 3.6 ", "### 3.7 ");
+  const step37 = () => section("### 3.7 ", "### 3.8 ");
+  const step5 = () => section("## Step 5: Tier 3", "## Step 5.5:");
 
   it("Step 3.6 image-scan run lookup filters on the default branch", () => {
     expect(step36()).toMatch(
