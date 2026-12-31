@@ -31,6 +31,7 @@ function fakeTokenService(): TokenServiceLike {
           agentId: null,
           createdAt: new Date(),
           revokedAt: null,
+          lastUsedAt: null,
         },
         rawToken: "raw",
       };

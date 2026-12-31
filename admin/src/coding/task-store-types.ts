@@ -1600,7 +1600,7 @@ export interface paths {
     };
     /**
      * List all tokens
-     * @description Admin-only. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation.
+     * @description Admin-only. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation. `lastUsedAt` is the last successful authentication, accurate to about an hour; it is null when the token has not been used since tracking began (tracking starts when this field ships, so null does not mean an older token was never used).
      */
     get: {
       parameters: {
@@ -7094,6 +7094,12 @@ export interface components {
        * @example null
        */
       revokedAt?: string | null;
+      /**
+       * Format: date-time
+       * @description Last successful authentication with this token, accurate to about an hour. null = not used since tracking began (tracking starts when this field ships; earlier use is not recorded).
+       * @example 2026-01-01T12:00:00.000Z
+       */
+      lastUsedAt: string | null;
     };
     TaskTokenWithRaw: components["schemas"]["TaskToken"] & {
       /** @example raw-token-value-shown-once */

@@ -16,7 +16,11 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { assertAdminForbidden, type Principal } from "./access-policy.ts";
+import {
+  assertAdminForbidden,
+  type Principal,
+  SYSTEM_PRINCIPAL,
+} from "./access-policy.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { NotFoundError } from "./errors.ts";
 import { fakeTokenPrisma } from "./fake-token-prisma.ts";
@@ -75,6 +79,7 @@ function fakeAdminTokenService(
           agentId: agentId ?? null,
           createdAt: new Date(),
           revokedAt: null,
+          lastUsedAt: null,
         },
         rawToken: "raw-token-value",
       };
@@ -91,6 +96,7 @@ function fakeAdminTokenService(
         agentId: null,
         createdAt: new Date(),
         revokedAt: new Date(),
+        lastUsedAt: null,
       };
     },
     async list() {
@@ -102,6 +108,7 @@ function fakeAdminTokenService(
           agentId: null,
           createdAt: new Date(),
           revokedAt: null,
+          lastUsedAt: null,
         },
         {
           id: "tok-2",
@@ -110,6 +117,7 @@ function fakeAdminTokenService(
           agentId: "agent-prod",
           createdAt: new Date(),
           revokedAt: null,
+          lastUsedAt: null,
         },
       ];
     },
@@ -136,6 +144,7 @@ function fakeAdminTokenService(
         agentId: data.agentId ?? null,
         createdAt: new Date(),
         revokedAt: null,
+        lastUsedAt: null,
       };
     },
   };
@@ -157,6 +166,7 @@ function fakeAgentTokenService(): TokenServiceLike {
           agentId: agentId ?? "agent-1",
           createdAt: new Date(),
           revokedAt: null,
+          lastUsedAt: null,
         },
         rawToken: "raw-agent",
       };
@@ -357,6 +367,29 @@ describe("PATCH /tokens/:id", () => {
 });
 
 // ─── OpenAPIHono instance check ───────────────────────────────────────────────
+
+describe("GET /tokens lastUsedAt", () => {
+  it("returns the last-used time, and null for a token never used", async () => {
+    const { prisma } = fakeTokenPrisma();
+    const tokenService = new TaskTokenService(prisma, {
+      now: () => new Date("2030-01-01T12:00:00.000Z"),
+    });
+    const { rawToken } = await tokenService.create(SYSTEM_PRINCIPAL, "used");
+    await tokenService.create(SYSTEM_PRINCIPAL, "unused");
+    const app = makeApp({ tokenService });
+
+    // Authenticating the request is itself the first use of this token.
+    const res = await app.request("/tokens", { headers: auth(rawToken) });
+    await tokenService.flushLastUsed();
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>[];
+    expect(body.map((t) => [t.label, t.lastUsedAt])).toEqual([
+      ["used", "2030-01-01T12:00:00.000Z"],
+      ["unused", null],
+    ]);
+  });
+});
 
 describe("createTokensRoutes", () => {
   it("returns an OpenAPIHono instance", () => {

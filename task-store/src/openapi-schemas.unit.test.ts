@@ -117,6 +117,7 @@ const validTaskToken = {
   agentId: "agent-id-123",
   createdAt: now,
   revokedAt: null,
+  lastUsedAt: null,
 };
 
 // ─── TaskSchema ───────────────────────────────────────────────────────────────
