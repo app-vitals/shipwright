@@ -360,7 +360,7 @@ git -C "$CW3" checkout -q gh-pages
 compact_gh_pages_history "$CW3" 1 origin >/dev/null
 assert_eq "a large other branch and tag do not trigger a squash" "2" "$(git -C "$CB2" rev-list --count gh-pages)"
 
-# gh-pages itself over the limit: the measurement is the same; it must still squash.
+# Now put gh-pages itself over the limit.
 head -c 2097152 /dev/urandom > "$CW3/page.bin"; git -C "$CW3" add -A; git -C "$CW3" commit -q -m "chart: publish shipwright 1.32.3"
 git -C "$CW3" push -q origin gh-pages
 assert_eq "gh-pages over the limit is pushed before the squash" "3" "$(git -C "$CB2" rev-list --count gh-pages)"
@@ -382,8 +382,7 @@ for mode in fail empty junk; do
   ) >/dev/null 2>&1 || true
   assert_eq "a $mode measurement never rewrites gh-pages" "3" "$(git -C "$CB2" rev-list --count gh-pages)"
 done
-if gh_pages_needs_compaction "$T/missing-checkout" 1; then r=rewrite; else r=keep; fi
-assert_eq "a directory that is not a checkout is never compacted" "keep" "$r"
+assert_fails "a directory that is not a checkout is never compacted" gh_pages_needs_compaction "$T/missing-checkout" 1
 
 compact_gh_pages_history "$CW3" 1 origin >/dev/null
 assert_eq "gh-pages over the limit is squashed to one commit" "1" "$(git -C "$CB2" rev-list --count gh-pages)"
