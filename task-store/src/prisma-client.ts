@@ -22,6 +22,7 @@ import {
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { PrismaClient } from "../prisma/client/client.ts";
+import { trackCallbackConnectionHold } from "./pool-metrics.ts";
 
 export { PrismaClient };
 
@@ -224,14 +225,17 @@ export function readPoolObservabilityConfig(
 }
 
 /**
- * Turns on connection-hold tracking and the waiting-clients monitor for
- * `pool`. Observability only — pool size and query behavior are untouched.
+ * Turns on connection-hold tracking (promise- and callback-style checkouts)
+ * and the waiting-clients monitor for `pool`. Observability only — pool size and query behavior are untouched.
  * Returns a function that stops the monitor and restores `pool.connect`.
  */
 export function enablePoolObservability(
   pool: pg.Pool,
   config: PoolObservabilityConfig = readPoolObservabilityConfig(),
 ): () => void {
+  const untrackCallback = trackCallbackConnectionHold(pool, {
+    thresholdMs: config.holdThresholdMs,
+  });
   const untrack = trackConnectionHold(pool, {
     thresholdMs: config.holdThresholdMs,
   });
@@ -240,7 +244,9 @@ export function enablePoolObservability(
   });
   return () => {
     stopMonitor();
+    // Reverse of the wrap order, so `connect` ends up as it started.
     untrack();
+    untrackCallback();
   };
 }
 

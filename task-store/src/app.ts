@@ -69,6 +69,7 @@ import {
   ConflictError,
 } from "./errors.ts";
 import type { GateEventReadServiceLike } from "./gate-event-read-service.ts";
+import { taskListMetricAttributes } from "./lib/task-list-metric-attributes.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PoolMetrics } from "./pool-metrics.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
@@ -613,6 +614,10 @@ export function createTaskStoreApp(
             route,
             method: c.req.method,
             status_class: statusClass,
+            // Unset when auth rejected the request before naming a caller.
+            ...(route === "/tasks" && c.req.method === "GET"
+              ? taskListMetricAttributes(c.get("agentId"), c.req.queries())
+              : {}),
           },
         });
       } catch {

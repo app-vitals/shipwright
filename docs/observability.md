@@ -33,15 +33,23 @@ Redaction runs over a 2000-char window and the result is then truncated to 500 c
 The task-store instruments its `pg` pool to diagnose pool starvation (Sentry SENTRY-5T). It is observability only — pool size and queries are unchanged.
 
 - **Route context** — a middleware records each request's method and matched route pattern, so pool events can be attributed to a route.
-- **Connection holds** — a connection held longer than `SHIPWRIGHT_TASK_STORE_POOL_HOLD_THRESHOLD_MS` (default 2000) logs `pg connection held past threshold` with the route, duration, and pool stats.
+- **Connection holds** — a connection held longer than `SHIPWRIGHT_TASK_STORE_POOL_HOLD_THRESHOLD_MS` (default 2000) logs `pg connection held past threshold` with the route, duration, and pool stats. It covers promise-style `pool.connect()` checkouts (transactions; agent-lib's `trackConnectionHold`) and callback-style ones (ordinary single queries through `pg`'s `Pool.query`; `trackCallbackConnectionHold` in `task-store/src/pool-metrics.ts`), each logged once. It does not need Sentry.
 - **Pool monitor** — every `SHIPWRIGHT_TASK_STORE_POOL_MONITOR_INTERVAL_MS` (default 30000) the pool is checked and `pg pool has waiting clients` is logged when `waiting > 0`. It is stopped on graceful shutdown.
 - **Sentry** — when an unhandled error is a pool timeout (Prisma `P2028`, `Unable to start a transaction`, or a pg connection timeout), the captured event carries a `pg_pool` context (total/idle/waiting/max and route) and `route` / `server_name` tags. Other errors are captured unchanged.
 - **Pool metrics** (`task-store/src/pool-metrics.ts`) — when Sentry is configured (`SENTRY_DSN`), the pool emits `pg_pool_total`, `pg_pool_idle` and `pg_pool_waiting` gauges every `SHIPWRIGHT_TASK_STORE_POOL_SAMPLE_INTERVAL_MS`, a `pg_acquire_ms` distribution per acquire (tagged with route and whether the acquire dialed a new client), and `pg_pool_connect` / `pg_pool_remove` counters. The `pg_pool` Sentry context also carries the last acquire latency and remove count.
 - **Slow acquires** — an acquire slower than `SHIPWRIGHT_TASK_STORE_POOL_SLOW_ACQUIRE_MS` logs a `pg_pool_slow_acquire` JSON warning with the route, acquire time, threshold and pool stats. Like the metrics above, this is only active when Sentry is configured.
 - **Event-loop lag** (`task-store/src/event-loop-lag.ts`) — when Sentry is configured, an `event_loop_lag_ms` gauge is emitted every `SHIPWRIGHT_TASK_STORE_EVENT_LOOP_LAG_INTERVAL_MS` (default 5000), measured as timer drift. A sample above `SHIPWRIGHT_TASK_STORE_EVENT_LOOP_LAG_WARN_MS` (default 500) logs an `event_loop_lag` JSON warning with the lag and threshold.
 - **Request duration** — when Sentry is configured, every request emits an `http_request_ms` distribution tagged with `route` (the matched route pattern, or `unmatched`), `method` and `status_class` (`2xx`, `4xx`, ...), so a stall can be attributed to a route.
+- **`GET /tasks` callers and query shape** — on `GET /tasks`, `http_request_ms` also carries:
+  - `caller_type` — `admin`, `agent`, or `anonymous` (authentication failed).
+  - `agent_id` — agent tokens only.
+  - `limit` — the requested page size; `unset` when absent, zero or non-numeric, `invalid` when negative, `>1000` above 1000.
+  - `fields` — whether a `fields` projection was requested.
+  - `filters` — the sorted, comma-joined names of the filter parameters sent (`none` when there are none). Only names the query schema declares are recorded (`limit`, `cursor`, `sort` and `fields` are not filters); values and tokens never are.
 
-The hold and monitor thresholds are documented in [`docs/configuration-agent.md`](./configuration-agent.md#metrics--admin--chat--task-store-services), as are the sample interval, slow-acquire threshold and event-loop lag settings. The helpers live in `@app-vitals/agent-lib/pool-observability`; the task-store metrics module is `task-store/src/pool-metrics.ts`.
+The hold and monitor thresholds are documented in [`docs/configuration-agent.md`](./configuration-agent.md#metrics--admin--chat--task-store-services), as are the sample interval, slow-acquire threshold and event-loop lag settings. The shared helpers live in `@app-vitals/agent-lib/pool-observability`; the task-store pool module is `task-store/src/pool-metrics.ts`.
+
+`GET /tasks` runs its page query and its count in parallel, outside a transaction, so it waits for a pool connection like any single query instead of failing at Prisma's 2000ms transaction `maxWait`. `total` can be off by a write that lands between the two.
 
 ### Pool starvation diagnostics (admin)
 
