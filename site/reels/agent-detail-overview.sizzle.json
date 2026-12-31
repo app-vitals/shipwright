@@ -161,7 +161,7 @@
         "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
         "  <tbody>",
         "    <tr><td><strong>To open one section directly</strong></td><td>The address: add <code>/automation</code>, <code>/configuration</code>, <code>/access</code> or <code>/extensions</code></td></tr>",
-        "    <tr><td><strong>The same rows on every agent a template covers</strong></td><td>The agent template, under Settings &gt; Templates. It covers one account or the whole deployment, and one specialty or every specialty</td></tr>",
+        "    <tr><td><strong>The same rows on every agent a template covers</strong></td><td>The agent template, under Settings &gt; Templates. It belongs to one account and covers one specialty</td></tr>",
         "    <tr><td><strong>The verification card</strong></td><td>The task store address and admin token on the admin service</td></tr>",
         "    <tr><td><strong>Your own card</strong></td><td>The <code>agentDetailCards</code> hook of an admin extension</td></tr>",
         "  </tbody>",
