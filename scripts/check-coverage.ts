@@ -87,6 +87,7 @@ function readCounter(
   body: string,
   type: string,
 ): { missed: number; covered: number } {
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- type is the literal LINE or METHOD passed by the callers in this file
   const re = new RegExp(
     `<counter\\s+type="${type}"\\s+missed="(\\d+)"\\s+covered="(\\d+)"`,
   );

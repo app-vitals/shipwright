@@ -173,6 +173,7 @@ function walk(v: unknown, s: Schema, at: string, out: FieldError[]): void {
   if (typeof v === "string") {
     if (s.minLength !== undefined && v.length < s.minLength)
       err("must not be empty");
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- s.pattern comes from the JSON Schema files shipped with the plugin, not from the config being checked
     if (s.pattern !== undefined && !new RegExp(s.pattern, "u").test(v))
       err(
         s.pattern === "\\S" ? "must not be blank" : `must match ${s.pattern}`,

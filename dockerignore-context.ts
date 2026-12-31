@@ -27,6 +27,7 @@ function globToRegex(glob: string): RegExp {
       out += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
     }
   }
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the glob comes from this repo's own .dockerignore in content tests; metacharacters other than the wildcards are escaped
   return new RegExp(`^${out}$`);
 }
 

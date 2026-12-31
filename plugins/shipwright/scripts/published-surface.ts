@@ -748,6 +748,7 @@ class Repo {
       const regexes = stems.map((s) => {
         const stem = asset ? s : s.replace(BUILT_EXT, "");
         const escaped = stem.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+        // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- stems come from the scanned repo's package manifest; metacharacters are escaped and only the star becomes a wildcard
         return new RegExp(`^${escaped.replaceAll("*", ".*")}$`);
       });
       return [...this.files].filter(
