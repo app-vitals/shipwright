@@ -70,7 +70,7 @@ export class RecordExistsError extends Error {
 }
 
 /** No `_`, which joins the parts, and no way to leave the folder. */
-const NAME = /^[A-Za-z0-9][A-Za-z0-9.[\]-]{0,99}$/;
+export const NAME = /^[A-Za-z0-9][A-Za-z0-9.[\]-]{0,99}$/;
 
 export function recordPath(resultsDir: string, key: UnitKey): string {
   for (const part of ["runId", "caseId", "reviewerId", "model"] as const)

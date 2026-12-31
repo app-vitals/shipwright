@@ -38,6 +38,7 @@ import { openPythonSource, PYTHON_SOURCE_COMMIT } from "./python-source.ts";
 import { LOCAL_SETS_DIR, loadSet } from "./set-loader.ts";
 import { writeSet } from "./set-writer.ts";
 import type { Skip, Source } from "./source.ts";
+import { trackedPathProblem } from "./untracked-path.ts";
 
 /** Each research set by its --source name, and the commit it is read at. */
 const SOURCES = {
@@ -271,6 +272,12 @@ export async function importCommand(
   const dir = join(options.setsDir, options.id);
   if (lstatSync(dir, { throwIfNoEntry: false })) {
     err(`${options.id}: the set directory already exists`);
+    return 1;
+  }
+  // Imported sets are private: never written where they could be committed.
+  const tracked = await trackedPathProblem(dir, run);
+  if (tracked) {
+    err(tracked);
     return 1;
   }
 

@@ -123,7 +123,7 @@ const options = (over: Partial<UnitOptions> = {}): UnitOptions => ({
   clientVersion: "9.9.9",
   searchPath: "/usr/bin:/bin",
   timeoutMs: 1_234,
-  maxBudgetUsd: 0.5,
+  maxBudgetUsd: 5,
   parentDir,
   overrides,
   ...over,
@@ -179,30 +179,32 @@ describe("runUnit", () => {
   test("launches the reviewer, model and budget that it records", async () => {
     const flag = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
     // Two units that differ in each value, so that no fixed one can pass.
-    for (const [over, type, budget] of [
-      [{}, "benchmark-baseline:reviewer", "0.5"],
+    for (const [over, type, budgets] of [
+      [{}, "benchmark-baseline:reviewer", ["5", "3.75"]],
       [
         {
           reviewer: otherReviewer,
           model: "opus",
           repetition: 2,
-          maxBudgetUsd: 0.75,
+          maxBudgetUsd: 7.5,
         },
         "shipwright:code-reviewer",
-        "0.75",
+        ["7.5", "6.25"],
       ],
     ] as const) {
       const given = options(over);
       const { commands, runClient } = double(malformed(), ended());
       const { record } = await unit({ ...over, runClient });
       expect(commands).toHaveLength(2);
+      expect(
+        commands.map(({ argv }) => flag(argv, "--max-budget-usd")),
+      ).toEqual([...budgets]);
       for (const { argv, cwd } of commands) {
         const root = dirname(cwd);
         expect(cwd).toBe(join(root, "checkout"));
         expect(argv[0]).toBe(given.claudePath);
         expect(flag(argv, "--agent")).toBe(type);
         expect(flag(argv, "--model")).toBe(given.model);
-        expect(flag(argv, "--max-budget-usd")).toBe(budget);
         // The copy, not the reviewer's own folder.
         expect(flag(argv, "--plugin-dir")).toBe(join(root, "plugin"));
         const added = argv.indexOf("--add-dir") + 1;
@@ -402,6 +404,29 @@ describe("runUnit", () => {
     expect(commands).toHaveLength(1);
     expect(record).toMatchObject({ status: "failed", costUsd: 1.25 });
     expect(record.error).toContain("error_max_budget_usd");
+  });
+
+  test("makes no retry when the first attempt spent the unit's budget", async () => {
+    // The recorded attempt cost 1.25.
+    for (const maxBudgetUsd of [1.25, 1]) {
+      const { commands, runClient } = double(malformed(), ended());
+      const { record } = await unit({
+        runClient,
+        maxBudgetUsd,
+        repetition: maxBudgetUsd === 1 ? 2 : 1,
+      });
+      expect(commands).toHaveLength(1);
+      expect(record).toMatchObject({ status: "failed", costUsd: 1.25 });
+    }
+  });
+
+  test("gives the retry the whole budget when no cost was reported", async () => {
+    const crash = ended({ exitCode: 1, stdout: "" });
+    const { commands, runClient } = double(crash, ended());
+    await unit({ runClient });
+    expect(
+      commands.map(({ argv }) => argv[argv.indexOf("--max-budget-usd") + 1]),
+    ).toEqual(["5", "5"]);
   });
 
   test("keeps the credential out of the record and the log", async () => {

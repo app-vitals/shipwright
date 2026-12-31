@@ -55,8 +55,9 @@ export interface UnitOptions {
   clientVersion: string;
   /** PATH of the client. Entries that are not absolute are dropped. */
   searchPath: string;
-  /** Of each attempt, as is the budget. */
+  /** Of each attempt. */
   timeoutMs: number;
+  /** Of the whole unit: a retry gets what the first attempt did not spend. */
   maxBudgetUsd: number;
   /** One line per finished unit. */
   log?: (line: string) => void;
@@ -211,6 +212,7 @@ async function review(
     .join(delimiter);
 
   const attempts: Attempt[] = [];
+  let budget = options.maxBudgetUsd;
   for (let retry = true; retry && attempts.length < ATTEMPTS; ) {
     for (const dir of [homeDir, tmpDir]) {
       rmSync(dir, { recursive: true, force: true });
@@ -230,7 +232,7 @@ async function review(
       prompt: reviewerPrompt(prepared.metadata, paths, {
         retry: attempts.length > 0,
       }),
-      maxBudgetUsd: options.maxBudgetUsd,
+      maxBudgetUsd: budget,
     });
     const ended = await attempt(
       () => runClient({ ...launch, timeoutMs }),
@@ -239,7 +241,12 @@ async function review(
       now,
     );
     attempts.push(ended.attempt);
-    retry = ended.retry;
+    // The budget is the unit's. An attempt that reported no cost leaves the
+    // full cap to the retry, since nothing is known of what it spent.
+    const spent = ended.attempt.costUsd;
+    // Rounded down, so that no float noise reaches the command line.
+    if (spent !== null) budget = Math.floor((budget - spent) * 1e6) / 1e6;
+    retry = ended.retry && budget > 0;
   }
   return { attempts, promptVersion: version };
 }
