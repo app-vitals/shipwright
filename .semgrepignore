@@ -53,7 +53,6 @@ test-principal.ts
 /benchmark/src/test-java-source.ts
 /benchmark/src/test-python-source.ts
 *.fixtures.ts
-/admin/src/fixtures/
 /admin/src/coding/fixtures/
 /benchmark/src/fixtures/
 /benchmark/sets/fixture/
