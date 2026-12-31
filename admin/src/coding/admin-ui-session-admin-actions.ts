@@ -89,7 +89,8 @@ export function registerSessionAdminActionsRoutes(
       return updated === null ? "not_found" : "ok";
     } catch (err) {
       console.error(
-        `[session-admin-actions] patchTaskStoreSession failed for "${slug}":`,
+        '[session-admin-actions] patchTaskStoreSession failed for "%s":',
+        slug,
         err,
       );
       return "failed";

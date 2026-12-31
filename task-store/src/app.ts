@@ -644,7 +644,8 @@ export function createTaskStoreApp(
     }
     captureUnhandled(deps, err);
     console.error(
-      `[task-store] unhandled error (caller: ${callerLabel(c.get("caller"))}):`,
+      "[task-store] unhandled error (caller: %s):",
+      callerLabel(c.get("caller")),
       err,
     );
     const message = err instanceof Error ? err.message : String(err);

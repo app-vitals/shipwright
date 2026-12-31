@@ -84,10 +84,10 @@ function spawnApp(
     stdio: "pipe",
   });
   proc.stdout?.on("data", (d: Buffer) => {
-    if (process.env.E2E_REAL_VERBOSE) console.log(`[${label}]`, `${d}`.trim());
+    if (process.env.E2E_REAL_VERBOSE) console.log("[%s]", label, `${d}`.trim());
   });
   proc.stderr?.on("data", (d: Buffer) => {
-    if (`${d}`.trim()) console.error(`[${label}]`, `${d}`.trim());
+    if (`${d}`.trim()) console.error("[%s]", label, `${d}`.trim());
   });
   return proc;
 }

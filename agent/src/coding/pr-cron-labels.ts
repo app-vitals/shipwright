@@ -243,7 +243,8 @@ async function processRepo(
     );
   } catch (err) {
     console.warn(
-      `[pr-cron-labels] failed to list merged PRs for ${repo}:`,
+      "[pr-cron-labels] failed to list merged PRs for %s:",
+      repo,
       errMsg(err),
     );
   }
@@ -253,7 +254,10 @@ async function processRepo(
       await deps.removeLabel(repo, removal.prNumber, removal.names);
     } catch (err) {
       console.warn(
-        `[pr-cron-labels] failed to remove ${removal.names.join(",")} from ${repo}#${removal.prNumber}:`,
+        "[pr-cron-labels] failed to remove %s from %s#%s:",
+        removal.names.join(","),
+        repo,
+        removal.prNumber,
         errMsg(err),
       );
     }
@@ -276,7 +280,9 @@ async function processRepo(
       ready.add(spec.name);
     } catch (err) {
       console.warn(
-        `[pr-cron-labels] failed to create label ${spec.name} on ${repo}:`,
+        "[pr-cron-labels] failed to create label %s on %s:",
+        spec.name,
+        repo,
         errMsg(err),
       );
     }
@@ -289,7 +295,9 @@ async function processRepo(
       await deps.addLabel(repo, target.prNumber, names);
     } catch (err) {
       console.warn(
-        `[pr-cron-labels] failed to label ${repo}#${target.prNumber}:`,
+        "[pr-cron-labels] failed to label %s#%s:",
+        repo,
+        target.prNumber,
         errMsg(err),
       );
     }
@@ -321,7 +329,7 @@ export async function runPrCronLabels(deps: PrCronLabelsDeps): Promise<void> {
     try {
       await processRepo(deps, repo, systemCronIds);
     } catch (err) {
-      console.warn(`[pr-cron-labels] failed to process ${repo}:`, errMsg(err));
+      console.warn("[pr-cron-labels] failed to process %s:", repo, errMsg(err));
     }
   }
 }

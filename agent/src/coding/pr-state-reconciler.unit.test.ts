@@ -14,6 +14,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { format } from "node:util";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -4169,7 +4170,7 @@ describe("prCreatedAt backfill for a task that already has pr", () => {
       // The inner handler logged it (the outer per-task catch logs a
       // different message and would have skipped the merge PATCH).
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(String(spy.mock.calls[0][0])).toContain(
+      expect(format(...spy.mock.calls[0])).toContain(
         "prCreatedAt backfill failed for task t-bf",
       );
     } finally {

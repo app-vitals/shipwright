@@ -2530,7 +2530,8 @@ export class TaskService implements TaskServiceLike {
       );
     } catch (err: unknown) {
       console.error(
-        `[task-store] pr collision check failed for task ${task.id}:`,
+        "[task-store] pr collision check failed for task %s:",
+        task.id,
         err,
       );
     }
@@ -3068,7 +3069,9 @@ export class TaskService implements TaskServiceLike {
       // failures with enough context (task id + attempted claimedBy) to
       // diagnose a repeat instead of guessing at it.
       console.error(
-        `[task-store] claim() failed unexpectedly for task ${id} (claimedBy: ${claimedBy}):`,
+        "[task-store] claim() failed unexpectedly for task %s (claimedBy: %s):",
+        id,
+        claimedBy,
         err,
       );
       throw err;

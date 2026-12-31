@@ -709,7 +709,7 @@
     render: (key, res) => SECTION_REGISTRY[key].render(res),
     onState: setSectionState,
     onError: (key, err) => {
-      console.error(`${key} section failed to load:`, err);
+      console.error("%s section failed to load:", key, err);
     },
   });
 
