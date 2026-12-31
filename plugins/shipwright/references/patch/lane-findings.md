@@ -294,9 +294,11 @@ withheld thread or review body was never in the 5b prompt, so it is not settled 
 ## Step 5c.5: upsert plus findings ledger write
 
 Run the shared upsert ([lane-shared.md](lane-shared.md) section 6), then, inside the same
-`if [ -n "$PR_RECORD_ID" ]` branch, once per entry in `REJECTED_FINDINGS_THIS_CYCLE`:
+shared-upsert cycle, once per entry in `REJECTED_FINDINGS_THIS_CYCLE`:
 
 ```bash
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+[[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
 # Run once per entry in REJECTED_FINDINGS_THIS_CYCLE (from Step 5c) — {finding.ref} is
 # that finding's PHS-1.2 ref; {finding.evidence} is its rejection reason.
 curl -sf -X POST \
@@ -311,6 +313,8 @@ curl -sf -X POST \
 Then, once per entry in `FIXED_THREADS_THIS_CYCLE`, write the fixed-thread evidence entry:
 
 ```bash
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+[[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
 # {thread.ref} is the entry's ref; {commit.sha} is the fixing commit sha.
 curl -sf -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \

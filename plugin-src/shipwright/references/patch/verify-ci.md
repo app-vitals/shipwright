@@ -22,14 +22,21 @@ seconds, up to 10 times (~5 minutes). Re-fetch live:
 ```bash
 REPO="{org}/{repo}"
 HEAD_SHA=$(gh pr view {pr} --repo {org}/{repo} --json headRefOid -q '.headRefOid')
+echo "HEAD_SHA=$HEAD_SHA"
 ```
 
 Run the wait as one in-Bash loop, `for i in $(seq 1 10); do <check> && break; sleep 30; done`, and never begin a Bash call with a standalone `sleep N` followed by other commands. On **each** iteration renew the heartbeat, then fetch runs:
 
 ```bash
-curl -s -o /dev/null -X POST \
-  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat"
+REPO="{org}/{repo}"
+HEAD_SHA="{HEAD_SHA}"  # literal sha printed above
+[[ $HEAD_SHA == [!{]* ]] || { echo "HEAD_SHA is empty - not sending request" >&2; exit 1; }
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+if [[ $PR_RECORD_ID == [!{]* ]]; then
+  curl -s -o /dev/null -X POST \
+    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat"
+else echo "PR_RECORD_ID is empty - not sending request" >&2; fi
 
 RUNS_JSON=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=20" \
   --jq '[.workflow_runs[] | {id, name, workflow_id, run_number, status, conclusion}]')

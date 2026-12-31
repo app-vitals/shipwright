@@ -58,15 +58,21 @@ echo "⚠ no matching tasks found (or lookup failed) for PR #{pr} — PATCH_MODE
 Same fail-soft shape; any failure leaves the built-in default:
 
 ```bash
-PATCH_SUBAGENT_TYPE=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY" \
-  "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config" | jq -r '.phaseMethodology.patch // "general-purpose"')
+# The agent id variable is SHIPWRIGHT_AGENT_ID; there is no `AGENT_ID` variable.
+PATCH_SUBAGENT_TYPE=""
+if [[ $SHIPWRIGHT_AGENT_ID == [!{]* ]]; then
+  PATCH_SUBAGENT_TYPE=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY" \
+    "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config" | jq -r '.phaseMethodology.patch // "general-purpose"')
+else
+  echo "SHIPWRIGHT_AGENT_ID is empty - not reading agent config" >&2
+fi
 PATCH_SUBAGENT_TYPE=${PATCH_SUBAGENT_TYPE:-general-purpose}
 ```
 
 Any compliant subagent (built-in or a configured override, per
 `references/methodology-contracts/patch.md`, PTM-1.1) accepts the same inputs and returns the same
 `STATUS`/`CONCERNS`/`BLOCKER` shape, so status handling and the `POST /prs/{id}/patch` handback apply
-unchanged whichever type ran.
+unchanged whichever type ran. That handback sets the record id in the same Bash call ([lane-shared.md](lane-shared.md) section 6).
 
 ## Unparseable or failed dispatch (PTM-1.2)
 

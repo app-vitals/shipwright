@@ -87,16 +87,21 @@ PR_CLAIM=$(curl -s -o /tmp/pr_claim_patch.json -w '%{http_code}' -X POST \
         --arg claimedBy "${SHIPWRIGHT_AGENT_ID:-local}" \
         '{claimedBy: $claimedBy, repo: $repo, prNumber: $prNumber, commitSha: $commitSha, phase: "patch", authorLogin: $authorLogin, headRef: $headRef, title: $title}')")
 PR_RECORD_ID=$(jq -r '.id // empty' /tmp/pr_claim_patch.json)
+echo "PR_RECORD_ID=$PR_RECORD_ID"
 ```
 
 **`409`** (another patch run holds it): do NOT dispatch. Print
 `⏸ PR #{pr} is already claimed by another patch run — skipping.`, skip the rest of the lane for this
 PR, and continue with the next lane (or Step 7 after the ci lane). **`200`/`201`**: `PR_RECORD_ID` is
-reused by the upsert — no second claim.
+reused by the upsert — no second claim. Each Bash call is a fresh shell, so every later
+snippet sets `PR_RECORD_ID` again in the same Bash call: replace `{PR_RECORD_ID}` with the literal id (the claim's `.id`, or the
+pre-claim marker's record id).
 
 ## Release snippet (used by every guard that stops a lane)
 
 ```bash
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+[[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
 curl -s -o /dev/null -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
@@ -108,6 +113,8 @@ Renew the claim heartbeat right before dispatching (the subagent can threaten th
 own):
 
 ```bash
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+[[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
 curl -s -o /dev/null -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat"
@@ -241,7 +248,8 @@ re-claiming. Warn and continue on any failure. The body also carries the run sta
 fails, the body goes without it, never failing the upsert.
 
 ```bash
-if [ -n "$PR_RECORD_ID" ]; then
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+if [[ $PR_RECORD_ID == [!{]* ]]; then
   curl -s -o /dev/null -X POST \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat" || \
@@ -256,7 +264,7 @@ if [ -n "$PR_RECORD_ID" ]; then
     -d "$(jq -nc --arg sha "$HEAD_SHA_POST_PATCH" --argjson stamp "$STAMP_JSON" '{commitSha:$sha} + $stamp')" > /dev/null 2>&1 || \
     echo "⚠ POST /prs/$PR_RECORD_ID/patch failed — continuing"
 else
-  echo "⚠ no PR_RECORD_ID from pre-work claim — skipping PR record update"
+  echo "PR_RECORD_ID is empty - not sending request; skipping PR record update"
 fi
 ```
 
