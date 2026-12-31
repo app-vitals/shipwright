@@ -341,11 +341,11 @@ describe("runUnit", () => {
       log: (line) => lines.push(line),
       runClient: double(
         ended({ stdout: response({ result: `${SECRET} ${quoted}` }) }),
-        // Long enough that shortening it could cut the value in two.
+        // Shortening this before redacting it would cut the first copy in two.
         ended({
           exitCode: 1,
           stdout: "",
-          stderr: `${SECRET}${"x".repeat(490)} ${quoted}`,
+          stderr: `${SECRET}${"x".repeat(450)} ${quoted}`,
         }),
       ).runClient,
     });
