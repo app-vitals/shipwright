@@ -7,6 +7,7 @@
   "semanticCommitScope": "deps",
   "labels": ["dependencies"],
   "schedule": ["before 6am on monday"],
+  "minimumReleaseAge": "3 days",
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
   "osvVulnerabilityAlerts": true,
@@ -14,7 +15,8 @@
     "enabled": true,
     "schedule": ["at any time"],
     "labels": ["security"],
-    "dependencyDashboardApproval": false
+    "dependencyDashboardApproval": false,
+    "minimumReleaseAge": null
   },
   "customManagers": [
     {
@@ -57,26 +59,30 @@
         "ghcr.io/app-vitals/shipwright-task-store",
         "ghcr.io/app-vitals/shipwright-mcp-server"
       ],
-      "enabled": false
+      "enabled": false,
+      "minimumReleaseAge": null
     },
     {
       "description": "agent/package.json playwright must equal the version @app-vitals/agent-runtime pins, or CI's browser install and launchBrowser() use different builds; it moves with the agent-runtime bump",
       "matchPackageNames": ["playwright"],
       "matchFileNames": ["agent/package.json"],
-      "enabled": false
+      "enabled": false,
+      "minimumReleaseAge": null
     },
     {
       "description": "bitnami/postgresql:latest in mirror/images.json must stay at the digest pinned in charts/shipwright/values.yaml (asserted by mirror/images.unit.test.ts); re-pin the chart and the mirror together by hand, so Renovate must not bump the mirror entry alone",
       "matchDatasources": ["docker"],
       "matchFileNames": ["mirror/images.json"],
       "matchPackageNames": ["docker.io/bitnami/postgresql"],
-      "enabled": false
+      "enabled": false,
+      "minimumReleaseAge": null
     },
     {
       "description": "effect is only a transitive dep of @prisma/config, which pins effect 3.x and breaks under v4 (task-store postinstall fails); skip majors until Prisma supports effect 4",
       "matchPackageNames": ["effect"],
       "matchUpdateTypes": ["major"],
-      "enabled": false
+      "enabled": false,
+      "minimumReleaseAge": null
     },
     {
       "description": "Group routine (non-security) minor/patch bumps to cut down PR noise",
@@ -87,14 +93,16 @@
       "description": "zod 4 and @hono/zod-openapi 1.x are a coupled pair (zod-to-openapi 9 requires zod ^4); keep their updates, including majors, in one PR",
       "matchPackageNames": ["zod", "@hono/zod-openapi"],
       "groupName": "zod and zod-openapi",
-      "separateMajorMinor": false
+      "separateMajorMinor": false,
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "The App Vitals agent platform packages (@app-vitals/agent-*) release together; bump them in one PR, majors included, with exact pins. Fallback for .github/workflows/bump-agent.yml, which the release conductor dispatches on each platform release. Declared after the routine grouping rule so it is not folded into it.",
       "matchPackageNames": ["/^@app-vitals\\/agent-/"],
       "groupName": "app-vitals agent platform",
       "separateMajorMinor": false,
-      "rangeStrategy": "pin"
+      "rangeStrategy": "pin",
+      "minimumReleaseAge": null
     }
   ]
 }
