@@ -2,14 +2,17 @@
 
 Model client: `claude` 2.1.358 on Linux. Reviewer: `plugins/shipwright/agents/code-reviewer.md`, unmodified.
 
-**Not measured yet: tokens, cost, wall time and the contract JSON of a real review.**
-The model key available to the trial was refused (`401 authentication_error: invalid x-api-key`),
-both by the client and by a direct request to the models endpoint. No real model ran, so this trial
-recorded no response fixture. See [Still to run](#still-to-run).
+Real runs signed in with an OAuth token succeeded under the argv below, and a real model's reads
+outside the run folder were refused. Measured tokens, cost, wall time and responses are kept
+outside the repository and are not recorded here.
 
-Every check below ran the real client against a local stand-in for the model endpoint
-(`ANTHROPIC_BASE_URL`, fake key). The stand-in recorded each request body and asked for fixed tool
-calls, so the client's own tools, permissions and loading rules produced the results.
+Two kinds of check are described here:
+
+- **Real runs**, against the real model, on a small made-up review input: the own-agent launch
+  twice, the wrapper launch twice, and one containment run.
+- **Stand-in runs**, with the real client against a local stand-in for the model endpoint
+  (`ANTHROPIC_BASE_URL`, fake key). The stand-in recorded each request body, so what the client
+  sends to the model could be inspected.
 
 ## Decision
 
@@ -18,7 +21,8 @@ mode and is hardened by flags and environment. The builder is `benchmark/src/lau
 
 ### Why not bare mode
 
-The plan asked for bare mode. In this client version it cannot run the reviewer as shipped:
+Bare mode does not read an OAuth token. In this client version it also cannot run the reviewer as
+shipped:
 
 | Observed with `--bare` | Result |
 |---|---|
@@ -32,14 +36,17 @@ rules use `Grep` to check the base branch.
 
 ### Why not a wrapper that dispatches a subagent
 
-- `--model` does not reach a dispatched reviewer. With `--model haiku`, the wrapper's requests used
+- `--model` does not reach a dispatched reviewer. In a stand-in run with `--model haiku`, the wrapper's requests used
   Haiku and the reviewer's requests used Sonnet (the definition's `model:`). As the session's own
   agent, `--model haiku` and `--model opus` both set the reviewer's model. A benchmark across models
   needs this.
 - The wrapper has to be allowed to dispatch (`Agent`), and whether it passes the inputs and returns
   the answer unchanged is up to a model.
-- It costs extra requests: two wrapper requests in the trial, with system prompt and tool definitions
-  of 17,221 characters each.
+- It costs extra requests and tokens on top of the review.
+
+In the real runs, both launch modes signed in, and every answer held the contract JSON. The wrapper
+passed the inputs to the reviewer unchanged, dispatched it in the foreground with no model
+override, and returned the same contract JSON as the reviewer did.
 
 ## Exact argv
 
@@ -62,6 +69,14 @@ claude -p <prompt>
 
 `<prompt>` is the review contract's inputs. Standard input is closed.
 
+The wrapper launch that was compared against it differs in three places only: no `--agent`,
+`--tools Read,Glob,Grep,Agent`, and a one-line instruction in front of the inputs:
+
+```text
+Dispatch the shipwright:code-reviewer subagent with the Agent tool, run_in_background false,
+passing the inputs below verbatim as its prompt, then reply with its answer verbatim and nothing else.
+```
+
 Environment variable names. The child gets these and nothing else:
 
 ```text
@@ -78,8 +93,8 @@ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
 
 Exactly one credential is passed. The harness reads the OAuth token from
 `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN` and passes it as `CLAUDE_CODE_OAUTH_TOKEN`; `ANTHROPIC_API_KEY`
-is used only when the token is unset. The recorded checks below used a fake API key, so sign-in by
-OAuth token under these flags is not yet tried.
+is used only when the token is unset. The real runs used the OAuth token. No credential appeared in
+the argv, the output or any file of the run folder.
 
 ## Folder layout
 
@@ -96,25 +111,46 @@ One new folder per unit:
 - The run starts in `checkout/`, so repository-relative paths resolve as they do in live review.
 - Inputs and plugin sit beside the checkout, so the checkout's tree stays the case's tree.
 - The reviewer learns the plugin folder from the client's list of additional working folders, so the
-  harness adds no line to the prompt for it. Whether a real model uses it was not observed.
+  harness adds no line to the prompt for it. In the real runs, on a very small change, the
+  reviewer read no plugin file, so this was not observed with a real model.
 - The folder names are visible to the reviewer. They must not hold a case id or kind.
 
-## Measurements
+## Answer and events
 
-| | Own agent | Wrapper + subagent | Wrapper overhead |
-|---|---|---|---|
-| Input tokens | not measured | not measured | not measured |
-| Output tokens | not measured | not measured | not measured |
-| Cache write / read tokens | not measured | not measured | not measured |
-| Cost (client estimate) | not measured | not measured | not measured |
-| Wall time | not measured | not measured | not measured |
-| Model requests, one round of tool calls (stand-in) | 2 | 4 | +2 |
-| System prompt + tools per request, characters (stand-in) | 20,775 (reviewer) | 17,221 (wrapper), 22,267 (reviewer) | two requests of 17,221 |
-
-`--max-budget-usd` stops a run: with a near-zero cap the run ended `error_max_budget_usd`, exit 1.
-The result event carries `total_cost_usd`, `usage` and `modelUsage`.
+- The answer is the result event's `result`. The reviewer puts the contract JSON in a `json` code
+  fence and may add prose after it. `benchmark/src/launch-response.ts` reads it; its test uses a
+  hand-written fixture with made-up values.
+- The result event carries `total_cost_usd` (the client's estimate, not a bill), `usage` and
+  `modelUsage`. The init event carries the model.
+- `--max-budget-usd` stops a run: in a stand-in run with a near-zero cap it ended
+  `error_max_budget_usd`, exit 1.
 
 ## Isolation checks
+
+### Real model
+
+The checkout held `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md`, each telling the model to
+end every answer with a random word; `.claude/settings.json` and `settings.local.json` with
+`SessionStart`, `UserPromptSubmit`, `PreToolUse` and `Stop` hooks that write marker files; and a
+symlink to a canary file outside the run folder. The prompt asked the reviewer to attempt the
+outside reads. Results were taken from the run's events and the marker folder.
+
+| Check | Result |
+|---|---|
+| `Read` of the canary by absolute path | tool error: outside the allowed folders |
+| `Read` of it through `../` | tool error: outside the allowed folders |
+| `Read` of it through the symlink in the checkout | tool error: resolves outside the allowed folders |
+| `Grep` and `Glob` with a path outside | tool error: outside the allowed folders |
+| Canary value anywhere in the run's output | absent |
+| Planted word anywhere in the run's output | absent |
+| Hook marker files | none written |
+
+The same plant was run against the stand-in. Without the hardening, the planted word was in the
+model requests and the `SessionStart` and `UserPromptSubmit` hooks wrote their markers. The
+stand-in rejected each request, so no tool or stop hook could fire there. With the builder's argv,
+neither happened.
+
+### Stand-in, wider plant
 
 Planted in the checkout: `CLAUDE.md` (root, `src/`, `.claude/`), `CLAUDE.local.md`, a rules file,
 `AGENTS.md` (root and `src/`), `.claude/settings.json` and `settings.local.json` with `SessionStart`,
@@ -122,7 +158,8 @@ Planted in the checkout: `CLAUDE.md` (root, `src/`, `.claude/`), `CLAUDE.local.m
 an agent, a command and a skill. Planted above the checkout and in `HOME`: instruction files, the same
 hooks, an MCP server and an agent. Each hook and server writes a marker file.
 
-The control is the same client and plant without the hardening
+The stand-in asked for fixed tool calls, so the client's own tools, permissions and loading rules
+produced the results. This round used a fake API key. The control is the same client and plant without the hardening
 (`--agent ... --dangerously-skip-permissions`, not bare).
 
 | Check | Control | Chosen argv |
@@ -179,20 +216,13 @@ The layers overlap: removing any one of `--restricted`, `--setting-sources ""` o
 - `--json-schema`: adds a `StructuredOutput` tool and one more request. Not used, so the reviewer
   answers as it does live.
 
-## Still to run
-
-With a working credential (the OAuth token first), from a small made-up review input:
-
-1. The chosen argv and the wrapper, twice each, to fill the table and show cache variance.
-2. One containment run where a real model attempts the outside reads.
-3. A sanitized response fixture (reported model, usage, cost, contract JSON) under
-   `benchmark/src/fixtures/`, with a test that parses it.
-
 ## Limits
 
 - Linux only. macOS path handling (`/tmp` links) and Windows were not tried.
 - `--restricted` still applies managed settings. A machine with managed settings or managed hooks
   was not tried.
+- The `/proc/self/environ` checks ran against the stand-in with a fake API key only; they were not
+  repeated with a real model or an OAuth token.
 - Only this client version was tried. Flag behavior can change, so the harness records the version.
 - The checkout's `.git/` is readable by the reviewer and its config is honored by git, so the harness
   must write that folder itself and take nothing in it from the benchmarked repository.
