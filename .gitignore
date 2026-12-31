@@ -71,3 +71,6 @@ Thumbs.db
 
 # --- Chart-tag source export used by the Local Image workflow (local/Dockerfile SOURCE_DIR) ---
 .local-image-src/
+
+# --- Review benchmark reviewers added by the operator (may name private plugins) ---
+benchmark/reviewers.local.json
