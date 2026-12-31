@@ -600,12 +600,21 @@ describe("security-fix — test-code results are judged before filing", () => {
     expect(at).toBeLessThan(content.indexOf("## Step 4:"));
   });
 
+  it("judges each result of every rule that points at test code", () => {
+    expect(step()).toContain("one entry in a finding's `detail.findings` list");
+    expect(step()).toContain(
+      "For every rule, judge each result that points at a file in test code",
+    );
+  });
+
   it("reads the code and files only a real risk, with three examples", () => {
     expect(step()).toContain("tests, fixtures, end-to-end suites");
     expect(step()).toContain("Read the code");
     expect(step()).toContain("not a fixed path list");
     expect(step()).toContain("only when there is a real risk");
-    expect(step()).toContain("a real-looking credential");
+    expect(step()).toContain(
+      "a real-looking credential (an obvious fake placeholder is not one)",
+    );
     expect(step()).toContain("a helper that also ships");
     expect(step()).toContain("CI code that can reach secrets");
     expect(step()).toContain("When unsure, keep it");
@@ -617,12 +626,28 @@ describe("security-fix — test-code results are judged before filing", () => {
 
   it("leaves skipped results out of the task and its counts", () => {
     expect(step()).toContain("out of the task's findings list and `{count}`");
+    expect(step()).toContain(
+      "a group with other results still files with those",
+    );
+    expect(step()).toContain("Do not rewrite the stored PatrolFinding");
   });
 
   it("files no task and does not resolve a finding whose results are all skipped", () => {
     expect(step()).toContain("files no task");
     expect(step()).toContain("is not marked resolved");
-    expect(step()).toContain("no `taskId`");
+    expect(step()).toContain(
+      "stays `open` with no `taskId`, so a later run judges it again",
+    );
+  });
+
+  it("counts only a fully skipped finding towards `skipped`", () => {
+    expect(step()).toContain(
+      "It counts towards `skipped`; a partly skipped group does not",
+    );
+  });
+
+  it("never quotes a credential value in a skip line", () => {
+    expect(step()).toContain("never quote a credential value");
   });
 
   it("prints skipped results with a reason on early stop, dry run and summary", () => {
@@ -630,7 +655,10 @@ describe("security-fix — test-code results are judged before filing", () => {
     expect(step()).toContain(
       "Skipped (test code): {rule} — {file}:{line}[, {file}:{line}] — {reason}",
     );
-    expect(step()).toContain("If no groups remain");
+    expect(step()).toContain("one line per rule and reason");
+    expect(step()).toContain(
+      "If no groups remain, print those lines and `No PR-worthy findings to queue.` and stop",
+    );
     expect(section("## Step 5:", "## Step 6:")).toContain(line);
     expect(section("### 6.6 Print Summary", "## Error Handling")).toContain(
       line,
