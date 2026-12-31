@@ -723,9 +723,7 @@ describe("TaskService.bulk (unit)", () => {
 describe("TaskService.list() updatedSince/repo where clause", () => {
   /**
    * Prisma double for list(): captures the findMany args (in particular
-   * where) passed by the service, mirroring the
-   * $transaction([findMany, count, findMany]) shape list() actually issues
-   * (the second findMany loads the full task graph for computeBlockedBy).
+   * where) passed by the service. The first findMany call is the page query.
    */
   function makeListPrismaDouble() {
     const findManyCalls: Array<{ where?: unknown }> = [];
@@ -740,9 +738,6 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
         count() {
           return Promise.resolve(0);
         },
-      },
-      $transaction(ops: Promise<unknown>[]) {
-        return Promise.all(ops);
       },
       _findManyCalls: findManyCalls,
     };
@@ -4519,5 +4514,67 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
     // handed to stampOrigin is that same object, proving the call happens
     // inside update()'s own transaction rather than as a separate call.
     expect(calls[0]?.client).toBe(prisma as never);
+  });
+});
+
+// ─── TaskService.list() page/total concurrency ─────────────────────────────
+
+describe("TaskService.list() page and count queries", () => {
+  function row(id: string) {
+    return {
+      id,
+      accountId: "acct",
+      status: "pending",
+      hitl: false,
+      session: null,
+      dependencies: [],
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
+  }
+
+  function makeDouble() {
+    const calls: string[] = [];
+    let releasePage: () => void = () => {};
+    const pageGate = new Promise<void>((resolve) => {
+      releasePage = resolve;
+    });
+    const prisma = {
+      session: { findMany: async () => [] },
+      task: {
+        findMany: async () => {
+          calls.push("findMany");
+          await pageGate;
+          return [row("a")];
+        },
+        count: async () => {
+          calls.push("count");
+          return 7;
+        },
+      },
+      $transaction: () => {
+        throw new Error("list() must not open a transaction");
+      },
+    };
+    return {
+      prisma: prisma as unknown as PrismaClient,
+      calls,
+      releasePage: () => releasePage(),
+    };
+  }
+
+  it("starts count while the page query is still pending, with no $transaction", async () => {
+    const { prisma, calls, releasePage } = makeDouble();
+    const pending = new TaskService(prisma).list(TEST_PRINCIPAL, {});
+    // Observe the rejection early so a failure reports through `await` below.
+    pending.catch(() => {});
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(calls).toEqual(["findMany", "count"]);
+    releasePage();
+    const result = await pending;
+    expect(result.total).toBe(7);
+    expect(result.limit).toBe(50);
+    expect(result.nextCursor).toBeNull();
+    expect(result.tasks.map((t) => t.id)).toEqual(["a"]);
   });
 });
