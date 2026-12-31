@@ -254,7 +254,8 @@ Decide the route per group using the Step 2 table:
   fix that.
 - **auto** → the rule's Step 2 **Route** is `auto` (the `HITL: never` rows whose Route is
   `auto` — never the `HITL: never` rows routed `review`), an `authz-missing-check` group with a
-  **single, obvious, canonical fix shape** and existing precedent in the same repo, or a
+  **single, obvious, canonical fix shape** and existing precedent in the same repo (unless the
+  minimum below raises it because the fix changes who can reach a route), or a
   `sast-finding` whose class has only `auto` fix options in the catalog.
 - **review** → `posture-security-contract-missing`, `posture-security-contract-incomplete` and
   `posture-sast-scan-missing` always (their Route is `review` even though HITL was `never`); a
