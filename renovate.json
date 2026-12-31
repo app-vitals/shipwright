@@ -90,6 +90,11 @@
       "groupName": "routine dependency updates"
     },
     {
+      "description": "Only Docker Hub dates its image releases. Without this, updates from ghcr.io and other undated registries, and digest updates of unversioned tags, stay pending forever; dated releases still wait",
+      "matchDatasources": ["docker"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
       "description": "zod 4 and @hono/zod-openapi 1.x are a coupled pair (zod-to-openapi 9 requires zod ^4); keep their updates, including majors, in one PR. Waits 7 days: the Semgrep rule rejects a shorter age on a package rule",
       "matchPackageNames": ["zod", "@hono/zod-openapi"],
       "groupName": "zod and zod-openapi",
