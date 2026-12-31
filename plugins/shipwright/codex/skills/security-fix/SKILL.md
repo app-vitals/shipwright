@@ -95,7 +95,7 @@ exception.
 | `posture-sast-scan-stale` | false | n/a | none | false | Not filed — an existing SAST workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
 | `sast-finding` | true | per-finding | auto, review or plan | false | A SAST result mapped to a catalog class (`sast-mapped`, or `sast-unmapped` when no mapping exists). The finding records only the class (the bracketed `[<class id>]` suffix), not a fix option, so route by the class's options in `references/security-class-catalog.yml`: `auto` only when every fix option of that class has catalog `route: auto`; `review` whenever the class has any non-auto option or no catalog options (`sast-unmapped`); `plan` when the fix spans many files. |
 | `posture-security-md-missing` | true | never | auto | false | Mechanical — add a `SECURITY.md` from a standard template (reporting process + supported versions), or add the missing sections to an existing one. The template must include `## Security model` (trust boundaries, authentication, where secrets live, allowed egress, threat assumptions) and `## Not vulnerabilities` (explicit non-bugs, pointing at `.shipwright/suppressions.yml`). Describe boundaries only: never write internal hostnames or credential locations into `SECURITY.md`, especially in public repos. |
-| `posture-cve-scan-missing` | true | never | auto | false | Mechanical — queue one task per repo to add `.github/workflows/dependency-scan.yml` from `references/dependency-scan-workflow-template.md` (relative to the plugin root); the task's fix guidance points the implementer at that template reference. |
+| `posture-cve-scan-missing` | true | never | auto | false | Mechanical — queue one task per repo to add `.github/workflows/dependency-scan.yml` from `references/dependency-scan-workflow-template.md` (relative to the plugin root); the task's fix guidance points the implementer at that template reference. When a scheduled CI job already scans the dependencies, do not add a second scanner: queue the Step 4.5 task instead. |
 | `posture-cve-scan-stale` | false | n/a | none | false | Not filed — a stale scan means an existing workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
 | `posture-sbom-missing` | false | n/a | none | false | Not filed — SBOM generation is a CI/tooling decision, not a single mechanical code fix. Left for manual triage. |
 | `posture-branch-protection-missing` | false | n/a | none | false | Not filed — a GitHub repo settings change, not a code PR. Left for manual triage. |
@@ -154,6 +154,13 @@ finding against `.shipwright/suppressions.yml` in the **repo being fixed** (sche
    This message is distinct from the "task already active" and "recently closed" messages in
    6.1. If a rule group is left empty, drop the group; if no groups remain, print the Step 3
    "No PR-worthy findings" message and stop.
+4. **`status: met` entries** are not handled by `--filter`: they count only while their CI job
+   passes. For `posture-cve-scan-missing`, check them with
+   ```bash
+   bun "../../../scripts/dependency-scan-proof.ts" --repo "$REPO" --root "$PWD"
+   ```
+   On `waived` or `unknown`, drop the group and print `Skipping {rule} — {reason}`. On `none`,
+   `report` or a non-zero exit, keep it; Step 4.5 decides its task.
 
 ---
 
@@ -194,6 +201,40 @@ no clear precedent, ambiguous intent. Contrast that with a second finding at
 it on every other route in the same file except this one — the fix is a single, obvious,
 mechanical addition of the same middleware call already used throughout the file, so this
 finding is `hitl: false`.
+
+---
+
+## Step 4.5: A Scheduled Scanning Job Already Exists (`posture-cve-scan-missing` only)
+
+Before queueing the add-the-workflow task, read `.github/workflows/`. A job is suitable when its
+workflow has a `schedule` trigger and the job runs a vulnerability scanner over the repo's
+dependencies (for example `osv-scanner`, `npm audit`, `govulncheck`, `pip-audit`, `cargo audit`).
+Renovate and Dependabot do not count, and neither does a job that runs only on pull requests.
+
+For each suitable job, check it and get the entry from the script (`--reason` is one line saying
+how the job scans the dependencies):
+
+```bash
+bun "../../../scripts/dependency-scan-proof.ts" --repo "$REPO" --root "$PWD" \
+  --workflow ".github/workflows/{file}" --job "{job-id}" --reason "{how}"
+```
+
+Exit 0 prints a `suppressions:` entry: the proof holds. A non-zero exit refuses the job; print why.
+
+- **A job is accepted:** queue the same task id, but propose the entry instead of a second scanner.
+  Route `review`: `kind: dev`, `status: blocked`, `hitl: false`,
+  `blockedReason: "needs-review: Does job {job-id} in {workflow} scan all of this repo's dependencies? If so, unblock to propose it as a met entry."`
+  Title: `Security fix: record the CI job that scans dependencies`. The description names the job and
+  what it scans, and says to add exactly the printed entry under `suppressions:` in
+  `.shipwright/suppressions.yml`, to change nothing else, and that a person approves it by merging
+  the PR. It also says: do not merge until every agent and CI job that reads the file runs a plugin
+  version that accepts this entry, because older versions reject the whole file. It keeps the
+  `Rule: posture-cve-scan-missing | ...` trailer of 6.3.
+- **No job is accepted:** queue the add-the-workflow task from the Step 2 table. If Step 3.5
+  returned `report` (an existing `met` entry no longer holds), route it `review` instead and ask in
+  `blockedReason` whether to repair that job or add the workflow, quoting the script's `reason`.
+
+Under `--dry-run`, run these checks too and show which task would be queued.
 
 ---
 

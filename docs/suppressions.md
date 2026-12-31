@@ -69,13 +69,13 @@ Findings from rules with no suppression schema (gitleaks, zizmor, `hardcoded-cre
 
 The parser does not fill in a missing `expires`; it rejects the entry and suggests the 90-day date in the error. An `accepted_risk` entry is active through the whole `expires` day (UTC) and expired from `00:00:00Z` the next day.
 
-`environment` entries have a third status, `met`: see [A goal met another way](#a-goal-met-another-way).
+`environment` entries and the missing dependency scan have a third status, `met`: see [A goal met another way](#a-goal-met-another-way) and [Dependency scanning done another way](#dependency-scanning-done-another-way).
 
 ## Which skills honor it
 
 | Skill | Step | Behavior |
 |---|---|---|
-| `security-scan` | 5.5 | Drops suppressed `osv`/`grype`/`posture`/`contract` findings before they become records: they are never recorded as PatrolFindings. |
+| `security-scan` | 5, 5.5 | Drops suppressed `osv`/`grype`/`posture`/`contract` findings before they become records: they are never recorded as PatrolFindings. Step 5 verifies a `met` entry for the missing dependency scan. |
 | `entropy-scan` | 3.5 | Drops suppressed findings before `docs/patrols/entropy.md`, the handoff and the summary; they are excluded from the run record's `findings`, `high`, `medium` and `low` metrics. |
 | `security-fix` | 3.5 | Re-checks surviving findings before dedup, so a stale store finding recorded before a suppression landed cannot refile a task. Prints `Skipping {rule} — suppressed in .shipwright/suppressions.yml ({status}: {reason})`. |
 | `entropy-fix` | 3.5 | Same re-check for the scan handoff (`.entropy-patrol/findings.json`). |
@@ -117,7 +117,26 @@ Each environment check has a goal; for `preview-environment` it is "a PR that br
 
 The check then passes in the scan and the score, and both show how. The entry has no end date; the job is checked on every run instead. If the job is gone, no longer runs on pull requests or failed in its latest run, the check fails with a reason that names the job. `lockfile` and `tool-versions` do not accept `met`. Review the entry like any claim: a passing job that does not prove the goal is caught only there. When the preview check fails and CI already meets the goal, `/shipwright:environments-fix` files a task to add this entry instead of a preview task; the entry counts once that task's PR is reviewed and merged. Exact rules: [schema](../plugins/shipwright/references/suppressions-schema.md#a-goal-met-another-way).
 
-Plugin versions before `met` reject a file that contains it, so upgrade the plugin everywhere the file is read before adding an entry.
+Plugin versions that do not accept a `met` entry reject the whole file, so do not add one until every reader of the file (each agent and CI job) runs a version that accepts it.
+
+### Dependency scanning done another way
+
+`security-scan` reports `posture-cve-scan-missing` when a repo has no `.github/workflows/dependency-scan.yml`. A scanner that merely appears in some workflow does not waive it. A repo that scans its dependencies its own way declares the job:
+
+```yaml
+suppressions:
+  - rule: posture
+    match: { path: .github/workflows/dependency-scan.yml }
+    status: met
+    reason: CI audits the lockfiles nightly
+    proof: { workflow: .github/workflows/audit.yml, job: audit }
+    addedBy: dave
+    date: 2026-01-01
+```
+
+The finding is waived only while the workflow has a `schedule` trigger and the job passed in its latest completed default-branch run. A pull-request-only job, a missing job or a failed run keeps the finding; unreadable CI status files nothing and resolves nothing. The scan summary names the covering job and says the patrol does not read its results, so vulnerabilities that job reports never become `osv-cve` findings. Renovate and Dependabot do not count.
+
+When a suitable scheduled job already exists, `/shipwright:security-fix` proposes this entry, held for review, instead of queueing a second scanner; a person approves it by merging the PR. No other posture finding accepts `met`. Older plugin versions reject the whole file, including ones that understand `met` for environment checks, so upgrade every reader first.
 
 `duplication-scan` and `duplication-fix` read this file too, for `rule: duplication` entries (match key `pattern`) that record accepted duplication debt; see [Duplication](./duplication.md).
 

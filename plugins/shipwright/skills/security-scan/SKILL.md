@@ -658,17 +658,25 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
    lockfile or manifest such as `package.json`, `bun.lock`, `go.mod`, `Cargo.toml`,
    `requirements*.txt`, `Gemfile.lock`, outside `node_modules/`, `worktrees/`, test fixtures);
    otherwise produce neither rule below.
-   - **`posture-cve-scan-missing`**: no `.github/workflows/dependency-scan.yml` **and** the
-     shared `cve-scan-ci` detector finds no dependency scanner in any CI workflow. Run the
-     detector through the read-only reader, never a second regex:
+   - **`posture-cve-scan-missing`**: no `.github/workflows/dependency-scan.yml`, unless a
+     `status: met` entry in `.shipwright/suppressions.yml` names a scheduled CI job that scans the
+     dependencies and that job's proof holds. A scanner that merely appears in a workflow does not
+     waive it, and neither does Renovate or Dependabot. The finding's one entry has
+     `file: ".github/workflows/dependency-scan.yml"`, `line: 0`, which is the `path` a suppression
+     matches. Check the entry with the script, never by judgment:
      ```bash
-     bun -e 'const [root, plugin] = process.argv.slice(1);
-       const {dirReader} = await import(`${plugin}/scripts/agent-readiness-scorer.ts`);
-       const {detectCveScanCi} = await import(`${plugin}/scripts/readiness-detectors.ts`);
-       console.log(detectCveScanCi(dirReader(root)))' "$SCAN_ROOT" "${CLAUDE_PLUGIN_ROOT}"
+     bun "${CLAUDE_PLUGIN_ROOT}/scripts/dependency-scan-proof.ts" --repo "$REPO" --root "$SCAN_ROOT"
      ```
-     Record the finding only on `fail`. A repo that scans dependencies another way (the detector
-     passes) gets no finding.
+     It prints `{status, reason, error?}`:
+
+     | `status` | Do |
+     |---|---|
+     | `none` | No `met` entry: record the finding. |
+     | `waived` | The job passed in its latest completed default-branch run and its workflow has a `schedule` trigger: no finding. Keep `reason` for the Step 9 summary. The patrol does not read the job's results. |
+     | `report` | Record the finding, with `reason` in its description. |
+     | `unknown` | CI status could not be read: file nothing. Record no finding, do not resolve an existing one (Step 7), list the rule in Step 8.5's `skipped`, and note `reason` as **inconclusive**. |
+
+     A non-zero exit means the suppressions file is invalid: print the error and record the finding.
    - **`posture-cve-scan-stale`**: the workflow exists but its latest successful run is older
      than **14 days** (the image-scan staleness rule), or there is no completed successful
      default-branch run. Judge over default-branch runs only: resolve `DEFAULT_BRANCH` as in Step 3.6,
@@ -817,7 +825,7 @@ cron. Classify each Step 6 record by its `fingerprint`:
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
   lands here too, but never a `grype-cve` record Step 3.7a holds; so does an `image-cve` record whose CVEs have all vanished from a later
-  `image-scan-report`, but not when Step 3.6 was skipped; a `sast-finding` record is likewise kept when Step 3.8 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`). Re-send it with `status: "resolved"` so the next run can detect a regression.
+  `image-scan-report`, but not when Step 3.6 was skipped; a `sast-finding` record is likewise kept when Step 3.8 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`; a `posture-cve-scan-missing` record is likewise kept when Step 5's proof check returned `unknown`). Re-send it with `status: "resolved"` so the next run can detect a regression.
 
 ### One-time legacy import (the only place the legacy state files are touched)
 
@@ -879,7 +887,8 @@ outside the repo:
   completion this run, so their tasks stay open. A Tier 1 tool in `tools_skipped`: gitleaks → `gitleaks-secret`, grype → `grype-cve`,
   zizmor → `zizmor-lint`, syft → `posture-sbom-missing`; a skipped or unreadable artifact: Step
   3.6 → `image-cve`, `posture-image-scan-*`; Step 3.7 (including no `dependency-scan.yml`) →
-  `osv-cve`, `posture-cve-scan-*`; Step 3.8 → `sast-finding`, `posture-sast-scan-*`. Any entry
+  `osv-cve`, `posture-cve-scan-stale`; Step 5's dependency-scan proof returning `unknown` →
+  `posture-cve-scan-missing`; Step 3.8 → `sast-finding`, `posture-sast-scan-*`. Any entry
   held by Step 3.7a → `grype-cve`. A Tier 2
   check switched off by a principle or skipped by the contract assessor → its rules
   (`hardcoded-credential`, `authz-*`, `access-control-*`, or the entry's rule in the Step 4 item 3 table). Any posture
@@ -909,6 +918,8 @@ SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (supp
 Tools run: {N} / 7 incl. image-scan, dependency-scan and sast artifacts (skipped: {list})
 {If tasks closed: "Closed {N} unstarted tasks whose rule no longer fires."}  {If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
 {If expired suppressions: "Expired suppressions: {N}."}
+{If Step 5's proof was `waived`: "Dependency scanning is covered by job {job} in {workflow}; the patrol does not read its results."}
+{If it was `unknown`: "Dependency-scan proof unreadable (job {job} in {workflow}): nothing filed."}
 {If a contract check was skipped: "Contract: {missing | incomplete | invalid}; skipped checks: {list}."}
 {If --dry-run: "Dry run — nothing recorded."}  {Else: "Recorded to the task store."}
 ```
