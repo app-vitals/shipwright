@@ -122,6 +122,26 @@ describe("defaultProviders for Google Cloud", () => {
     expect(names({ ...monitoring, ...logging })).toEqual([[], []]);
   });
 
+  it("reads events through GOOGLE_LOG_VIEW when it is set", async () => {
+    const logView =
+      "projects/acme-prod/locations/global/buckets/_Default/views/cluster-events";
+    const bodies: { resourceNames: string[] }[] = [];
+    const fetchFn = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    const { events } = defaultProviders(
+      {
+        ...project,
+        GOOGLE_LOGGING_BASE_URL: "http://127.0.0.1:1/l",
+        GOOGLE_LOG_VIEW: logView,
+      },
+      fetchFn,
+    );
+    await events[0]?.read(config);
+    expect(bodies.map((b) => b.resourceNames)).toEqual([[logView]]);
+  });
+
   it("reports metrics and events unavailable with no configuration", async () => {
     const report = await collect(config, defaultProviders({}));
     expect(report.unavailable).toEqual(["metrics", "events", "logs"]);
