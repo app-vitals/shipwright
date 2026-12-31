@@ -40,7 +40,8 @@ export async function fireTransition<T>(
     await cb(before, after, method, actor);
   } catch (err: unknown) {
     console.warn(
-      `[task-store] onTransition callback failed for ${method} (the update is committed):`,
+      "[task-store] onTransition callback failed for %s (the update is committed):",
+      method,
       err,
     );
   }

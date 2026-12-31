@@ -250,10 +250,12 @@ function isFile(p: string): boolean {
 function nameHits(ctx: Ctx, clone: RepoDir, text: string): boolean {
   const bare = clone.repo.split("/").pop() ?? clone.repo;
   const prBare = ctx.prRepo.split("/").pop() ?? ctx.prRepo;
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the repo name is passed through escapeRe, so it matches only as literal text
   if (new RegExp(escapeRe(clone.repo), "i").test(text)) {
     if (!inPrRepo(ctx, clone.repo, false)) return true;
   }
   if (bare.toLowerCase() === prBare.toLowerCase()) return false;
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the repo name is passed through escapeRe inside fixed boundary assertions
   if (new RegExp(`(?<![\\w-])${escapeRe(bare)}(?![\\w-])`, "i").test(text)) {
     return !inPrRepo(ctx, bare, true);
   }

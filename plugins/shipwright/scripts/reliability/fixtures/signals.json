@@ -1,0 +1,39 @@
+{
+  "metrics": [
+    {
+      "service": "storefront-api",
+      "metric": "volume_utilization",
+      "value": 0.99,
+      "timestamp": "2026-01-02T09:00:00Z"
+    },
+    {
+      "service": "storefront-api",
+      "metric": "volume_utilization",
+      "value": 1,
+      "timestamp": "2026-01-02T10:00:00Z"
+    },
+    {
+      "service": "storefront-api",
+      "metric": "memory_limit_utilization",
+      "value": 0.4,
+      "timestamp": "2026-01-02T10:00:00Z"
+    }
+  ],
+  "events": [
+    {
+      "service": "worker-mailer",
+      "reason": "Evicted",
+      "message": "Pod was evicted; API_KEY=sk-made-up-000 requested by someone@example.com",
+      "timestamp": "2026-01-02T08:00:00Z"
+    }
+  ],
+  "logs": [
+    {
+      "service": "storefront-api",
+      "severity": "error",
+      "message": "login failed for someone@example.com with password hunter2-made-up",
+      "traceId": "aaaabbbbccccddddeeeeffff00001111",
+      "timestamp": "2026-01-02T10:00:00Z"
+    }
+  ]
+}

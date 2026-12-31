@@ -153,8 +153,32 @@ const devFacts = (reason?: string): AdherenceFactRows => ({
   ],
 });
 
+/** A review-path run of `day` on a PR that pushed a commit. */
+const reviewPush = (prNumber: number, day = "2026-01-20") => ({
+  repo: "o/r",
+  prNumber,
+  lifecycleEvents: [
+    { method: "patch", at: `${day}T09:10:00.000Z`, commitChanged: true },
+  ],
+  resolvedFindings: [{ at: `${day}T09:11:00.000Z` }],
+});
+
 const patchFacts = (reason?: string): AdherenceFactRows => ({
   tasks: [],
+  prRunFacts: [
+    reviewPush(5),
+    {
+      ...reviewPush(6),
+      lifecycleEvents: [
+        ...reviewPush(6, "2026-01-05").lifecycleEvents,
+        ...reviewPush(6).lifecycleEvents,
+      ],
+      resolvedFindings: [
+        ...reviewPush(6, "2026-01-05").resolvedFindings,
+        ...reviewPush(6).resolvedFindings,
+      ],
+    },
+  ],
   prs: [
     { repo: "o/r", prNumber: 5 },
     { repo: "o/r", prNumber: 6 },
@@ -392,7 +416,11 @@ describe("stated reasons are display data only", () => {
     const old = await summarise(runs, oldTaskStore(withReasons));
     const none = await summarise(
       runs,
-      taskStore({ tasks: without.tasks, prs: without.prs }),
+      taskStore({
+        tasks: without.tasks,
+        prs: without.prs,
+        prRunFacts: without.prRunFacts,
+      }),
     );
     expect(old).toEqual(none);
     for (const c of old.commands) {

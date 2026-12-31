@@ -118,19 +118,21 @@ describe("patch.json — file structure and schema", () => {
 describe("patch.json — fix-subagent dispatch steps", () => {
   it("steps 4b, 5b, 6c are present", () => {
     patchRequiredStepsContent = loadPatchRequiredSteps();
-    const stepNumbers = patchRequiredStepsContent?.steps?.map((s) => s.stepNumber);
+    const stepNumbers = patchRequiredStepsContent?.steps?.map(
+      (s) => s.stepNumber,
+    );
     expect(stepNumbers).toContain("4b");
     expect(stepNumbers).toContain("5b");
     expect(stepNumbers).toContain("6c");
   });
 
-  it("step 4b has lane: conflict, measurable: true, and 'agent' in proofOfRunning", () => {
+  it("step 4b has lane: conflict, measurable: false, and 'agent' in proofOfRunning", () => {
     patchRequiredStepsContent = loadPatchRequiredSteps();
     const step4b = patchRequiredStepsContent?.steps?.find(
       (s) => s.stepNumber === "4b",
     );
     expect(step4b?.lane).toBe("conflict");
-    expect(step4b?.measurable).toBe(true);
+    expect(step4b?.measurable).toBe(false);
     expect(step4b?.proofOfRunning.toLowerCase()).toContain("agent");
   });
 
@@ -171,7 +173,9 @@ describe("patch.json — fix-subagent dispatch steps", () => {
 describe("patch.json — escalation guard steps", () => {
   it("escalation guard steps 5a.6b, 5a.7, 6b.6 are present", () => {
     patchRequiredStepsContent = loadPatchRequiredSteps();
-    const stepNumbers = patchRequiredStepsContent?.steps?.map((s) => s.stepNumber);
+    const stepNumbers = patchRequiredStepsContent?.steps?.map(
+      (s) => s.stepNumber,
+    );
     expect(stepNumbers).toContain("5a.6b");
     expect(stepNumbers).toContain("5a.7");
     expect(stepNumbers).toContain("6b.6");
@@ -188,6 +192,65 @@ describe("patch.json — escalation guard steps", () => {
       expect(step?.proofKind).toBe("selfReported");
       expect(step?.proofOfRunning).toContain(`step-ran:${id}`);
     }
+  });
+});
+
+describe("patch.json — proofs and lanes", () => {
+  const find = (n: string) =>
+    loadPatchRequiredSteps()?.steps.find((s) => s.stepNumber === n) as
+      | (RequiredStep & { proofKind: string })
+      | undefined;
+
+  it.each([
+    ["5a.6", "review", ["patch claim", "covering the run"]],
+    ["6b.5", "ci", ["patch claim", "covering the run"]],
+    [
+      "5c.5",
+      "review",
+      ["patch event", "resolved finding", "CI failure fields"],
+    ],
+    ["6d.5", "ci", ["patch event", "CI failure fields"]],
+    ["6c", "ci", ["agent dispatch"]],
+  ] as const)(
+    "step %s describes its proof on the %s lane",
+    (n, lane, words) => {
+      const step = find(n);
+      expect(step?.lane).toBe(lane);
+      expect(step?.measurable).toBe(true);
+      for (const w of words) expect(step?.proofOfRunning).toContain(w);
+      expect(step?.proofOfRunning).toContain("unmeasured");
+    },
+  );
+
+  it.each([
+    ["3d", "any", "no-op"],
+    ["4a.6", "conflict", "merge-conflict path"],
+    ["4b", "conflict", "merge-conflict path"],
+    ["6.5", "ci", "writes nothing"],
+  ] as const)("step %s is not measurable, with the reason", (n, lane, why) => {
+    const step = find(n);
+    expect(step?.lane).toBe(lane);
+    expect(step?.measurable).toBe(false);
+    expect(step?.proofKind).toBe("unmeasured");
+    expect(step?.proofOfRunning).toContain("Not measurable");
+    expect(step?.proofOfRunning).toContain(why);
+  });
+
+  it("puts each remaining step on its lane", () => {
+    for (const [n, lane] of [
+      ["4c.5", "conflict"],
+      ["5a.6b", "review"],
+      ["5a.7", "review"],
+      ["5b", "review"],
+      ["6b.6", "ci"],
+    ] as const) {
+      expect(find(n)?.lane).toBe(lane);
+    }
+  });
+
+  it("keeps every step mandatory", () => {
+    const steps = loadPatchRequiredSteps()?.steps ?? [];
+    expect(steps.every((s) => s.mandatory)).toBe(true);
   });
 });
 

@@ -163,7 +163,9 @@ explicitly add more.
 Secret values — env vars, Slack tokens, Anthropic API keys — are encrypted at the service layer
 with AES-256-GCM when `SHIPWRIGHT_ENCRYPTION_KEY` (a 64-character hex string, 32 bytes) is set. If
 this key is left unset, secrets are stored in plain text and a warning is logged at startup;
-setting it is something you should do before any production use.
+setting it is something you should do before any production use. The secret store is the exception:
+without the key nothing can be written to it, and since credential routes no longer accept a literal
+value, a new route cannot be given a credential of its own.
 
 The following table enumerates each credential managed by Shipwright in per-agent Secrets, how it
 is stored, and its scope:
@@ -345,8 +347,9 @@ vulnerability disclosure procedures.
 
 **What happens if `SHIPWRIGHT_ENCRYPTION_KEY` is never set?**
 Secrets (env values, Slack tokens, API keys) are stored in plain text in the database, with a
-warning logged at startup. There's no forced failure — the service still runs — so this is
-something you need to set deliberately before any production use.
+warning logged at startup. There's no forced failure — the service still runs — but the secret store
+is unavailable, so new credential routes cannot be given their own credential. Set the key
+deliberately before any production use.
 
 **Can I run with zero third-party network calls?**
 Voice can: self-hosted Whisper for speech-to-text plus the default Piper text-to-speech engine make

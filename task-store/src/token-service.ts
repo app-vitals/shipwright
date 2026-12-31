@@ -4,6 +4,9 @@
  *
  * The raw token (64-char hex) is returned once at creation; only the SHA-256
  * hash is persisted. Validation is O(1) via the unique index on `token`.
+ *
+ * A successful validation records `lastUsedAt`, at most once an hour per token,
+ * without making the request wait for the write.
  */
 
 import { createHash, randomBytes } from "node:crypto";
@@ -52,6 +55,9 @@ export interface TokenServiceLike {
     data: { label?: string; agentId?: string },
   ): Promise<TaskTokenRecord | null>;
 }
+
+/** `lastUsedAt` is rewritten only once it is more than this old. */
+const LAST_USED_INTERVAL_MS = 60 * 60 * 1000;
 
 /** Label of the bootstrap admin seed token. */
 const SEED_LABEL = "seed";
@@ -117,6 +123,8 @@ function generateRawToken(): string {
 }
 
 export class TaskTokenService implements TokenServiceLike {
+  private readonly lastUsedWrites = new Set<Promise<void>>();
+
   constructor(
     private prisma: PrismaClient,
     private clock: Clock = SystemClock(),
@@ -149,7 +157,8 @@ export class TaskTokenService implements TokenServiceLike {
 
   /**
    * Validate a raw token. Returns { id } when valid and not revoked,
-   * or null when the token is unknown or revoked.
+   * or null when the token is unknown or revoked. A valid token has its
+   * last-used time recorded in the background.
    */
   async validate(raw: string): Promise<TaskTokenValidated | null> {
     if (!raw) return null;
@@ -158,11 +167,54 @@ export class TaskTokenService implements TokenServiceLike {
       where: { token: hashed },
     });
     if (!record || record.revokedAt !== null) return null;
+    this.recordLastUsed(record);
     return {
       id: record.id,
       agentId: record.agentId,
       readOnly: record.readOnly,
     };
+  }
+
+  /** Wait for the last-used writes validate() has started. */
+  async flushLastUsed(): Promise<void> {
+    await Promise.all(this.lastUsedWrites);
+  }
+
+  private recordLastUsed({ id, lastUsedAt }: TaskToken): void {
+    const now = this.clock.now();
+    const cutoff = new Date(now.getTime() - LAST_USED_INTERVAL_MS);
+    // Skips the write on the common path; the WHERE below is what holds when
+    // several requests read the same stale row at once.
+    if (lastUsedAt && lastUsedAt >= cutoff) return;
+    const write = this.writeLastUsed(id, now, cutoff).finally(() => {
+      this.lastUsedWrites.delete(write);
+    });
+    this.lastUsedWrites.add(write);
+  }
+
+  /** Never rejects: a failed write must not fail the request. */
+  private async writeLastUsed(
+    id: string,
+    now: Date,
+    cutoff: Date,
+  ): Promise<void> {
+    try {
+      await this.prisma.taskToken.updateMany({
+        where: {
+          id,
+          revokedAt: null,
+          OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: cutoff } }],
+        },
+        data: { lastUsedAt: now },
+      });
+    } catch (err: unknown) {
+      // Only the error's code or name: Prisma messages can echo the query
+      // arguments.
+      const { code, name } = (err ?? {}) as { code?: string; name?: string };
+      console.error(
+        `[task-store] could not record last use of token ${id}: ${code ?? name ?? "unknown error"}`,
+      );
+    }
   }
 
   /**

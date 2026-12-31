@@ -1909,7 +1909,7 @@ export class TaskStoreProvider implements MetricsProvider {
       try {
         return await read();
       } catch (err) {
-        console.warn(`[metrics] summary: ${what} unavailable`, {
+        console.warn("[metrics] summary: %s unavailable", what, {
           event: "summary_operations_read_failed",
           what,
           error: err instanceof Error ? err.message : String(err),

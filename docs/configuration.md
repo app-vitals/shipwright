@@ -41,6 +41,10 @@ Configuration for the Shipwright Claude Code plugin (`plugins/shipwright/`). The
 | `DD_API_KEY` | `string` | — | Datadog API key for the error-patrol skills. With `DD_APP_KEY`, selects the Datadog Error Tracking provider when the Sentry credentials are not both set. Env-var-only (secret). See [Datadog provider](./observability.md#datadog-provider). |
 | `DD_APP_KEY` | `string` | — | Datadog Application Key. Required (alongside `DD_API_KEY`). Scopes: `error_tracking_read` (error-scan, error-fix) and `error_tracking_write` (error-resolve). Env-var-only (secret). |
 | `DD_SITE` | `string` | `datadoghq.com` | Optional Datadog site (e.g. `datadoghq.eu`). Env-var-only. |
+| `GOOGLE_CLOUD_PROJECT` | `string` | — | Project id whose GKE metrics and cluster events the reliability providers read. See [reliability config](../plugins/shipwright/references/reliability-config-schema.md#google-cloud-metrics-and-cluster-events). Env-var-only. |
+| `GOOGLE_MONITORING_BASE_URL` | `string` | — | Cloud Monitoring API base URL, normally a credential broker route. With `GOOGLE_CLOUD_PROJECT`, turns on reliability metrics. Env-var-only. |
+| `GOOGLE_LOGGING_BASE_URL` | `string` | — | Cloud Logging API base URL, normally a credential broker route. With `GOOGLE_CLOUD_PROJECT`, turns on reliability cluster events. Env-var-only. |
+| `GOOGLE_LOG_VIEW` | `string` | — | Optional full log view resource name (`projects/P/locations/L/buckets/B/views/V`) that cluster events are read through. Env-var-only. |
 
 ---
 
@@ -51,6 +55,8 @@ Configuration for the review benchmark workspace (`benchmark/`).
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `SHIPWRIGHT_BENCHMARK_REPO_OVERRIDES` | `string` | — | JSON object of repository URL to the location to fetch it from instead, such as a local copy so a run stays offline. `bun benchmark/src/fixture.ts <repo-dir>` builds the fixture set's test repository and prints the value for it. |
+| `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN` | `string` | — | OAuth token for the reviewer's model calls, for example from `claude setup-token`. Handed only to each headless review, as `CLAUDE_CODE_OAUTH_TOKEN`; never put in a command line, log or record. Usage counts against the token's account. Env-var-only (secret). |
+| `ANTHROPIC_API_KEY` | `string` | — | Model key the benchmark uses only when `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN` is unset; a review gets exactly one of the two. Env-var-only (secret). |
 
 ---
 

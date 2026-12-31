@@ -45,7 +45,7 @@ name: dependency-scan
 
 on:
   schedule:
-    - cron: "0 6 * * 1" # weekly
+    - cron: "0 5 * * *" # daily at 05:00 UTC
   workflow_dispatch:
 
 permissions:

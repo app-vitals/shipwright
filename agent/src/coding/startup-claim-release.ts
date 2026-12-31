@@ -125,7 +125,10 @@ async function releaseOrphans(
       released += 1;
     } catch (err) {
       console.error(
-        `${LOG} failed to release ${kind} ${candidate.id}:`,
+        "%s failed to release %s %s:",
+        LOG,
+        kind,
+        candidate.id,
         errMsg(err),
       );
     }
@@ -145,7 +148,7 @@ export async function releaseStartupClaims(
     const claimed = await deps.listClaimedTasks();
     tasks = await releaseOrphans("task", claimed, deps, signal);
   } catch (err) {
-    console.error(`${LOG} failed to list claimed tasks:`, errMsg(err));
+    console.error("%s failed to list claimed tasks:", LOG, errMsg(err));
   }
 
   for (const repo of deps.getScopedRepos()) {
@@ -155,7 +158,9 @@ export async function releaseStartupClaims(
       prs += await releaseOrphans("pr", claimed, deps, signal);
     } catch (err) {
       console.error(
-        `${LOG} failed to list claimed PRs for ${repo}:`,
+        "%s failed to list claimed PRs for %s:",
+        LOG,
+        repo,
         errMsg(err),
       );
     }
@@ -189,7 +194,7 @@ export function runOnceBounded(
       try {
         await Promise.race([run(ac.signal), timeout]);
       } catch (err) {
-        console.error(`${LOG} failed:`, errMsg(err));
+        console.error("%s failed:", LOG, errMsg(err));
       } finally {
         clearTimeout(timer);
       }

@@ -677,23 +677,42 @@ export function renderTasksPage(
     ${errorHtml}
     ${degradedHtml}
     ${readOnly ? "" : renderTasksOwnerSwitch(filters, opts?.userId ?? null, opts?.ownerEmails ?? {}, (owner) => makeOwnerUrl(owner))}
-    ${readOnly ? "" : renderQuickAddForm(currentListUrl, suggestions?.repos, userName, suggestions?.accounts)}
+    ${
+      readOnly
+        ? ""
+        : renderQuickAddForm(
+            // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- renderQuickAddForm passes the return URL, owner, repo and account values through escapeHtml
+            currentListUrl,
+            suggestions?.repos,
+            userName,
+            suggestions?.accounts,
+          )
+    }
     ${
       readOnly
         ? ""
         : `<div class="card" style="margin-bottom:16px">
       <form method="GET" action="/admin/tasks" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
         <input type="hidden" name="view" value="table" />
-        ${accountHiddenInput}
+        ${
+          // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- renderAccountHiddenInput passes the account id through escapeHtml
+          accountHiddenInput
+        }
         ${filters.ownerView ? `<input type="hidden" name="owner" value="${escapeHtml(ownerViewParam(filters.ownerView))}" />` : ""}
         ${filters.state && !filters.status ? `<input type="hidden" name="state" value="${escapeHtml(filters.state)}" />` : ""}
         <div class="form-group" style="margin-bottom:0">
           <label class="form-label" style="font-size:11px">Status ${renderHelpTip("tasks-filter-status", "Status")}</label>
-          <select name="status" class="form-input" style="font-size:12px;padding:4px 8px">${statusOptions}</select>
+          <select name="status" class="form-input" style="font-size:12px;padding:4px 8px">${
+            // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- options built above from a constant status list, each passed through escapeHtml
+            statusOptions
+          }</select>
         </div>
         <div class="form-group" style="margin-bottom:0">
           <label class="form-label" style="font-size:11px">HITL ${renderHelpTip("tasks-filter-hitl", "HITL")}</label>
-          <select name="hitl" class="form-input" style="font-size:12px;padding:4px 8px">${hitlOptions}</select>
+          <select name="hitl" class="form-input" style="font-size:12px;padding:4px 8px">${
+            // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- options built above from a constant list of values and labels
+            hitlOptions
+          }</select>
         </div>
         ${renderKindFilterField(filters.kind)}
         ${renderIdeasToggle(filters.ideas)}
@@ -1137,6 +1156,7 @@ function renderTasksBoard(args: {
       readOnly
         ? ""
         : renderTasksOwnerSwitch(filters, userId, ownerEmails, (owner) => {
+            // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- server-side URL parsing of a path built with URLSearchParams; the result goes back into the escaped owner links, not a script
             const u = new URL(currentBoardUrl, "http://x");
             u.searchParams.set("owner", owner);
             u.searchParams.delete("cursor");
@@ -1144,10 +1164,23 @@ function renderTasksBoard(args: {
             return `${u.pathname}${u.search}`;
           })
     }
-    ${readOnly ? "" : renderQuickAddForm(currentBoardUrl, suggestions?.repos, userName, suggestions?.accounts)}
+    ${
+      readOnly
+        ? ""
+        : renderQuickAddForm(
+            // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- renderQuickAddForm passes the return URL, owner, repo and account values through escapeHtml
+            currentBoardUrl,
+            suggestions?.repos,
+            userName,
+            suggestions?.accounts,
+          )
+    }
     ${filterFormHtml}
     <div class="board">
-      ${columnsHtml}
+      ${
+        // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- server-built columns: task fields are passed through escapeHtml in the card renderer
+        columnsHtml
+      }
     </div>
   </div>`,
     bodyEnd: readOnly
@@ -2706,7 +2739,10 @@ export function renderPrsPage(
           </tbody>
         </table>
       </div>
-      ${paginationHtml}
+      ${
+        // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- server-built pager: its links come from URLSearchParams, which percent-encodes quotes and angle brackets
+        paginationHtml
+      }
     </div>
   </div>`,
     bodyEnd: `<script>

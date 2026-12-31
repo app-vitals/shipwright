@@ -95,7 +95,7 @@ exception.
 | `posture-sast-scan-stale` | false | n/a | none | false | Not filed — an existing SAST workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
 | `sast-finding` | true | per-finding | auto, review or plan | false | A SAST result mapped to a catalog class (`sast-mapped`, or `sast-unmapped` when no mapping exists). The finding records only the class (the bracketed `[<class id>]` suffix), not a fix option, so route by the class's options in `references/security-class-catalog.yml`: `auto` only when every fix option of that class has catalog `route: auto`; `review` whenever the class has any non-auto option or no catalog options (`sast-unmapped`); `plan` when the fix spans many files. |
 | `posture-security-md-missing` | true | never | auto | false | Mechanical — add a `SECURITY.md` from a standard template (reporting process + supported versions), or add the missing sections to an existing one. The template must include `## Security model` (trust boundaries, authentication, where secrets live, allowed egress, threat assumptions) and `## Not vulnerabilities` (explicit non-bugs, pointing at `.shipwright/suppressions.yml`). Describe boundaries only: never write internal hostnames or credential locations into `SECURITY.md`, especially in public repos. |
-| `posture-cve-scan-missing` | true | never | auto | false | Mechanical — queue one task per repo to add `.github/workflows/dependency-scan.yml` from `references/dependency-scan-workflow-template.md` (relative to the plugin root); the task's fix guidance points the implementer at that template reference. |
+| `posture-cve-scan-missing` | true | never | auto | false | Mechanical — queue one task per repo to add `.github/workflows/dependency-scan.yml` from `references/dependency-scan-workflow-template.md` (relative to the plugin root); the task's fix guidance points the implementer at that template reference. When a scheduled CI job already scans the dependencies, do not add a second scanner: queue the Step 4.5 task instead. |
 | `posture-cve-scan-stale` | false | n/a | none | false | Not filed — a stale scan means an existing workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
 | `posture-sbom-missing` | false | n/a | none | false | Not filed — SBOM generation is a CI/tooling decision, not a single mechanical code fix. Left for manual triage. |
 | `posture-branch-protection-missing` | false | n/a | none | false | Not filed — a GitHub repo settings change, not a code PR. Left for manual triage. |
@@ -154,6 +154,39 @@ finding against `.shipwright/suppressions.yml` in the **repo being fixed** (sche
    This message is distinct from the "task already active" and "recently closed" messages in
    6.1. If a rule group is left empty, drop the group; if no groups remain, print the Step 3
    "No PR-worthy findings" message and stop.
+4. **`status: met` entries** are not handled by `--filter`: they count only while their CI job
+   passes. For `posture-cve-scan-missing`, check them with
+   ```bash
+   bun "${CLAUDE_PLUGIN_ROOT}/scripts/dependency-scan-proof.ts" --repo "$REPO" --root "$PWD"
+   ```
+   On `waived` or `unknown`, drop the group and print `Skipping {rule} — {reason}`. On `none`,
+   `report` or a non-zero exit, keep it; Step 4.5 decides its task.
+
+---
+
+## Step 3.6: Judge Test-Code Results
+
+A result is one entry in a finding's `detail.findings` list. For every rule, judge each result
+that points at a file in test code (tests, fixtures, end-to-end suites) before it counts towards
+a task. Read the code and use judgment, not a fixed path list. Results outside test code are
+handled as before.
+
+File a test-code result only when there is a real risk, for example:
+
+- a real-looking credential (an obvious fake placeholder is not one);
+- a helper that also ships;
+- CI code that can reach secrets.
+
+When unsure, keep it.
+
+- Leave each skipped result out of the task's findings list and `{count}`; a group with other
+  results still files with those. Do not rewrite the stored PatrolFinding.
+- A finding whose results are all skipped files no task and is not marked resolved: it stays
+  `open` with no `taskId`, so a later run judges it again. It counts towards `skipped`; a partly
+  skipped group does not.
+- Report skipped results, one line per rule and reason (never quote a credential value):
+  `Skipped (test code): {rule} — {file}:{line}[, {file}:{line}] — {reason}`
+- If no groups remain, print those lines and `No PR-worthy findings to queue.` and stop.
 
 ---
 
@@ -197,6 +230,44 @@ finding is `hitl: false`.
 
 ---
 
+## Step 4.5: A Scheduled Scanning Job Already Exists (`posture-cve-scan-missing` only)
+
+Before queueing the add-the-workflow task, read `.github/workflows/`. A job is suitable when its
+workflow has a `schedule` trigger and the job runs a vulnerability scanner over the repo's
+dependencies (for example `osv-scanner`, `npm audit`, `govulncheck`, `pip-audit`, `cargo audit`).
+Renovate and Dependabot do not count, and neither does a job that runs only on pull requests.
+
+For each suitable job, check it and get the entry from the script (`--reason` is one line saying
+how the job scans the dependencies):
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/dependency-scan-proof.ts" --repo "$REPO" --root "$PWD" \
+  --workflow ".github/workflows/{file}" --job "{job-id}" --reason "{how}"
+```
+
+Exit 0 prints a `suppressions:` entry: the proof holds. Exit 3 means CI status could not be read, so
+the job is neither accepted nor refused. Any other exit refuses the job. Print why for both.
+
+- **A job is accepted:** queue the same task id, but propose the entry instead of a second scanner.
+  Route `review`: `kind: dev`, `status: blocked`, `hitl: false`,
+  `blockedReason: "needs-review: Does job {job-id} in {workflow} scan all of this repo's dependencies? If so, unblock to propose it as a met entry."`
+  Title: `Security fix: record the CI job that scans dependencies`. The description names the job and
+  what it scans, and says to add exactly the printed entry under `suppressions:` in
+  `.shipwright/suppressions.yml`, to change nothing else, and that a person approves it by merging
+  the PR. It also says: do not merge until every agent and CI job that reads the file runs a plugin
+  version that accepts this entry, because older versions reject the whole file. It keeps the
+  `Rule: posture-cve-scan-missing | ...` trailer of 6.3.
+- **No job is accepted and any check exited 3:** drop the group for this run and print
+  `Skipping {rule} — {the script's error}`. Queue neither task: the job may already cover the scan, and
+  the next run checks it again.
+- **Every job is refused, or there is none:** queue the add-the-workflow task from the Step 2 table. If Step 3.5
+  returned `report` (an existing `met` entry no longer holds), route it `review` instead and ask in
+  `blockedReason` whether to repair that job or add the workflow, quoting the script's `reason`.
+
+Under `--dry-run`, run these checks too and show which task would be queued.
+
+---
+
 ## Step 5: Dry-Run Output (if --dry-run)
 
 Print, then stop without writing tasks, findings or a run:
@@ -205,6 +276,7 @@ Print, then stop without writing tasks, findings or a run:
 SECURITY FIX — DRY RUN ({repo})
 Would route {N} tasks:
   1. security-{rule}-{repo-slug}-{YYYY-Www}  [auto | review | plan | credential]  {rule} ({severity}, {count} instances)
+{Step 3.6 lines, if any: "Skipped (test code): {rule} — {file}:{line} — {reason}"}
 No tasks written. Re-run without --dry-run to queue.
 ```
 
@@ -221,22 +293,27 @@ critical and high groups are never cut by this limit.
 
 Query active and recently-closed tasks for the repo (URL-encode `REPO`):
 
-Run (URL-encoded repo, e.g. `app-vitals%2Fshipwright`; also query `status=blocked` the same way so an awaiting-review task counts as active):
+Run (URL-encoded repo, e.g. `app-vitals%2Fshipwright`). `state=open` returns every open task
+(`pending`, `in_progress`, `pr_open`, `approved` and `blocked`), so a task awaiting review or
+merge still counts as active:
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=pending&repo={url-encoded-repo}" | jq '.tasks'
-curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=in_progress&repo={url-encoded-repo}" | jq '.tasks'
+  "$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open&repo={url-encoded-repo}&limit=1000" | jq .
 ```
+
+**Pagination guard — do not silently proceed with a partial result set.** Check the response's
+`nextCursor`: if it is a string, re-run the same query with `&cursor=<nextCursor>` (opaque;
+never parse or build one) and merge the `.tasks` arrays until `nextCursor` is `null`. Never
+build the "already active" set from an incomplete page set.
 
 The `&repo=` filter scopes dedup to tasks for the repo currently being scanned — without it, a
 rule active for one repo would incorrectly block or interfere with dedup for a different repo.
 
-Then run a third query for recently-closed `status=done` tasks, so a finding a human already
+Then run a second query for recently-closed `status=done` tasks, so a finding a human already
 triaged (e.g. a HITL task closed as a false positive, with no code change because there was
 nothing to fix) doesn't get silently re-filed the next time the same pattern is still
-detectable — this is a coarse, rule-level check, the same granularity as the pending/
-in_progress dedup above, not finding-level. Compute `updatedSince` as 14 days ago in ISO 8601
+detectable — this is a coarse, rule-level check, the same granularity as the open-task
+dedup above, not finding-level. Compute `updatedSince` as 14 days ago in ISO 8601
 (`date -u`), then run:
 ```bash
 UPDATED_SINCE=$(date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-14d +%Y-%m-%dT%H:%M:%SZ)
@@ -247,7 +324,7 @@ The 14-day window is long enough to span two full weeks of daily security-patrol
 short enough that a genuinely-regressed finding from months ago still gets re-filed rather than
 silently suppressed forever.
 
-Parse all three `.tasks` arrays. From the pending/in_progress results, collect tasks where:
+Parse both sets of `.tasks` arrays. From the open-task results, collect tasks where:
 - `source == "shipwright"`, OR
 - `title` starts with `"Security fix:"`
 
@@ -405,6 +482,7 @@ Rule: {rule} | Severity: {severity} | Tier: {tier} | HITL: true | requires-crede
 SECURITY FIX — {repo}: {A} auto, {R} review, {P} plan, {C} credential (hitl); {S} skipped, {H} held back
 {The cap script's `summary` line}
 {If any skipped: one line per rule — "Skipped (already active)", "Skipped (recently closed, within 14-day dedup window): {rule} — closed {date} as {outcome}", or "Skipped (suppressed in .shipwright/suppressions.yml): {rule} — {status}: {reason}".}
+{Step 3.6 lines, if any: "Skipped (test code): {rule} — {file}:{line} — {reason}"}
 Auto tasks run via the loop; review tasks wait for a human unblock; plan and credential tasks go to /shipwright:prd | /shipwright:plan-session and /shipwright:hitl.
 ```
 

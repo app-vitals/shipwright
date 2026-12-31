@@ -159,6 +159,7 @@ function compileRegex(
   if (typeof source !== "string" || source === "")
     throw new Error(`${p.id}: detector.${key}: required regex string`);
   try {
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- taking a regex is the feature: the source comes from the pattern files of the plugin or the checked repo, written by maintainers
     return new RegExp(source, flags);
   } catch (e) {
     throw new Error(`${p.id}: detector.${key}: ${(e as Error).message}`);
@@ -182,6 +183,7 @@ export function detectForbiddenPattern(
   if (typeof source !== "string" || source === "")
     throw new Error(`${p.id}: detector.pattern: required regex string`);
   const flags = typeof p.detector.flags === "string" ? p.detector.flags : "";
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- taking a regex is the feature: the source comes from the pattern files of the plugin or the checked repo, written by maintainers
   const re = new RegExp(source, `${flags.replace(/[gy]/g, "")}g`);
   const allow = optionalList(p, "allow").map((a) =>
     compileRegex(p, "allow", a),

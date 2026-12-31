@@ -720,7 +720,9 @@ const LOCKFILE = /(^|\/)(pnpm-lock\.ya?ml|yarn\.lock|[\w.-]+\.lock|package-lock\
 // In CI files, distinct staged environments must be named as deploy targets
 // (an `environment:` key or a deploy/release/promote command), not mentioned in passing.
 const targets = (t: string, env: RegExp): boolean =>
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- env is one of the constant regexes passed by the detector below
   new RegExp(`environment:\\s*(name:\\s*)?["']?${env.source}\\b`, "i").test(t) ||
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- env is one of the constant regexes passed by the detector below
   new RegExp(`\\b(deploy|release|promote)\\S*[^\\n]*\\b${env.source}\\b`, "i").test(t);
 
 export const detectStagedCanaryDeploy: Detector = (r) => {

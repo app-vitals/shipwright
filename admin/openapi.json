@@ -2074,6 +2074,93 @@
           "startedAt"
         ]
       },
+      "InterruptedCronRuns": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InterruptedCronRun"
+            }
+          }
+        },
+        "required": [
+          "runs"
+        ]
+      },
+      "InterruptedCronRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clx1111111111"
+          },
+          "itemType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "task"
+          },
+          "itemId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "WLS-2.2"
+          },
+          "phaseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "clx0987654321"
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "session-abc-123"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T07:00:00.000Z"
+          },
+          "lastHeartbeatAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-01-01T07:00:03.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "itemType",
+          "itemId",
+          "phaseId",
+          "sessionId",
+          "startedAt",
+          "lastHeartbeatAt"
+        ]
+      },
+      "MarkInterruptedCronRunsBody": {
+        "type": "object",
+        "properties": {
+          "startedBefore": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T08:00:00.000Z",
+            "description": "Only runs started before this time are marked (typically the agent's own start time)."
+          }
+        },
+        "required": [
+          "startedBefore"
+        ]
+      },
       "CronRunsList": {
         "type": "object",
         "properties": {
@@ -4075,7 +4162,7 @@
               "gh",
               "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `secret:NAME` source (a stored `literal` is kept), and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string",
@@ -4083,7 +4170,7 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`).",
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret), `google-service-account:EMAIL` (http routes with an https `googleapis.com` upstream only; the admin service requests short-lived read-only access tokens for that Google service account with its own workload identity and the resolved endpoint serves the current one as a `literal`; an account outside the operator's allowlist, or any account when the allowlist is empty, is a 422) or `literal` (a value stored earlier: a route that has one keeps it, but a new literal or a switch to `literal` is a 422; use `secret:NAME`, or move the stored value into a secret with `POST /agents/{id}/secret-moves`).",
             "example": "literal"
           },
           "credentialValue": {
@@ -4233,7 +4320,7 @@
               "gh",
               "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `secret:NAME` source (a stored `literal` is kept), and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string",
@@ -4241,11 +4328,11 @@
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret), `google-service-account:EMAIL` (http routes with an https `googleapis.com` upstream only; the admin service requests short-lived read-only access tokens for that Google service account with its own workload identity and the resolved endpoint serves the current one as a `literal`; an account outside the operator's allowlist, or any account when the allowlist is empty, is a 422) or `literal` (a value stored earlier: a route that has one keeps it, but a new literal or a switch to `literal` is a 422; use `secret:NAME`, or move the stored value into a secret with `POST /agents/{id}/secret-moves`)."
           },
           "credentialValue": {
             "type": "string",
-            "description": "Required with (and only allowed for) a `literal` source. Write-only: encrypted at rest, shown as `***`."
+            "description": "Not accepted: a new literal is a 422. Create a secret and set `credentialSource` to `secret:NAME`."
           },
           "policy": {
             "$ref": "#/components/schemas/CredentialRoutePolicy"
@@ -4323,7 +4410,7 @@
               "gh",
               "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `secret:NAME` source (a stored `literal` is kept), and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string"
@@ -4388,18 +4475,18 @@
               "gh",
               "npm"
             ],
-            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `literal` or `secret:NAME` source, and an agent has at most one enabled (409 otherwise)."
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls, `npm` a private package registry. `git`, `gh` and `npm` upstreams must be https. An `npm` route is read-only (policy methods GET and HEAD only), takes a `secret:NAME` source (a stored `literal` is kept), and an agent has at most one enabled (409 otherwise)."
           },
           "upstream": {
             "type": "string"
           },
           "credentialSource": {
             "type": "string",
-            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret) or `literal` (the value is sent in `credentialValue`)."
+            "description": "`platform:slack-bot`, `platform:groq` or `platform:elevenlabs` (a platform-held runtime credential), `github-app` (git and gh routes only), `secret:NAME` (one of the agent's secrets; http, git and npm routes only; the resolved endpoint serves it as a `literal`, with no value when it cannot be resolved; only the account owner or an admin can point a route at a shared account secret), `google-service-account:EMAIL` (http routes with an https `googleapis.com` upstream only; the admin service requests short-lived read-only access tokens for that Google service account with its own workload identity and the resolved endpoint serves the current one as a `literal`; an account outside the operator's allowlist, or any account when the allowlist is empty, is a 422) or `literal` (a value stored earlier: a route that has one keeps it, but a new literal or a switch to `literal` is a 422; use `secret:NAME`, or move the stored value into a secret with `POST /agents/{id}/secret-moves`)."
           },
           "credentialValue": {
             "type": "string",
-            "description": "Rotates a stored literal. Write-only. Changing `credentialSource` away from `literal` clears the stored value."
+            "description": "Only for a route that stores a literal: `***` (or omitting the field) keeps it, and any other value is a 422. To change the value, set `credentialSource` to `secret:NAME`, which clears the stored literal, or move it into a secret with `POST /agents/{id}/secret-moves`."
           },
           "policy": {
             "$ref": "#/components/schemas/CredentialRoutePolicy"
@@ -5044,6 +5131,143 @@
           "avgTurns",
           "avgToolCalls",
           "avgContextTokens"
+        ]
+      },
+      "CronRunRecoveryReport": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CronRunRecoveryGroup"
+            }
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "integer",
+                "example": 40
+              },
+              "cutOff": {
+                "type": "integer",
+                "example": 5
+              },
+              "resumed": {
+                "type": "integer",
+                "example": 2
+              },
+              "startedOver": {
+                "type": "object",
+                "properties": {
+                  "sameAgent": {
+                    "type": "integer",
+                    "example": 1
+                  },
+                  "otherAgent": {
+                    "type": "integer",
+                    "example": 1
+                  }
+                },
+                "required": [
+                  "sameAgent",
+                  "otherAgent"
+                ]
+              },
+              "notPickedUp": {
+                "type": "integer",
+                "example": 1
+              },
+              "minutesLost": {
+                "type": "number",
+                "example": 37.5
+              },
+              "maxInARow": {
+                "type": "integer",
+                "example": 2
+              }
+            },
+            "required": [
+              "runs",
+              "cutOff",
+              "resumed",
+              "startedOver",
+              "notPickedUp",
+              "minutesLost",
+              "maxInARow"
+            ]
+          }
+        },
+        "required": [
+          "groups",
+          "totals"
+        ]
+      },
+      "CronRunRecoveryGroup": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "dev-task"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "integer",
+            "example": 40
+          },
+          "cutOff": {
+            "type": "integer",
+            "example": 5
+          },
+          "resumed": {
+            "type": "integer",
+            "example": 2
+          },
+          "startedOver": {
+            "type": "object",
+            "properties": {
+              "sameAgent": {
+                "type": "integer",
+                "example": 1
+              },
+              "otherAgent": {
+                "type": "integer",
+                "example": 1
+              }
+            },
+            "required": [
+              "sameAgent",
+              "otherAgent"
+            ]
+          },
+          "notPickedUp": {
+            "type": "integer",
+            "example": 1
+          },
+          "minutesLost": {
+            "type": "number",
+            "example": 37.5
+          },
+          "maxInARow": {
+            "type": "integer",
+            "example": 2
+          }
+        },
+        "required": [
+          "command",
+          "agentId",
+          "runs",
+          "cutOff",
+          "resumed",
+          "startedOver",
+          "notPickedUp",
+          "minutesLost",
+          "maxInARow"
         ]
       },
       "ChatTokenStats": {
@@ -8725,7 +8949,7 @@
               "string",
               "null"
             ],
-            "description": "Agent type (specialty) the template applies to. Required to create a template: null or omitted (every type) is a 422 unless the account still has an unconverted template for every type, which it then updates."
+            "description": "Agent type (specialty) the template applies to. Required: null or omitted is a 422."
           },
           "items": {
             "type": "array",
@@ -8752,7 +8976,7 @@
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value); mcpServer: {transport, command?, args?, url?, toolAllowlist?, authType?: none|header|oauth, enabled?, credentials?, settings?, secretHeaders?, secretScope?} (key = server name; same rules as POST /agents/:id/mcp-servers, 422 otherwise; credentials only with authType header and returned masked as \"***\", sending \"***\" back keeps the stored value; oauth is http only; builtin must be named slack with no command, url or credentials; secretHeaders (http only, header name to {secret, scheme?}) need secretScope shared|agent, and no value); credentialRoute: {kind: http|git|gh|npm, upstream, policy: {methods, paths, rules?}, enabled?, scopes? and publicUpstream? (npm only; one enabled npm item per template), credentialSource?: literal|secret:NAME, credentialValue?, secretScope?, urlEnvVar?, tokenEnvVar?} (omitting both env variable names keeps the stored ones, null clears them; key = route name; same rules as POST /agents/:id/credential-routes, 422 otherwise; the source must be a literal or secret:NAME (agent-env:, github-app and platform: sources are rejected); secret:NAME takes secretScope shared (the account secret of that name, which the template then attaches with delivery broker; 422 when the account has none) or agent (each agent supplies its own) and never a credentialValue, the name may not be a platform-generated route name (task-store, admin, chat, git, gh); credentialValue is returned masked as \"***\", sending \"***\" back keeps the stored value).",
+            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value); mcpServer: {transport, command?, args?, url?, toolAllowlist?, authType?: none|header|oauth, enabled?, credentials?, settings?, secretHeaders?, secretScope?} (key = server name; same rules as POST /agents/:id/mcp-servers, 422 otherwise; credentials only with authType header and returned masked as \"***\", sending \"***\" back keeps the stored value; oauth is http only; builtin must be named slack with no command, url or credentials; secretHeaders (http only, header name to {secret, scheme?}) need secretScope shared|agent, and no value); credentialRoute: {kind: http|git|gh|npm, upstream, policy: {methods, paths, rules?}, enabled?, scopes? and publicUpstream? (npm only; one enabled npm item per template), credentialSource: secret:NAME (literal, or omitted, only to keep a stored literal), credentialValue?, secretScope?, urlEnvVar?, tokenEnvVar?} (omitting both env variable names keeps the stored ones, null clears them; key = route name; same rules as POST /agents/:id/credential-routes, 422 otherwise; the source must be secret:NAME, or google-service-account:EMAIL on an http item with an https googleapis.com upstream and an account in the operator's allowlist (a new literal is a 422, and agent-env:, github-app and platform: sources are rejected); POST /templates/{id}/secret-moves moves a stored literal into a secret; secret:NAME takes secretScope shared (the account secret of that name, which the template then attaches with delivery broker; 422 when the account has none) or agent (each agent supplies its own) and never a credentialValue, the name may not be a platform-generated route name (task-store, admin, chat, git, gh); a stored credentialValue is returned masked as \"***\", and sending \"***\" back keeps it).",
             "example": {
               "value": "lin_abc",
               "secret": true
@@ -10793,7 +11017,7 @@
     "/agents/{id}/envs": {
       "post": {
         "summary": "Replace all env vars",
-        "description": "Bulk-replaces all env vars for the agent atomically. Values are stored encrypted (AES-256-GCM). Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret). Names managed elsewhere (`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `GH_TOKEN`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY`, `SHIPWRIGHT_AGENT_API_KEY`, `SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`) are refused with 422, saying where to set them, and nothing is written. A leftover variable of such a name may be re-submitted unchanged (a secret one as `***`, and it stays secret); deleting it, including by omitting it from a bulk replace, removes only the variable.",
+        "description": "Bulk-replaces all env vars for the agent atomically. Values are stored encrypted (AES-256-GCM). Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret). Names managed elsewhere (`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `GH_TOKEN`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY`, `SHIPWRIGHT_AGENT_API_KEY`, `SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`) are refused with 422, saying where to set them, and nothing is written. A leftover variable of such a name may be re-submitted unchanged (a secret one as `***`, and it stays secret); deleting it, including by omitting it from a bulk replace, removes only the variable. The same goes for a name an enabled credential route of the agent sets (its `urlEnvVar` or `tokenEnvVar`).",
         "parameters": [
           {
             "schema": {
@@ -10876,7 +11100,7 @@
       },
       "patch": {
         "summary": "Update specific env vars",
-        "description": "Updates only the specified keys, leaving other existing env vars untouched. Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret). Names managed elsewhere (`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `GH_TOKEN`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY`, `SHIPWRIGHT_AGENT_API_KEY`, `SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`) are refused with 422, saying where to set them, and nothing is written. A leftover variable of such a name may be re-submitted unchanged (a secret one as `***`, and it stays secret); deleting it, including by omitting it from a bulk replace, removes only the variable.",
+        "description": "Updates only the specified keys, leaving other existing env vars untouched. Runtime env keys: `SHIPWRIGHT_AGENT_RUNTIME` selects the runtime (`claude`, `codex`). Per runtime: `claude`: `ANTHROPIC_MODEL`, `ANTHROPIC_FALLBACK_MODEL`, `ANTHROPIC_EFFORT_LEVEL`, `ANTHROPIC_API_KEY` (secret), `CLAUDE_CODE_OAUTH_TOKEN` (secret); `codex`: `CODEX_MODEL`, `CODEX_API_KEY` (secret). Names managed elsewhere (`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `GH_TOKEN`, `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`, `SHIPWRIGHT_AGENT_TOOLS_API_KEY`, `SHIPWRIGHT_AGENT_API_KEY`, `SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CODEX_API_KEY`) are refused with 422, saying where to set them, and nothing is written. A leftover variable of such a name may be re-submitted unchanged (a secret one as `***`, and it stays secret); deleting it, including by omitting it from a bulk replace, removes only the variable. The same goes for a name an enabled credential route of the agent sets (its `urlEnvVar` or `tokenEnvVar`).",
         "parameters": [
           {
             "schema": {
@@ -11496,6 +11720,75 @@
           },
           "404": {
             "description": "Cron job not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/cron-runs/interrupted": {
+      "post": {
+        "summary": "Mark an agent's cut-off cron runs as interrupted",
+        "description": "Sets `outcome` to `interrupted` on this agent's runs that started before `startedBefore`, are not skipped, and have neither `completedAt` nor `outcome`. `completedAt` stays null. Returns the runs marked by this call, oldest first; a repeat call returns an empty list. An agent calls this at startup; other agents' tokens are rejected.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkInterruptedCronRunsBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Runs marked by this call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterruptedCronRuns"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not available on this server",
             "content": {
               "application/json": {
                 "schema": {
@@ -13443,7 +13736,7 @@
       },
       "post": {
         "summary": "Add a credential route",
-        "description": "Adds a credential route to the agent. A literal credential is encrypted and never returned. 409 when the agent already has this `name`; 422 on an invalid or unknown field. Only the agent's owner or an admin may call this (403 otherwise).",
+        "description": "Adds a credential route to the agent. The credential is a reference such as `secret:NAME`: a new literal `credentialValue` is a 422. 409 when the agent already has this `name`; 422 on an invalid or unknown field. Only the agent's owner or an admin may call this (403 otherwise).",
         "parameters": [
           {
             "schema": {
@@ -13580,7 +13873,7 @@
     "/agents/{id}/credential-routes/{routeId}": {
       "patch": {
         "summary": "Update a credential route",
-        "description": "Partial update: omitted fields are unchanged. `credentialValue` rotates a stored literal and is never returned. Editing a route added by the agent's template (`source` `template`) makes it `custom`, so the template no longer changes it.",
+        "description": "Partial update: omitted fields are unchanged. A stored literal is kept when `credentialValue` is omitted or `***`; a new literal, or a switch to `literal`, is a 422. For a new value use `credentialSource` `secret:NAME`, or move the stored one with `POST /agents/{id}/secret-moves`. Editing a route added by the agent's template (`source` `template`) makes it `custom`, so the template no longer changes it.",
         "parameters": [
           {
             "schema": {
@@ -14531,6 +14824,86 @@
         }
       }
     },
+    "/agents/all/cron-runs/recovery": {
+      "get": {
+        "summary": "Report what happened to cron runs a restart cut off",
+        "description": "Admin or a `platform.read` / `platform.ops` key. A run is cut off when it is not skipped, has no completedAt, and either has outcome `interrupted` or has shown no sign of life (lastHeartbeatAt, else startedAt) for more than 2 hours. Each cut-off run is classified by the next run for the same item and phase on any agent: `resumed` (same session id), `startedOver` (another session id, split by same or other agent) or `notPickedUp` (no later run, or no item to match). `notPickedUp` is not always lost work: a merge run may be cut off after the merge itself succeeded. Counts are grouped by command and agent, with totals. `minutesLost` is start to last sign of life over the runs that started over; `maxInARow` is the most cut-offs in a row for one item. Optional `from` (inclusive) / `to` (exclusive) ISO datetime query params and `accountId` restrict which runs are reported, not where the next run is looked for.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-01-01T00:00:00Z"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "example": "2026-02-01T00:00:00Z"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "acct_123"
+            },
+            "required": false,
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cut-off run counts by command and agent, with totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CronRunRecoveryReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — requires admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Report not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/{id}/cron-runs/stats": {
       "get": {
         "summary": "Get aggregated cron-run token stats for one agent",
@@ -14670,7 +15043,7 @@
     "/agents/all/cron-runs/adherence": {
       "get": {
         "summary": "Get dev-task adherence report",
-        "description": "Admin-only, except that `itemRuns=all` without `itemId` (the all-runs read) also accepts a platform key (`platform.read` or `platform.ops`). Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. For `command=dev-task` (default) and `command=review`, the report also carries `gate`: the recorded required-dispatch gate outcomes, read from the task-store gate events (task events for dev-task, PR events for review; the latest event wins) over task-bearing runs only. `gate.counts` is `{pass, miss, exempt, unrecorded}`; a run with no gate event, or whose events could not be fetched, is `unrecorded` and is never counted as pass. `gate.missRate` is miss / (pass + miss), null when that denominator is 0 (exempt and unrecorded are excluded). `gate.byPhase[]` and `gate.byAgent[]` (keyed by the cron run's agentId) carry the same `counts` and `missRate`. `gate.verifier` reports separately `ran` (the run dispatched shipwright:finding-verifier at least once), `notRan` and `multiReviewerRuns` (runs with more than one reviewer dispatch); it never changes pass or miss. The report only aggregates what the gate recorded; the required dispatch types are defined by the required-steps JSON, not here. `command=patch` carries no `gate`. With `command=review` the report also carries `postedComments` (adherence-platform 3.4): `rows[]`, one per run, scoring the review pass recorded in the task store (no GitHub request) — `comment.status` is `ran` when a pass was recorded with a verdict, by every configured reviewer, and every posted finding carries a comment id, `flagged` (in `flags[]`: `verdict`, `reviewers`, `commentId`) when the pass has gaps; the verdict-line wording, `Reviewers:` roster block and `Risk:` line live only in the posted body and read `unmeasured` — plus `reviewers[]` (type, model from run telemetry, dispatched, posted findings naming the reviewer) and `findingCount` (posted findings); `summary` counts posted and adherent runs and flags per check. Runs with no recorded review pass are `posted: false` with `comment.status` `unmeasured`. A run whose record was lost (`completedAt` null and no skill usage: cut off by an agent restart, or still running) is never scored as skipping a step. For dev-task, when any row of a task has a lost record, a dispatch-proven step with no dispatch in the surviving rows reads `unmeasured`; for review and patch the lost rows are ignored and the item is judged on its completed rows, or reads `unmeasured` when it has none. A run held back only by that is counted in `counts.notJudgedRuns` and left out of `runs`, `adherentRuns` and the rates; a run with another mandatory step really skipped stays non-adherent. A cut-off run (`completedAt` null with skill usage) counts its recorded dispatches as ran; while it is the item's latest run (lost rows aside) it is held the same way for dev-task, review and patch, and once a later run completes missing steps are judged as usual. Per-item rows show a lost or cut-off row's missing dispatch-proven steps as `unmeasured` with reason `run did not finish; no record`; a cut-off review or patch row also shows an unreached 11b or 4c.5 as `unmeasured`. Review Step 7 is judged against the reviewer list in force when the review ran: each recorded pass is matched to the gate event recorded on its PR record (run id first, then time), and the types recorded missing on any pass and not dispatched in any recorded pass of the item are the misses; with no recorded `pass` or `miss`, every current type dispatched reads `ran`, no reviewer dispatched reads `skipped`, and anything between reads `unmeasured` (the list at the time is not known; the run is not judged, counted in `counts.notJudgedRuns`, and a per-item row shows reason `reviewer list at the time is not known`). Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table (lane-agnostic first cut; fix dispatch and PR-record push proof measured, other steps unmeasured) and grouped by commandVariant, with `command` echoed in the response.",
+        "description": "Admin-only, except that `itemRuns=all` without `itemId` (the all-runs read) also accepts a platform key (`platform.read` or `platform.ops`). Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. For `command=dev-task` (default) and `command=review`, the report also carries `gate`: the recorded required-dispatch gate outcomes, read from the task-store gate events (task events for dev-task, PR events for review; the latest event wins) over task-bearing runs only. `gate.counts` is `{pass, miss, exempt, unrecorded}`; a run with no gate event, or whose events could not be fetched, is `unrecorded` and is never counted as pass. `gate.missRate` is miss / (pass + miss), null when that denominator is 0 (exempt and unrecorded are excluded). `gate.byPhase[]` and `gate.byAgent[]` (keyed by the cron run's agentId) carry the same `counts` and `missRate`. `gate.verifier` reports separately `ran` (the run dispatched shipwright:finding-verifier at least once), `notRan` and `multiReviewerRuns` (runs with more than one reviewer dispatch); it never changes pass or miss. The report only aggregates what the gate recorded; the required dispatch types are defined by the required-steps JSON, not here. `command=patch` carries no `gate`. With `command=review` the report also carries `postedComments` (adherence-platform 3.4): `rows[]`, one per run, scoring the review pass recorded in the task store (no GitHub request) — `comment.status` is `ran` when a pass was recorded with a verdict, by every configured reviewer, and every posted finding carries a comment id, `flagged` (in `flags[]`: `verdict`, `reviewers`, `commentId`) when the pass has gaps; the verdict-line wording, `Reviewers:` roster block and `Risk:` line live only in the posted body and read `unmeasured` — plus `reviewers[]` (type, model from run telemetry, dispatched, posted findings naming the reviewer) and `findingCount` (posted findings); `summary` counts posted and adherent runs and flags per check. Runs with no recorded review pass are `posted: false` with `comment.status` `unmeasured`. A run whose record was lost (`completedAt` null and no skill usage: cut off by an agent restart, or still running) is never scored as skipping a step. For dev-task, when any row of a task has a lost record, a dispatch-proven step with no dispatch in the surviving rows reads `unmeasured`; for review and patch the lost rows are ignored and the item is judged on its completed rows, or reads `unmeasured` when it has none. A run held back only by that is counted in `counts.notJudgedRuns` and left out of `runs`, `adherentRuns` and the rates; a run with another mandatory step really skipped stays non-adherent. A cut-off run (`completedAt` null with skill usage) counts its recorded dispatches as ran; while it is the item's latest run (lost rows aside) it is held the same way for dev-task, review and patch, and once a later run completes missing steps are judged as usual. Per-item rows show a lost or cut-off row's missing dispatch-proven steps as `unmeasured` with reason `run did not finish; no record`; a cut-off review row also shows an unreached 11b as `unmeasured`. Review Step 7 is judged against the reviewer list in force when the review ran: each recorded pass is matched to the gate event recorded on its PR record (run id first, then time), and the types recorded missing on any pass and not dispatched in any recorded pass of the item are the misses; with no recorded `pass` or `miss`, every current type dispatched reads `ran`, no reviewer dispatched reads `skipped`, and anything between reads `unmeasured` (the list at the time is not known; the run is not judged, counted in `counts.notJudgedRuns`, and a per-item row shows reason `reviewer list at the time is not known`). Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table by the path the run took, known from its stated steps and the PR record's writes in the run window (review: 5a.6b or 5a.7 stated, or a finding the patch run resolved; CI: 6b.6 stated, or a patch write that changed the CI failure). The fix dispatch of a path (5b review, 6c CI) reads `ran` when the run dispatched an agent for each path it took, `skipped` only when that was its one path and it pushed a commit with no dispatch, and `unmeasured` otherwise; 4c.5 reads `ran` when a patch write falls in the window and the run is not known to be review-only or CI-only, else `unmeasured`, never `skipped`; the claim steps (5a.6 review, 6b.5 CI) read `ran` on their path when a patch claim covers the run (taken in the run window, or still held at its start: the last claim, release, patch or complete write before it, no older than the 65-minute claim TTL); the PR upserts read `ran` on their path when a patch write falls in the window (5c.5 review, also from a finding the patch run resolved in it; 6d.5 CI; on a run that took both paths, 6d.5 needs a patch write that changed the CI failure fields and 5c.5 one that did not, or a resolved finding); these four read `unmeasured` otherwise, never `skipped`; self-reported steps read `ran` when stated, else `unmeasured`; other steps are unmeasured. Patch runs are grouped by commandVariant, with `command` echoed in the response.",
         "parameters": [
           {
             "schema": {
@@ -14702,10 +15075,10 @@
                 "merge"
               ],
               "example": "patch",
-              "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped)."
+              "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored against its required-steps table by the path each run took (review or CI); review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped)."
             },
             "required": false,
-            "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped).",
+            "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored against its required-steps table by the path each run took (review or CI); review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped).",
             "name": "command",
             "in": "query"
           },
@@ -15643,10 +16016,10 @@
                 "merge"
               ],
               "example": "patch",
-              "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped)."
+              "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored against its required-steps table by the path each run took (review or CI); review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped)."
             },
             "required": false,
-            "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped).",
+            "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch`, `review` or `merge`. Patch is scored against its required-steps table by the path each run took (review or CI); review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion); merge is scored against merge.json (every step self-reported via `[step-ran:N]` lines in the closing message; no line reads unmeasured, never skipped).",
             "name": "command",
             "in": "query"
           }
@@ -17472,7 +17845,7 @@
           "secrets"
         ],
         "summary": "List an agent's secrets",
-        "description": "Anyone admitted to the agent. `secrets` are the agent's own; `effective` is what the agent receives (own secrets override account secrets of the same name; then direct attachments, the type template, the all-types template). `templateSecrets` lists what the items of the agent's template need (empty for a detached agent) and `incomplete` is true when one is missing. Never a value.",
+        "description": "Anyone admitted to the agent. `secrets` are the agent's own; `effective` is what the agent receives (own secrets override account secrets of the same name; then direct attachments, the type template). `templateSecrets` lists what the items of the agent's template need (empty for a detached agent) and `incomplete` is true when one is missing. Never a value.",
         "parameters": [
           {
             "schema": {

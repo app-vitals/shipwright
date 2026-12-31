@@ -860,7 +860,6 @@ describe("status met", () => {
       osv: { cve: "CVE-1", package: "a" },
       grype: { cve: "CVE-1", package: "a" },
       entropy: { file: "a", symbol: "b" },
-      posture: { path: "a" },
       duplication: { pattern: "a" },
       contract: { class: "c", path: "a" },
     };
@@ -873,6 +872,48 @@ describe("status met", () => {
         'patternExemptions: [{pattern: a, file: b, snippet: c, status: met, reason: r, addedBy: d, date: "2026-01-01"}]',
       ),
     ).toThrow('status met is only allowed for rule "environment"');
+  });
+
+  const scan = {
+    rule: "posture",
+    match: { path: ".github/workflows/dependency-scan.yml" },
+  };
+
+  test("is accepted for the missing dependency scan finding", () => {
+    const [entry] = parseSuppressions(met(scan));
+    expect(entry).toMatchObject({ ...scan, status: "met" });
+    expect(entry.proof).toEqual({
+      workflow: ".github/workflows/ci.yml",
+      job: "e2e",
+    });
+  });
+
+  test("is rejected for every other posture finding", () => {
+    for (const path of [
+      "a",
+      "SECURITY.md",
+      ".github/workflows/image-scan.yml",
+      "./.github/workflows/dependency-scan.yml",
+    ])
+      expect(errorsOf(met({ rule: "posture", match: { path } }))).toContain(
+        'suppressions[0]: status met is allowed for rule "posture" only on match.path ".github/workflows/dependency-scan.yml" (the missing dependency scan)',
+      );
+  });
+
+  test("asks the dependency scan entry for the same proof and reason", () => {
+    for (const [over, message] of [
+      [{ proof: undefined }, "proof is required"],
+      [{ reason: "one\ntwo" }, "reason must be one line"],
+      [{ expires: "2026-04-01" }, "met entries never expire"],
+    ] as [Record<string, unknown>, string][])
+      expect(errorsOf(met({ ...scan, ...over })).join()).toContain(message);
+  });
+
+  test("never suppresses the missing scan finding by itself", () => {
+    const finding = { rule: "posture", path: scan.match.path };
+    expect(
+      findSuppression(parseSuppressions(met(scan)), finding),
+    ).toBeUndefined();
   });
 
   test("needs a one-line reason, a workflow path and a job id, and no expires", () => {

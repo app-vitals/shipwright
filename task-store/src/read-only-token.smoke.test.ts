@@ -53,6 +53,7 @@ function fakeTokenService(calls: CreateCall[] = []): TokenServiceLike {
           readOnly: readOnly ?? false,
           createdAt: new Date("2026-01-01T00:00:00.000Z"),
           revokedAt: null,
+          lastUsedAt: null,
         },
         rawToken: "raw",
       };

@@ -311,6 +311,7 @@ function globToRegex(pattern: string): RegExp {
     .replace(/^@@GLOBSTAR@@\//, "(?:.*/)?")
     .replace(/\/@@GLOBSTAR@@\//g, "/(?:.*/)?")
     .replace(/@@GLOBSTAR@@/g, ".*");
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- CODEOWNERS globs from the reviewed checkout have metacharacters escaped; only the glob wildcards become regex operators
   return new RegExp(`${anchored ? "^" : "(^|/)"}${src}(/|$)`);
 }
 

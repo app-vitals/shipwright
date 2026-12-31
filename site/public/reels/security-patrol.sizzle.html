@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
+<!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity -- font stylesheet at an unversioned URL the provider can regenerate, so a fixed hash would block the font after any change -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />
 <style>
 :root {
@@ -336,8 +337,7 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>Tool</th><th>Pinned version</th><th>What it covers</th></tr></thead>
   <tbody>
     <tr><td><strong>gitleaks</strong></td><td>8.27.2</td><td>Secrets, full history</td></tr>
-    <tr><td><strong>Grype</strong></td><td>0.116.0</td><td>Vulnerabilities in the file tree</td></tr>
-    <tr><td><strong>Syft</strong></td><td>1.27.1</td><td>The SBOM</td></tr>
+        <tr><td><strong>Syft</strong></td><td>1.27.1</td><td>The SBOM</td></tr>
     <tr><td><strong>zizmor</strong></td><td>1.27.0</td><td>GitHub Actions workflows</td></tr>
     <tr><td><strong>Your workflows</strong></td><td>Their own pins</td><td>Dependency and published-image reports</td></tr>
   </tbody>

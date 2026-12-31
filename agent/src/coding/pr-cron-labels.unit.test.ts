@@ -477,7 +477,11 @@ describe("runPrCronLabels", () => {
       await runPrCronLabels(deps);
       expect(calls).toContain("add:o/a#5:shipwright,cron:nightly");
       expect(warnings).toEqual([
-        ["[pr-cron-labels] failed to list merged PRs for o/a:", "search down"],
+        [
+          "[pr-cron-labels] failed to list merged PRs for %s:",
+          "o/a",
+          "search down",
+        ],
       ]);
     } finally {
       console.warn = originalWarn;

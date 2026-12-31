@@ -188,6 +188,7 @@ export function detectSingleHome(
       `${p.id}: detector: exactly one of symbol or shape is required`,
     );
   }
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- an escaped symbol name, or a shape regex written by maintainers in the pattern files of the plugin or the checked repo
   const re = new RegExp(
     typeof symbol === "string" ? declarationRe(symbol) : (shape as string),
     "g",

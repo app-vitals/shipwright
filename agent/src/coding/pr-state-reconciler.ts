@@ -919,7 +919,9 @@ async function fetchCommitCount(
     return Number.isInteger(n) && n >= 0 ? n : null;
   } catch (err) {
     console.error(
-      `[pr-state-reconciler] commit-count fetch failed for ${record.repo}#${record.prNumber}:`,
+      "[pr-state-reconciler] commit-count fetch failed for %s#%s:",
+      record.repo,
+      record.prNumber,
       err instanceof Error ? err.message : String(err),
     );
     return null;
@@ -949,7 +951,9 @@ export async function derivePrTelemetry(
       if (Number.isInteger(count) && count >= 0) fields.commitsAtOpen = count;
     } catch (err) {
       console.error(
-        `[pr-state-reconciler] open-count fetch failed for ${record.repo}#${record.prNumber}:`,
+        "[pr-state-reconciler] open-count fetch failed for %s#%s:",
+        record.repo,
+        record.prNumber,
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -1009,7 +1013,9 @@ export async function deriveReviewPassIds(
     }
   } catch (err) {
     console.error(
-      `[pr-state-reconciler] review-pass id derivation failed for ${record.repo}#${record.prNumber}:`,
+      "[pr-state-reconciler] review-pass id derivation failed for %s#%s:",
+      record.repo,
+      record.prNumber,
       err instanceof Error ? err.message : String(err),
     );
   }
@@ -1071,7 +1077,9 @@ async function backfillMergeCounts(
         }
       } catch (err) {
         console.error(
-          `[pr-state-reconciler] failed to record merge count for ${repo}#${record.prNumber}:`,
+          "[pr-state-reconciler] failed to record merge count for %s#%s:",
+          repo,
+          record.prNumber,
           err instanceof Error ? err.message : String(err),
         );
       }
@@ -1181,7 +1189,9 @@ async function recordCiResults(
         await recordCiResultsForPr(deps, ci, record, ageMs);
       } catch (err) {
         console.warn(
-          `[pr-state-reconciler] CI results skipped for ${repo}#${record.prNumber}:`,
+          "[pr-state-reconciler] CI results skipped for %s#%s:",
+          repo,
+          record.prNumber,
           err instanceof Error ? err.message : String(err),
         );
       }
@@ -1211,7 +1221,8 @@ async function runCiResultsPass(
       await recordCiResults(deps, repo, ci);
     } catch (err) {
       console.warn(
-        `[pr-state-reconciler] CI results pass failed for ${repo}:`,
+        "[pr-state-reconciler] CI results pass failed for %s:",
+        repo,
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -1283,7 +1294,9 @@ async function recordHumanFriction(
         await recordHumanFrictionForPr(deps, hf, record);
       } catch (err) {
         console.warn(
-          `[pr-state-reconciler] human friction skipped for ${repo}#${record.prNumber}:`,
+          "[pr-state-reconciler] human friction skipped for %s#%s:",
+          repo,
+          record.prNumber,
           err instanceof Error ? err.message : String(err),
         );
       }
@@ -1305,7 +1318,8 @@ async function runHumanFrictionPass(
       await recordHumanFriction(deps, repo, hf);
     } catch (err) {
       console.warn(
-        `[pr-state-reconciler] human friction pass failed for ${repo}:`,
+        "[pr-state-reconciler] human friction pass failed for %s:",
+        repo,
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -1411,7 +1425,8 @@ async function tryDeriveTaskPrLink(
     await deriveTaskPrLink(deps, task);
   } catch (err) {
     console.error(
-      `[pr-state-reconciler] failed to derive PR link for task ${task.id}:`,
+      "[pr-state-reconciler] failed to derive PR link for task %s:",
+      task.id,
       err instanceof Error ? err.message : String(err),
     );
   }
@@ -1496,7 +1511,8 @@ async function reconcilePrOpenTask(
         });
       } catch (err) {
         console.error(
-          `[pr-state-reconciler] prCreatedAt backfill failed for task ${task.id}:`,
+          "[pr-state-reconciler] prCreatedAt backfill failed for task %s:",
+          task.id,
           err instanceof Error ? err.message : String(err),
         );
       }
@@ -1620,7 +1636,8 @@ export async function reconcilePrOpenTasks(
       await reconcilePrOpenTask(deps, task);
     } catch (err) {
       console.error(
-        `[pr-state-reconciler] failed to reconcile pr_open task ${task.id}:`,
+        "[pr-state-reconciler] failed to reconcile pr_open task %s:",
+        task.id,
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -1662,7 +1679,8 @@ export async function reconcilePrState(
       records = await listAllOpenRecords(deps, repo);
     } catch (err) {
       console.error(
-        `[pr-state-reconciler] failed to list open PRs for ${repo}:`,
+        "[pr-state-reconciler] failed to list open PRs for %s:",
+        repo,
         err instanceof Error ? err.message : String(err),
       );
       summary.errored += 1; // the failed list-call itself — would-be record count is unknown
@@ -1677,7 +1695,9 @@ export async function reconcilePrState(
         else if (outcome === "closed-orphaned") summary.closedOrphaned += 1;
       } catch (err) {
         console.error(
-          `[pr-state-reconciler] failed to reconcile ${repo}#${record.prNumber}:`,
+          "[pr-state-reconciler] failed to reconcile %s#%s:",
+          repo,
+          record.prNumber,
           err instanceof Error ? err.message : String(err),
         );
         summary.errored += 1;
@@ -1693,7 +1713,8 @@ export async function reconcilePrState(
       await backfillMergeCounts(deps, repo);
     } catch (err) {
       console.error(
-        `[pr-state-reconciler] merge-count backfill failed for ${repo}:`,
+        "[pr-state-reconciler] merge-count backfill failed for %s:",
+        repo,
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -1875,7 +1896,8 @@ export async function reconcileReviewState(
       );
     } catch (err) {
       console.error(
-        `[pr-state-reconciler:review] failed to list pending-review PRs for ${repo}:`,
+        "[pr-state-reconciler:review] failed to list pending-review PRs for %s:",
+        repo,
         err instanceof Error ? err.message : String(err),
       );
       pendingSummary.errored += 1; // the failed list-call itself — would-be record count is unknown
@@ -1891,7 +1913,9 @@ export async function reconcileReviewState(
           pendingSummary.skippedClaimed += 1;
       } catch (err) {
         console.error(
-          `[pr-state-reconciler:review] failed to reconcile ${repo}#${record.prNumber}:`,
+          "[pr-state-reconciler:review] failed to reconcile %s#%s:",
+          repo,
+          record.prNumber,
           err instanceof Error ? err.message : String(err),
         );
         pendingSummary.errored += 1;
@@ -1918,7 +1942,8 @@ export async function reconcileReviewState(
       );
     } catch (err) {
       console.error(
-        `[pr-state-reconciler:review] failed to list posted-review PRs for ${repo}:`,
+        "[pr-state-reconciler:review] failed to list posted-review PRs for %s:",
+        repo,
         err instanceof Error ? err.message : String(err),
       );
       postedSummary.errored += 1; // the failed list-call itself — would-be record count is unknown
@@ -1934,7 +1959,9 @@ export async function reconcileReviewState(
           postedSummary.skippedClaimed += 1;
       } catch (err) {
         console.error(
-          `[pr-state-reconciler:review] failed to reconcile posted ${repo}#${record.prNumber}:`,
+          "[pr-state-reconciler:review] failed to reconcile posted %s#%s:",
+          repo,
+          record.prNumber,
           err instanceof Error ? err.message : String(err),
         );
         postedSummary.errored += 1;

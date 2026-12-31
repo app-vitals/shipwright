@@ -48,7 +48,6 @@
           "  <thead><tr><th>Tool</th><th>Pinned version</th><th>What it covers</th></tr></thead>",
           "  <tbody>",
           "    <tr><td><strong>gitleaks</strong></td><td>8.27.2</td><td>Secrets, full history</td></tr>",
-          "    <tr><td><strong>Grype</strong></td><td>0.116.0</td><td>Vulnerabilities in the file tree</td></tr>",
           "    <tr><td><strong>Syft</strong></td><td>1.27.1</td><td>The SBOM</td></tr>",
           "    <tr><td><strong>zizmor</strong></td><td>1.27.0</td><td>GitHub Actions workflows</td></tr>",
           "    <tr><td><strong>Your workflows</strong></td><td>Their own pins</td><td>Dependency and published-image reports</td></tr>",

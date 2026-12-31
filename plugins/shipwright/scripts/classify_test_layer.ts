@@ -81,6 +81,7 @@ function matchesGlob(path: string, pattern: string): boolean {
   const parts = escaped.split(/\\\*\\\*|\*\*/);
   const regexStr = parts.map((part) => part.replace(/\*/g, "[^/]*")).join(".*");
 
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the glob is a built-in layer pattern or comes from the repo's own test-system.md, which its maintainers write
   const regex = new RegExp(`^${regexStr}$`);
   return regex.test(path);
 }

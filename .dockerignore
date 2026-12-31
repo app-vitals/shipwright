@@ -29,6 +29,8 @@ playwright-report
 benchmark/results
 # Imported review benchmark sets (private)
 benchmark/local
+# Review benchmark reviewers added by the operator (may name private plugins)
+benchmark/reviewers.local.json
 
 # Local env files — never bake secrets into an image
 .env

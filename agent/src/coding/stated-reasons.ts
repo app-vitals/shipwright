@@ -1,7 +1,9 @@
 /**
- * adherence-reasons-6.2 — parses stated-reason lines out of a run's closing
- * message. A run that skipped a required step may say why with one tagged line
- * per step: `[missed-step:<step-id>] <reason text>`. Parsing lives in the loop
+ * adherence-reasons-6.2 — parses stated-reason markers out of a run's closing
+ * message. A run that skipped a required step may say why with
+ * `[missed-step:<step-id>] <reason text>`; a run that did a step says so with
+ * `[step-ran:<step-id>] <result>`. Several markers may share a line; each
+ * entry's text ends at the next marker that counts. Parsing lives in the loop
  * (not the platform marker parser); the result is attached to the gate record
  * (review / dev-task) and to the closing-message event (all four phases).
  * Pure, never throws, never affects a gate outcome.
@@ -13,47 +15,83 @@ export const STATED_REASON_STEP_MAX_LENGTH = 100;
 export const STATED_REASON_MAX_LENGTH = 300;
 export const STATED_REASONS_MAX_ENTRIES = 20;
 
-/**
- * The tag format, one per line: `[missed-step:<step-id>] <reason text>`.
- * step-id is non-empty with no whitespace or `]` (e.g. `6.5`,
- * `shipwright:code-reviewer`). Group 1 = step, group 2 = reason.
- */
-export const STATED_REASON_LINE_RE =
-  /^[ \t]*\[missed-step:([^\s\]]+)\][ \t]+(.+?)[ \t]*$/;
-
 export interface StatedReason {
   step: string;
   reason: string;
 }
 
 /** `[step-ran:<step-id>] <result>`: a run's own statement that it did a step. */
-export const STEP_RAN_LINE_RE =
-  /^[ \t]*\[step-ran:([^\s\]]+)\][ \t]+(.+?)[ \t]*$/;
-
 export interface StepRan {
   step: string;
   result: string;
 }
 
-/** Shared line parser: scrub, cap, dedupe by step (first wins). Never throws. */
-function parseTaggedLines(
+type MarkerKind = "missed-step" | "step-ran";
+
+interface Segment {
+  kind: MarkerKind;
+  step: string;
+  text: string;
+}
+
+/**
+ * A marker: `[<kind>:<step-id>]` followed by whitespace or the line end. step-id
+ * is non-empty with no whitespace or `]` (e.g. `6.5`, `shipwright:code-reviewer`).
+ * Group 1 = kind, group 2 = step.
+ */
+const MARKER_RE = /\[(missed-step|step-ran):([^\s\]]+)\](?=[ \t]|$)/g;
+const LEADING_WS_RE = /^[ \t]*/;
+/** Whitespace and the separators a run may leave before the next marker. */
+const BOUNDARY_CHAR_RE = /[\s·|,;]/;
+
+function trimBoundary(text: string): string {
+  let end = text.length;
+  while (end > 0 && BOUNDARY_CHAR_RE.test(text.charAt(end - 1))) end--;
+  return text.slice(0, end);
+}
+
+/**
+ * Splits one line into entries. Only a line that starts with a marker (leading
+ * whitespace allowed) is read. No step-ran counts after a `[missed-step:` on the
+ * line: it stays part of the reason, so a reason never credits a step.
+ */
+function parseLine(line: string): Segment[] {
+  const lead = LEADING_WS_RE.exec(line)?.[0].length ?? 0;
+  const all = [...line.matchAll(MARKER_RE)];
+  if (all[0]?.index !== lead) return [];
+  const missedAt = line.indexOf("[missed-step:");
+  const counted = all.filter(
+    (m) => m[1] !== "step-ran" || missedAt === -1 || m.index < missedAt,
+  );
+  return counted.map((m, i) => {
+    const next = counted[i + 1];
+    const raw = line.slice(m.index + m[0].length, next?.index);
+    return {
+      kind: m[1] as MarkerKind,
+      step: m[2] ?? "",
+      text: next ? trimBoundary(raw) : raw,
+    };
+  });
+}
+
+/** Entries of one kind: scrub, cap, dedupe by step (first wins). Never throws. */
+function collect(
   message: string | null | undefined,
-  re: RegExp,
+  kind: MarkerKind,
 ): { step: string; text: string }[] {
   try {
     if (typeof message !== "string" || message === "") return [];
     const out: { step: string; text: string }[] = [];
     const seen = new Set<string>();
-    for (const line of message.split(/\r?\n/)) {
+    for (const seg of message.split(/\r?\n/).flatMap(parseLine)) {
       if (out.length >= STATED_REASONS_MAX_ENTRIES) break;
-      const m = re.exec(line);
-      if (!m) continue;
-      const step = (m[1] ?? "").slice(0, STATED_REASON_STEP_MAX_LENGTH);
+      if (seg.kind !== kind) continue;
+      const step = seg.step.slice(0, STATED_REASON_STEP_MAX_LENGTH);
       // Scrub before capping so a secret straddling the cap is masked.
-      const text = scrubSecrets(m[2] ?? "")
+      const text = scrubSecrets(seg.text)
         .trim()
         .slice(0, STATED_REASON_MAX_LENGTH);
-      if (step === "" || text === "" || seen.has(step)) continue;
+      if (text === "" || seen.has(step)) continue;
       seen.add(step);
       out.push({ step, text });
     }
@@ -66,15 +104,15 @@ function parseTaggedLines(
 export function parseStatedReasons(
   message: string | null | undefined,
 ): StatedReason[] {
-  return parseTaggedLines(message, STATED_REASON_LINE_RE).map((e) => ({
+  return collect(message, "missed-step").map((e) => ({
     step: e.step,
     reason: e.text,
   }));
 }
 
-/** Parses `[step-ran:<id>] <result>` lines; same caps and scrubbing as reasons. */
+/** Parses `[step-ran:<id>] <result>` markers; same caps and scrubbing as reasons. */
 export function parseStepsRan(message: string | null | undefined): StepRan[] {
-  return parseTaggedLines(message, STEP_RAN_LINE_RE).map((e) => ({
+  return collect(message, "step-ran").map((e) => ({
     step: e.step,
     result: e.text,
   }));

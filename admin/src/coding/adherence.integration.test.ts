@@ -53,6 +53,7 @@ describeOrSkip("AdherenceService (integration)", () => {
     phaseId: string,
     opts: {
       itemId: string | null;
+      sessionId?: string;
       commandVariant?: string;
       startedAt: string;
       skipped?: boolean;
@@ -75,6 +76,7 @@ describeOrSkip("AdherenceService (integration)", () => {
         completedAt: new Date(opts.completedAt ?? opts.startedAt),
         turns: opts.turns ?? null,
         baselineContextTokens: opts.baselineContextTokens ?? null,
+        sessionId: opts.sessionId ?? null,
       },
     });
     for (const u of opts.usage) {
@@ -231,14 +233,19 @@ describeOrSkip("AdherenceService (integration)", () => {
         usage: i === 4 ? [{ name: "general-purpose", invocations: 1 }] : [],
       });
     }
-    // Resumed run: dispatch lives on the earlier row; counted once.
+    // Resumed run: dispatch lives on the earlier row, the push on the later;
+    // counted once. The shared session is what makes them one patch run: rows
+    // of different (or no) sessions are scored apart, so this 5b would read
+    // skipped for the later row, never ran on the earlier row's dispatch.
     await seedRun(agent.id, loop.id, patch.id, {
       itemId: "o/r#21",
+      sessionId: "s21",
       startedAt: "2026-01-11T01:00:00Z",
       usage: [{ name: "general-purpose", invocations: 1 }],
     });
     await seedRun(agent.id, loop.id, patch.id, {
       itemId: "o/r#21",
+      sessionId: "s21",
       startedAt: "2026-01-11T02:00:00Z",
       usage: [],
     });
@@ -260,7 +267,38 @@ describeOrSkip("AdherenceService (integration)", () => {
       usage: [],
     });
 
-    const report = await service.report(
+    // Every PR's run was on the review path and pushed a commit.
+    const pushed = (prNumber: number, at: string) => ({
+      repo: "o/r",
+      prNumber,
+      lifecycleEvents: [
+        {
+          method: "patch" as const,
+          at,
+          claimPhase: null,
+          commitChanged: true,
+          ciFailureChanged: false,
+        },
+      ],
+      resolvedFindings: [{ at }],
+    });
+    const facts = [
+      ...Array.from({ length: 20 }, (_, i) =>
+        pushed(i + 1, `2026-01-10T${String(i).padStart(2, "0")}:00:00Z`),
+      ),
+      pushed(21, "2026-01-11T02:00:00Z"),
+    ];
+    const patchService = new AdherenceService(prisma, undefined, {
+      getAdherenceFacts: async ({ prRefs }) => ({
+        tasks: [],
+        prs: [],
+        checks: [],
+        prRunFacts: facts.filter((f) =>
+          prRefs?.includes(`${f.repo}#${f.prNumber}`),
+        ),
+      }),
+    });
+    const report = await patchService.report(
       "2026-01-01T00:00:00Z",
       "2026-02-01T00:00:00Z",
       undefined,

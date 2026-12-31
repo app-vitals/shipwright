@@ -49,6 +49,8 @@ warnRemovedEnvVars(process.env, console.warn);
 // (built from the same options via buildSentryInitOptions) when SENTRY_DSN is
 // set — re-initializing there with identical options is a safe no-op.
 initSentry({ service: "metrics" });
+// Tags are not copied onto logs, so log queries by service need the attribute.
+Sentry.getGlobalScope().setAttribute("service", "metrics");
 
 const sentryClient = process.env.SENTRY_DSN ? Sentry : undefined;
 

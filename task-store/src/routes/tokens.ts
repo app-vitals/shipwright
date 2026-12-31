@@ -53,7 +53,7 @@ const listTokensRoute = createRoute({
   tags: ["tokens"],
   summary: "List all tokens",
   description:
-    "Admin-only; read-only tokens get `403`. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation.",
+    "Admin-only; read-only tokens get `403`. Returns token metadata (hash, label, agentId) for every token — raw token values are never returned once past creation. `lastUsedAt` is the last successful authentication, accurate to about an hour; it is null when the token has not been used since tracking began (tracking starts when this field ships, so null does not mean an older token was never used).",
   security: [{ bearerAuth: [] }],
   responses: {
     200: {

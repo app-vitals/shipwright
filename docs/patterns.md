@@ -21,6 +21,7 @@ Field-by-field detail, detector options and the CLI are in the [patterns schema]
 | `.shipwright/branches.json` | Branches that do not bundle their tasks | [`branches`](../plugins/shipwright/references/schemas/branches.schema.json) | `task-store/src/branches-config.ts`, `agent/src/coding/check-helpers.ts`, `merge`, `patch`, `plan-session` |
 | `.shipwright/ci-escalations.json` | [CI failures only a human can fix](../plugins/shipwright/references/ci-escalations-schema.md) | [`ci-escalations`](../plugins/shipwright/references/schemas/ci-escalations.schema.json) | `patch` |
 | `.shipwright/contract.json` | Contract paths that need paired downstream tasks | [`contract`](../plugins/shipwright/references/schemas/contract.schema.json) | `plan-session` |
+| `.shipwright/reliability.yml` | [Watched services and thresholds](../plugins/shipwright/references/reliability-config-schema.md) | [`reliability`](../plugins/shipwright/references/schemas/reliability.schema.json) | `scripts/reliability/config.ts` |
 | `SECURITY.md` (repo root) | The security model, as prose: `## Security model` and `## Not vulnerabilities` | None (prose) | Security scans, review |
 
 `scripts/...` paths are under `plugins/shipwright/`.

@@ -278,12 +278,14 @@ export function matchBannedStrings(
     const line = lines[i] ?? "";
     const allowed: Array<[number, number]> = [];
     for (const allow of allowlist) {
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the pattern is a RegExp from the constant allowlist in this file, or a fixture passed by its tests
       for (const m of line.matchAll(new RegExp(allow.pattern))) {
         const start = m.index ?? 0;
         allowed.push([start, start + m[0].length]);
       }
     }
     for (const rule of rules) {
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the pattern is a RegExp from the constant rule list in this file, or a fixture passed by its tests
       for (const m of line.matchAll(new RegExp(rule.pattern))) {
         const start = m.index ?? 0;
         const end = start + m[0].length;

@@ -139,7 +139,9 @@ export class SessionRetentionReaper {
         );
       } catch (err) {
         console.error(
-          `[session-retention-reaper] failed to process session "${session.slug}" (account "${session.accountId}"):`,
+          '[session-retention-reaper] failed to process session "%s" (account "%s"):',
+          session.slug,
+          session.accountId,
           err,
         );
       }
