@@ -7,7 +7,8 @@
  * the agent and account when the error carries them. The scan keeps it held and
  * releases it (repo-filter.ts).
  *
- * - Only an `open` finding with no task is held; anything else is skipped.
+ * - Only an `open` finding with no task is held; anything else is skipped, as
+ *   is a reliability finding, which is never held.
  * - The store replaces `detail`, so the existing one is carried over.
  */
 
@@ -17,6 +18,7 @@ import {
   type HoldKind,
   isObject,
   type PriorFinding,
+  RELIABILITY_PREFIX,
 } from "./repo-filter.ts";
 
 export interface Hold {
@@ -89,7 +91,7 @@ export async function runHold(
   const findings = [];
   for (const [id, h] of Object.entries(holds)) {
     const before = byId.get(id);
-    if (!before || before.taskId) {
+    if (!before || before.taskId || id.startsWith(RELIABILITY_PREFIX)) {
       summary.skipped.push(id);
       continue;
     }

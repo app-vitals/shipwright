@@ -315,3 +315,24 @@ describe("error-fix — duplicate check counts every open task", () => {
     );
   });
 });
+
+describe("error-fix — reliability findings (system-cron-improvements-8.3)", () => {
+  const section = () =>
+    (
+      readSkill().match(/## Reliability findings[\s\S]*?\n---/)?.[0] ?? ""
+    ).replace(/\s+/g, " ");
+
+  it("uses the finding's detail, never a provider call, hold or companion", () => {
+    expect(section()).toContain("`reliability-`");
+    expect(section()).toContain("no provider detail call");
+    expect(section()).toContain("never held in Step 3c");
+    expect(section()).toContain("no companion");
+  });
+
+  it("defaults to review and never copies log or event text", () => {
+    expect(section()).toContain("Default to `review`");
+    expect(section()).toContain("Never paste raw log or event text");
+    for (const field of ["signal", "service", "value", "threshold"])
+      expect(section()).toContain(`{${field}}`);
+  });
+});

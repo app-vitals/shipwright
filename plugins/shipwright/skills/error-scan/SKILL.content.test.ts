@@ -114,3 +114,38 @@ describe("error-scan — keeps held errors held (system-cron-improvements-3.2)",
     expect(skill).toContain("`moved`");
   });
 });
+
+describe("error-scan — files reliability findings (system-cron-improvements-8.3)", () => {
+  const skill = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
+  const step =
+    skill.match(/## Step 4\.6: Reliability Findings[\s\S]*?\n---/)?.[0] ?? "";
+
+  it("runs the reliability script on the result after 4.5 and before 5", () => {
+    expect(step).toContain("scripts/reliability/findings.ts");
+    expect(step).toContain('--result "$TMP/result.json"');
+    expect(step).toContain('--prior "$TMP/prior.json"');
+    expect(skill.indexOf("## Step 4.6")).toBeGreaterThan(
+      skill.indexOf("## Step 4.5"),
+    );
+    expect(skill.indexOf("## Step 4.6")).toBeLessThan(
+      skill.indexOf("## Step 5:"),
+    );
+  });
+
+  it("never fails the scan and carries no raw log text", () => {
+    const text = step.replace(/\s+/g, " ");
+    expect(text).toContain("never fails the scan");
+    expect(text).toContain("no log or event message");
+    expect(text).toContain("--dry-run");
+  });
+
+  it("never lets Step 5.5 close a reliability task", () => {
+    expect(skill).toContain('(.fingerprint | startswith("reliability-"))');
+  });
+
+  it("counts them in the capped summary", () => {
+    const summary =
+      skill.match(/## Step 6: Print Summary[\s\S]*?\n---/)?.[0] ?? "";
+    expect(summary).toContain("Reliability: {N}");
+  });
+});

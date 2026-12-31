@@ -147,6 +147,23 @@ curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Con
 
 A member with no finding in the store (never recorded, or already resolved) needs no write.
 
+**Reliability findings** (fingerprint starts with `reliability-`; Step 6 resolves them without a
+provider call) need two more things. `"taskId":null` clears the link, so a recurrence is filed
+again, and `detail.resolvedAt` stops data from before the fix reopening it for 24 hours. The store
+replaces `detail`, so send the Step 1 finding's whole `detail` with `resolvedAt` added. Use this
+write in place of the one above, with `FINDINGS` holding the Step 1 `findings` array as JSON and
+`ISSUE_ID` the fingerprint:
+
+```bash
+jq --arg cron "$CRON_ID" --arg repo "$REPO" --arg id "$ISSUE_ID" \
+  --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  '{cronId: $cron, repo: $repo, findings: [.[] | select(.fingerprint == $id)
+    | {fingerprint, status: "resolved", "taskId":null, detail: (.detail + {resolvedAt: $at})}]}' \
+  <<<"$FINDINGS" |
+curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
+  "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings/batch" --data-binary @-
+```
+
 ---
 
 ## Step 7.5: Close Quiet Errors

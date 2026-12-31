@@ -285,3 +285,16 @@ describe("owner and outside holds", () => {
     }
   });
 });
+
+describe("reliability findings are not the provider's", () => {
+  it("leaves them alone though the provider does not list them", async () => {
+    const prior: PriorFinding[] = ["open", "tracking"].map((status, i) => ({
+      fingerprint: `reliability-eviction_count-api-0000000${i}`,
+      status,
+    }));
+    const result = await scan([], prior);
+    expect(result.findings).toEqual([]);
+    expect(result.metrics.resolved).toBe(0);
+    expect(result.outcome).toBe("no_op");
+  });
+});

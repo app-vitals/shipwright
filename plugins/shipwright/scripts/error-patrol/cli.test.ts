@@ -141,3 +141,24 @@ describe("runSubcommand quiet", () => {
     expect(calls.filter((method) => method !== "GET")).toEqual([]);
   });
 });
+
+describe("runSubcommand resolve of a reliability finding", () => {
+  it("succeeds with no provider configured and calls none", async () => {
+    let calls = 0;
+    const fetchFn = (async () => {
+      calls++;
+      return new Response("", { status: 500 });
+    }) as unknown as typeof fetch;
+    const issue = "reliability-eviction_count-api-00000000";
+    for (const vars of [{}, env]) {
+      const r = await runSubcommand(
+        argv("resolve", "--issue", issue),
+        vars,
+        fetchFn,
+      );
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual({ resolved: true, issue });
+    }
+    expect(calls).toBe(0);
+  });
+});

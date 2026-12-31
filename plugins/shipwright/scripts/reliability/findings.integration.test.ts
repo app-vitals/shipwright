@@ -1,0 +1,470 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ProviderSets } from "./collect.ts";
+import { fingerprintFor, runFindings } from "./findings.ts";
+import type { DataProvider } from "./provider.ts";
+
+const FIXTURE = JSON.parse(
+  readFileSync(join(import.meta.dir, "fixtures", "signals.json"), "utf8"),
+);
+const NOW = Date.parse("2026-01-02T12:00:00Z");
+const HOUR = 60 * 60 * 1000;
+const CONFIG = "services:\n  - storefront-api\n  - worker-*\n";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+const emptyResult = () => ({
+  outcome: "no_op",
+  metrics: { new: 0, regressed: 0, unchanged: 0, resolved: 0 },
+  machineState: { projectRepoMap: {} },
+  findings: [] as Record<string, unknown>[],
+});
+
+function workspace(config: string | null = CONFIG) {
+  const dir = mkdtempSync(join(tmpdir(), "reliability-"));
+  dirs.push(dir);
+  if (config !== null) {
+    mkdirSync(join(dir, ".shipwright"));
+    writeFileSync(join(dir, ".shipwright", "reliability.yml"), config);
+  }
+  return dir;
+}
+
+function source<T>(items: T[], truncated = false): DataProvider<T>[] {
+  return [{ name: "fixture", read: async () => ({ items, truncated }) }];
+}
+
+const providers = (
+  over: Partial<typeof FIXTURE> = {},
+  truncated = false,
+): ProviderSets => {
+  const data = { ...FIXTURE, ...over };
+  return {
+    metrics: source(data.metrics, truncated),
+    events: source(data.events, truncated),
+    logs: source(data.logs, truncated),
+  } as ProviderSets;
+};
+
+async function run(
+  opts: {
+    dir?: string;
+    prior?: unknown[];
+    providers?: ProviderSets;
+    now?: number;
+    raw?: string;
+  } = {},
+) {
+  const dir = opts.dir ?? workspace();
+  const resultPath = join(dir, "result.json");
+  const priorPath = join(dir, "prior.json");
+  const before = opts.raw ?? JSON.stringify(emptyResult());
+  writeFileSync(resultPath, before);
+  writeFileSync(priorPath, JSON.stringify(opts.prior ?? []));
+  const out = await runFindings(
+    [
+      "--repo",
+      "acme/storefront",
+      "--prior",
+      priorPath,
+      "--result",
+      resultPath,
+      "--dir",
+      dir,
+    ],
+    {
+      env: {},
+      providers: opts.providers ?? providers(),
+      now: () => opts.now ?? NOW,
+    },
+  );
+  const after = readFileSync(resultPath, "utf8");
+  return { ...out, before, after, result: JSON.parse(after) };
+}
+
+type Finding = {
+  fingerprint: string;
+  status: string;
+  taskId?: string | null;
+  detail: Record<string, unknown>;
+};
+
+const VOLUME = fingerprintFor("volume_utilization", "storefront-api");
+const EVICTION = fingerprintFor("eviction_count", "worker-mailer");
+
+describe("reliability findings", () => {
+  it("files one finding each for an eviction and a full volume, once", async () => {
+    const first = await run();
+    expect(first.code).toBe(0);
+    const findings = first.result.findings as Finding[];
+    expect(findings.map((f) => f.fingerprint).sort()).toEqual(
+      [EVICTION, VOLUME].sort(),
+    );
+    expect(findings.every((f) => f.status === "open")).toBe(true);
+    expect(first.result.metrics.new).toBe(2);
+    expect(first.result.outcome).toBe("ok");
+    expect(findings.find((f) => f.fingerprint === VOLUME)?.detail).toEqual({
+      kind: "reliability",
+      signal: "volume_utilization",
+      service: "storefront-api",
+      title: "storefront-api: volume_utilization over threshold",
+      culprit: "storefront-api",
+      repo: "acme/storefront",
+      value: 1,
+      threshold: 0.85,
+      count: 1,
+      userCount: 0,
+      firstSeen: "2026-01-02T10:00:00.000Z",
+      lastSeen: "2026-01-02T10:00:00.000Z",
+    });
+
+    const second = await run({
+      prior: findings.map((f) => ({ ...f, taskId: `error-${f.fingerprint}` })),
+      now: NOW + 24 * HOUR,
+    });
+    const again = second.result.findings as Finding[];
+    expect(again.map((f) => f.fingerprint).sort()).toEqual(
+      [EVICTION, VOLUME].sort(),
+    );
+    expect(again.some((f) => "taskId" in f)).toBe(false);
+    expect(second.result.metrics).toMatchObject({ new: 0, unchanged: 2 });
+    expect(second.result.outcome).toBe("no_op");
+  });
+
+  it("keeps the first firstSeen on a later run", async () => {
+    const prior = [
+      {
+        fingerprint: VOLUME,
+        status: "open",
+        detail: { firstSeen: "2025-12-01T00:00:00.000Z" },
+      },
+    ];
+    const { result } = await run({ prior });
+    const volume = (result.findings as Finding[]).find(
+      (f) => f.fingerprint === VOLUME,
+    );
+    expect(volume?.detail.firstSeen).toBe("2025-12-01T00:00:00.000Z");
+  });
+
+  it("carries no raw log or event text", async () => {
+    const dir = workspace(`${CONFIG}thresholds:\n  error_count: 1\n`);
+    const out = await run({ dir });
+    expect(out.result.findings).toHaveLength(3);
+    const everything = out.after + out.stdout + out.stderr;
+    for (const secret of [
+      "sk-made-up-000",
+      "someone@example.com",
+      "hunter2-made-up",
+      "login failed",
+      "evicted;",
+      "aaaabbbbccccddddeeeeffff00001111",
+    ])
+      expect(everything).not.toContain(secret);
+  });
+
+  it("does not copy an unreadable timestamp or an unsafe service name", async () => {
+    const { result, after } = await run({
+      dir: workspace('services:\n  - "*"\n'),
+      providers: providers({
+        metrics: [],
+        logs: [],
+        events: [
+          {
+            service: "api $(secret)",
+            reason: "Evicted",
+            message: "x",
+            timestamp: "not a date: hunter2",
+          },
+        ],
+      }),
+    });
+    expect(after).not.toContain("$(");
+    expect(after).not.toContain("hunter2");
+    expect(result.findings[0].detail.service).toBe("api-secret-");
+    expect(result.findings[0].detail.lastSeen).toBe(
+      new Date(NOW).toISOString(),
+    );
+    expect(result.findings[0].fingerprint).toMatch(/^[a-z0-9_-]+$/);
+  });
+
+  it("keeps services apart so task dedup by id prefix cannot collide", () => {
+    const api = fingerprintFor("error_count", "api");
+    const worker = fingerprintFor("error_count", "api-worker");
+    expect(api).toMatch(/^reliability-error_count-api-[0-9a-f]{8}$/);
+    expect(worker.startsWith(`${api}-`)).toBe(false);
+    expect(fingerprintFor("error_count", "a.b")).not.toBe(
+      fingerprintFor("error_count", "a-b"),
+    );
+  });
+
+  it("fires at each default threshold and not below it", async () => {
+    const at = "2026-01-02T10:00:00Z";
+    const metric = (service: string, name: string, value: number) => ({
+      service,
+      metric: name,
+      value,
+      timestamp: at,
+    });
+    const events = (service: string, reason: string, n: number) =>
+      Array.from({ length: n }, () => ({
+        service,
+        reason,
+        message: "m",
+        timestamp: at,
+      }));
+    const logs = (service: string, severity: string, n: number) =>
+      Array.from({ length: n }, () => ({
+        service,
+        severity,
+        message: "m",
+        timestamp: at,
+      }));
+    const { result } = await run({
+      dir: workspace('services:\n  - "*"\n'),
+      providers: providers({
+        metrics: [
+          metric("a", "restart_count", 3),
+          metric("b", "restart_count", 2),
+          metric("a", "memory_limit_utilization", 0.9),
+          metric("b", "memory_limit_utilization", 0.89),
+          metric("b", "volume_utilization", 0.84),
+          metric("a", "unknown_metric", 1000),
+        ],
+        events: [
+          ...events("a", "OOMKilling", 1),
+          ...events("c", "OOMKilled", 1),
+          ...events("a", "Unhealthy", 5),
+          ...events("b", "Unhealthy", 4),
+        ],
+        logs: [
+          ...logs("a", "error", 5),
+          ...logs("a", "FATAL", 5),
+          ...logs("b", "error", 9),
+          ...logs("b", "warn", 20),
+        ],
+      }),
+    });
+    expect(
+      (result.findings as Finding[])
+        .map((f) => `${f.detail.service} ${f.detail.signal} ${f.detail.count}`)
+        .sort(),
+    ).toEqual([
+      "a error_count 10",
+      "a memory_limit_utilization 1",
+      "a oom_kill_count 1",
+      "a restart_count 1",
+      "a unhealthy_count 5",
+      "c oom_kill_count 1",
+    ]);
+  });
+
+  it("applies per-repo thresholds and warns about an unknown name", async () => {
+    const dir = workspace(
+      `${CONFIG}thresholds:\n  volume_utilization: 2\n  eviction_count: 2\n  disk_full: 1\n`,
+    );
+    const out = await run({ dir });
+    expect(out.result.findings).toEqual([]);
+    expect(out.after).toBe(out.before);
+    expect(out.stderr).toContain("unknown threshold: disk_full");
+  });
+
+  describe("prior findings no longer firing", () => {
+    const quiet = () => providers({ metrics: [], events: [] });
+    const open = (extra: Record<string, unknown> = {}) => [
+      {
+        fingerprint: VOLUME,
+        status: "open",
+        detail: { signal: "volume_utilization", service: "storefront-api" },
+        ...extra,
+      },
+    ];
+    const healthy = () =>
+      providers({
+        events: [],
+        metrics: [
+          {
+            service: "storefront-api",
+            metric: "volume_utilization",
+            value: 0.2,
+            timestamp: "2026-01-02T10:00:00Z",
+          },
+        ],
+      });
+
+    it("resolves one with no task when its data kind was read", async () => {
+      const { result } = await run({ prior: open(), providers: healthy() });
+      expect(result.findings).toEqual([
+        {
+          fingerprint: VOLUME,
+          status: "resolved",
+          detail: {
+            signal: "volume_utilization",
+            service: "storefront-api",
+            resolvedAt: new Date(NOW).toISOString(),
+          },
+        },
+      ]);
+      expect(result.metrics.resolved).toBe(1);
+      expect(result.outcome).toBe("ok");
+    });
+
+    it("leaves one with a task, or whose data was unread or truncated", async () => {
+      const cases = [
+        { prior: open({ taskId: "error-x" }), providers: healthy() },
+        { prior: open(), providers: quiet() },
+        {
+          prior: open(),
+          providers: providers(
+            { events: [], metrics: [FIXTURE.metrics[2]] },
+            true,
+          ),
+        },
+      ];
+      for (const c of cases) {
+        const out = await run(c);
+        expect(out.after).toBe(out.before);
+      }
+    });
+  });
+
+  describe("a resolved finding that fires again", () => {
+    const resolved = (resolvedAt?: number) => [
+      {
+        fingerprint: VOLUME,
+        status: "resolved",
+        detail: {
+          firstSeen: "2025-12-01T00:00:00.000Z",
+          ...(resolvedAt
+            ? { resolvedAt: new Date(resolvedAt).toISOString() }
+            : {}),
+        },
+      },
+    ];
+    const only = () => providers({ events: [] });
+
+    it("stays resolved inside the read window", async () => {
+      const out = await run({
+        prior: resolved(NOW - 23 * HOUR),
+        providers: only(),
+      });
+      expect(out.after).toBe(out.before);
+    });
+
+    it("reopens after it, or with no resolvedAt, with no task link", async () => {
+      for (const prior of [resolved(NOW - 24 * HOUR), resolved()]) {
+        const { result } = await run({ prior, providers: only() });
+        expect(result.findings[0]).toMatchObject({
+          fingerprint: VOLUME,
+          status: "open",
+          taskId: null,
+        });
+        expect(result.findings[0].detail.resolvedAt).toBeUndefined();
+        expect(result.metrics.regressed).toBe(1);
+      }
+    });
+  });
+
+  it("leaves a held or suppressed finding alone", async () => {
+    for (const status of ["tracking", "suppressed"]) {
+      const out = await run({
+        prior: [{ fingerprint: VOLUME, status, detail: {} }],
+        providers: providers({ events: [] }),
+      });
+      expect(out.after).toBe(out.before);
+    }
+  });
+
+  it("keeps the error findings already in the result", async () => {
+    const existing = {
+      ...emptyResult(),
+      findings: [{ fingerprint: "123", status: "open", detail: {} }],
+    };
+    const { result } = await run({ raw: JSON.stringify(existing) });
+    expect(result.findings).toHaveLength(3);
+    expect(result.findings[0]).toEqual(existing.findings[0]);
+  });
+
+  describe("leaves the result byte-identical", () => {
+    const raw = `{ "outcome": "no_op",\n  "findings": [] }\n`;
+
+    it("without reliability.yml", async () => {
+      const out = await run({ dir: workspace(null), raw });
+      expect(out.code).toBe(0);
+      expect(out.after).toBe(raw);
+    });
+
+    it("with no configured provider", async () => {
+      const out = await run({
+        raw,
+        providers: { metrics: [], events: [], logs: [] },
+      });
+      expect(out.code).toBe(0);
+      expect(out.after).toBe(raw);
+    });
+
+    it("when every provider fails, reporting why", async () => {
+      const out = await run({
+        raw,
+        providers: {
+          metrics: [],
+          events: [],
+          logs: [
+            {
+              name: "fixture",
+              read: async () => {
+                throw new TypeError("token hunter2");
+              },
+            },
+          ],
+        },
+      });
+      expect(out.after).toBe(raw);
+      expect(out.stderr).toContain("fixture: read failed (TypeError)");
+      expect(out.stderr).not.toContain("hunter2");
+    });
+
+    it("on an invalid config, exiting non-zero without values", async () => {
+      const out = await run({
+        dir: workspace("services: hunter2\n"),
+        raw,
+      });
+      expect(out.code).toBe(1);
+      expect(out.after).toBe(raw);
+      expect(out.stderr).toContain(".shipwright/reliability.yml");
+      expect(out.stderr).not.toContain("hunter2");
+    });
+
+    it("on an unreadable input file, without quoting it", async () => {
+      const dir = workspace();
+      const path = join(dir, "bad.json");
+      writeFileSync(path, "hunter2");
+      const out = await runFindings(
+        [
+          "--repo",
+          "acme/storefront",
+          "--prior",
+          path,
+          "--result",
+          path,
+          "--dir",
+          dir,
+        ],
+        { env: {}, providers: providers() },
+      );
+      expect(out.code).toBe(1);
+      expect(out.stderr).not.toContain("hunter2");
+      expect(readFileSync(path, "utf8")).toBe("hunter2");
+    });
+  });
+});

@@ -302,6 +302,15 @@ describe("the hold write", () => {
     expect(JSON.stringify(w.writes)).not.toContain("taskId");
   });
 
+  it("never holds a reliability finding", async () => {
+    const w = world();
+    const id = "reliability-eviction_count-api-00000000";
+    w.upsert([{ fingerprint: id, status: "open" }]);
+    const r = await w.hold({ [id]: OUTAGE });
+    expect(r).toEqual({ held: [], wouldHold: [], skipped: [id] });
+    expect(w.writes).toEqual([]);
+  });
+
   it("rejects a hold without a reason, or an owner hold without an error key", () => {
     expect(() => parseHolds({ a: { kind: "owner", reason: "x" } })).toThrow();
     expect(() => parseHolds({ a: { kind: "outside", reason: " " } })).toThrow();
