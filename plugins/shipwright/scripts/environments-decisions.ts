@@ -22,7 +22,7 @@ import {
   type EnvCheckId,
   isEnvCheckId,
 } from "./environments-checks.ts";
-import { DETECTORS, type ReadinessReader } from "./readiness-detectors.ts";
+import { DETECTORS } from "./readiness-detectors.ts";
 import {
   evaluateExpiry,
   type MetProof,
