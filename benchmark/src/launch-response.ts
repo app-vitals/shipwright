@@ -23,7 +23,7 @@ export interface LaunchResponse {
 }
 
 /** The answer's fenced JSON block, else the whole answer. */
-function parseContract(answer: string): Record<string, unknown> | null {
+export function parseContract(answer: string): Record<string, unknown> | null {
   const fenced = answer.match(/```json\n([\s\S]*?)\n```/);
   try {
     const value: unknown = JSON.parse(fenced?.[1] ?? answer);

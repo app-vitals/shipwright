@@ -72,6 +72,9 @@ export interface UnitOptions {
 }
 
 const ATTEMPTS = 2;
+/** Starts the error of a run that answered, but not with valid contract output. */
+export const CONTRACT_FAILURE =
+  "the answer is not valid review contract output";
 const STDERR_KEPT = 500;
 
 type Redact = (text: string) => string;
@@ -107,7 +110,7 @@ function failureOf(
   const violations = outputViolations(response.contract);
   if (violations.length === 0) return null;
   const list = violations.map((v) => `${v.field} ${v.message}`).join("; ");
-  return `the answer is not valid review contract output: ${list}`;
+  return `${CONTRACT_FAILURE}: ${list}`;
 }
 
 /** Runs the client once. Whatever happens to it becomes the attempt's error. */

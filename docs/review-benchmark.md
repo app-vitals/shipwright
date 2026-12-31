@@ -1,0 +1,132 @@
+# Review benchmark
+
+> Register a code reviewer, check that its answers can be read, and run it on a labeled set of cases. The harness lives in `benchmark/` and runs on your own machine. Nothing is posted anywhere.
+
+You need [go-task](https://taskfile.dev), Bun (`task setup` installs the workspaces), `git`, and, for anything that calls a model, the `claude` CLI on `PATH` and one credential: `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN`, or `ANTHROPIC_API_KEY` when the token is unset (see [configuration.md](./configuration.md#review-benchmark-config)).
+
+## Register a reviewer
+
+A reviewer is a subagent of a Claude Code plugin. The committed `benchmark/reviewers.json` holds the built-in reviewer (`code-reviewer`) and a plain `baseline`. Put your own in `benchmark/reviewers.local.json`, which git ignores and which has the same shape:
+
+```json
+{
+  "reviewers": [
+    {
+      "id": "my-reviewer",
+      "type": "my-plugin:reviewer",
+      "plugin": { "path": "../../my-plugin" }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Lowercase letters, digits and single hyphens. Unique across both files. |
+| `type` | `plugin:agent`. The plugin part must be the `name` in the plugin's `.claude-plugin/plugin.json`, and `agents/{agent}.md` must exist. |
+| `plugin` | Exactly one of `path` (the plugin folder, relative to the reviewers file) or `installed` (`name@marketplace`, looked up in `~/.claude/plugins/installed_plugins.json`). |
+| `areas` | Optional list of short tags. |
+| `publishable` | Optional, `false` when absent. |
+
+The schema is `benchmark/schemas/reviewers.schema.json`. A wrong entry is reported with its file and field, and stops every command that loads reviewers.
+
+A run loads a copy of the plugin's `.claude-plugin`, `agents` and `references` folders, without `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` files. The reviewer runs as the session's own agent with the `Read`, `Glob` and `Grep` tools only, and no MCP servers or slash commands ([launch trial](../benchmark/docs/launch-trial.md)). The model you name replaces the one in its definition.
+
+## Check a reviewer
+
+```bash
+task benchmark:check-reviewer -- my-reviewer [--models sonnet] [--max-budget-usd 2]
+```
+
+**This calls a real model and costs money.** It runs the reviewer on the first case of the made-up fixture set and keeps no record. The answer is its fenced `json` block, or the whole text when there is none. It must be an object with:
+
+- `findings`: a list, possibly empty. Each finding has `title`, `file`, `line` (integer or null), `severity` (`critical`, `important` or `suggestion`), `confidence` (0 to 100) and `description`. `title`, `file` and `description` must not be blank.
+- `recommendation`: `APPROVE` or `COMMENT`.
+
+These are the fields of the [review contract](../plugins/shipwright/references/methodology-contracts/review.md) a run depends on (`benchmark/schemas/review-output.schema.json`); the others are not checked. Each missing or malformed field is named, for example `findings[0].file: is required`.
+
+An attempt may take 10 minutes. A failed one is retried once, unless it timed out or reached the spend cap; the cap covers both attempts. The output says when only the retry met the contract.
+
+The command exits with the codes below. `task` reports any failure as its own code, 201, unless you call it as `task -x benchmark:check-reviewer`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The answer meets the contract. |
+| 1 | It does not, with the fields listed; or the contract was not checked (unknown reviewer, no credential, client failure, timeout), with the reason. |
+| 2 | Wrong arguments. |
+
+## Run a set
+
+A set is a folder of labeled cases. Check one, then print the matrix it would run, with no model call:
+
+```bash
+task benchmark:validate -- {set-id} [--sets-dir DIR]
+task benchmark:plan -- {set-id} [options]
+```
+
+Then measure a sample, and run the rest once the price is acceptable. **Both call a model and cost money.**
+
+```bash
+task benchmark:run -- {set-id} --pilot [options]
+task benchmark:run -- {set-id} [options]
+```
+
+A unit is one case, reviewer, model and repetition. `plan` and `run` take the same options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--sets-dir DIR` | `benchmark/sets` | Where the set is read. |
+| `--reviewers A,B` | every registered reviewer | Reviewer ids. |
+| `--models A,B` | `sonnet` | Model aliases. |
+| `--reps N` | `3` | Repetitions. |
+| `--max-units N` | `100` | `run` refuses a larger matrix. |
+| `--max-budget-usd X` | `2` | Spend cap of one unit, its retry included. |
+| `--pilot` | off | One repetition of each reviewer and model on one case, then an estimate for the full matrix. |
+| `--results-dir DIR` | `benchmark/results` | Where runs are written. Inside a repository, git must ignore it. |
+| `--resume RUN-ID` | | Run the units a run lacks. The set, matrix and reviewer definitions must be unchanged. |
+| `--prompt-label TEXT` | | Your own name for the reviewers' version. |
+
+Each run has its own folder, `{results-dir}/{run-id}/`, with `manifest.json` and one JSON record per unit: raw answer, status, tokens, the client's cost estimate and time. A unit whose answer was not valid is recorded as `failed` and is not run again by `--resume`. `run` exits 1 when a unit could not be run. No command scores the records yet.
+
+### The fixture set
+
+The one committed set, `fixture`, points at a made-up repository that is built locally. Before running it with `benchmark:run`, build the repository and set the variable the script prints:
+
+```bash
+bun benchmark/src/fixture.ts /tmp/parcel-shop
+export SHIPWRIGHT_BENCHMARK_REPO_OVERRIDES='{"https://example.com/benchmark/parcel-shop.git":"/tmp/parcel-shop"}'
+```
+
+`benchmark:smoke` does this itself: it reviews one fixture case with the built-in reviewer and prints the record. **It calls a model and costs money.**
+
+```bash
+task benchmark:smoke -- [--models sonnet] [--max-budget-usd 2] [--results-dir DIR]
+```
+
+### Importing a set
+
+`benchmark:import` builds a set from a public research bug set, [Defects4J](https://github.com/rjust/defects4j) (`java`) or [BugsInPy](https://github.com/soarsmu/BugsInPy) (`python`). It fetches from GitHub and calls no model. Imported sets are a proof of concept, since models have probably seen these bugs. They are private: keep them out of git.
+
+```bash
+task benchmark:import -- --source java
+task benchmark:plan -- poc-java --sets-dir benchmark/local/sets
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--source java\|python` | required | The research set. |
+| `--defect N`, `--clean N` | `20` each | Cases to write. |
+| `--seed TEXT` | `1` | Seed of the selection rule. |
+| `--id SET` | `poc-java` or `poc-python` | Id of the new set; an existing folder is refused. |
+| `--sets-dir DIR` | `benchmark/local/sets` | Where sets are read and written. |
+| `--exclude-set SET` | | Leave out every bug this set uses; may be repeated. |
+| `--source-commit SHA` | pinned in the importer | Commit of the research set to read. |
+
+## Working on the harness
+
+Neither command calls a model:
+
+```bash
+task benchmark:test
+task benchmark:typecheck
+```
