@@ -1428,6 +1428,34 @@ describe("task-store API (smoke)", () => {
     expect(called).toBe(false);
   });
 
+  it("POST /tasks/:id/unblock decides ownership (403/404) before reading the body", async () => {
+    for (const [getResult, status] of [
+      [makeTask({ id: "task-1", assignee: "agent-2" }), 403],
+      [null, 404],
+    ] as const) {
+      let called = false;
+      const app = makeApp({
+        tokenService: fakeAgentTokenService(),
+        taskService: fakeTaskService({
+          getResult,
+          onUnblock: () => {
+            called = true;
+          },
+        }),
+      });
+      const res = await app.request("/tasks/task-1/unblock", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${AGENT_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: "{not json",
+      });
+      expect(res.status).toBe(status);
+      expect(called).toBe(false);
+    }
+  });
+
   it("POST /tasks/:id/unblock still returns 415 for a non-JSON content type or a body without one", async () => {
     let called = false;
     const app = makeApp({
