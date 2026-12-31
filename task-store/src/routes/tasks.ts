@@ -1575,8 +1575,13 @@ export function createTasksRoutes(
   });
 
   // ─── Unblock (atomic) ──────────────────────────────────────────────────────
+  // Documented via registerPath, not app.openapi: zod-openapi's JSON body
+  // validator would reject `Content-Type: application/json` with an empty body
+  // as "Malformed JSON" before this handler runs. The handler reads the body
+  // itself, so the optional `{to}` is still documented and still validated.
+  app.openAPIRegistry.registerPath(unblockRoute);
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
-  app.openapi(unblockRoute, async (c): Promise<any> => {
+  app.post("/:id/unblock", async (c): Promise<any> => {
     const principal = principalFromContext(c);
     const id = c.req.param("id");
     // Ownership (404/403) is decided before the body is parsed.

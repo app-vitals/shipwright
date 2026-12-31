@@ -1388,6 +1388,46 @@ describe("task-store API (smoke)", () => {
     expect(seen?.to).toBeUndefined();
   });
 
+  it("POST /tasks/:id/unblock with Content-Type application/json and an empty body passes no target", async () => {
+    let seen: { to?: string } | undefined = { to: "sentinel" };
+    let called = false;
+    const app = makeApp({
+      taskService: fakeTaskService({
+        getResult: makeTask({ id: "task-1", status: "blocked" }),
+        onUnblock: (_id, o) => {
+          called = true;
+          seen = o;
+        },
+      }),
+    });
+    const res = await app.request("/tasks/task-1/unblock", {
+      method: "POST",
+      headers: { ...auth(), "Content-Type": "application/json" },
+    });
+    expect(res.status).toBe(200);
+    expect(called).toBe(true);
+    expect(seen?.to).toBeUndefined();
+  });
+
+  it("POST /tasks/:id/unblock returns 400 for a non-JSON body and never reaches the service", async () => {
+    let called = false;
+    const app = makeApp({
+      taskService: fakeTaskService({
+        getResult: makeTask({ id: "task-1", status: "blocked" }),
+        onUnblock: () => {
+          called = true;
+        },
+      }),
+    });
+    const res = await app.request("/tasks/task-1/unblock", {
+      method: "POST",
+      headers: { ...auth(), "Content-Type": "application/json" },
+      body: "{not json",
+    });
+    expect(res.status).toBe(400);
+    expect(called).toBe(false);
+  });
+
   it("POST /tasks/:id/unblock forwards a valid {to} body to the service (UBL-1.1)", async () => {
     let seen: { to?: string } | undefined;
     const app = makeApp({
