@@ -267,7 +267,8 @@ judged again if it returns.
 ## Step 4: Route Each Issue (auto / review / plan)
 
 **Before filing**, for each issue: confirm the problem still exists in the current code; list the
-callers before removing or tightening anything, and put the list in `Evidence:`; add the repo
+callers before removing or tightening anything, put the list in `Evidence:` and add an acceptance
+criterion that re-checks it and records the result in the PR; add the repo
 pattern rules that apply to the task's files to `acceptanceCriteria`, worded as
 `$shipwright:plan-session` does.
 
@@ -292,7 +293,7 @@ as `blocked` for a human rather than being autonomously planned.
 The standard's "What goes to a person for planning" applies: a fix that involves more than one
 task, a design choice, a change to access or behavior, or a new blocking check routes `plan`. A
 route is a minimum: the agent may raise it and never lowers it. A `false alarm` or `rule weakness`
-verdict is filed for a person, never `auto`: `review`, with the change it proposes in
+verdict is filed for a person, never `auto`: `review`, with the exact change it proposes in
 `blockedReason`, or `plan` if that change needs planning.
 
 This skill has no suppression entry, so the text of a `false alarm` or `rule weakness` task says

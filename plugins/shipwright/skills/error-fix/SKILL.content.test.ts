@@ -375,6 +375,7 @@ describe("error-fix — files tasks to the patrol task standard", () => {
     expect(flat()).toContain("**Before filing**");
     expect(flat()).toContain("confirm the problem still exists");
     expect(flat()).toContain("list the callers before removing or tightening");
+    expect(flat()).toContain("re-checks it and records the result in the PR");
     expect(flat()).toContain("add the repo pattern rules that apply");
     expect(flat()).toContain("to `acceptanceCriteria`");
   });
