@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { isExcluded, parseDockerignore } from "../../dockerignore-context.ts";
 import { promptFiles } from "./prompt-version.ts";
 import {
   LOCAL_REVIEWERS_FILE,
@@ -41,10 +42,21 @@ describe("committed reviewers file", () => {
   test("has a local file beside it that git ignores", () => {
     const local = relative(root, LOCAL_REVIEWERS_FILE);
     expect(local).toBe("benchmark/reviewers.local.json");
+    // No user-level ignore file, so only the repo's .gitignore can match.
     const git = (...args: string[]) =>
-      Bun.spawnSync(["git", "-C", root, ...args]);
+      Bun.spawnSync(
+        ["git", "-C", root, "-c", "core.excludesFile=/dev/null", ...args],
+        { env: { ...process.env } },
+      );
     expect(git("check-ignore", "-q", "--no-index", local).exitCode).toBe(0);
     expect(git("ls-files", "--", local).stdout.toString()).toBe("");
+  });
+
+  test("keeps the local file out of image build contexts", () => {
+    const rules = parseDockerignore(read(".dockerignore"));
+    const excluded = (file: string) => isExcluded(rules, relative(root, file));
+    expect(excluded(LOCAL_REVIEWERS_FILE)).toBe(true);
+    expect(excluded(REVIEWERS_FILE)).toBe(false);
   });
 });
 
