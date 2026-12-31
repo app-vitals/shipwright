@@ -7,11 +7,19 @@ the behavioral spec; this summary never overrides the script's output.
 ## The one POST form
 
 Every ledger write uses the spine's single form, built with `jq -n --arg` so subagent-authored free text cannot break the
-JSON:
+JSON. Set all four values in the same Bash call; the quoted heredoc keeps quotes and `$` in the evidence literal:
 
 ```bash
 PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+REF="{REF}"
+DISPOSITION="{DISPOSITION}"
+EVIDENCE=$(cat <<'EVIDENCE_END'
+{EVIDENCE}
+EVIDENCE_END
+)
 [[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
+[[ $REF == [!{]* ]] || { echo "REF is empty - not sending request" >&2; exit 1; }
+[[ $DISPOSITION == [!{]* ]] || { echo "DISPOSITION is empty - not sending request" >&2; exit 1; }
 curl -sf -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \

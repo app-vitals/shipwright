@@ -6,36 +6,14 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-
-const REPO_ROOT = resolve(import.meta.dir, "../../..");
-const ROOTS = [
-  "plugin-src/shipwright",
-  "plugins/shipwright",
-  "plugins/shipwright/codex",
-];
-
-function instructionFiles(root: string): string[] {
-  const inDir = (dir: string) =>
-    readdirSync(join(REPO_ROOT, root, dir))
-      .filter((f) => f.endsWith(".md"))
-      .map((f) => `${root}/${dir}/${f}`);
-  return [
-    ...["patch", "review", "merge"].map((s) => `${root}/skills/${s}/SKILL.md`),
-    ...inDir("references/patch"),
-    ...inDir("references/review"),
-    `${root}/references/escalation-pattern.md`,
-    `${root}/references/reviews-schema.md`,
-    `${root}/references/methodology-contracts/patch.md`,
-  ];
-}
-
-const FILES = ROOTS.flatMap(instructionFiles);
-const read = (file: string) => readFileSync(join(REPO_ROOT, file), "utf8");
-
-/** `/prs/$X`, `/tasks/${X}`, `/agents/{x}`: an id segment in a request path. */
-const ID_IN_PATH = /\/(?:prs|tasks|agents)\/(\$\{?\w+\}?|\{[\w. -]+\})/g;
+import {
+  curlSpans,
+  FILES,
+  fences,
+  ID_IN_PATH,
+  prose,
+  read,
+} from "./api-id-snippets.ts";
 
 const guardFor = (name: string) => `[[ $${name} == [!{]* ]]`;
 
@@ -66,12 +44,6 @@ function problems(snippet: string): string[] {
   }
   return found;
 }
-
-const FENCE = /^([ \t]*)```(?:bash|sh)[ \t]*\n([\s\S]*?)^\1```[ \t]*$/gm;
-const fences = (md: string) => [...md.matchAll(FENCE)].map((m) => m[2]);
-const prose = (md: string) => md.replace(FENCE, "");
-const curlSpans = (md: string) =>
-  [...prose(md).matchAll(/`([^`]*\bcurl\b[^`]*)`/g)].map((m) => m[1]);
 
 describe("id-in-path API calls in patch, review and merge instructions", () => {
   it("finds calls to check (the scan is not vacuous)", () => {

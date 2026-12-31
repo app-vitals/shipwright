@@ -16,6 +16,7 @@ affected tasks for a human; there is no canary and no promote.
 
 **Ids never carry over.** Each Bash call is a fresh shell. Every API call with an id in the path sets that id
 in the same Bash call, writing in the literal value from earlier output, and sends nothing when it is empty.
+The same goes for every other value a call needs from an earlier one (`SQUASH_SHA`, `RERUN_IDS`, ...).
 The agent id is the `SHIPWRIGHT_AGENT_ID` environment variable; there is no `AGENT_ID` variable.
 
 > **Task store setup:** This command updates task status in the Shipwright task store on merge completion. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `/shipwright:task-store` for setup instructions.
@@ -324,8 +325,9 @@ Squash merge the PR — regardless of `approval_source` from Step 2a — capturi
 output and exit code explicitly rather than trusting an unchecked exit:
 
 ```bash
-MERGE_OUTPUT=$(gh pr merge {pr} --repo {org}/{repo} --squash 2>&1)
+gh pr merge {pr} --repo {org}/{repo} --squash > "/tmp/merge_output_{repo}_{pr}.txt" 2>&1
 MERGE_EXIT=$?
+echo "MERGE_EXIT=$MERGE_EXIT"; cat "/tmp/merge_output_{repo}_{pr}.txt"
 ```
 
 This no longer forces the merge through unconditionally: the command now defers to GitHub's
@@ -340,11 +342,13 @@ opened under a different identity, or ruleset config drift), not the common path
 whether the failure is a branch-protection block:
 
 ```bash
+MERGE_OUTPUT=$(cat "/tmp/merge_output_{repo}_{pr}.txt")  # written by the merge call above
 if echo "$MERGE_OUTPUT" | grep -qi "base branch policy prohibits the merge"; then
   IS_BRANCH_PROTECTION_BLOCK=true
 else
   IS_BRANCH_PROTECTION_BLOCK=false
 fi
+echo "IS_BRANCH_PROTECTION_BLOCK=$IS_BRANCH_PROTECTION_BLOCK"
 ```
 
 **Branch-protection-block case** (`IS_BRANCH_PROTECTION_BLOCK=true`, per the
@@ -382,9 +386,11 @@ Print and stop:
 release the pre-merge claim first, then mark the PR record `blocked` (never the linked task) with a reason
 referencing the captured output for diagnosis. Build the JSON body with `jq -n --arg` rather
 than interpolating `$MERGE_OUTPUT` directly into a quoted string — `gh`'s error output can
-contain quotes or newlines that would otherwise produce invalid JSON:
+contain quotes or newlines that would otherwise produce invalid JSON. Read it back from the file
+the merge call wrote; never paste it into the command:
 
 ```bash
+MERGE_OUTPUT=$(cat "/tmp/merge_output_{repo}_{pr}.txt" 2>/dev/null)
 PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the Step 3a claim
 if [[ $PR_RECORD_ID == [!{]* ]]; then
   curl -s -o /dev/null -X POST \
@@ -395,7 +401,7 @@ if [[ $PR_RECORD_ID == [!{]* ]]; then
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
-    -d "$(jq -n --arg reason "Squash merge failed — $MERGE_OUTPUT" '{"blocked": true, "blockedReason": $reason}')" | jq .
+    -d "$(jq -n --arg reason "Squash merge failed — ${MERGE_OUTPUT:-no output captured}" '{"blocked": true, "blockedReason": $reason}')" | jq .
 else
   echo "PR_RECORD_ID is empty - not sending request" >&2
 fi
@@ -419,6 +425,7 @@ Poll for the merge to complete — check `gh pr view {pr} --json state --jq '.st
 
 ```bash
 SQUASH_SHA=$(gh api "repos/{org}/{repo}/git/refs/heads/main" --jq '.object.sha')
+echo "SQUASH_SHA=$SQUASH_SHA"
 ```
 
 If the state has not become `"MERGED"` after 60 seconds, release the pre-merge claim from
@@ -472,11 +479,14 @@ done
 
 ### 3c. Update PullRequest Record (post-merge)
 
-The record was already claimed pre-merge in Step 3a — `PR_RECORD_ID` is already set, so
-this is a plain update against the existing claim, not a redundant claim call:
+The record was already claimed pre-merge in Step 3a, so this is a plain update against the
+existing claim, not a redundant claim call. The store accepts an empty `commitSha` and would
+overwrite the stored one, so an empty `SQUASH_SHA` sends nothing:
 
 ```bash
 PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the Step 3a claim
+SQUASH_SHA="{SQUASH_SHA}"  # literal sha printed in Step 3b
+[[ $SQUASH_SHA == [!{]* ]] || { echo "SQUASH_SHA is empty - not sending request" >&2; exit 1; }
 if [[ $PR_RECORD_ID == [!{]* ]]; then
   curl -sf -X PATCH \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
@@ -518,6 +528,8 @@ tasks stay `merged` or get `blocked` for a human.
 
 ```bash
 REPO="{org}/{repo}"
+SQUASH_SHA="{SQUASH_SHA}"  # literal sha printed in Step 3b
+[[ $SQUASH_SHA == [!{]* ]] || { echo "SQUASH_SHA is empty - not watching CI" >&2; exit 1; }
 ALL_GREEN=false
 for i in $(seq 1 20); do
   RUNS_JSON=$(gh api "repos/$REPO/actions/runs?per_page=50" \
@@ -554,11 +566,14 @@ non-green `conclusion` — `failure`, `cancelled`, `timed_out`, `action_required
 **4a. Classify the failed run.** Before blocking anything, build the BKH-1.1 classifier input
 (`conclusion`, `jobs` with their `steps`, and the tail of the failed log) and run it:
 ```bash
+REPO="{org}/{repo}"
 RUN_JSON=$(gh run view {id} --json conclusion,jobs --repo "$REPO")
+printf '%s' "$RUN_JSON" > "/tmp/merge_run_{id}.json"  # the send below reads it in its own Bash call
 FAILED_LOG=$(gh run view {id} --log-failed --repo "$REPO" 2>/dev/null | tail -n 200)
 CLASS_INPUT=$(jq -nc --argjson run "$RUN_JSON" --arg log "$FAILED_LOG" \
   '{conclusion: $run.conclusion, jobs: [$run.jobs[] | {name, conclusion, steps: [.steps[] | {name, conclusion}]}], failedStepLog: $log}')
 CLASS=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/classify-ci-failure.ts" "$CLASS_INPUT")
+echo "CLASS=$CLASS"
 # CLASS = {"classification":"infra-flake"|"real-failure","reason":"...","scanNeverRan":true|false}
 ```
 If any of these commands fails, treat the run as a real failure (fail closed).
@@ -580,6 +595,13 @@ what happens next:
   Green below): send the rerun's `{conclusion}` as `finalConclusion`, `attemptCount` 2 and
   `attemptConclusions` `[attempt 1, rerun]`.
 ```bash
+# Set all of these here: none of them survives from an earlier call.
+REPO="{org}/{repo}"
+SQUASH_SHA="{SQUASH_SHA}"  # literal sha printed in Step 3b
+RERUN_IDS="{RERUN_IDS}"  # literal run ids printed by 4b so far; empty before any rerun
+CLASS='{"classification": "{classification}"}'  # from 4a's CLASS output; empty when it failed closed
+RUN_JSON=$(cat "/tmp/merge_run_{id}.json" 2>/dev/null)
+[[ $SQUASH_SHA == [!{]* ]] || { echo "SQUASH_SHA is empty - not sending request" >&2; exit 1; }
 CLS=$(echo "$CLASS" | jq -r '.classification // empty' 2>/dev/null)
 FIRST="{conclusion}"; FC="{conclusion}"; ATTEMPT="{run_attempt}"; ATTEMPTS=null
 if [[ " $RERUN_IDS " == *" {id} "* ]]; then
@@ -611,8 +633,11 @@ A failed send (or no `PR_RECORD_ID`) prints a warning and never blocks the merge
 There is at most one rerun per run ID. If `classification` is `infra-flake` and `{id}` is not
 in `RERUN_IDS`:
 ```bash
+REPO="{org}/{repo}"
+RERUN_IDS="{RERUN_IDS}"  # literal run ids printed here so far; empty before any rerun
 gh run rerun {id} --failed --repo "$REPO"
 RERUN_IDS="$RERUN_IDS {id}"
+echo "RERUN_IDS=$RERUN_IDS"
 echo "↻ Post-merge CI infra flake ({reason}) — rerunning failed jobs of run {id} once"
 ```
 Then resume the poll loop (re-poll every 30 seconds). The 10-minute cap from the start of
@@ -646,6 +671,8 @@ BLOCK_REASON="{BLOCK_REASON}"  # the one reason chosen above
 MERGE_ONLY="{MERGE_ONLY}"  # true or false, from Step 1
 TASK_IDS="{TASK_IDS}"  # literal ids from Step 1; may be empty
 PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the Step 3a claim
+[[ $BLOCK_REASON == [!{]* ]] || { echo "BLOCK_REASON is empty - not sending request" >&2; exit 1; }
+[[ $MERGE_ONLY == [!{]* ]] || { echo "MERGE_ONLY is empty - not sending request" >&2; exit 1; }
 if [ "$MERGE_ONLY" != "true" ] && [ -n "$TASK_IDS" ]; then
   [[ $TASK_IDS == [!{]* ]] || { echo "TASK_IDS is empty - not sending request" >&2; exit 1; }
   for tid in $TASK_IDS; do

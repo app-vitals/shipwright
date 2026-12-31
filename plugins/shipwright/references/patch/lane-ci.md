@@ -13,6 +13,8 @@ RUN_ID=$(gh run list --branch {branch} --repo {org}/{repo} \
   --json databaseId,conclusion \
   --jq '[.[] | select(.conclusion == "failure")] | first | .databaseId')
 
+echo "RUN_ID=$RUN_ID"
+
 # Collect failure logs (last 200 lines to keep context manageable)
 gh run view "$RUN_ID" --log --failed --repo {org}/{repo} 2>&1 | tail -200
 ```
@@ -21,8 +23,10 @@ Store the log output for the prompt. Compute a stable failure signature — fail
 and comma-joined, so the same set always produces the same value (CSD-1.1):
 
 ```bash
+RUN_ID="{RUN_ID}"  # literal run id printed above
 CI_FAILURE_SIGNATURE=$(gh run view "$RUN_ID" --repo {org}/{repo} --json jobs \
   --jq '[.jobs[] | select(.conclusion=="failure") | .name] | sort | join(",")')
+echo "CI_FAILURE_SIGNATURE=$CI_FAILURE_SIGNATURE"
 ```
 
 `CI_FAILURE_SIGNATURE` is reused by 6b.9's `ci-retry:` marker ref and 6d.5's upsert body. Only this lane computes
@@ -35,6 +39,7 @@ collect best-effort duration context for the 6c prompt before dispatching (skipp
 quality only):
 
 ```bash
+CANCELLED_RUN_ID="{CANCELLED_RUN_ID}"  # literal run id
 gh api "repos/{org}/{repo}/actions/runs/$CANCELLED_RUN_ID/jobs" \
   --jq '.jobs[] | {name, started_at, completed_at}'
 ```
@@ -136,6 +141,8 @@ Same as the shared upsert (including the `scripts/stamp.ts` run stamp), but the 
 
 ```bash
 PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+CI_FAILURE_SIGNATURE='{CI_FAILURE_SIGNATURE}'  # literal value printed in Step 6b; empty when none was computed
+[[ $CI_FAILURE_SIGNATURE == [!{]* ]] || CI_FAILURE_SIGNATURE=""
 if [[ $PR_RECORD_ID == [!{]* ]]; then
   curl -s -o /dev/null -X POST \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \

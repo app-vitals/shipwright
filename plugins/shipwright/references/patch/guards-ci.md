@@ -89,6 +89,7 @@ step; continue to 6b.9.
 **Cancelled-only** → rerun first; no commit, no dispatch in this branch:
 
 ```bash
+CANCELLED_RUN_ID="{CANCELLED_RUN_ID}"  # literal run id
 gh run rerun "$CANCELLED_RUN_ID" --repo {org}/{repo}
 ```
 
@@ -103,6 +104,7 @@ if [[ $PR_RECORD_ID == [!{]* ]]; then
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/heartbeat"
 else echo "PR_RECORD_ID is empty - not sending request" >&2; fi
 
+CANCELLED_RUN_ID="{CANCELLED_RUN_ID}"  # literal run id
 gh run view "$CANCELLED_RUN_ID" --repo {org}/{repo} --json status,conclusion
 ```
 
@@ -178,19 +180,22 @@ does not start with `ci:` so no reader treats it as a settled failure:
 
 ```bash
 HEAD_SHA=$(gh pr view {pr} --repo {org}/{repo} --json headRefOid --jq .headRefOid)
+CI_FAILURE_SIGNATURE='{CI_FAILURE_SIGNATURE}'  # literal value printed in Step 6b
+RUN_ID="{RUN_ID}"  # literal run id printed in Step 6b
 RETRY_REF="ci-retry:$HEAD_SHA:$CI_FAILURE_SIGNATURE"
 FAILED_RUN_ID="$RUN_ID"  # the latest failed run lane-ci.md 6b resolved and read logs from
 # Fail closed: a failed curl, a jq error, or any output other than "false" counts as retried.
 PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
-PR_RECORD_JSON=""  # an empty id leaves this empty, which counts as retried
-if [[ $PR_RECORD_ID == [!{]* ]]; then
+PR_RECORD_JSON=""  # an empty id or signature leaves this empty, which counts as retried
+if [[ $PR_RECORD_ID == [!{]* ]] && [[ $CI_FAILURE_SIGNATURE == [!{]* ]]; then
   PR_RECORD_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID") || PR_RECORD_JSON=""
-else echo "PR_RECORD_ID is empty - not sending request" >&2; fi
+else echo "PR_RECORD_ID or CI_FAILURE_SIGNATURE is empty - not sending request" >&2; fi
 ALREADY_RETRIED=$(printf '%s' "$PR_RECORD_JSON" | \
   jq -r --arg r "$RETRY_REF" '[.findings[]? | select(.ref == $r)] | length > 0' 2>/dev/null) \
   || ALREADY_RETRIED=true
 [ "$ALREADY_RETRIED" = "false" ] || ALREADY_RETRIED=true
+echo "ALREADY_RETRIED=$ALREADY_RETRIED FAILED_RUN_ID=$FAILED_RUN_ID RETRY_REF=$RETRY_REF"
 ```
 
 - **`ALREADY_RETRIED` is true** (an earlier run retried this exact failure at this head, then an unblock
@@ -212,7 +217,9 @@ ALREADY_RETRIED=$(printf '%s' "$PR_RECORD_JSON" | \
   Record the run's current attempt, then rerun:
 
   ```bash
+  FAILED_RUN_ID="{FAILED_RUN_ID}"  # literal run id printed above
   PRE_RERUN_ATTEMPT=$(gh run view "$FAILED_RUN_ID" --repo {org}/{repo} --json attempt --jq .attempt)
+  echo "PRE_RERUN_ATTEMPT=$PRE_RERUN_ATTEMPT"
   gh run rerun "$FAILED_RUN_ID" --failed --repo {org}/{repo}
   ```
 

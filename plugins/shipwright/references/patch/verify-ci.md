@@ -22,11 +22,15 @@ seconds, up to 10 times (~5 minutes). Re-fetch live:
 ```bash
 REPO="{org}/{repo}"
 HEAD_SHA=$(gh pr view {pr} --repo {org}/{repo} --json headRefOid -q '.headRefOid')
+echo "HEAD_SHA=$HEAD_SHA"
 ```
 
 Run the wait as one in-Bash loop, `for i in $(seq 1 10); do <check> && break; sleep 30; done`, and never begin a Bash call with a standalone `sleep N` followed by other commands. On **each** iteration renew the heartbeat, then fetch runs:
 
 ```bash
+REPO="{org}/{repo}"
+HEAD_SHA="{HEAD_SHA}"  # literal sha printed above
+[[ $HEAD_SHA == [!{]* ]] || { echo "HEAD_SHA is empty - not sending request" >&2; exit 1; }
 PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
 if [[ $PR_RECORD_ID == [!{]* ]]; then
   curl -s -o /dev/null -X POST \

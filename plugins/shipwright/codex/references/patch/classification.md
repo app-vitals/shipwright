@@ -171,6 +171,7 @@ if [[ $PRECLAIM_RECORD_ID == [!{]* ]]; then
   PR_FINDINGS_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PRECLAIM_RECORD_ID" | jq -c '.findings // []' 2>/dev/null || echo '[]')
 else
+  echo "PRECLAIM_RECORD_ID is empty - not sending request by id; looking the PR up instead" >&2
   PR_FINDINGS_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs?repo={org}/{repo}&prNumber={pr}" | jq -c '.prs[0].findings // []' 2>/dev/null || echo '[]')
 fi
