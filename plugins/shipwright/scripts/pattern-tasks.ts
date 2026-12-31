@@ -70,9 +70,9 @@ export function planPatternTasks(
   const tasks: PlannedTask[] = [];
   for (const f of findings) {
     if (!f.ruleId.startsWith(RULE_PREFIX)) continue;
-    const id = f.ruleId.slice(RULE_PREFIX.length);
+    const patternId = f.ruleId.slice(RULE_PREFIX.length);
     // no ":" (git branch) and no "/" (the /tasks/:id/claim route)
-    const prefix = `entropy-pattern-${id.replaceAll("/", "-")}-${slug}-`;
+    const prefix = `entropy-pattern-${patternId.replaceAll("/", "-")}-${slug}-`;
     if (hasActiveWeeklyTask(prefix, activeTaskIds)) continue;
 
     const locations = f.locations ?? [
@@ -100,7 +100,7 @@ export function planPatternTasks(
           `Findings (${locations.length} total):`,
           ...lines,
           "",
-          `Fix guidance: fix new and known violations the way pattern \`${id}\` describes ` +
+          `Fix guidance: fix new and known violations the way pattern \`${patternId}\` describes ` +
             "(.shipwright/patterns/ or the plugin's references/patterns/); a stale entry has " +
             "no violation left and only needs removing from the baseline.",
         ].join("\n"),
@@ -112,11 +112,11 @@ export function planPatternTasks(
         question: `${f.description}. Fix the listed violations now, or defer?`,
         recommendation:
           ruleRoute === "plan"
-            ? `plan the fix before any code changes because pattern \`${id}\` declares \`route: hitl\``
-            : `fix the listed violations because pattern \`${id}\` applies to this repo and its baseline may only shrink`,
+            ? `plan the fix before any code changes because pattern \`${patternId}\` declares \`route: hitl\``
+            : `fix the listed violations because pattern \`${patternId}\` applies to this repo and its baseline may only shrink`,
         criteria: acceptanceCriteria(
-          id,
-          f.baseline ?? `.shipwright/patterns/baselines/${id}.json`,
+          patternId,
+          f.baseline ?? `.shipwright/patterns/baselines/${patternId}.json`,
         ),
         complexity: complexityFor(new Set(locations.map((l) => l.file)).size),
       }),
