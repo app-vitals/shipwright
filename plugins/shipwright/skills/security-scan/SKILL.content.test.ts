@@ -1080,3 +1080,57 @@ describe("SKILL.md — Step 3.7a grype/osv overlap", () => {
     expect(skipped).toContain("Any entry held by Step 3.7a → `grype-cve`");
   });
 });
+
+describe("SKILL.md — scan report reads use default-branch runs only", () => {
+  const sub = (start: string, end: string) => {
+    const i = content.indexOf(start);
+    return content.slice(i, content.indexOf(end, i));
+  };
+  const step36 = () => sub("### 3.6 ", "### 3.7 ");
+  const step37 = () => sub("### 3.7 ", "### 3.7a ");
+  const step5 = () => sub("## Step 5: Tier 3", "## Step 5.5:");
+
+  it("Step 3.6 image-scan run lookup filters on the default branch", () => {
+    expect(step36()).toMatch(
+      /gh run list[^\n]*--workflow image-scan\.yml[^\n]*--branch "\$DEFAULT_BRANCH"/,
+    );
+    expect(step36()).toContain(
+      'DEFAULT_BRANCH=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)',
+    );
+  });
+
+  it("Step 3.7 dependency-scan run lookup filters on the default branch", () => {
+    expect(step37()).toMatch(
+      /gh run list[^\n]*--workflow dependency-scan\.yml[^\n]*--branch "\$DEFAULT_BRANCH"/,
+    );
+    expect(step37()).toContain(
+      'DEFAULT_BRANCH=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)',
+    );
+  });
+
+  it("Step 5 image-scan staleness lookup filters on the default branch", () => {
+    expect(step5()).toMatch(
+      /gh run list[^\n]*--workflow image-scan\.yml[^\n]*--branch "\$DEFAULT_BRANCH"/,
+    );
+  });
+
+  it("Step 5 dependency-scan staleness lookup filters on the default branch", () => {
+    expect(step5()).toMatch(
+      /gh run list[^\n]*--workflow dependency-scan\.yml[^\n]*--branch "\$DEFAULT_BRANCH"/,
+    );
+  });
+
+  it("Step 3.6 and 3.7 treat no successful default-branch run as a skip that resolves nothing", () => {
+    for (const section of [step36(), step37()]) {
+      expect(section).toContain("no successful default-branch run yet");
+      expect(section).toMatch(/resolves no existing findings/);
+    }
+  });
+
+  it("states an unresolved default branch is a skip or inconclusive, never an unfiltered run", () => {
+    for (const section of [step36(), step37(), step5()]) {
+      expect(section).toMatch(/cannot be resolved/);
+      expect(section).toMatch(/never run unfiltered/);
+    }
+  });
+});
