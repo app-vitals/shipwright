@@ -6,13 +6,13 @@
 # artifact (osv-report.json). Findings never fail the job (osv-scanner exit 1
 # and 128 are absorbed); only download, checksum or other scanner errors do.
 #
-# Runs weekly and on demand. Uses no secrets or variables
-# beyond the default read-only token.
+# Runs daily at 05:00 UTC, ahead of the security patrol, and on demand. Uses no
+# secrets or variables beyond the default read-only token.
 name: dependency-scan
 
 on:
   schedule:
-    - cron: "0 6 * * 1" # weekly
+    - cron: "0 5 * * *" # daily at 05:00 UTC
   workflow_dispatch:
 
 permissions:
