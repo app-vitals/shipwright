@@ -4,6 +4,7 @@ import { buildLaunch, type LaunchParams } from "./launch-args";
 const PARAMS: LaunchParams = {
   claudePath: "/opt/tools/claude",
   searchPath: "/usr/bin:/bin",
+  oauthToken: "made-up-token",
   apiKey: "made-up-key",
   checkoutDir: "/run/unit/checkout",
   inputsDir: "/run/unit/inputs",
@@ -70,7 +71,7 @@ describe("buildLaunch", () => {
 
   it("builds the child environment from nothing but its parameters", () => {
     expect(env).toEqual({
-      ANTHROPIC_API_KEY: PARAMS.apiKey,
+      CLAUDE_CODE_OAUTH_TOKEN: "made-up-token",
       HOME: PARAMS.homeDir,
       CLAUDE_CONFIG_DIR: `${PARAMS.homeDir}/.claude`,
       PATH: PARAMS.searchPath,
@@ -82,7 +83,23 @@ describe("buildLaunch", () => {
     });
   });
 
-  it("keeps the key out of the command line", () => {
-    expect(argv.some((a) => a.includes(PARAMS.apiKey))).toBe(false);
+  it("passes the API key only when there is no OAuth token", () => {
+    for (const oauthToken of [undefined, ""]) {
+      const fallback = buildLaunch({ ...PARAMS, oauthToken }).env;
+      expect(fallback.ANTHROPIC_API_KEY).toBe("made-up-key");
+      expect(fallback).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    }
+  });
+
+  it("refuses to build a launch with no credential", () => {
+    expect(() =>
+      buildLaunch({ ...PARAMS, oauthToken: undefined, apiKey: "" }),
+    ).toThrow("no model credential");
+  });
+
+  it("keeps both credentials out of the command line", () => {
+    for (const secret of ["made-up-token", "made-up-key"]) {
+      expect(argv.some((a) => a.includes(secret))).toBe(false);
+    }
   });
 });
