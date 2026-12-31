@@ -154,6 +154,19 @@ describe("several markers on one line", () => {
     ]);
   });
 
+  test("reads markers split over two lines that each carry several", () => {
+    const msg = [
+      "[step-ran:1a] own PR · [step-ran:1b] no siblings",
+      "[step-ran:2a] approved · [step-ran:2b] posted",
+    ].join("\n");
+    expect(parseStepsRan(msg)).toEqual([
+      { step: "1a", result: "own PR" },
+      { step: "1b", result: "no siblings" },
+      { step: "2a", result: "approved" },
+      { step: "2b", result: "posted" },
+    ]);
+  });
+
   test("splits entries on spaces only", () => {
     const msg =
       "[step-ran:1a] authored by us [step-ran:1b] bundle complete [step-ran:2a] approved";
