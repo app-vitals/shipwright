@@ -240,3 +240,102 @@ describeOrSkip("TaskTokenService.seedReadOnly() (integration)", () => {
     expect((await tokenService.validate(rawToken))?.readOnly).toBe(false);
   });
 });
+
+describeOrSkip(
+  "TaskTokenService.validate() last-used time (integration)",
+  () => {
+    const START = new Date("2030-01-01T12:00:00.000Z");
+    const MINUTE = 60_000;
+    let prisma: PrismaClient;
+    let now: Date;
+    let service: TaskTokenService;
+
+    beforeEach(async () => {
+      prisma = makePrisma();
+      await prisma.taskToken.deleteMany();
+      now = START;
+      service = new TaskTokenService(prisma, { now: () => now });
+    });
+
+    afterEach(async () => {
+      await prisma.$disconnect();
+    });
+
+    async function use(raw: string, minutesLater = 0) {
+      now = new Date(START.getTime() + minutesLater * MINUTE);
+      const result = await service.validate(raw);
+      await service.flushLastUsed();
+      return result;
+    }
+
+    async function lastUsedAt(id: string): Promise<Date | null> {
+      const row = await prisma.taskToken.findUniqueOrThrow({ where: { id } });
+      return row.lastUsedAt;
+    }
+
+    it("is null until first use, then set", async () => {
+      const { token, rawToken } = await service.create(SYSTEM_PRINCIPAL);
+      expect(token.lastUsedAt).toBeNull();
+
+      await use(rawToken);
+
+      expect(await lastUsedAt(token.id)).toEqual(START);
+    });
+
+    it("is unchanged by a repeat use within the hour", async () => {
+      const { token, rawToken } = await service.create(SYSTEM_PRINCIPAL);
+      await use(rawToken);
+      await use(rawToken, 30);
+
+      expect(await lastUsedAt(token.id)).toEqual(START);
+    });
+
+    it("moves forward on a use after the hour", async () => {
+      const { token, rawToken } = await service.create(SYSTEM_PRINCIPAL);
+      await use(rawToken);
+      await use(rawToken, 61);
+
+      expect(await lastUsedAt(token.id)).toEqual(
+        new Date("2030-01-01T13:01:00.000Z"),
+      );
+    });
+
+    it("writes at most once when several requests arrive at once", async () => {
+      const { token, rawToken } = await service.create(SYSTEM_PRINCIPAL);
+      const counts: number[] = [];
+      const counting = prisma.$extends({
+        query: {
+          taskToken: {
+            async updateMany({ args, query }) {
+              const result = await query(args);
+              counts.push(result.count);
+              return result;
+            },
+          },
+        },
+      }) as unknown as PrismaClient;
+      let tick = 0;
+      // Each request reads a later time, so a second write would be visible.
+      const concurrent = new TaskTokenService(counting, {
+        now: () => new Date(START.getTime() + tick++),
+      });
+
+      await Promise.all(
+        Array.from({ length: 8 }, () => concurrent.validate(rawToken)),
+      );
+      await concurrent.flushLastUsed();
+
+      expect(counts.length).toBeGreaterThan(1);
+      expect(counts.reduce((a, b) => a + b, 0)).toBe(1);
+      expect(await lastUsedAt(token.id)).not.toBeNull();
+    });
+
+    it("rejects a revoked token and leaves the time alone", async () => {
+      const { token, rawToken } = await service.create(SYSTEM_PRINCIPAL);
+      await service.revoke(SYSTEM_PRINCIPAL, token.id);
+
+      expect(await use(rawToken)).toBeNull();
+      expect(await lastUsedAt(token.id)).toBeNull();
+    });
+  },
+);

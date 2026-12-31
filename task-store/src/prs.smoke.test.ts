@@ -161,6 +161,7 @@ function fakeAdminTokenService(): TokenServiceLike {
           agentId: null,
           createdAt: new Date(),
           revokedAt: null,
+          lastUsedAt: null,
         },
         rawToken: "raw",
       };
@@ -192,6 +193,7 @@ function fakeAgentTokenService(): TokenServiceLike {
           agentId: "agent-1",
           createdAt: new Date(),
           revokedAt: null,
+          lastUsedAt: null,
         },
         rawToken: "raw",
       };

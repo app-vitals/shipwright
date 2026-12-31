@@ -1406,6 +1406,11 @@ export const TaskTokenSchema = z
       .nullable()
       .optional()
       .openapi({ example: null }),
+    lastUsedAt: z.string().datetime().nullable().openapi({
+      example: "2026-01-01T12:00:00.000Z",
+      description:
+        "Last successful authentication with this token, accurate to about an hour. null = not used since tracking began (tracking starts when this field ships; earlier use is not recorded).",
+    }),
   })
   .openapi("TaskToken");
 

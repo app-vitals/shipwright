@@ -1112,13 +1112,16 @@ model SystemCronTrigger {
 // once at creation; only the SHA-256 hash is stored.
 
 model TaskToken {
-  id        String    @id @default(cuid())
-  token     String    @unique // SHA-256 hash of the raw token (hex)
-  label     String?
-  agentId   String? // null = admin token; set = agent token scoped to this agent
-  createdAt DateTime  @default(now())
-  revokedAt DateTime?
-  readOnly  Boolean   @default(false) // true = GET/HEAD/OPTIONS only; every write gets 403
+  id         String    @id @default(cuid())
+  token      String    @unique // SHA-256 hash of the raw token (hex)
+  label      String?
+  agentId    String? // null = admin token; set = agent token scoped to this agent
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+  readOnly   Boolean   @default(false) // true = GET/HEAD/OPTIONS only; every write gets 403
+  // Last successful authentication, accurate to about an hour. null = not used
+  // since tracking began (no backfill).
+  lastUsedAt DateTime?
 }
 
 // ─── CiCheckResult ────────────────────────────────────────────────────────────
