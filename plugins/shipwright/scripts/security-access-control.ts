@@ -303,9 +303,11 @@ export function sweepNamesModule(
   }
   // Repo-relative path written unquoted (a comment, a table), path-bounded.
   const written = escapeRe(oneWord(modNoExt) ? mod : modNoExt);
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the module path is passed through escapeRe inside fixed boundary assertions
   if (new RegExp(`(?<![\\w./-])${written}(?![\\w/-])`).test(text)) return true;
   if (js) return false;
   const dotted = modNoExt.split("/").join(".");
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the dotted module path is passed through escapeRe inside fixed boundary assertions
   return new RegExp(`(?<![\\w.])${escapeRe(dotted)}(?![\\w])`).test(text);
 }
 

@@ -60,6 +60,7 @@ export function validatePrePost(input: PrePostInput): PrePostResult {
       const absent = reviewers.filter(
         (type) =>
           !rosterLines.some((l) =>
+            // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the reviewer type is passed through escapeRe inside a fixed roster-line pattern
             new RegExp(
               `^\\s*-\\s+${escapeRe(type)}\\s+\\([^,()]+,\\s*(?:\\d+ findings?|no findings)\\)\\s*$`,
             ).test(l),

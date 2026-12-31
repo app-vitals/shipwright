@@ -83,6 +83,7 @@ function escapeRe(s: string): string {
 /** `{prefix}{key}-{repo-slug}-{YYYY-Www}` → key. */
 function weeklyKey(prefix: string) {
   return (task: CandidateTask, slug: string): string[] => {
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- prefix and slug are passed through escapeRe and WEEK is a constant
     const re = new RegExp(
       `^${escapeRe(prefix)}(.+)-${escapeRe(slug)}-${WEEK}$`,
     );

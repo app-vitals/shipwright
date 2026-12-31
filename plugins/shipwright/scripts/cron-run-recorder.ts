@@ -181,6 +181,7 @@ export function filterLegacy(
     }
     case "security-patrol-ledger": {
       const all = isObj(raw.findings) ? raw.findings : {};
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the repo slug is passed through escapeRe inside a fixed task-id pattern
       const re = new RegExp(`^security-.+-${escapeRe(slug)}-\\d{4}-W\\d{2}$`);
       const findings = Object.entries(all)
         .filter(([k, v]) => isObj(v) && (re.test(k) || isRepoRef(v.repo, repo)))

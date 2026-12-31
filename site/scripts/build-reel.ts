@@ -97,6 +97,7 @@ export const FONT_LINKS = [
   '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />',
   '<link rel="preconnect" href="https://api.fontshare.com" crossorigin />',
   '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />',
+  "<!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity -- font stylesheet at an unversioned URL the provider can regenerate, so a fixed hash would block the font after any change -->",
   '<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />',
 ].join("\n");
 

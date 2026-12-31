@@ -49,7 +49,14 @@ jobs:
   # ---------------------------------------------------------------------------
   filter:
     name: filter changed paths
-    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
+    # Push CI on this repository's main only: a fork's pull request can come from
+    # a branch named main, and these jobs build, push and tag the head commit.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     timeout-minutes: 10
     runs-on: ubuntu-latest
     env:
@@ -67,6 +74,7 @@ jobs:
       any: ${{ steps.select.outputs.any }}
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
+      # nosemgrep: yaml.github-actions.security.workflow-run-target-code-checkout.workflow-run-target-code-checkout -- the job runs only for successful push CI on this repository's main branch, so the head commit is already merged code
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
@@ -147,6 +155,7 @@ jobs:
       SERVICE: ${{ matrix.service }}
       IMAGE: ${{ matrix.image }}
     steps:
+      # nosemgrep: yaml.github-actions.security.workflow-run-target-code-checkout.workflow-run-target-code-checkout -- this job needs the filter job, which runs only for successful push CI on this repository's main branch, so the head commit is already merged code
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}

@@ -63,6 +63,7 @@ function runsRecognisedTool(lines: string[]): boolean {
     if (k && k !== "uses" && k !== "run") return false;
     if (line.includes("upload-sarif")) return false;
     return RECOGNISED_SAST_TOOLS.some((t) =>
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- t comes from the constant RECOGNISED_SAST_TOOLS list
       new RegExp(`(?<![\\w.-])${t}(?![\\w.])`).test(line),
     );
   });

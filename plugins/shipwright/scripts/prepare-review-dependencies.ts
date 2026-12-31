@@ -187,6 +187,7 @@ function parseJsonc(text: string): Json {
   const strings = '("(?:\\\\.|[^"\\\\])*")';
   const strip = (input: string, pattern: string) =>
     input.replace(
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- both pattern parts are string literals in parseJsonc; the file text is only the input being matched
       new RegExp(`${strings}|${pattern}`, "g"),
       (_m, str) => str ?? "",
     );

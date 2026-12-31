@@ -28,6 +28,7 @@ export interface DriftMessages {
 export function parseSections(mdx: string, level = 2): Section[] {
   const body = mdx.replace(/^---\n[\s\S]*?\n---\n/, "");
   const parts = body.split(
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- level is a number chosen by callers in this repo, never text from the page being parsed
     new RegExp(`^<h${level} id="([^"]+)">.*<\\/h${level}>\\s*$`, "m"),
   );
   const sections: Section[] = [];
