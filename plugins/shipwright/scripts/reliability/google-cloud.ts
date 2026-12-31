@@ -50,16 +50,17 @@ interface Page {
 }
 
 /**
- * Follows `nextPageToken`; true when `MAX_PAGES` cut the read short. A failure
+ * Follows `nextPageToken`; true when `maxPages` cut the read short. A failure
  * reports the operation and the status or error type, never a URL or a body.
  */
 async function eachPage<T extends Page>(
   what: string,
   request: (pageToken: string | undefined) => Promise<Response>,
   onPage: (body: T) => void,
+  maxPages = MAX_PAGES,
 ): Promise<boolean> {
   let pageToken: string | undefined;
-  for (let page = 0; page < MAX_PAGES; page++) {
+  for (let page = 0; page < maxPages; page++) {
     try {
       const res = await request(pageToken);
       if (!res.ok)
@@ -250,28 +251,32 @@ export function createGoogleCloudEventProvider(
           "GOOGLE_LOG_VIEW is not a log view resource name",
         );
 
-      const request = {
-        resourceNames: [logView || `projects/${deps.project}`],
-        // The logName clause is what keeps container logs out of the read.
-        filter: [
-          `logName="projects/${deps.project}/logs/events"`,
-          `timestamp>="${start}"`,
-          EVENT_FILTER,
-        ].join(" AND "),
-        orderBy: "timestamp desc",
-        pageSize: EVENT_PAGE_SIZE,
-      };
-
-      const items: ClusterEvent[] = [];
-      const truncated = await eachPage<EntriesPage>(
-        "events",
-        (pageToken) =>
+      // The logName clause is what keeps container logs out of every read.
+      const anyEvent = `logName="projects/${deps.project}/logs/events" AND timestamp>="${start}"`;
+      const list =
+        (filter: string, pageSize: number) => (pageToken: string | undefined) =>
           deps.fetchFn(`${base}/v2/entries:list`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...request, pageToken }),
-          }),
+            body: JSON.stringify({
+              resourceNames: [logView || `projects/${deps.project}`],
+              filter,
+              orderBy: "timestamp desc",
+              pageSize,
+              pageToken,
+            }),
+          });
+
+      const items: ClusterEvent[] = [];
+      let reachable = false;
+      const noteEntries = (body: EntriesPage) => {
+        if (body.entries?.length) reachable = true;
+      };
+      const truncated = await eachPage<EntriesPage>(
+        "events",
+        list(`${anyEvent} AND ${EVENT_FILTER}`, EVENT_PAGE_SIZE),
         (body) => {
+          noteEntries(body);
           for (const entry of body.entries ?? []) {
             const payload = entry.jsonPayload;
             const object = payload?.involvedObject;
@@ -295,7 +300,17 @@ export function createGoogleCloudEventProvider(
           }
         },
       );
-      return { items, truncated };
+      if (items.length > 0 || truncated) return { items, truncated };
+      // Healthy services have none of these events. One event of any kind tells
+      // that from an events log, or log view, that is empty.
+      if (!reachable)
+        await eachPage<EntriesPage>(
+          "events",
+          list(anyEvent, 1),
+          noteEntries,
+          1,
+        );
+      return { items, truncated, reachable };
     },
   };
 }

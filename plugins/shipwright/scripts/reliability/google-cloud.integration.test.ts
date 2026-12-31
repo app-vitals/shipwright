@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runFindings } from "./findings.ts";
+import { fingerprintFor, runFindings } from "./findings.ts";
 import {
   createGoogleCloudEventProvider,
   createGoogleCloudMetricProvider,
@@ -31,6 +31,8 @@ interface Opts {
   status?: number;
   endless?: boolean;
   text?: string;
+  /** The answer to the read of one event of any kind; `text` when unset. */
+  anyEvent?: string;
   throws?: Error;
 }
 
@@ -48,6 +50,8 @@ function recorded(opts: Opts = {}): { fetchFn: typeof fetch; calls: Call[] } {
     if (opts.throws) throw opts.throws;
     if (opts.status)
       return new Response("denied secret-payload", { status: opts.status });
+    if (opts.anyEvent !== undefined && body?.pageSize === 1)
+      return new Response(opts.anyEvent);
     if (opts.text !== undefined) return new Response(opts.text);
     if (url.pathname.endsWith("/v2/entries:list")) {
       if (opts.endless)
@@ -246,6 +250,37 @@ describe("google cloud event provider", () => {
     );
   });
 
+  it("reads one event of any kind, from the same log, when none matched", async () => {
+    const logView =
+      "projects/acme-logs/locations/global/buckets/_Default/views/cluster-events";
+    for (const [any, reachable] of [
+      [
+        '{"entries":[{"jsonPayload":{"reason":"Pulled"}}],"nextPageToken":"n"}',
+        true,
+      ],
+      ["{}", false],
+    ] as const) {
+      const { fetchFn, calls } = recorded({ text: "{}", anyEvent: any });
+      const result = await events(fetchFn, { logView }).read(watched);
+      expect(result).toEqual({ items: [], truncated: false, reachable });
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.body).toEqual({
+        resourceNames: [logView],
+        filter:
+          'logName="projects/acme-prod/logs/events" AND timestamp>="2026-01-01T12:00:00.000Z"',
+        orderBy: "timestamp desc",
+        pageSize: 1,
+      });
+    }
+  });
+
+  it("needs no second read when only other services had events", async () => {
+    const { fetchFn, calls } = recorded();
+    const result = await events(fetchFn).read({ services: ["absent"] });
+    expect(result).toEqual({ items: [], truncated: false, reachable: true });
+    expect(calls).toHaveLength(2);
+  });
+
   it("bounds empty pages that keep offering a next token", async () => {
     const { fetchFn, calls } = recorded({ endless: true });
     const result = await events(fetchFn).read(watched);
@@ -350,7 +385,7 @@ describe("workloadName", () => {
 });
 
 /** The findings recorded from one event page holding `n` of each message. */
-async function findingsFrom(messages: string[], n: number) {
+function findingsFrom(messages: string[], n: number) {
   const entries = messages.flatMap((message) =>
     Array.from({ length: n }, () => ({
       timestamp: "2026-01-02T10:00:00Z",
@@ -361,7 +396,12 @@ async function findingsFrom(messages: string[], n: number) {
       },
     })),
   );
-  const { fetchFn } = recorded({ text: JSON.stringify({ entries }) });
+  return findingsOf({ text: JSON.stringify({ entries }) });
+}
+
+/** The findings recorded from the given event responses. */
+async function findingsOf(opts: Opts, priorFindings: unknown[] = []) {
+  const { fetchFn } = recorded(opts);
   const dir = mkdtempSync(join(tmpdir(), "reliability-gc-"));
   try {
     mkdirSync(join(dir, ".shipwright"));
@@ -371,7 +411,7 @@ async function findingsFrom(messages: string[], n: number) {
     );
     const prior = join(dir, "prior.json");
     const result = join(dir, "result.json");
-    writeFileSync(prior, "[]");
+    writeFileSync(prior, JSON.stringify(priorFindings));
     writeFileSync(result, '{"metrics":{},"findings":[]}');
     await runFindings(
       [
@@ -415,5 +455,39 @@ describe("google cloud events counted as unhealthy", () => {
 
   it.each([5, 8])("records nothing for %i of each other message", async (n) => {
     expect(await findingsFrom(OTHERS, n)).toEqual([]);
+  });
+});
+
+describe("open event findings after an empty google cloud read", () => {
+  const prior = ["unhealthy_count", "eviction_count", "oom_kill_count"].map(
+    (signal) => ({
+      fingerprint: fingerprintFor(signal, "storefront-api"),
+      status: "open",
+      detail: { signal, service: "storefront-api" },
+    }),
+  );
+
+  it("resolves them when the events log holds other events", async () => {
+    const findings = await findingsOf(
+      { text: "{}", anyEvent: '{"entries":[{}]}' },
+      prior,
+    );
+    expect(findings).toEqual(
+      prior.map((p) => ({
+        ...p,
+        status: "resolved",
+        detail: { ...p.detail, resolvedAt: clock.now().toISOString() },
+      })),
+    );
+  });
+
+  it("leaves them open when the events log is empty, cut short or unread", async () => {
+    for (const opts of [
+      { text: "{}" },
+      { endless: true },
+      { status: 403 },
+      { text: "{}", anyEvent: "not json" },
+    ])
+      expect(await findingsOf(opts, prior)).toEqual([]);
   });
 });

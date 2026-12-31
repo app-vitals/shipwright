@@ -17,8 +17,8 @@ thresholds:
 | `thresholds` | map of name to number (0 or more) | Optional. |
 
 There is no provider setting. Each data kind (metrics, cluster events, logs) is read from the first
-configured provider that returns data, in a fixed order, and the result names it and lists what was
-skipped. A provider is configured when its settings are in the environment. Logs come from Sentry
+configured provider that returns data (or, for cluster events, shows there is none), in a fixed order,
+and the result names it and lists what was skipped. A provider is configured when its settings are in the environment. Logs come from Sentry
 (`SENTRY_ORG`, `SENTRY_AUTH_TOKEN`, optional `SENTRY_BASE_URL`), matching a watched pattern against a
 log's `service` attribute or its project slug, over the last 24 hours. Metrics and cluster events come
 from [Google Cloud](#google-cloud-metrics-and-cluster-events).
@@ -81,6 +81,10 @@ the probe's response.
 
 Readiness and startup probe failures are normal during a rollout, so they are neither read nor
 counted. A startup probe that keeps failing restarts the container, which `restart_count` reports.
+
+When no watched service has such an event, one event of any kind is read from the same log. If there is
+one, the services count as healthy and their open event findings can resolve. If the log or log view
+holds nothing, the read is `no data` and those findings stay open.
 
 **Limitation:** GKE reports most out-of-memory kills as a Node event (`OOMKilling`) that names no pod.
 It cannot be attributed to a service, so it is left out. Read `restart_count` and
