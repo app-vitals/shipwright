@@ -23,7 +23,8 @@ export interface SentryDeps {
 
 export type SentryIssue = ErrorIssue;
 
-export const NEXT_RE = /<[^>]*>;\s*rel="next";\s*results="true";\s*cursor="([^"]+)"/;
+export const NEXT_RE =
+  /<[^>]*>;\s*rel="next";\s*results="true";\s*cursor="([^"]+)"/;
 
 function normalizeIssue(raw: Record<string, unknown>): ErrorIssue {
   const project = raw.project as { slug?: string } | undefined;
