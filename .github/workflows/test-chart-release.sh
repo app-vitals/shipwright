@@ -342,6 +342,57 @@ git -C "$CW" fetch -q origin   # lease expectation: local tip, but remote moved
 assert_fails "a concurrent push makes the force-push fail (lease)" compact_gh_pages_history "$CW" 0 origin
 assert_eq "the concurrent commit survives" "d.tgz" "$(git -C "$CB" ls-tree --name-only gh-pages | grep d.tgz)"
 
+# Only objects reachable from gh-pages are measured: large objects on another
+# branch or a tag in the same checkout must not trigger a squash.
+CB2="$T/cbare2.git"; git init -q --bare "$CB2"
+CW3="$T/cwork3"; git clone -q "$CB2" "$CW3" 2>/dev/null
+git -C "$CW3" config user.name t; git -C "$CW3" config user.email t@t
+git -C "$CW3" checkout -q -b gh-pages
+echo 1 > "$CW3/a.tgz"; git -C "$CW3" add -A; git -C "$CW3" commit -q -m "chart: publish shipwright 1.32.1"
+echo 2 > "$CW3/b.tgz"; git -C "$CW3" add -A; git -C "$CW3" commit -q -m "chart: publish shipwright 1.32.2"
+git -C "$CW3" push -q origin gh-pages
+git -C "$CW3" checkout -q -b big-other
+head -c 2097152 /dev/urandom > "$CW3/other.bin"; git -C "$CW3" add -A; git -C "$CW3" commit -q -m "other: large"
+git -C "$CW3" checkout -q --detach gh-pages
+head -c 2097152 /dev/urandom > "$CW3/tagged.bin"; git -C "$CW3" add -A; git -C "$CW3" commit -q -m "tagged: large"
+git -C "$CW3" tag big-tag
+git -C "$CW3" checkout -q gh-pages
+compact_gh_pages_history "$CW3" 1 origin >/dev/null
+assert_eq "a large other branch and tag do not trigger a squash" "2" "$(git -C "$CB2" rev-list --count gh-pages)"
+
+# The limit is in MB: about 100 KB is far under 1 MB (but over 1 KB).
+CW4="$T/cwork4"; git init -q "$CW4"
+head -c 102400 /dev/urandom > "$CW4/page.bin"; git -C "$CW4" add -A; git -C "$CW4" -c user.name=t -c user.email=t@t commit -q -m "chart: publish shipwright 1.32.1"
+assert_fails "about 100 KB is under a 1 MB limit" gh_pages_needs_compaction "$CW4" 1
+
+# Now put gh-pages itself over the limit.
+head -c 2097152 /dev/urandom > "$CW3/page.bin"; git -C "$CW3" add -A; git -C "$CW3" commit -q -m "chart: publish shipwright 1.32.3"
+git -C "$CW3" push -q origin gh-pages
+assert_eq "gh-pages over the limit is pushed before the squash" "3" "$(git -C "$CB2" rev-list --count gh-pages)"
+
+# A failed, empty or non-numeric measurement must never rewrite the history.
+for mode in fail empty junk; do
+  (
+    git() {
+      if [ "${1:-}" = -C ] && [ "${3:-}" = rev-list ]; then
+        case "$mode" in
+          fail) return 128 ;;
+          empty) return 0 ;;
+          junk) echo "n/a"; return 0 ;;
+        esac
+      fi
+      command git "$@"
+    }
+    compact_gh_pages_history "$CW3" 1 origin
+  ) >/dev/null 2>&1 || true
+  assert_eq "a $mode measurement never rewrites gh-pages" "3" "$(git -C "$CB2" rev-list --count gh-pages)"
+done
+assert_fails "a directory that is not a checkout is never compacted" gh_pages_needs_compaction "$T/missing-checkout" 1
+
+compact_gh_pages_history "$CW3" 1 origin >/dev/null
+assert_eq "gh-pages over the limit is squashed to one commit" "1" "$(git -C "$CB2" rev-list --count gh-pages)"
+assert_eq "the squash keeps the gh-pages tree" "a.tgz b.tgz page.bin" "$(git -C "$CB2" ls-tree --name-only gh-pages | paste -sd' ' -)"
+
 # --- every lib function a chart-release.yml step calls is defined by the libs
 # that step sources (RCN-9.18: publish called latest_chart_version without
 # sourcing chart-drift-check.sh -> exit 127 in CI). Each step is checked in a
