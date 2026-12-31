@@ -99,7 +99,11 @@ describe("decideDependencyScan", () => {
   });
 
   it("keeps the finding when the workflow has no schedule", async () => {
-    for (const on of ["on: pull_request", "on: [push, pull_request]"]) {
+    for (const on of [
+      "on: pull_request",
+      "on: [push, pull_request]",
+      "on:\n  pull_request:\n  push: { branches: [main] }",
+    ]) {
       const got = await decide(
         repo(SCHEDULED.replace(/on:[\s\S]*?(?=jobs:)/, `${on}\n`)),
       );
@@ -240,7 +244,18 @@ describe("main", () => {
     expect(parseSuppressions(got.out)).toHaveLength(1);
   });
 
-  it("exits 2 on a usage error and 1 on a refusal", async () => {
+  it("exits 1 for a refused candidate and 3 when its CI status cannot be read", async () => {
+    const candidate = ["--repo", REPO, "--root", root];
+    candidate.push("--workflow", WORKFLOW, "--job", "audit", "--reason", "x");
+    const failed = await cli(candidate, ci([run(1)], { 1: [job("failure")] }));
+    expect(failed.code).toBe(1);
+    const unread = await cli(candidate, down);
+    expect(unread.code).toBe(3);
+    expect(unread.out).toBe("");
+    expect(unread.err).toContain("HTTP 502");
+  });
+
+  it("exits 2 on a usage error and 1 on an invalid suppressions file", async () => {
     expect((await cli(["--repo", REPO])).code).toBe(2);
     expect(
       (await cli(["--repo", REPO, "--root", root, "--job", "audit"])).code,

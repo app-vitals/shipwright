@@ -837,7 +837,9 @@ describe("SKILL.md — dependency-scan posture rules", () => {
 
   it("waives posture-cve-scan-missing only through a verified met entry", () => {
     expect(step5()).toContain("posture-cve-scan-missing");
-    expect(step5()).toContain("scripts/dependency-scan-proof.ts");
+    expect(step5()).toContain(
+      'scripts/dependency-scan-proof.ts" --repo "$REPO" --root "$PWD"',
+    );
     expect(step5()).not.toContain("detectCveScanCi");
   });
 

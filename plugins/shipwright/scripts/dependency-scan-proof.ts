@@ -16,7 +16,8 @@
  *   --repo org/repo --root DIR --workflow PATH --job ID --reason TEXT
  *     Checks a candidate job and prints the suppressions entry to propose.
  * Exit 1 on an invalid suppressions file or a refused candidate, 2 on a usage
- * error. Nothing here writes a file.
+ * error, 3 when a candidate's CI status could not be read. Nothing here writes
+ * a file.
  */
 
 import { parseArgs } from "node:util";
@@ -41,6 +42,9 @@ export interface DependencyScanDecision {
   /** Set on `unknown`: why the CI status could not be read. */
   error?: string;
 }
+
+/** A candidate's CI status could not be read, so it is neither proven nor refused. */
+export class ProofUnreadableError extends Error {}
 
 type Context = ProofContext & { clock: Clock };
 
@@ -96,7 +100,7 @@ export async function decideDependencyScan(
   );
 }
 
-/** The entry to propose for a candidate job, as YAML. Throws unless its proof holds. */
+/** The entry to propose for a candidate job, as YAML. Throws unless its proof holds: ProofUnreadableError when CI status cannot be read. */
 export async function proposeDependencyScanEntry(
   { reason, proof }: { reason: string; proof: MetProof },
   ctx: Context,
@@ -120,12 +124,9 @@ export async function proposeDependencyScanEntry(
   // The same parser and proof check the scan applies to the merged entry.
   const [entry] = parseSuppressions(text);
   const decision = await decideProof(entry.proof as MetProof, ctx);
-  if (decision.status !== "waived")
-    throw new Error(
-      decision.error
-        ? `${decision.reason}: ${decision.error}`
-        : decision.reason,
-    );
+  if (decision.status === "unknown")
+    throw new ProofUnreadableError(`${decision.reason}: ${decision.error}`);
+  if (decision.status !== "waived") throw new Error(decision.reason);
   return text;
 }
 
@@ -181,7 +182,7 @@ export async function main(argv: string[], deps: CliDeps): Promise<number> {
     return 0;
   } catch (e) {
     deps.error(`dependency-scan-proof: ${(e as Error).message}`);
-    return 1;
+    return e instanceof ProofUnreadableError ? 3 : 1;
   }
 }
 

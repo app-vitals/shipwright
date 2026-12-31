@@ -219,7 +219,8 @@ bun "{% plugin_root %}/scripts/dependency-scan-proof.ts" --repo "$REPO" --root "
   --workflow ".github/workflows/{file}" --job "{job-id}" --reason "{how}"
 ```
 
-Exit 0 prints a `suppressions:` entry: the proof holds. A non-zero exit refuses the job; print why.
+Exit 0 prints a `suppressions:` entry: the proof holds. Exit 3 means CI status could not be read, so
+the job is neither accepted nor refused. Any other exit refuses the job. Print why for both.
 
 - **A job is accepted:** queue the same task id, but propose the entry instead of a second scanner.
   Route `review`: `kind: dev`, `status: blocked`, `hitl: false`,
@@ -230,7 +231,10 @@ Exit 0 prints a `suppressions:` entry: the proof holds. A non-zero exit refuses 
   the PR. It also says: do not merge until every agent and CI job that reads the file runs a plugin
   version that accepts this entry, because older versions reject the whole file. It keeps the
   `Rule: posture-cve-scan-missing | ...` trailer of 6.3.
-- **No job is accepted:** queue the add-the-workflow task from the Step 2 table. If Step 3.5
+- **No job is accepted and any check exited 3:** drop the group for this run and print
+  `Skipping {rule} — {the script's error}`. Queue neither task: the job may already cover the scan, and
+  the next run checks it again.
+- **Every job is refused, or there is none:** queue the add-the-workflow task from the Step 2 table. If Step 3.5
   returned `report` (an existing `met` entry no longer holds), route it `review` instead and ask in
   `blockedReason` whether to repair that job or add the workflow, quoting the script's `reason`.
 

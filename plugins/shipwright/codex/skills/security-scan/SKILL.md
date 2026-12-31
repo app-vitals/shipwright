@@ -665,7 +665,7 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      `file: ".github/workflows/dependency-scan.yml"`, `line: 0`, which is the `path` a suppression
      matches. Check the entry with the script, never by judgment:
      ```bash
-     bun "../../../scripts/dependency-scan-proof.ts" --repo "$REPO" --root "$SCAN_ROOT"
+     bun "../../../scripts/dependency-scan-proof.ts" --repo "$REPO" --root "$PWD"
      ```
      It prints `{status, reason, error?}`:
 
