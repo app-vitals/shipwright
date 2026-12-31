@@ -196,6 +196,12 @@ describe("several markers on one line", () => {
     ]);
   });
 
+  test("a final marker with no text still ends the entry before it", () => {
+    expect(parseStepsRan("[step-ran:1a] ok · [step-ran:1b]")).toEqual([
+      { step: "1a", result: "ok" },
+    ]);
+  });
+
   test("step-ran followed by missed-step: missed-step counts and ends the result", () => {
     const msg = "[step-ran:1a] done · [missed-step:2b] skipped because X";
     expect(parseStepsRan(msg)).toEqual([{ step: "1a", result: "done" }]);
@@ -216,5 +222,11 @@ describe("several markers on one line", () => {
     expect(parseStepsRan("[missed-step:6.5] why · [step-ran:9.5] ok")).toEqual(
       [],
     );
+    // Even when the missed-step marker itself is malformed.
+    expect(
+      parseStepsRan("[step-ran:1a] x [missed-step:2b]: see [step-ran:9.5] ok"),
+    ).toEqual([
+      { step: "1a", result: "x [missed-step:2b]: see [step-ran:9.5] ok" },
+    ]);
   });
 });
