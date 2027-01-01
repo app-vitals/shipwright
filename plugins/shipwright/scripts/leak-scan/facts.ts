@@ -621,3 +621,28 @@ export function verdictOf(
         : "is this a key the agent still uses, and does the provider still accept it? The patrol cannot compare or test it.",
   };
 }
+
+/** False alarm only when every key the task ever held is listed as one. */
+export function ruleVerdict(
+  keys: { facts?: KeyFacts }[],
+  total: number,
+): Verdict {
+  const verdicts = keys.map((k) =>
+    verdictOf(k.facts, { own: k.facts?.inUse === "yes" }),
+  );
+  if (
+    keys.length > 0 &&
+    total <= keys.length &&
+    verdicts.every((v) => v.verdict === "false alarm")
+  )
+    return { verdict: "false alarm" };
+  const open = verdicts.find((v) => v.question);
+  if (keys.some((k) => k.facts?.inUse === "yes"))
+    return { verdict: "real debt" };
+  return {
+    verdict: "real debt",
+    question:
+      open?.question ??
+      "are the keys that are not listed here plain words too?",
+  };
+}
