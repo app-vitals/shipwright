@@ -12,7 +12,8 @@
  * fingerprint and not filed again, unless its value is still in the agent's
  * settings. Agent-scoped: tasks carry no repo and
  * are assigned to the agent. Gitleaks matches that are examples, placeholders,
- * masked, fixtures or API feature names are dropped and counted. Never prints,
+ * masked, fixtures or API feature names, or whose format proves them fake, are
+ * dropped and counted, unless they hold a piece of a searched value. Never prints,
  * logs or persists a secret value: matched values live in memory only and are
  * cut out of any text a task quotes, and every task body is checked against them
  * and the secret map before writing.
@@ -26,21 +27,25 @@
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { resolveRepoDirs, resolveWorkspacePath } from "../check-helpers.ts";
 import { readAncestorEnv } from "./ancestor-env.ts";
 import {
   classify,
   type DropReason,
+  disproven,
   isBrokerPlaceholder,
   maskValue,
   normalizeValue,
+  pieceSource,
 } from "./classify.ts";
+import { gitObjectLookup } from "./git-objects.ts";
 import {
   type GitleaksFinding,
   type GitleaksGroup,
   groupByRule,
   type LeakKey,
-  sweepTranscripts,
   type RunCmd,
+  sweepTranscripts,
 } from "./gitleaks.ts";
 import { managedPlace } from "./managed-names.ts";
 import {
@@ -93,6 +98,10 @@ const DROP_REASONS: DropReason[] = [
   "placeholder",
   "fixture",
   "feature_name",
+  "bad_checksum",
+  "bad_private_key",
+  "bad_jwt",
+  "git_object",
 ];
 
 export interface LeakMetadata {
@@ -260,8 +269,7 @@ export function knownCredentialNames(
   const flagged = new Set(secretKeys);
   return [...new Set([...secretKeys, ...Object.keys(env), ...envNames])]
     .filter(
-      (n) =>
-        !LOCATOR_NAME.test(n) && (flagged.has(n) || isCredentialName(n)),
+      (n) => !LOCATOR_NAME.test(n) && (flagged.has(n) || isCredentialName(n)),
     )
     .sort();
 }
@@ -507,18 +515,12 @@ function keyEvidence(
       last4: stored.last4?.length === 4 ? stored.last4 : undefined,
     };
   return {
-    ...(complete || piece
-      ? { fingerprint: mask.fingerprint }
-      : {}),
+    ...(complete || piece ? { fingerprint: mask.fingerprint } : {}),
     pieceFingerprints: boundPrints(
       [...pieces, ...named].map((f) => f.fingerprint),
     ),
     last4: complete ? mask.last4 : (piece ?? named[0])?.last4,
-    ...(complete
-      ? {}
-      : piece
-        ? { missing: piece.missing }
-        : { byName: true }),
+    ...(complete ? {} : piece ? { missing: piece.missing } : { byName: true }),
   };
 }
 
@@ -1198,19 +1200,57 @@ export function assignOneRule(findings: GitleaksFinding[]): GitleaksFinding[] {
   );
 }
 
-/** Drop matches whose value is not a leaked key, counting them by reason. */
-export function dropFalseMatches(findings: GitleaksFinding[]): {
+/**
+ * Whether a matched value holds one of `secrets`, in a form the env-var scan
+ * knows or as a reportable piece of it.
+ */
+function holdsValueOf(secrets: string[]): (match: string) => boolean {
+  const finders = secrets.flatMap((v) =>
+    [v, pieceSource(v), normalizeValue(v)]
+      .filter((p): p is string => !!p)
+      .map(pieceFinder),
+  );
+  const forms = secrets.flatMap(buildForms);
+  return (match) => {
+    // As written, unescaped, and without line breaks and armor.
+    const readings = [
+      match,
+      match.replace(/\\+\//g, "/").replace(/\\+[nrt]/g, "\n"),
+      normalizeValue(match),
+    ];
+    return readings.some(
+      (r) =>
+        forms.some((f) => r.includes(f)) ||
+        finders.some((find) => find(r) !== undefined),
+    );
+  };
+}
+
+/**
+ * Drop matches whose value is not a leaked key, counting them by reason. A value
+ * that holds a piece of one of `secrets` is never dropped.
+ */
+export function dropFalseMatches(
+  findings: GitleaksFinding[],
+  {
+    secrets = [],
+    isGitObject,
+  }: { secrets?: string[]; isGitObject?: (hex: string) => boolean } = {},
+): {
   kept: GitleaksFinding[];
   dropped: Partial<Record<DropReason, number>>;
 } {
   const dropped: Partial<Record<DropReason, number>> = {};
+  const isOwn = holdsValueOf(secrets);
   const kept = findings.filter((f) => {
+    if (f.value === undefined) return true;
+    const { value, rule, lineType, followers } = f;
     const why =
-      f.value === undefined
-        ? null
-        : classify(f.value, { lineType: f.lineType });
-    if (why) dropped[why] = (dropped[why] ?? 0) + 1;
-    return !why;
+      classify(value, { lineType }) ??
+      disproven(value, { rule, followers, isGitObject });
+    if (!why || isOwn(value)) return true;
+    dropped[why] = (dropped[why] ?? 0) + 1;
+    return false;
   });
   return { kept, dropped };
 }
@@ -1289,6 +1329,8 @@ export interface PatrolDeps {
   runCmd?: RunCmd;
   /** Sign-in variables held by parent processes; `env` wins over them. */
   ancestorEnv?: () => Record<string, string>;
+  /** Directories of the checked-out repos, for the git object check. */
+  repoDirs?: () => string[];
 }
 
 export interface PatrolResult {
@@ -1501,7 +1543,14 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   try {
     const sweep = sweepTranscripts(deps.projectsDir, files, deps.runCmd, since);
     if (sweep.skipped) log(`${sweep.skipped}; skipping the gitleaks sweep`);
-    const real = dropFalseMatches(sweep.findings);
+    let objects: ((hex: string) => boolean) | undefined;
+    const real = dropFalseMatches(sweep.findings, {
+      secrets: Object.values(secrets),
+      isGitObject: (hex) => {
+        objects ??= gitObjectLookup(deps.repoDirs?.() ?? []);
+        return objects(hex);
+      },
+    });
     dropped = real.dropped;
     const specific = dropIgnoredRules(real.kept);
     ignored = specific.ignored;
@@ -1723,6 +1772,7 @@ if (import.meta.main) {
       env: process.env,
       fetchFn: fetch,
       ancestorEnv: readAncestorEnv,
+      repoDirs: () => resolveRepoDirs(resolveWorkspacePath()).map((r) => r.dir),
       projectsDir: arg("--projects") ?? join(homedir(), ".claude", "projects"),
       since: arg("--since"),
       dryRun: argv.includes("--dry-run"),

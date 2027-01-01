@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -6,12 +7,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { mergePatch } from "../../../../task-store/src/merge-patch.ts";
-import type { RunCmd } from "./gitleaks.ts";
 import { maskValue } from "./classify.ts";
+import { githubToken } from "./github-token.fixture.ts";
+import type { RunCmd } from "./gitleaks.ts";
 import { formatSummary, type LeakMetadata, runPatrol } from "./patrol.ts";
 
 const SECRET_A = "synthetic-alpha-Value-9876543210";
@@ -19,7 +20,7 @@ const SECRET_B = "fake/beta+value=zz&yy 424242";
 const SECRET_C = "synthetic-gamma-Value-1122334455";
 // Key-shaped values are assembled at runtime so no scanner flags this file.
 const key = (body: string) => ["gh", "p_", body].join("");
-const MATCHED = key("aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6");
+const MATCHED = githubToken("aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0");
 const ENV = {
   SHIPWRIGHT_API_URL: "https://api.test",
   SHIPWRIGHT_AGENT_ID: "agent-1",
@@ -526,7 +527,7 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
   });
 
   it("refiles a closed rule key that is still in settings", async () => {
-    const value = key("Zk4Qm9Tn2Vx7Rb5Wc8Ld3Pf6Hs1Jg0Ya4Ue2");
+    const value = githubToken("Zk4Qm9Tn2Vx7Rb5Wc8Ld3Pf6Hs1Jg0");
     const task = openPat("done");
     const s = fakeServer(
       [
@@ -581,17 +582,20 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
   it.each([
     ["base64", Buffer.from(SECRET_B).toString("base64")],
     ["URL-encoded", encodeURIComponent(SECRET_B)],
-  ])("writes nothing when a patch body contains a %s secret value", async (_form, encoded) => {
-    expect(encoded).not.toContain(SECRET_B);
-    const task = openPat();
-    task.metadata.leakPatrol.sessions = [encoded];
-    const s = fakeServer([task]);
-    await expect(
-      run(s.fetchFn, { runCmd: fakeGitleaks(twoPats).runCmd }),
-    ).rejects.toThrow("refusing to post: payload contains a secret value");
-    expect(s.posted).toEqual([]);
-    expect(s.patched).toEqual([]);
-  });
+  ])(
+    "writes nothing when a patch body contains a %s secret value",
+    async (_form, encoded) => {
+      expect(encoded).not.toContain(SECRET_B);
+      const task = openPat();
+      task.metadata.leakPatrol.sessions = [encoded];
+      const s = fakeServer([task]);
+      await expect(
+        run(s.fetchFn, { runCmd: fakeGitleaks(twoPats).runCmd }),
+      ).rejects.toThrow("refusing to post: payload contains a secret value");
+      expect(s.posted).toEqual([]);
+      expect(s.patched).toEqual([]);
+    },
+  );
 
   it("reports a failed patch by method, path and status only", async () => {
     const s = fakeServer([openPat()], [], []);
@@ -715,8 +719,8 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
 });
 
 describe("runPatrol verifies matches before filing", () => {
-  const REAL_1 = key("Zk4Qm9Tn2Vx7Rb5Wc8Ld3Pf6Hs1Jg0Ya4Ue2");
-  const REAL_2 = key("Lp8Xd3Kf6Ny1Tq9Wm4Bz7Rc2Vh5Sg0Ja6Ue");
+  const REAL_1 = githubToken("Zk4Qm9Tn2Vx7Rb5Wc8Ld3Pf6Hs1Jg0");
+  const REAL_2 = githubToken("Lp8Xd3Kf6Ny1Tq9Wm4Bz7Rc2Vh5Sg0");
   const SHORT = "Q7w2E9r4T1";
   const EXAMPLE = ["AKIA", "IOSFODNN7", "EXAMPLE"].join("");
   const PLACEHOLDER = key("0".repeat(36));
@@ -776,6 +780,22 @@ describe("runPatrol verifies matches before filing", () => {
     run(s.fetchFn, { env: { ...ENV, VAR_A: "broker-managed" }, ...extra });
   const meta = (p: Record<string, unknown>) =>
     (p.metadata as { leakPatrol: Record<string, any> }).leakPatrol;
+
+  it("keeps a damaged copy of the agent's own token", async () => {
+    const damaged = REAL_1.slice(0, -1) + (REAL_1.endsWith("a") ? "b" : "a");
+    const file = join(dir, "proj", "own.jsonl");
+    writeFileSync(file, j({ sessionId: "own", message: `GH=${damaged}` }));
+    const report = () => [
+      { RuleID: "github-pat", Secret: damaged, File: file, StartLine: 1 },
+    ];
+    const s = fakeServer();
+    const r = await run(s.fetchFn, {
+      env: { ...ENV, VAR_C: REAL_1 },
+      runCmd: fakeGitleaks(report).runCmd,
+    });
+    expect(r.metrics.dropped).toBe(0);
+    expect(s.posted.map((p) => meta(p).rule)).toContain("github-pat");
+  });
 
   it("drops false matches, reports each key once and never records a value", async () => {
     const { report } = fixture();
@@ -1305,7 +1325,7 @@ describe("runPatrol remembers judged keys", () => {
       expect(again.metrics).toMatchObject({ already_judged: 1, rules: 0 });
       expect(formatSummary(again)).toContain("1 already judged");
 
-      const other = key("Zk4Qm9Tn2Vx7Rb5Wc8Ld3Pf6Hs1Jg0Ya4Ue2");
+      const other = githubToken("Zk4Qm9Tn2Vx7Rb5Wc8Ld3Pf6Hs1Jg0");
       const next = await run(s.fetchFn, { runCmd: leak(other), now: later });
       expect(next.filed).toHaveLength(1);
       expect(s.bodies.join()).not.toContain(MATCHED);
