@@ -22,7 +22,7 @@ const PROGRAMS = [
   "file read",
   "other",
 ] as const;
-export type Program = (typeof PROGRAMS)[number];
+type Program = (typeof PROGRAMS)[number];
 
 const HEADERS = [
   "Authorization",
@@ -245,7 +245,7 @@ function namesBefore(
   }
 }
 
-export interface LineView {
+interface LineView {
   /** The parsed transcript line. */
   obj: unknown;
   /** Its strings, or the line itself when it is not JSON. */
