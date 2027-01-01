@@ -5,7 +5,7 @@ Session `block-reasons`, repo `app-vitals/shipwright`, spec 1 (`PRODUCT-SPEC.md`
 ## Design
 
 - **One table (F1).** `task-store/src/reason-code.ts` gets the new rows, the category table and one read-time classify function. Episode list, summaries and blocked-now all use it.
-- **Blocked versus waiting (F2).** `state` is derived from the `blockedBy` entries the read already computes. Creates and gate writes call the existing `fireTransition` recorder.
+- **Blocked versus waiting (F2).** `state` is derived from the `blockedBy` entries the read already computes. Task reads serve the same value as a new `blockState` field, which `session_get` reads; the existing `state` field is unchanged. Creates and gate writes call the existing `fireTransition` recorder.
 - **Endings (F3).** Rule change in the pure `episodeAction`, plus two nullable columns.
 - **Dashboard (F4).** Category and trend groups in `block-episode-service.ts`; metrics route, export and a staged section like Perfect PR.
 - **Required reason (F5).** `SHIPWRIGHT_BLOCK_REASON_REQUIRED` defaults to `report`. The `enforce` path is built and tested but not turned on anywhere.
@@ -50,7 +50,7 @@ Layer API. 5h. Complexity 3 (sonnet). Depends: 1.1. Branch `feat/block-reasons-1
 ### block-reasons-2.1: feat: record an episode for every block
 Layer API. 5h. Complexity 3 (sonnet). Depends: none. Branch `feat/block-reasons-2-1-record-every-block`.
 - Single create, bulk create (three blocked leaves three) and plan write open an episode with the create's reason and code.
-- A task gate block opens task and PR episodes; a pass closes what it clears.
+- A task gate block opens a PR episode, and a task episode when it sets the task to `blocked` (second consecutive miss); a pass closes the PR episode, and the task episode stays open until the task is unblocked.
 - A PR `PATCH` to `blocked: true` sets `blockedAt`; a second leaves it unchanged.
 - A failed episode write never fails the task or PR write.
 - Tests: integration added; none retired.
@@ -59,7 +59,8 @@ Layer API. 5h. Complexity 3 (sonnet). Depends: none. Branch `feat/block-reasons-
 Layer API. 7h. Complexity 4 (sonnet). Depends: 1.2. Branch `feat/block-reasons-2-2-report-waiting-separately`.
 - Items carry `state`; a pending task with an unmet dependency lists its id and status, counts under `waiting`, and appears in no blocked grouping.
 - Blank-text `blocked` task counts under `(none)`; merged blocked PR counts only in `mergedStillFlagged`.
-- MCP `blocked_overview` and `session_get` pass the fields through and say waiting is not blocked.
+- Task reads add a derived `blockState` (`blocked`, `waiting_on_dependency`, `waiting_on_person` or null), also selectable with `?fields=`; the existing `state` is unchanged.
+- MCP `blocked_overview` passes item `state` and the split totals through; `session_get` requests `blockState` from `/tasks` and returns it on task rows; both say waiting is not blocked.
 - Tests: integration plus route and MCP smoke; update assertions that count waiting as blocked.
 
 ### block-reasons-3.1: fix: keep block episodes open and record who ended them

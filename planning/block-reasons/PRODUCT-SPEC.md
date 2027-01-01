@@ -183,23 +183,32 @@ only waiting its turn as blocked with no reason.
   blocked-now read.
 - A blocked PR record that is already merged is counted on its own line (`mergedStillFlagged`) in
   the totals, so open blocked work is not inflated by it. Its flag is not cleared.
-- The MCP `blocked_overview` and `session_get` tools return the new `state` and the split totals,
-  and their descriptions say that waiting is not blocked.
+- Task reads add a derived `blockState` (`blocked`, `waiting_on_dependency`, `waiting_on_person`
+  or null) with the same meanings as above. The existing `state` field is unchanged: it reports
+  dependency and `hitl` waits as `blocked`.
+- The MCP `blocked_overview` tool returns the new item `state` and the split totals. The MCP
+  `session_get` tool returns `blockState` on its task rows, read from `/tasks`. Both
+  descriptions say that waiting is not blocked.
 
 **Acceptance Criteria**:
 - [ ] Creating a task with status `blocked` leaves one open episode with the create's reason and code; a bulk create of three blocked tasks leaves three
-- [ ] A task gate block on a task with a PR leaves an open episode for the task and one for the PR record, and a gate pass closes both
+- [ ] A task gate block on a task with a PR leaves an open episode for the PR record, and one for the task when the gate sets it to `blocked` (the second consecutive miss)
+- [ ] A gate pass closes the PR record's episode, and the task's episode stays open until the task is unblocked
 - [ ] A PR `PATCH` to `blocked: true` sets `blockedAt`; a second `PATCH` while blocked leaves it unchanged
 - [ ] A pending task with one unmet dependency is returned with state `waiting_on_dependency` and that dependency's id and status, is counted under `waiting`, and is absent from every `blocked` grouping
 - [ ] A task at status `blocked` with blank reason text is counted under `blocked` with key `(none)`
 - [ ] A merged PR record with `blocked` true is counted in `mergedStillFlagged` and not in the blocked PR total
 - [ ] The MCP smoke test for `blocked_overview` asserts `state` on items and separate `blocked` and `waiting` totals
+- [ ] The MCP smoke test for `session_get` asserts that a task with an unmet dependency has `blockState` `waiting_on_dependency`, not `blocked`
 
 **Technical Considerations**: `TaskService.listBlocked` returns every open task with a
 `blockedBy` entry, and `computeBlockedBy` already produces typed entries (`blocked`, `hitl`,
 `dependency`), so `state` is derived from data the read already has. The episode recorder is one
 after-commit callback (`fireTransition`); the create and gate paths have to call it. Episode
-writes never fail the task or PR write. The blocked-now read is cached
+writes never fail the task or PR write. The task gate updates the task row only on a block, and a
+pass clears only the PR record's `gate:` block. `session_get` reads `/sessions/:slug`, `/tasks`
+and `/prs`, not the blocked-now read, so `blockState` is a derived `/tasks` field, computed in
+`task-state.ts` and shared with the blocked-now read. The blocked-now read is cached
 (`blocked-summary-cache.ts`), so the cache shape changes with the response.
 
 **Source Map**:
@@ -208,7 +217,9 @@ writes never fail the task or PR write. The blocked-now read is cached
 - `app-vitals/shipwright`: `task-store/src/block-episode-recorder.ts`, `task-store/src/block-episode.ts` — open from a create (no before state)
 - `app-vitals/shipwright`: `task-store/src/blocked-summary-service.ts`, `task-store/src/blocked-summary-cache.ts`, `task-store/src/routes/blocked-summary.ts` — `state`, split totals, `mergedStillFlagged`
 - `app-vitals/shipwright`: `task-store/src/blocked-by.ts` — source of the waiting entries (read only)
-- `app-vitals/shipwright`: `mcp-server/src/tools/blocked-overview.ts`, `mcp-server/src/tools/sessions.ts` — pass the new fields through
+- `app-vitals/shipwright`: `task-store/src/task-state.ts`, `task-store/src/task-service.ts`, `task-store/src/routes/tasks.ts` — derive `blockState` and serve it on task reads, including `?fields=`
+- `app-vitals/shipwright`: `mcp-server/src/tools/blocked-overview.ts` — pass `state` and the split totals through
+- `app-vitals/shipwright`: `mcp-server/src/tools/sessions.ts` — request `blockState` from `/tasks` and return it on task rows
 - `app-vitals/shipwright`: `task-store/src/openapi-schemas.ts`, `task-store/openapi.json`, `docs/task-store-dispatch-guards.md`, `docs/mcp-tools.md`
 
 **Testing Strategy**: Layer: integration — episodes and the blocked-now read are checked against real rows. Smoke for the route and MCP tool shapes.
