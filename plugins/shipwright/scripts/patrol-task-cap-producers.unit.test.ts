@@ -2,6 +2,10 @@
 // check, so the cap never holds a task a builder produced.
 import { describe, expect, it } from "bun:test";
 import {
+  buildCleanCheckoutTask,
+  type Judgment,
+} from "./clean-checkout-task.ts";
+import {
   buildDuplicationTasks,
   type DuplicationCandidate,
 } from "./duplication-tasks.ts";
@@ -75,6 +79,31 @@ describe("entropy builders", () => {
       const tasks = planPatternTasks([pattern(route, judged)], REPO, WEEK, []);
       expect(incomplete(tasks)).toEqual([]);
     }
+  });
+});
+
+describe("clean-checkout builder", () => {
+  it.each<[Judgment["route"], Judgment["verdict"]]>([
+    ["auto", "real debt"],
+    ["review", "real debt"],
+    ["plan", "real debt"],
+    ["auto", "false alarm"],
+  ])("passes on the %s route, verdict %s", (route, verdict) => {
+    const judgment: Judgment = {
+      verdict,
+      route,
+      evidence: "ran it",
+      risk: "none",
+      complexity: 2,
+      question: "Which one?",
+      recommendation: "fix it because it fails",
+    };
+    const task = buildCleanCheckoutTask(
+      { passed: false, command: "task test", exitCode: 1, judgment },
+      REPO,
+      clock,
+    );
+    expect(incomplete([task])).toEqual([]);
   });
 });
 
