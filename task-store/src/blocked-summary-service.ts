@@ -353,21 +353,19 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
         waitingOn:
           state === "waiting_on_dependency"
             ? t.blockedBy.flatMap((b) =>
-                b.type === "dependency"
-                  ? [{ id: b.id, status: b.status }]
-                  : [],
+                b.type === "dependency" ? [{ id: b.id, status: b.status }] : [],
               )
             : [],
         id: t.id,
-      repo: t.repo ?? null,
-      session: t.session ?? NO_SESSION,
-      taskId: t.id,
-      prNumber: t.pr ?? null,
-      title: t.title ?? null,
-      blockedReason: t.blockedReason ?? null,
-      ...reasonFields(t.blockedReasonCode ?? null, t.blockedReason ?? null),
-      blockedAt: toIso(t.blockedAt),
-      blockedVia: null,
+        repo: t.repo ?? null,
+        session: t.session ?? NO_SESSION,
+        taskId: t.id,
+        prNumber: t.pr ?? null,
+        title: t.title ?? null,
+        blockedReason: t.blockedReason ?? null,
+        ...reasonFields(t.blockedReasonCode ?? null, t.blockedReason ?? null),
+        blockedAt: toIso(t.blockedAt),
+        blockedVia: null,
         hitl: t.hitl ?? null,
       };
     });

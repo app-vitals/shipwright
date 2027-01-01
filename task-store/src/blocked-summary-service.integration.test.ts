@@ -577,9 +577,13 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       expect(
         Object.fromEntries(r.waiting.bySession.map((g) => [g.key, g.count])),
       ).toEqual({ "sess-wait": 2, "sess-person": 1 });
-      expect(r.waiting.byRepo.map((g) => [g.key, g.count])).toEqual([[REPO, 3]]);
+      expect(r.waiting.byRepo.map((g) => [g.key, g.count])).toEqual([
+        [REPO, 3],
+      ]);
       // Waiting is reported here only: no episode is written for it.
-      expect(await prisma.blockEpisode.count({ where: { repo: REPO } })).toBe(0);
+      expect(await prisma.blockEpisode.count({ where: { repo: REPO } })).toBe(
+        0,
+      );
       const pr = await prisma.pullRequest.findFirstOrThrow({
         where: { repo: REPO, prNumber: 1 },
       });
