@@ -104,6 +104,15 @@ describe("scanLines", () => {
     ].join("\n");
     expect(scanLines(text, { secrets, file: "f.jsonl" })[0]?.source).toBe("command output");
   });
+  it("takes the program and host from the command whose output held the value", () => {
+    const command = "curl https://api.example.com/x";
+    const text = [
+      line({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command } }] } }),
+      line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: SECRET }] } }),
+    ].join("\n");
+    const found = scanLines(text, { secrets, file: "f.jsonl" });
+    expect(found.map((f) => f.seen)).toEqual([{ program: "curl", hosts: ["api.example.com"] }]);
+  });
   it("handles malformed lines via raw match", () => {
     expect(scanLines(`not json ${SECRET}`, { secrets, file: "f.jsonl" })).toHaveLength(1);
   });

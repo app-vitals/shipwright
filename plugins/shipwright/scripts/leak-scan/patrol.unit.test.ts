@@ -1718,6 +1718,35 @@ describe("task evidence lines and criteria", () => {
     expect(line(p, "Open question")).toContain("provider");
   });
 
+  it("only has a value no setting holds revoked, never its variable replaced", () => {
+    const facts: KeyFacts = { ...FACTS, inUse: "no" };
+    // Whatever kind of setting the variable is.
+    for (const envVar of ["KEY_A", "GH_TOKEN"])
+      for (const where of [{}, { exposed: true }, { inEnvSettings: false }]) {
+        const p = buildTaskPayload(
+          { ...group, envVar },
+          { ...OPTS, ...where, byName: true, facts },
+        );
+        carries(p);
+        expect(p.title).toBe(
+          `Revoke leaked key: value found beside ${envVar} (agent-1)`,
+        );
+        expect(line(p, "Recommendation")).toContain("mark this task done");
+        expect(line(p, "Risk")).toContain("revoking it breaks");
+        expect(text(p)).toContain("2. Revoke the found value if it is not.");
+        expect(text(p)).toContain(`Do not replace \`${envVar}\``);
+        expect(text(p)).toContain("`rotate-leaked-key` does not apply");
+        const all = JSON.stringify(p);
+        for (const wrong of [
+          "Mint a replacement",
+          "Run `rotate-leaked-key",
+          "new value",
+          "Rotate leaked key",
+        ])
+          expect(all).not.toContain(wrong);
+      }
+  });
+
   it("puts them on a rule task, per key", () => {
     const [grouped] = groupByRule(
       [finding("github-pat", "s1.jsonl", 1)],

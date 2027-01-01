@@ -2302,6 +2302,7 @@ describe("runPatrol evidence and verdict", () => {
     const stored = {
       agentId: "agent-1",
       envVar: "OWN_TOKEN",
+      notReplaced: ["t0"],
       facts: {
         programs: ["git"],
         names: [],
@@ -2320,6 +2321,13 @@ describe("runPatrol evidence and verdict", () => {
       { leakPatrol: stored },
       s.patched[0]?.body.metadata,
     ) as { leakPatrol: LeakMetadata };
+    const body = s.patched[0]?.body;
+    expect(body?.title).toBe(
+      "Revoke leaked key: value found beside OWN_TOKEN (agent-1)",
+    );
+    expect(body?.description).toContain("Do not replace `OWN_TOKEN`");
+    // That line is of a value the settings hold, which this one is not.
+    expect(body?.description).not.toContain("was not replaced: it is still");
     expect(merged.leakPatrol.facts).toEqual({
       programs: ["git"],
       names: ["OWN_TOKEN"],
@@ -2355,6 +2363,15 @@ describe("runPatrol evidence and verdict", () => {
         { RuleID: "generic-api-key", Secret: word, File: file, StartLine: 1 },
       ]).runCmd,
     });
+    expect(meta(s.posted[0]).facts?.destinations).toEqual(["public host"]);
+  });
+
+  it("hides a host holding part of a value found beside a name", async () => {
+    const part = OWN.slice(0, 12).toLowerCase();
+    line(`OWN_TOKEN=${OWN} https://${part}.example.com/`);
+    const s = fakeServer([], [], ["OWN_TOKEN"]);
+    await run(s.fetchFn, { env: { ...ENV, OWN_TOKEN: SECRET_C } });
+    expect(meta(s.posted[0]).byName).toBe(true);
     expect(meta(s.posted[0]).facts?.destinations).toEqual(["public host"]);
   });
 

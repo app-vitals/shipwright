@@ -135,11 +135,11 @@ Each task filed or updated follows the [patrol task standard](../../references/p
 
 - **Facts** per key, never transcript text: `programs` (a fixed list, else `other`), `names` (known credential or header names), `destinations` (`this machine`, `inside the cluster`, a public host name, `public host` or `none seen`), `length`, `look` (`plain words` or `random-looking`), `missing`, and `inUse` (`yes`, `no`, or `not known` when the broker holds the credential or it cannot be compared). A host name is stored without user info, port, path or query, and as `public host` when it holds part of a matched value or looks like a token.
 - **Verdict:** `real debt` for one of the agent's own values, `false alarm` for other values that are plain words, else `real debt` with an `Open question:` line.
-- **Recommendation:** the next step; when other settings hold the value found beside a name, it and the Human steps name those settings, not the variable, and `rotate-leaked-key` does not apply; for a cut-off key it says whether guessing the rest of the secret part is practical (4 characters or fewer), or that this part was found complete.
+- **Recommendation:** the next step; when other settings hold the value found beside a name, it and the Human steps name those settings, not the variable, and `rotate-leaked-key` does not apply; when no setting holds it (`inUse: no`), the title, steps and criteria ask only to check and revoke the found value, never to replace the variable; for a cut-off key it says whether guessing the rest of the secret part is practical (4 characters or fewer), or that this part was found complete.
 
 ### Where to rotate
 
-Always mint a replacement and revoke the old value at the provider, then:
+Unless the found value is held nowhere (`inUse: no`, only revoke it), mint a replacement and revoke the old value at the provider, then:
 
 | The value is | Set the new value |
 |---|---|

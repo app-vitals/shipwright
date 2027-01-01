@@ -747,11 +747,15 @@ function verdictLines(
   { verdict, question }: Verdict,
   evidence: string,
   recommendation: string,
+  /** The agent's settings hold another value than the one found. */
+  replaced = false,
 ): string[] {
   const risk =
     verdict === "false alarm"
       ? "if the words are in fact a password, cancelling leaves it exposed; rotating words that are no credential is wasted work."
-      : "if left, anyone who can read the transcripts can use the key; replacing it breaks whatever holds the old value until it has the new one.";
+      : replaced
+        ? "if left, anyone who can read the transcripts can use the found value while the provider accepts it; revoking it breaks anything outside the agent that still uses it."
+        : "if left, anyone who can read the transcripts can use the key; replacing it breaks whatever holds the old value until it has the new one.";
   return [
     `Verdict: ${verdict}`,
     ...(question ? [`Open question: ${question}`] : []),
@@ -864,7 +868,18 @@ function holderHumanSteps(envVar: string, heldIn: Holder[]): string[] {
   ];
 }
 
-/** The bounded metadata and description of an env-var task. */
+/** For a value no setting holds: nothing on the agent is to be replaced. */
+function replacedHumanSteps(envVar: string): string[] {
+  return [
+    "1. Open an example place (do not paste the value anywhere) and check at the provider whether the found value is revoked.",
+    "2. Revoke the found value if it is not.",
+    `   Do not replace \`${envVar}\`: it holds another value, which this task is not about.`,
+    `   \`${ROTATE_COMMAND}\` does not apply: it would replace \`${envVar}\`, which does not hold the found value.`,
+    "3. Mark this task done.",
+  ];
+}
+
+/** The title, bounded metadata and description of an env-var task. */
 function envTaskContent(
   raw: LeakMetadata & { envVar: string },
   id: string,
@@ -881,6 +896,7 @@ function envTaskContent(
     facts,
   }: EnvTaskOptions,
 ): Standard & {
+  title: string;
   description: string;
   metadata: { leakPatrol: LeakMetadata };
 } {
@@ -917,6 +933,7 @@ function envTaskContent(
   const shown = leakPatrol.facts;
   // A complete value or a piece is of the current one.
   const inUse = shown?.inUse ?? (byName ? "not known" : "yes");
+  const replaced = !!byName && inUse === "no";
   const verdict = verdictOf(shown, { own: !byName || inUse === "yes" });
   const [first] = leakPatrol.locations ?? [];
   const evidence = [
@@ -928,7 +945,7 @@ function envTaskContent(
   const description = [
     `${what} \`${envVar}\` on agent ${agentText(agentId, agentName)} appeared in Claude Code session transcripts.`,
     ...notReplacedLines(
-      leakPatrol.notReplaced,
+      replaced ? undefined : leakPatrol.notReplaced,
       inEnvSettings && !exposed ? undefined : "in use by the agent",
     ),
     "",
@@ -938,6 +955,7 @@ function envTaskContent(
       verdict.verdict === "false alarm"
         ? FALSE_ALARM
         : envRecommendation(envVar, inUse, secretMissing, heldIn),
+      replaced,
     ),
     "",
     `Kind: env var \`${envVar}\``,
@@ -953,16 +971,24 @@ function envTaskContent(
     "",
     ...(heldIn.length > 0
       ? holderHumanSteps(envVar, heldIn)
-      : envHumanSteps(envVar, id, inEnvSettings, exposed)),
+      : replaced
+        ? replacedHumanSteps(envVar)
+        : envHumanSteps(envVar, id, inEnvSettings, exposed)),
   ].join("\n");
+  const subject = replaced
+    ? `Revoke leaked key: value found beside ${envVar}`
+    : `Rotate leaked key: ${envVar}`;
   return {
+    title: `${subject} (${agentTitle(agentId, agentName)})`,
     description,
     ...standard(
       verdict.verdict,
       `The value found for \`${envVar}\` is revoked at the provider, or shown never to have worked there.`,
       heldIn.length > 0
         ? `The agent works with the new value in ${holderNames(heldIn)}.`
-        : `Wherever the agent still needs \`${envVar}\`, it holds the new value and works with it.`,
+        : replaced
+          ? `\`${envVar}\` was not replaced for this task, and the agent still works with it.`
+          : `Wherever the agent still needs \`${envVar}\`, it holds the new value and works with it.`,
     ),
     metadata: { leakPatrol },
   };
@@ -984,7 +1010,6 @@ export function buildTaskPayload(
   const prints = [opts.fingerprint, ...(opts.pieceFingerprints ?? [])];
   return {
     id,
-    title: `Rotate leaked key: ${group.envVar} (${agentTitle(opts.agentId, opts.agentName)})`,
     source: TASK_SOURCE,
     originKind: "cron",
     originRef: opts.cronId,
