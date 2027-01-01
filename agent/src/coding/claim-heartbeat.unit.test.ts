@@ -3,18 +3,41 @@ import { startClaimHeartbeat } from "./claim-heartbeat.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Upper bound for a renewal to happen; the test runner's default timeout is 5s. */
+const RENEWAL_WAIT_MS = 3000;
+
+/** Rejects with a clear message if `renewed` does not settle within RENEWAL_WAIT_MS. */
+function untilRenewed(renewed: Promise<void>, what: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new Error(`timed out after ${RENEWAL_WAIT_MS}ms waiting for ${what}`),
+        ),
+      RENEWAL_WAIT_MS,
+    );
+  });
+  return Promise.race([renewed, limit]).finally(() => clearTimeout(timer));
+}
+
 describe("startClaimHeartbeat", () => {
   test("renews the task on every interval until stopped", async () => {
     const calls: string[] = [];
+    const second = Promise.withResolvers<void>();
     const stop = startClaimHeartbeat(
       async (id) => {
         calls.push(id);
+        if (calls.length === 2) second.resolve();
       },
       "T-1",
       10,
     );
-    await sleep(55);
-    stop();
+    try {
+      await untilRenewed(second.promise, "the second renewal");
+    } finally {
+      stop();
+    }
     const n = calls.length;
     expect(n).toBeGreaterThanOrEqual(2);
     expect(new Set(calls)).toEqual(new Set(["T-1"]));
@@ -24,21 +47,24 @@ describe("startClaimHeartbeat", () => {
 
   test("a failed renewal is logged and does not stop later renewals", async () => {
     let calls = 0;
+    const second = Promise.withResolvers<void>();
     const warnings: string[] = [];
     const orig = console.warn;
     console.warn = (m: string) => warnings.push(String(m));
+    let stop: (() => void) | undefined;
     try {
-      const stop = startClaimHeartbeat(
+      stop = startClaimHeartbeat(
         async () => {
           calls += 1;
+          if (calls === 2) second.resolve();
           throw new Error("boom");
         },
         "T-2",
         10,
       );
-      await sleep(45);
-      stop();
+      await untilRenewed(second.promise, "the second renewal after a failure");
     } finally {
+      stop?.();
       console.warn = orig;
     }
     expect(calls).toBeGreaterThanOrEqual(2);
