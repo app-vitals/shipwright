@@ -2081,6 +2081,23 @@ describe("runPatrol cut-off and name-matched keys", () => {
     }
   });
 
+  it("files a cut-off piece of a live key again after its task was closed", async () => {
+    const piece = own.slice(0, 70);
+    write(piece);
+    for (const status of ["done", "cancelled"]) {
+      const { posted, patched, r } = await patrol([
+        {
+          ...openTask({ fingerprints: [printOf(own), printOf(piece)] }),
+          status,
+        },
+      ]);
+      expect(patched).toEqual([]);
+      expect(posted).toHaveLength(1);
+      expect(meta(posted[0]).missing).toBe(30);
+      expect(r.metrics.already_judged).toBe(0);
+    }
+  });
+
   it("updates an open task once with a value found next to its name", async () => {
     write(`GONE_TOKEN=${old}`);
     const task = (fingerprints: string[]) => ({

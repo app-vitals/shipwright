@@ -170,13 +170,20 @@ function looksRandom(value: string): boolean {
   );
 }
 
-/** `NAME=value` and `"NAME": "value"`, with any depth of escaped quotes. */
+/** What output puts where it cut or masked a value. */
+const CUT_MARK = /\.{3,}|\*{3,}|\u2022{3,}|\u2026+/;
+const CUT_END = new RegExp(`(?:${CUT_MARK.source})$`);
+
+/**
+ * `NAME=value` and `"NAME": "value"`, with any depth of escaped quotes. A name
+ * may follow an escaped line break or tab, whose letter is not part of it.
+ */
 function assignmentPattern(names: string[]): RegExp {
   const any = names
     .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("|");
   return new RegExp(
-    `(?<![A-Za-z0-9_])(${any})(?:=|\\\\*["']\\s*:\\s*(?=\\\\*["']))\\\\*["']?(${NAMED_CHARS})(?=$|[\\s"'\\\\,;)\\]}<>|&\`])`,
+    `(?:(?<![A-Za-z0-9_])|(?<=\\\\[nrt]))(${any})(?:=|\\\\*["']\\s*:\\s*(?=\\\\*["']))\\\\*["']?(${NAMED_CHARS})(?=$|[\\s"'\\\\,;)\\]}<>|&\`])`,
     "g",
   );
 }
@@ -246,11 +253,15 @@ function namedValues(
   const out = new Map<string, [string, string]>();
   for (const [name, raw] of assigned) {
     // A sentence's full stop is not part of the key.
-    const value = raw.replace(/(?<!\.)\.$/, "");
-    if (!looksRandom(value)) continue;
+    const shown = raw.replace(/(?<!\.)\.$/, "");
+    const value = shown.replace(CUT_END, "");
+    // With its mark too: a masked value may look random without it.
+    if (!looksRandom(shown) || !looksRandom(value)) continue;
+    const parts = value.split(CUT_MARK);
     const current = secrets.some(
       (s) =>
         s.value.includes(value) ||
+        parts.every((part) => s.value.includes(part)) ||
         s.forms.some((f) => value.includes(f)) ||
         s.anyPiece(value) !== undefined,
     );

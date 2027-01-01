@@ -253,6 +253,29 @@ describe("values next to a known credential name", () => {
     expect(scan({ env: { FAKE_TOKEN: value } })).toHaveLength(1);
   });
 
+  it("reads a name after an escaped line break or tab", () => {
+    for (const gap of ["\n", "\r\n", "\t"]) {
+      const dump = `HOME=/root${gap}FAKE_TOKEN=${value}${gap}LANG=C`;
+      const once = JSON.stringify({ stdout: dump });
+      for (const text of [once, JSON.stringify(once)])
+        expect([text, found(text)]).toEqual([text, hit]);
+      const longer = JSON.stringify(`A=1${gap}NOT_FAKE_TOKEN=${value}`);
+      expect([longer, found(longer)]).toEqual([longer, []]);
+    }
+  });
+
+  it("leaves the mark of a cut out of an older key", () => {
+    for (const mark of ["...", "***", "\u2026"]) {
+      const f = scan({ c: `FAKE_TOKEN=${value}${mark}` });
+      expect([mark, f.map((x) => x.last4)]).toEqual([mark, [value.slice(-4)]]);
+      expect(f[0]?.fingerprint).toBe(maskValue(value).fingerprint as string);
+      // Too short, or masked, once the mark is set aside.
+      expect(found(`FAKE_TOKEN=${value.slice(0, 19)}${mark}`)).toEqual([]);
+      const masked = `sk-ant-api03-${value.slice(0, 8)}${mark}`;
+      expect([masked, found(`FAKE_TOKEN=${masked}`)]).toEqual([masked, []]);
+    }
+  });
+
   it("reads the whole of a value with key punctuation", () => {
     const part = () => generated(14);
     for (const v of [
@@ -324,6 +347,15 @@ describe("values next to a known credential name", () => {
     expect(of(`${current}.`)).toEqual([[undefined, undefined]]);
     expect(of(current.slice(0, 80))).toEqual([[20, undefined]]);
     expect(of(current.slice(0, 30))).toEqual([]);
+    for (const mark of ["...", "***", "\u2026", "\u2022\u2022\u2022"])
+      for (const cut of [
+        `${current.slice(0, 30)}${mark}`,
+        `${mark}${current.slice(-30)}`,
+        `${current.slice(0, 20)}${mark}${current.slice(-20)}`,
+      ]) {
+        expect([cut, of(cut)]).toEqual([cut, []]);
+        expect(scan({ env: { FAKE_TOKEN: cut } }, secrets)).toEqual([]);
+      }
     expect(of(Buffer.from(current).toString("base64"))).toEqual([[undefined, undefined]]);
     // Nor is a piece of a value that has no reportable pieces an older key.
     const compound = `Server=db7.q4.example.org;Password=${current}`;
