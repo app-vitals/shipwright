@@ -209,28 +209,49 @@ describe("benchmark:score", () => {
     expect(readScores()).toEqual(before);
   });
 
-  test("takes publishability from the reviewers file", async () => {
+  /** The views of the run, scored with one publishable reviewer registered. */
+  async function viewsWith(entry: {
+    id: string;
+    type: string;
+    plugin: { path: string };
+  }) {
     writeRun(resultsDir);
     const file = join(scratch, "publishable-reviewers.json");
     writeFileSync(
       file,
-      JSON.stringify({
-        reviewers: [
-          {
-            id: "baseline",
-            type: "benchmark-baseline:reviewer",
-            plugin: { path: join(import.meta.dir, "../baseline") },
-            publishable: true,
-          },
-        ],
-      }),
+      JSON.stringify({ reviewers: [{ ...entry, publishable: true }] }),
     );
     const result = await score(args(), undefined, undefined, { file });
     expect(result.err).toBe("");
-    const [all, publishable] = readScores().views;
+    return readScores().views;
+  }
+  const baseline = {
+    id: "baseline",
+    type: "benchmark-baseline:reviewer",
+    plugin: { path: join(import.meta.dir, "../baseline") },
+  };
+
+  test("takes publishability from the reviewers file", async () => {
+    const [all, publishable] = await viewsWith(baseline);
     expect(publishable.name).toBe("publishable");
     expect(publishable.rows).toEqual(all.rows);
   });
+
+  for (const [name, entry] of [
+    [
+      "its id as another type",
+      {
+        ...baseline,
+        type: "shipwright:code-reviewer",
+        plugin: { path: join(import.meta.dir, "../../plugins/shipwright") },
+      },
+    ],
+    ["only another id", { ...baseline, id: "someone-else" }],
+  ] as const)
+    test(`does not publish a reviewer when the file holds ${name}`, async () => {
+      const views = await viewsWith(entry);
+      expect(views.map((v: { name: string }) => v.name)).toEqual(["all"]);
+    });
 
   test("scores against the set as it is now, and says both hashes", async () => {
     const runHash = "sha256:as-it-was-run";
