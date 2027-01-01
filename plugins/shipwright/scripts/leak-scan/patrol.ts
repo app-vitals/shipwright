@@ -500,6 +500,8 @@ interface KeyEvidence {
   /** Of the current value if found complete, else of `missing`'s or a name's. */
   last4?: string;
   missing?: number;
+  /** `missing` without the host, user or path around the secret part. */
+  secretMissing?: number;
   byName?: boolean;
 }
 
@@ -535,13 +537,22 @@ function keyEvidence(
       missing: stored.missing,
       last4: stored.last4?.length === 4 ? stored.last4 : undefined,
     };
+  const secret = value === undefined ? undefined : pieceSource(value);
+  const secretMissing =
+    value === undefined || secret === undefined || piece?.missing === undefined
+      ? undefined
+      : Math.max(0, piece.missing - (value.length - secret.length));
   return {
     ...(complete || piece ? { fingerprint: mask.fingerprint } : {}),
     pieceFingerprints: boundPrints(
       [...pieces, ...named].map((f) => f.fingerprint),
     ),
     last4: complete ? mask.last4 : (piece ?? named[0])?.last4,
-    ...(complete ? {} : piece ? { missing: piece.missing } : { byName: true }),
+    ...(complete
+      ? {}
+      : piece
+        ? { missing: piece.missing, secretMissing }
+        : { byName: true }),
   };
 }
 
@@ -687,6 +698,7 @@ interface EnvTaskOptions {
   exposed?: boolean;
   /** See KeyEvidence. */
   missing?: number;
+  secretMissing?: number;
   byName?: boolean;
   facts?: KeyFacts;
   /** Checks the host names of stored facts again. */
@@ -744,6 +756,8 @@ const FALSE_ALARM =
 
 function guessing(missing: number | undefined): string {
   if (missing === undefined) return "";
+  if (missing === 0)
+    return "; the secret part was found complete, so treat the piece as the whole key";
   return missing <= GUESSABLE_CHARS
     ? `; guessing the other ${missing} characters is practical, so treat the piece as the whole key`
     : `; guessing the other ${missing} characters is not practical, but a longer copy may be elsewhere`;
@@ -816,6 +830,7 @@ function envTaskContent(
     inEnvSettings = true,
     exposed = false,
     missing,
+    secretMissing = missing,
     byName,
     facts,
   }: EnvTaskOptions,
@@ -842,7 +857,11 @@ function envTaskContent(
   const what = byName ? "A value assigned to" : "Env var";
   let key = endsIn(last4);
   if (missing !== undefined)
-    key = `only a cut-off piece was found, ${missing} characters short of the value; ${
+    key = `${
+      secretMissing === 0
+        ? "the complete secret part was found"
+        : "only a cut-off piece was found"
+    }, ${missing} characters short of the value; ${
       last4 ? `the piece ${key}` : key
     }`;
   else if (byName)
@@ -870,7 +889,7 @@ function envTaskContent(
       evidence,
       verdict.verdict === "false alarm"
         ? FALSE_ALARM
-        : envRecommendation(envVar, inUse, missing),
+        : envRecommendation(envVar, inUse, secretMissing),
     ),
     "",
     `Kind: env var \`${envVar}\``,

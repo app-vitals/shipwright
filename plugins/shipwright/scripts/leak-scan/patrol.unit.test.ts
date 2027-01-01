@@ -1633,6 +1633,23 @@ describe("task evidence lines and criteria", () => {
     );
   });
 
+  it("recommends by whether the agent still uses the key", () => {
+    const of = (inUse: KeyFacts["inUse"]) =>
+      line(
+        buildTaskPayload(group, {
+          ...OPTS,
+          byName: true,
+          facts: { ...FACTS, inUse },
+        }),
+        "Recommendation",
+      );
+    expect(of("yes")).toContain("because the agent still uses this key");
+    expect(of("no")).toContain("because the agent no longer uses it");
+    expect(of("not known")).toContain(
+      "because the patrol cannot tell whether the agent still uses it",
+    );
+  });
+
   it("states the open question of a value that is not the current one", () => {
     const p = buildTaskPayload(group, {
       ...OPTS,
@@ -1663,6 +1680,40 @@ describe("task evidence lines and criteria", () => {
     const p = buildRuleTaskPayload(grouped as GitleaksGroup, OPTS);
     carries(p);
     expect(line(p, "Verdict")).toBe("Verdict: false alarm");
+  });
+
+  it("does not call keys it cannot list a false alarm", () => {
+    const [grouped] = groupByRule(manyKeys(21, 0), () => ({
+      ...FACTS,
+      look: "plain words",
+      inUse: "no",
+    }));
+    const p = buildRuleTaskPayload(grouped as GitleaksGroup, OPTS);
+    expect(metaOf(p).keys).toHaveLength(20);
+    expect(metaOf(p).keyCount).toBe(21);
+    expect(line(p, "Verdict")).toBe("Verdict: real debt");
+    expect(line(p, "Open question")).toContain("not listed here");
+  });
+
+  it("checks the hosts a rule task stored again", () => {
+    const [grouped] = groupByRule([finding("github-pat", "s2.jsonl", 1)]);
+    const host = `${VALUE.slice(0, 10).toLowerCase()}.example.com`;
+    const stored = {
+      kind: "GitHub personal access token",
+      source: "message",
+      count: 1,
+      example: "s0.jsonl:1",
+      facts: { ...FACTS, destinations: [host] },
+    };
+    const patch = buildRuleTaskUpdate(
+      ruleTask({ keys: [stored] }),
+      grouped as GitleaksGroup,
+      { ...OPTS, guard: hostGuard([VALUE]) },
+    );
+    expect(metaOf(patch).keys?.[1]?.facts?.destinations).toEqual([
+      "public host",
+    ]);
+    expect(JSON.stringify(patch)).not.toContain(host);
   });
 
   it("updates tasks filed before the facts existed", () => {

@@ -2358,6 +2358,104 @@ describe("runPatrol evidence and verdict", () => {
     expect(meta(s.posted[0]).facts?.destinations).toEqual(["public host"]);
   });
 
+  it("says yes for a replaced value another setting still holds", async () => {
+    line(`OWN_TOKEN=${OWN}`);
+    const s = fakeServer([], [], ["OWN_TOKEN"]);
+    await run(s.fetchFn, {
+      env: {
+        ...ENV,
+        OWN_TOKEN: SECRET_C,
+        SERVICE_URL: `https://u:${OWN}@a.test`,
+      },
+    });
+    expect(meta(s.posted[0]).byName).toBe(true);
+    expect(meta(s.posted[0]).facts?.inUse).toBe("yes");
+  });
+
+  it("measures a compound value's advice by its secret part", async () => {
+    const value = `https://user:${OWN}@service.example.com/some/long/path`;
+    const around = value.length - OWN.length;
+    const advice = async (short: number, tasks: unknown[] = []) => {
+      line(`user:${OWN.slice(0, OWN.length - short)}`);
+      const s = fakeServer(tasks, [], ["OWN_TOKEN"]);
+      await run(s.fetchFn, { env: { ...ENV, OWN_TOKEN: value } });
+      const body = s.posted[0] ?? s.patched[0]?.body;
+      expect(meta(body).missing).toBe(around + Math.min(short, 3));
+      return body?.description as string;
+    };
+    const complete = await advice(0);
+    expect(complete).toContain("the secret part was found complete");
+    expect(complete).toContain("Key: the complete secret part was found");
+    expect(complete).not.toContain("guessing");
+    expect(await advice(3)).toContain(
+      "guessing the other 3 characters is practical",
+    );
+    // A longer piece an open task recorded counts the same way.
+    const open = {
+      id: "t1",
+      status: "pending",
+      metadata: {
+        leakPatrol: {
+          agentId: "agent-1",
+          envVar: "OWN_TOKEN",
+          fingerprints: [printOf(value)],
+          missing: around + 3,
+        },
+      },
+    };
+    expect(await advice(8, [open])).toContain(
+      "guessing the other 3 characters is practical",
+    );
+  });
+
+  it("checks the hosts open tasks stored again", async () => {
+    const file = line(`${OWN} ${OTHER}`);
+    const host = `${OWN.slice(0, 10).toLowerCase()}.example.com`;
+    const facts = {
+      programs: ["curl"],
+      names: [],
+      destinations: [host],
+      inUse: "yes",
+    };
+    const open = (id: string, leakPatrol: object) => ({
+      id,
+      status: "pending",
+      metadata: { leakPatrol: { agentId: "agent-1", ...leakPatrol } },
+    });
+    const s = fakeServer(
+      [
+        open("t1", { envVar: "OWN_TOKEN", facts }),
+        open("t2", {
+          rule: "github-pat",
+          keys: [
+            {
+              kind: "GitHub personal access token",
+              source: "message",
+              count: 1,
+              example: "s0.jsonl:1",
+              facts,
+            },
+          ],
+        }),
+      ],
+      [],
+      ["OWN_TOKEN"],
+    );
+    await run(s.fetchFn, {
+      env: { ...ENV, OWN_TOKEN: OWN },
+      runCmd: fakeGitleaks(() => [
+        { RuleID: "github-pat", Secret: OTHER, File: file, StartLine: 1 },
+      ]).runCmd,
+    });
+    const bodyOf = (id: string) =>
+      meta(s.patched.find((p) => p.path === `/tasks/${id}`)?.body);
+    expect(bodyOf("t1").facts?.destinations).toEqual(["public host"]);
+    expect(bodyOf("t2").keys?.[1]?.facts?.destinations).toEqual([
+      "public host",
+    ]);
+    expect(JSON.stringify(s.patched)).not.toContain(host);
+  });
+
   it("names a header given as structured tool input", async () => {
     line([
       {

@@ -34,7 +34,7 @@ Every task filed or updated carries the lines of the [patrol task standard](../p
 - **Host names** come from URLs in the command behind the line, or on the value's own line, without user info, port, path or query. `public host` replaces one that holds any 8 characters of a matched value (all of a shorter one), as written or encoded, in any case, with dots and hyphens or without. It also replaces addresses, names over 80 characters and names with a label that looks like a token.
 - **Still in use:** `yes` when the agent's settings hold the value. `no` when its variable holds something else. `not known` when that variable holds the broker placeholder or cannot be read, and, for a value seen beside no variable, when any credential does. It is as of the last run that found the key.
 - **Verdict:** `real debt` for a match with one of the agent's own values; `false alarm` for any other value that is plain words; otherwise `real debt` with an `Open question:` line. A rule task is a false alarm only when every key it has held is one.
-- **Partial keys:** the recommendation says whether guessing the rest is practical, which it is for 4 missing characters or fewer.
+- **Partial keys:** the recommendation says whether guessing the rest is practical, which it is for 4 missing characters or fewer. For a compound value it counts only the secret part, and says so when that part was found complete; `missing` still counts the whole value.
 - **Older tasks** get the lines and criteria at their next update. Keys on them that are not found again read `facts not recorded`.
 
 ## Cut-off and named keys
