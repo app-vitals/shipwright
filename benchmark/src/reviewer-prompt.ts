@@ -5,7 +5,7 @@
 import type { ReviewInputPaths } from "../../plugins/shipwright/scripts/build-review-inputs.ts";
 
 /** The contract's default policy thresholds. */
-const MIN_CONFIDENCE = 75;
+export const MIN_CONFIDENCE = 75;
 const MAX_FINDINGS = 5;
 
 /** As live review does, a retry is reminded of the schema, not of its answer. */

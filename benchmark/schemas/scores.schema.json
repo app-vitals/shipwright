@@ -1,0 +1,545 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Review benchmark scores",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runId",
+    "runDate",
+    "set",
+    "judge",
+    "confidenceFloor",
+    "lineWindow",
+    "views"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "runId": {
+      "type": "string"
+    },
+    "runDate": {
+      "type": ["string", "null"]
+    },
+    "set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "purpose", "hash", "runHash"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "purpose": {
+          "enum": ["proof-of-concept", "evidence"]
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^sha256:"
+        },
+        "runHash": {
+          "type": "string",
+          "pattern": "^sha256:"
+        }
+      }
+    },
+    "judge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "model", "promptHash", "reportedModels"],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "promptHash": {
+          "type": "string",
+          "pattern": "^sha256:"
+        },
+        "reportedModels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "confidenceFloor": {
+      "type": "number",
+      "minimum": 0
+    },
+    "lineWindow": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "judgeCheck",
+          "repetitions",
+          "cases",
+          "reviewers",
+          "models",
+          "toolVersions",
+          "failedUnits",
+          "rows"
+        ],
+        "properties": {
+          "name": {
+            "enum": ["all", "publishable"]
+          },
+          "judgeCheck": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["checked"],
+            "properties": {
+              "checked": {
+                "type": "boolean"
+              },
+              "agreed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sample": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rate": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          },
+          "repetitions": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "kind"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": ["defect", "clean"]
+                }
+              }
+            }
+          },
+          "reviewers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "type",
+                "promptVersion",
+                "areas",
+                "publishable",
+                "promptLabels"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "promptVersion": {
+                  "type": "string"
+                },
+                "areas": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "publishable": {
+                  "type": "boolean"
+                },
+                "promptLabels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["alias", "reported"],
+              "properties": {
+                "alias": {
+                  "type": "string"
+                },
+                "reported": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "toolVersions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["harness", "plugin", "client"],
+            "properties": {
+              "harness": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "plugin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "client": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "failedUnits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["caseId", "reviewerId", "model", "repetition"],
+              "properties": {
+                "caseId": {
+                  "type": "string"
+                },
+                "reviewerId": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "repetition": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "reviewer",
+                "members",
+                "combined",
+                "model",
+                "cut",
+                "slice",
+                "defectCases",
+                "catchRate",
+                "pointedRate",
+                "consistency",
+                "catchesAlone",
+                "unmatchedFindings",
+                "clean",
+                "spend",
+                "costPerCatch",
+                "failedUnits"
+              ],
+              "properties": {
+                "reviewer": {
+                  "type": "string"
+                },
+                "members": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                },
+                "combined": {
+                  "type": "boolean"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "cut": {
+                  "enum": ["all", "confidence-floor"]
+                },
+                "slice": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["by", "value"],
+                  "properties": {
+                    "by": {
+                      "enum": ["all", "category", "area", "claimed-areas"]
+                    },
+                    "value": {
+                      "type": ["string", "null"]
+                    }
+                  }
+                },
+                "defectCases": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "catchRate": {
+                  "type": ["object", "null"],
+                  "additionalProperties": false,
+                  "required": ["mean", "min", "max", "byRepetition"],
+                  "properties": {
+                    "mean": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "min": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "max": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "byRepetition": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "minItems": 1
+                    }
+                  }
+                },
+                "pointedRate": {
+                  "type": ["object", "null"],
+                  "additionalProperties": false,
+                  "required": ["mean", "min", "max", "byRepetition"],
+                  "properties": {
+                    "mean": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "min": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "max": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "byRepetition": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "minItems": 1
+                    }
+                  }
+                },
+                "consistency": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["caseId", "caughtIn", "of"],
+                    "properties": {
+                      "caseId": {
+                        "type": "string"
+                      },
+                      "caughtIn": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "of": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                },
+                "catchesAlone": {
+                  "type": ["object", "null"],
+                  "additionalProperties": false,
+                  "required": ["mean", "min", "max", "byRepetition"],
+                  "properties": {
+                    "mean": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "min": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "max": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "byRepetition": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["repetition", "cases"],
+                        "properties": {
+                          "repetition": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "cases": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "minItems": 1
+                    }
+                  }
+                },
+                "unmatchedFindings": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "clean": {
+                  "type": ["object", "null"],
+                  "additionalProperties": false,
+                  "required": [
+                    "cases",
+                    "answeredUnits",
+                    "findings",
+                    "findingsPerCase",
+                    "falseAlarms",
+                    "falseAlarmShare"
+                  ],
+                  "properties": {
+                    "cases": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "answeredUnits": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "findings": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "findingsPerCase": {
+                      "type": ["number", "null"],
+                      "minimum": 0
+                    },
+                    "falseAlarms": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "falseAlarmShare": {
+                      "type": ["number", "null"],
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                },
+                "spend": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "tokensPerCase",
+                    "costUsdPerCase",
+                    "wallTimeMsPerCase",
+                    "complete"
+                  ],
+                  "properties": {
+                    "tokensPerCase": {
+                      "type": ["object", "null"],
+                      "additionalProperties": false,
+                      "required": [
+                        "inputTokens",
+                        "outputTokens",
+                        "cacheCreationInputTokens",
+                        "cacheReadInputTokens"
+                      ],
+                      "properties": {
+                        "inputTokens": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "outputTokens": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "cacheCreationInputTokens": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "cacheReadInputTokens": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "costUsdPerCase": {
+                      "type": ["number", "null"],
+                      "minimum": 0
+                    },
+                    "wallTimeMsPerCase": {
+                      "type": ["number", "null"],
+                      "minimum": 0
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "costPerCatch": {
+                  "type": ["number", "null"],
+                  "minimum": 0
+                },
+                "failedUnits": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "minItems": 1
+    }
+  }
+}

@@ -34,14 +34,20 @@ const canonical = (value: unknown): string =>
       : value,
   );
 
+/** Null when the folder holds no readable run. */
+export function readManifest(runDir: string): Manifest | null {
+  try {
+    return JSON.parse(readFileSync(join(runDir, FILE), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 /** Throws unless the folder holds a run of exactly this. */
 export function checkResume(runDir: string, wanted: Manifest): void {
-  let found: Manifest;
-  try {
-    found = JSON.parse(readFileSync(join(runDir, FILE), "utf8"));
-  } catch {
+  const found = readManifest(runDir);
+  if (!found)
     throw new Error(`there is no run ${wanted.runId} to resume at ${runDir}`);
-  }
   const differing = (Object.keys(wanted) as (keyof Manifest)[]).filter(
     (key) => canonical(found[key]) !== canonical(wanted[key]),
   );

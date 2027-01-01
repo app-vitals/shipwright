@@ -36,23 +36,19 @@ function repositoryOf(path: string): string | null {
   return parent === path ? null : repositoryOf(parent);
 }
 
-/**
- * Null when files may be written under `dir`: it is outside any git repository,
- * or git ignores what would be written there. Otherwise, why not.
- */
-export async function trackedPathProblem(
-  dir: string,
-  run: GitRunner = spawnGit,
+/** Whether git would track any of `probes`, names below where `path` lands. */
+async function problemAt(
+  path: string,
+  probes: string[],
+  run: GitRunner,
 ): Promise<string | null> {
-  const target = landsAt(resolve(dir));
-  const refused = `${dir}: inside a git repository that git does not ignore`;
+  const target = landsAt(resolve(path));
+  const refused = `${path}: inside a git repository that git does not ignore`;
   if (target.split(sep).includes(".git")) return refused;
   const root = repositoryOf(target);
   if (root === null) return null;
 
-  // Files that could be written are asked about, not the folder itself: a
-  // pattern such as `results/` does not match a folder that is not there yet.
-  for (const probe of ["probe", "probe.json"]) {
+  for (const probe of probes) {
     const command = gitCommand(
       [
         "check-ignore",
@@ -67,7 +63,32 @@ export async function trackedPathProblem(
     const { exitCode } = await run({ ...command, argv });
     if (exitCode === 1) return refused;
     if (exitCode !== 0)
-      return `${dir}: could not ask git whether it ignores this folder, so it is refused`;
+      return `${path}: could not ask git whether it ignores this path, so it is refused`;
   }
   return null;
+}
+
+/**
+ * Null when files may be written under `dir`: it is outside any git repository,
+ * or git ignores what would be written there. Otherwise, why not.
+ */
+export function trackedPathProblem(
+  dir: string,
+  run: GitRunner = spawnGit,
+): Promise<string | null> {
+  // Files that could be written are asked about, not the folder itself: a
+  // pattern such as `results/` does not match a folder that is not there yet.
+  return problemAt(dir, ["probe", "probe.json"], run);
+}
+
+/**
+ * The same for one named file, which may already be tracked in a folder git
+ * ignores.
+ */
+export function trackedFileProblem(
+  file: string,
+  run: GitRunner = spawnGit,
+): Promise<string | null> {
+  // The empty probe asks about the file itself.
+  return problemAt(file, [""], run);
 }
