@@ -1404,8 +1404,7 @@ export const TaskTokenSchema = z
       .openapi({ example: "agent-id-123" }),
     readOnly: z.boolean().optional().openapi({
       example: false,
-      description:
-        "true = read-only token (GET only; writes and /tokens routes return 403)",
+      description: "true = read-only token (GET only; writes and /tokens routes return 403)",
     }),
     createdAt: z
       .string()
