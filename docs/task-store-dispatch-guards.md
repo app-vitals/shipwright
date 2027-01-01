@@ -118,6 +118,7 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 | `merge_conflict` | either | contains `merge-conflict` |
 | `review_disagreement` | human | contains `second-round disagreement` |
 | `structurally_unfixable` | human | contains `structurally unfixable` |
+| `withheld_for_privacy` | human | contains `withheld for privacy` |
 | `review_finding_fix_blocked` | either | contains `review-finding fix blocked` |
 | `ci_fix_blocked` | either | contains `CI-fix blocked` |
 
