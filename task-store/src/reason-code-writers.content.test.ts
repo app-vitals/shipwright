@@ -52,6 +52,10 @@ const PLUGIN_EXTRACTORS: readonly RegExp[] = [
   /`blockedReason`\s+(?:(?:is|starting)\s+)?`([^`\n]+)`/g,
   // "**`{blockedReason}`**: `"…"`"
   /\{blockedReason\}`\*\*:\s*`"([^"\n]+)"`/g,
+  // "blocking again: `…`", possibly wrapped inside the backticks
+  /\bblocking again:\s+`([^`]+)`/g,
+  // "Append `…` to that block's `blockedReason`"
+  /\bappend\s+`([^`]+)`\s+to\s+that\s+block's\s+`blockedReason`/gi,
   // Codes named only in prose: "block the originating task with `…`"
   /\bblock\s+(?:(?:the\s+)?(?:originating\s+)?(?:task|PR)\s+|it\s+)?with\s+`([a-z]+(?:_[a-z]+)+)`/g,
   // Shell variables that are sent as the reason
@@ -60,6 +64,11 @@ const PLUGIN_EXTRACTORS: readonly RegExp[] = [
   // Non-retryable failure shapes
   /`(\{METHOD\} [^`\n]+|\{script\} failed: [^`\n]+)`/g,
 ];
+
+/** "`{blockedReason}` noting "…"": a note added to a lane's reason, not a reason itself. */
+const NOTE_EXTRACTOR = /`\{blockedReason\}`\s+noting\s+"([^"]+)"/g;
+
+const unwrap = (text: string): string => text.replace(/\s*\n\s*/g, " ");
 
 /** Table rows under a header naming `{blockedReason}`: its quoted cell. */
 function tableReasons(source: string): string[] {
@@ -93,16 +102,25 @@ function pluginTexts(source: string): string[] {
     raw
       // "a (review route) | needs-plan: b (plan route)" holds two texts
       .flatMap((t) => t.split(" | "))
-      .map((t) => t.replace(/^<review route only: /, "").trim())
+      .map((t) => unwrap(t.replace(/^<review route only: /, "")).trim())
       .filter((t) => !isVariable(t))
   );
 }
 
-const pluginFound: Found[] = sources(
+const pluginSources = sources(
   join(root, "plugin-src/shipwright"),
   "**/*.{md,ts,json}",
-).flatMap(([file, source]) =>
+);
+
+const pluginFound: Found[] = pluginSources.flatMap(([file, source]) =>
   pluginTexts(source).map((text) => ({ file, text })),
+);
+
+const pluginNotes: Found[] = pluginSources.flatMap(([file, source]) =>
+  [...source.matchAll(NOTE_EXTRACTOR)].map((m) => ({
+    file,
+    text: unwrap(m[1] as string),
+  })),
 );
 
 // ─── agent/src/coding ────────────────────────────────────────────────────────
@@ -178,6 +196,8 @@ describe("plugin block texts", () => {
       "{METHOD} {endpoint} returned {status}",
       "{script} failed: {status or exit code}",
       "ci_needs_human: {reason}",
+      "ci_flaky: {failing check} failed again after it was already retried once at {HEAD_SHA}; no new commit since",
+      "; finding withheld for privacy",
     ])
       expect(texts).toContain(text);
     for (const code of [
@@ -197,6 +217,28 @@ describe("plugin block texts", () => {
       "methodology_failed",
     ])
       expect(codesOf(pluginFound)).toContain(code);
+  });
+});
+
+describe("plugin notes added to a lane's reason", () => {
+  it("are found, and every lane's reason still classifies with one", () => {
+    expect(pluginNotes.map((n) => n.text)).toEqual([
+      "no parseable status after retry",
+    ]);
+    const laneReasons = pluginFound.filter((f) =>
+      f.file.endsWith("references/patch/lane-shared.md"),
+    );
+    expect(laneReasons.length).toBe(3);
+    expect(
+      unclassified(
+        laneReasons.flatMap((lane) =>
+          pluginNotes.map((note) => ({
+            file: note.file,
+            text: `${lane.text} (${note.text})`,
+          })),
+        ),
+      ),
+    ).toEqual([]);
   });
 });
 
