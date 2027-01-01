@@ -15,6 +15,12 @@
  * or `hitl` with no unmet dependency. A task with a claim, a start or a PR is
  * left out.
  *
+ * `list` puts leak-patrol items first when their stored evidence
+ * (`metadata.leakPatrol`) says a key is still in use, then those where that is
+ * not known and the verdict is real debt; `early` gives the reason. Everything
+ * else follows, oldest first within each group. Missing or unreadable evidence
+ * never moves an item.
+ *
  * Patrols are the task store's system crons plus AGENT_PATROLS, the agent crons
  * whose tasks also wait for a person. Where GET /system-crons answers 404, custom
  * crons are not checked: `list` warns and still exits 0, and only the built-in
@@ -44,6 +50,7 @@
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 import { type Clock, SystemClock } from "./clock.ts";
+import { parseFacts, ruleVerdict, verdictOf } from "./leak-scan/facts.ts";
 import type { StoreOpts } from "./patrol-close.ts";
 
 export const OUTCOMES = [
@@ -295,6 +302,38 @@ export interface Item {
   owner: "mine" | "unowned" | "other" | "owned";
   outcome?: string;
   createdAt: string;
+  /** Why the item is listed ahead of older ones. */
+  early?: string;
+}
+
+const EARLY = {
+  inUse: "the agent still uses a leaked key",
+  notKnown: "real debt, and not known whether the agent still uses the key",
+} as const;
+/** List order of the groups; items without a reason come last. */
+const RANK: string[] = [EARLY.inUse, EARLY.notKnown];
+const rankOf = (i: Item) => (i.early ? RANK.indexOf(i.early) : RANK.length);
+
+/** Why a leak task goes first, judged from its stored evidence as the patrol does. */
+function earlyReason(metadata: unknown): string | undefined {
+  const leak = isObject(metadata) ? metadata.leakPatrol : undefined;
+  if (!isObject(leak)) return undefined;
+  const isRule = typeof leak.rule === "string";
+  const stored = isRule ? (Array.isArray(leak.keys) ? leak.keys : []) : [leak];
+  const keys = stored.map((k) => ({
+    facts: parseFacts(isObject(k) ? k.facts : undefined),
+  }));
+  if (keys.some((k) => k.facts?.inUse === "yes")) return EARLY.inUse;
+  if (!keys.some((k) => k.facts?.inUse === "not known")) return undefined;
+  const { verdict } = isRule
+    ? ruleVerdict(
+        keys,
+        Number.isInteger(leak.keyCount)
+          ? (leak.keyCount as number)
+          : keys.length,
+      )
+    : verdictOf(keys[0]?.facts, { own: false });
+  return verdict === "real debt" ? EARLY.notKnown : undefined;
 }
 
 export interface SelectOptions {
@@ -305,7 +344,7 @@ export interface SelectOptions {
   mineIds?: ReadonlySet<string>;
 }
 
-/** The waiting items among `rows`, oldest first. */
+/** The waiting items among `rows`: leaked keys still usable first, then by age. */
 export function selectItems(rows: TaskRow[], o: SelectOptions): Item[] {
   const items: Item[] = [];
   for (const t of rows) {
@@ -318,6 +357,8 @@ export function selectItems(rows: TaskRow[], o: SelectOptions): Item[] {
     if (o.mineIds?.has(t.id)) owner = "mine";
     else if (t.ownerType === "user") owner = o.mineIds ? "other" : "owned";
     if (owner === "other" && !o.includeOthers) continue;
+    const early =
+      patrol === "leak-patrol" ? earlyReason(t.metadata) : undefined;
     items.push({
       id: t.id,
       patrol,
@@ -328,11 +369,14 @@ export function selectItems(rows: TaskRow[], o: SelectOptions): Item[] {
       owner,
       ...(typeof outcome === "string" ? { outcome } : {}),
       createdAt: t.createdAt ?? "",
+      ...(early ? { early } : {}),
     });
   }
   return items.sort(
     (a, b) =>
-      a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+      rankOf(a) - rankOf(b) ||
+      a.createdAt.localeCompare(b.createdAt) ||
+      a.id.localeCompare(b.id),
   );
 }
 
@@ -650,6 +694,7 @@ async function list(o: StoreOpts, flags: Flags): Promise<Result> {
           i.repo ?? "-",
           ...(i.outcome ? [`(${i.outcome})`] : []),
           short(i.title),
+          ...(i.early ? [`early: ${i.early}`] : []),
         ].join("  "),
       ),
       `${items.length} waiting`,

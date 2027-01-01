@@ -53,6 +53,7 @@ import {
   keyInUse,
   mergeFacts,
   parseFacts,
+  ruleVerdict,
   shapeOf,
   type Verdict,
   verdictOf,
@@ -1274,29 +1275,6 @@ function keyLine(k: LeakKey): string {
   const places = k.count === 1 ? "1 place" : `${k.count} places`;
   const facts = k.facts ? factsText(k.facts) : "facts not recorded";
   return `- ${k.kind}, from ${k.source}, ${endsIn(k.last4)}, ${places}, e.g. ${k.example}; ${facts}`;
-}
-
-const keyVerdict = (k: LeakKey) =>
-  verdictOf(k.facts, { own: k.facts?.inUse === "yes" });
-
-/** False alarm only when every key the task ever held is listed as one. */
-function ruleVerdict(keys: LeakKey[], total: number): Verdict {
-  const verdicts = keys.map(keyVerdict);
-  if (
-    keys.length > 0 &&
-    total <= keys.length &&
-    verdicts.every((v) => v.verdict === "false alarm")
-  )
-    return { verdict: "false alarm" };
-  const open = verdicts.find((v) => v.question);
-  if (keys.some((k) => k.facts?.inUse === "yes"))
-    return { verdict: "real debt" };
-  return {
-    verdict: "real debt",
-    question:
-      open?.question ??
-      "are the keys that are not listed here plain words too?",
-  };
 }
 
 /** Under the store's 50,000, with room for metadata others add. */

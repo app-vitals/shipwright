@@ -39,7 +39,9 @@ triage improvements --json
 - Exit 1 means the list is incomplete: say so, and never call the round complete.
 - When `list` warns that custom crons were not checked, tell the person their items may be missing.
 - Mention improvements left from an earlier round (not planned or dropped).
-- Held items are hidden (`--include-held` shows them). Take the rest oldest first.
+- Held items are hidden (`--include-held` shows them). Take the rest in the order `list` gives:
+  leaked keys still in use, then leak items where that is not known and the verdict is real debt,
+  then everything else; oldest first within each group.
 - A listed item showing an outcome was recorded but its change may not have happened: say so.
 - A leak cron run under another `--cron` name is not listed; its tasks have `source=leak-scan`.
 
@@ -57,12 +59,22 @@ Read the code, run, log or setting the item is about, and answer:
 4. Is it already handled another way (another task, a PR, a suppression, a setting)?
 
 Say what you could not check. For a leak, do not run `show` on a leak item (it dumps the metadata);
-read only these fields, and show kind, source and last characters only:
+read only these fields, and show kind, source and last characters only of a key:
 
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks/$ID" |
-  jq '{status, hitl, leak: (.metadata.leakPatrol | {envVar, rule, sources, keyCount, keys: [(.keys // [])[] | {kind, source, last4}]})}'
+  jq 'def known: if type == "object" then {programs, names, destinations, length, look, missing, inUse} else null end;
+    {status, hitl,
+     verdict: [(.description // "") | split("\n")[] | select(test("^(Verdict|Open question|Recommendation):"))],
+     leak: (.metadata.leakPatrol | {envVar, rule, sources, locationCount,
+       locations: [(.locations // [])[:3][] | {file, line}], missing, last4, byName, exposed, notReplaced,
+       facts: (.facts | known), keyCount,
+       keys: [(.keys // [])[] | {kind, source, last4, count, example, facts: (.facts | known)}]})}'
 ```
+
+Decide a leak item from this evidence. Go onto the agent the task names (to run commands there)
+only when the task has no evidence (no `facts`, on it or on any key: filed before evidence was
+added) or the person asks, and for the unlisted keys below.
 
 A leak task lists at most its 20 newest keys, but closing it judges the unlisted ones too, and a
 judged key is not filed again. When `keyCount` is higher than the number of `keys` listed, say so
@@ -79,6 +91,7 @@ One item per message, never grouped. It fits one phone screen:
 
 ```
 {patrol} · {task id} · {age} — {what it is}
+• Listed early: {`early` from `list`; drop this line when the item has none}
 • Found: {the evidence, one or two bullets with a link or file:line}
 • Recommendation: {what you would do, and why}
 {choices, numbered}

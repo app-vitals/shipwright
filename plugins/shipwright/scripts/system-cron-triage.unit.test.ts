@@ -163,6 +163,160 @@ describe("selectItems", () => {
   });
 });
 
+describe("selectItems — leaked keys", () => {
+  const all = new Set<string>([...BUILT_IN_PATROLS, ...AGENT_PATROLS]);
+  const day = (n: number) => `2026-01-0${n}T00:00:00.000Z`;
+  const leak = (id: string, n: number, leakPatrol?: unknown) =>
+    row(id, {
+      originRef: "leak-patrol",
+      status: "pending",
+      hitl: true,
+      blockedReason: null,
+      createdAt: day(n),
+      metadata: leakPatrol === undefined ? undefined : { leakPatrol },
+    });
+  const facts = (inUse: string, look = "random-looking") => ({
+    programs: ["curl"],
+    names: ["API_TOKEN"],
+    destinations: ["public host"],
+    length: 40,
+    look,
+    inUse,
+  });
+  const env = (inUse: string, look?: string) => ({
+    envVar: "API_TOKEN",
+    facts: facts(inUse, look),
+  });
+  const rule = (...keys: unknown[]) => ({
+    rule: "some-rule",
+    keyCount: keys.length,
+    keys,
+  });
+  const key = (inUse: string, look?: string) => ({
+    facts: facts(inUse, look),
+  });
+  const select = (rows: TaskRow[]) => selectItems(rows, { patrols: all });
+  const order = (rows: TaskRow[]) => select(rows).map((i) => i.id);
+
+  it("lists keys in use, then unknown real debt, then the rest by age", () => {
+    const rows = [
+      row("other", { createdAt: day(1) }),
+      leak("unused", 2, env("no")),
+      leak("unknown", 3, env("not known")),
+      leak("used", 5, env("yes")),
+      leak("unknown-old", 2, env("not known")),
+      leak("used-old", 4, env("yes")),
+    ];
+    expect(order(rows)).toEqual([
+      "used-old",
+      "used",
+      "unknown-old",
+      "unknown",
+      "other",
+      "unused",
+    ]);
+  });
+
+  it("gives the reason only for items listed early", () => {
+    const items = select([
+      leak("used", 1, env("yes")),
+      leak("unknown", 2, env("not known")),
+      leak("unused", 3, env("no")),
+    ]);
+    expect(items.map((i) => i.early)).toEqual([
+      "the agent still uses a leaked key",
+      "real debt, and not known whether the agent still uses the key",
+      undefined,
+    ]);
+    expect(Object.hasOwn(items[2] ?? {}, "early")).toBe(false);
+  });
+
+  it("does not move an unknown item whose verdict is false alarm", () => {
+    const rows = [
+      row("other", { createdAt: day(1) }),
+      leak("words-env", 2, env("not known", "plain words")),
+      leak("words-rule", 3, rule(key("not known", "plain words"))),
+    ];
+    expect(order(rows)).toEqual(["other", "words-env", "words-rule"]);
+  });
+
+  it("moves plain words that the agent still uses", () => {
+    expect(
+      order([
+        row("other", { createdAt: day(1) }),
+        leak("words", 2, env("yes", "plain words")),
+      ]),
+    ).toEqual(["words", "other"]);
+  });
+
+  it("reads every key of a rule task", () => {
+    const rows = [
+      row("other", { createdAt: day(1) }),
+      leak("unused", 2, rule(key("no"), key("no"))),
+      leak("unknown", 3, rule(key("no"), key("not known"))),
+      leak("used", 4, rule(key("not known"), key("yes"))),
+      // Unlisted keys keep the verdict at real debt.
+      leak("unlisted", 5, {
+        ...rule(key("not known", "plain words")),
+        keyCount: 30,
+      }),
+    ];
+    expect(order(rows)).toEqual([
+      "used",
+      "unknown",
+      "unlisted",
+      "other",
+      "unused",
+    ]);
+  });
+
+  it("only moves items of the leak patrol", () => {
+    const rows = [
+      row("other", { createdAt: day(1) }),
+      row("not-leak", {
+        createdAt: day(2),
+        metadata: { leakPatrol: env("yes") },
+      }),
+    ];
+    expect(order(rows)).toEqual(["other", "not-leak"]);
+  });
+
+  it("keeps items with missing or malformed evidence in place by age", () => {
+    const malformed: unknown[] = [
+      undefined,
+      null,
+      "text",
+      7,
+      [],
+      {},
+      { facts: null },
+      { facts: "yes" },
+      { facts: [] },
+      { facts: {} },
+      { envVar: "A", facts: { inUse: "maybe" } },
+      { envVar: "A", facts: { inUse: true } },
+      { rule: "r" },
+      { rule: "r", keys: null },
+      { rule: "r", keys: "yes" },
+      { rule: "r", keys: { facts: facts("yes") } },
+      { rule: "r", keys: [null, 3, "x", {}, { facts: null }] },
+      { rule: "r", keys: [{ facts: { inUse: "YES" } }], keyCount: "9" },
+    ];
+    const rows = [
+      row("first", { createdAt: day(1) }),
+      ...malformed.map((m, i) => leak(`m${String(i).padStart(2, "0")}`, 2, m)),
+      row("bad-metadata", {
+        originRef: "leak-patrol",
+        createdAt: day(3),
+        metadata: "nonsense",
+      }),
+    ];
+    const items = select(rows);
+    expect(items.map((i) => i.id)).toEqual(rows.map((r) => r.id));
+    expect(items.filter((i) => i.early !== undefined)).toEqual([]);
+  });
+});
+
 describe("mergeEntry", () => {
   const at1 = "2026-02-01T00:00:00.000Z";
   const at2 = "2026-02-02T00:00:00.000Z";
@@ -392,6 +546,34 @@ describe("agent patrols", () => {
       expect(r.body.counts).toEqual({ "leak-patrol": 1 });
       expect(r.body.items[0]).toMatchObject({ id: "leak-1", waiting: "hitl" });
     }
+  });
+
+  it("says why a leak item is listed early, as JSON and as text", async () => {
+    const used = {
+      ...leak,
+      metadata: { leakPatrol: { envVar: "A", facts: { inUse: "yes" } } },
+    };
+    const r = await cli(["list"], { tasks: [used] });
+    expect(r.body.items[0].early).toBe("the agent still uses a leaked key");
+
+    let out = "";
+    await main(["list"], {
+      env: {
+        SHIPWRIGHT_TASK_STORE_URL: "http://store.test",
+        SHIPWRIGHT_TASK_STORE_TOKEN: "t",
+      },
+      stdout: (text) => {
+        out += text;
+      },
+      fetchFn: (async (input: string | URL | Request) =>
+        String(input).includes("/system-crons")
+          ? Response.json({ systemCrons: [] })
+          : Response.json({
+              tasks: [used],
+              nextCursor: null,
+            })) as typeof fetch,
+    });
+    expect(out).toContain("early: the agent still uses a leaked key");
   });
 
   it("lists a learn-dream review task", async () => {

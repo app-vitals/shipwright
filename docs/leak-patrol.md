@@ -41,6 +41,10 @@ Every task filed or updated carries the lines of the [patrol task standard](../p
 - **Partial keys:** the recommendation says whether guessing the rest is practical, which it is for 4 missing characters or fewer. For a compound value it counts only the secret part, and says so when that part was found complete; `missing` still counts the whole value.
 - **Older tasks** get the lines and criteria at their next update. Keys on them that are not found again read `facts not recorded`.
 
+## Triage order
+
+`/shipwright:system-cron-triage` takes leak items whose stored `facts` say the agent still uses a key (`inUse: yes`) first, then those where that is `not known` and the verdict is real debt, then every other waiting item, oldest first within each group. `list` gives the reason in `early`. A task with missing or unreadable evidence keeps its place by age. The skill decides a leak item from the evidence in its task, and goes onto the agent only when the task has none, when the person asks, or to check keys the task does not list.
+
 ## Cut-off and named keys
 
 Output that is cut (`cut -c1-80`, a truncated table) does not hold the complete value. Both cases below go to the same env-var task as a complete match.

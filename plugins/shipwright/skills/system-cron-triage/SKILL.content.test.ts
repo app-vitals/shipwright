@@ -129,6 +129,54 @@ describe("SKILL.md — release and close", () => {
   });
 });
 
+describe("SKILL.md — leaked keys", () => {
+  const check = () => section("2. Check before asking");
+
+  it("follows the list order and says why an item is early", () => {
+    expect(section("1. Start")).toContain("in the order `list` gives");
+    expect(section("1. Start")).not.toContain("Take the rest oldest first");
+    expect(section("3. One message")).toContain("`early`");
+  });
+
+  it("decides a leak item from the evidence in its task", () => {
+    expect(check()).toContain("Decide a leak item from this evidence");
+    expect(check()).toMatch(
+      /only when the task has no evidence[^.]*or the person\s+asks/,
+    );
+  });
+
+  it("names every evidence field in the safe query", () => {
+    const query = check().match(/jq '([^']*)'/)?.[1] ?? "";
+    for (const field of [
+      "programs",
+      "names",
+      "destinations",
+      "length",
+      "look",
+      "missing",
+      "inUse",
+      "last4",
+      "byName",
+      "locationCount",
+      "locations",
+      "count",
+      "example",
+    ]) {
+      expect(query).toMatch(new RegExp(`\\b${field}\\b`));
+    }
+    expect(query).toContain("Verdict|Open question|Recommendation");
+  });
+
+  it("never selects the whole metadata, facts or description", () => {
+    const query = check().match(/jq '([^']*)'/)?.[1] ?? "";
+    expect(query).not.toMatch(/\.metadata(?!\.leakPatrol)/);
+    // `facts` is only read through `known`, which names each field.
+    expect(query).not.toMatch(/\bfacts\s*[,}]/);
+    expect(query).not.toMatch(/\.facts\b(?! \| known)/);
+    expect(query.match(/\.description\b/g)).toHaveLength(1);
+  });
+});
+
 describe("SKILL.md — matches the script", () => {
   it("lists exactly the script's outcomes", () => {
     const listed = [...section("4. Record").matchAll(/^\| `([a-z-]+)` \|/gm)]
