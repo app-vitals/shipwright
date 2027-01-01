@@ -122,6 +122,14 @@ task benchmark:plan -- poc-java --sets-dir benchmark/local/sets
 | `--exclude-set SET` | | Leave out every bug this set uses; may be repeated. |
 | `--source-commit SHA` | pinned in the importer | Commit of the research set to read. |
 
+## Check the judge
+
+```bash
+task benchmark:judge-check
+```
+
+**This calls a real model and costs money.** It makes one judge call on the made-up fixture, with a finding that describes a labeled defect, and prints only `pass` or `fail`. It needs the credential above. It is manual: `task ci` never runs it.
+
 ## Working on the harness
 
 Neither command calls a model:
