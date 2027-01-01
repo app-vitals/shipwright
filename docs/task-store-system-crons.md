@@ -38,12 +38,14 @@ Patrol and system-cron fix skills route every finding one of three ways, so a hu
 | Route | Task shape | Who acts |
 |---|---|---|
 | **auto** (obvious fix) | `kind: dev`, `status: pending`, `hitl: false` | Agents scoped to the repo execute it through the normal loop |
-| **review** (non-obvious fix) | `kind: dev`, created `status: blocked` with `blockedReason` starting `needs-review:` and holding the specific question for the human. Never `hitl: true` | A human answers, optionally edits the description, and calls `POST /tasks/{id}/unblock`; the task then enters `?ready=true` and agents execute it |
+| **review** (non-obvious fix) | `kind: dev`, created `status: blocked` with `blockedReason` starting `needs-review:` and holding the specific question for the human (security-fix also adds a recommendation). Never `hitl: true` | A human answers, optionally edits the description, and calls `POST /tasks/{id}/unblock`; the task then enters `?ready=true` and agents execute it |
 | **plan** (bigger than one task) | `kind: prd`, `hitl: true`, description = draft problem statement plus the findings | A human runs it through `/shipwright:prd` or `/shipwright:plan-session`, which produces agent-executable tasks. The autonomous plan phase skips it because it is `hitl: true` |
 
 **Human-only exceptions.** Two dev tasks keep `hitl: true` and go to `/shipwright:hitl`: credential rotation or revocation findings (security-fix), because no agent can rotate a credential; and the branch-protection settings task (test-fix), filed `status: pending` with a `## Human steps` section and no coding, because an agent may lack permission to read or change branch protection. The settings task is emitted only when a repo first sets up, or switches to, the required `CI` check. These are the only uses of `hitl: true` on a dev finding.
 
 A review task is created directly in `blocked` (see "Create-as-blocked" in [Task status lifecycle](./task-store-lifecycle.md#task-status-lifecycle)), so it is never briefly ready.
+
+For `security-fix`, the table route is a minimum. A group whose fix changes who can reach a route, involves a design choice or spans more than one task is raised to `plan`. A group judged `false alarm` or `rule weakness` is never `auto`: it goes to `review`, or to `plan` when the change itself needs planning.
 
 `duplication-fix` routes a pattern, not a single task: `auto` and `review` queue one task for a small fix or a dependency chain of single-PR tasks for a large one, and `plan` is for a migration whose tasks cannot be written up front ([`duplication.md`](./duplication.md#what-duplication-fix-does)).
 
