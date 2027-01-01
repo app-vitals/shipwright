@@ -1,8 +1,22 @@
 /** The headless judge with a recorded double in place of the model client. */
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
+import { join } from "node:path";
 import type { ClientCommand, ClientResult } from "./client-command.ts";
-import { createJudge, type JudgeOptions } from "./judge.ts";
+import {
+  createJudge,
+  JUDGE_PLUGIN_DIR,
+  type JudgeOptions,
+  judgeIdentity,
+} from "./judge.ts";
+import { buildJudgePrompt } from "./judge-prompt.ts";
 import { tempDir } from "./test-plugin.ts";
 
 const SECRET = "made-up-judge-token";
@@ -125,5 +139,30 @@ describe("createJudge", () => {
     const failed = ok(stream('{"decision":"yes"}', { is_error: true }));
     const judge = judgeWith([failed, failed]);
     await expect(judge.ask("p")).rejects.toThrow();
+  });
+});
+
+describe("judgeIdentity", () => {
+  it("changes its prompt hash with the judge's definition", () => {
+    const dir = tempDir();
+    try {
+      const copy = join(dir, "judge");
+      cpSync(JUDGE_PLUGIN_DIR, copy, { recursive: true });
+      const { promptHash } = judgeIdentity("model-a");
+      expect(judgeIdentity("model-a", copy).promptHash).toBe(promptHash);
+      appendFileSync(join(copy, "agents/judge.md"), "Another rule.\n");
+      expect(judgeIdentity("model-a", copy).promptHash).not.toBe(promptHash);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("changes its prompt hash with the frame of the prompt", () => {
+    const changed = judgeIdentity(
+      "model-a",
+      JUDGE_PLUGIN_DIR,
+      (input) => `${buildJudgePrompt(input)}\nAnother line.`,
+    );
+    expect(changed.promptHash).not.toBe(judgeIdentity("model-a").promptHash);
   });
 });

@@ -30,11 +30,14 @@ const AROUND = 200;
 
 const size = (text: string) => Buffer.byteLength(text);
 
-/** The first `max` bytes, without half a character at the end. */
+const CUT = "[cut]";
+
+/** At most `max` bytes with the marker, without half a character at the end. */
 function cut(text: string, max: number): string {
   if (size(text) <= max) return text;
-  const bytes = Buffer.from(text).subarray(0, max);
-  return `${bytes.toString().replace(/\ufffd+$/, "")} [cut]`;
+  const marker = ` ${CUT}`;
+  const bytes = Buffer.from(text).subarray(0, Math.max(max - size(marker), 0));
+  return `${bytes.toString().replace(/\ufffd+$/, "")}${marker}`;
 }
 
 /** JSON with no `<`, so no value can hold a block's closing tag. */
@@ -100,16 +103,51 @@ function distance(hunk: string, line: number): number {
   return Math.max(first - line, line - last, 0);
 }
 
-/** The lines of one hunk around the line, counted in the new file. */
-function window(hunk: string, line: number): string {
-  const [header, ...body] = hunk.split("\n");
-  let at = Number(header?.match(/\+(\d+)/)?.[1] ?? 0);
-  const near = body.filter((text) => {
-    const here = at;
-    if (!text.startsWith("-")) at++;
-    return Math.abs(here - line) <= AROUND;
+/**
+ * The lines of one hunk around the line, counted in the new file, in at most
+ * `max` bytes: taken outward from the line, so that it is never what is cut.
+ */
+function window(hunk: string, line: number, max: number): string {
+  const [header = "", ...body] = hunk.replace(/\n$/, "").split("\n");
+  let at = Number(header.match(/\+(\d+)/)?.[1] ?? 0);
+  const lines = body.map((text) => {
+    const removed = text.startsWith("-");
+    const far = Math.abs(at - line);
+    if (!removed) at++;
+    return { text, removed, far };
   });
-  return `${[header, "[cut]", ...near, "[cut]"].join("\n")}\n`;
+  // A removed line has no number of its own: the line that is there wins.
+  const target = lines.reduce((best, { far, removed }, index) => {
+    const than = lines[best];
+    if (!than) return index;
+    const nearer = far < than.far;
+    return nearer || (far === than.far && than.removed && !removed)
+      ? index
+      : best;
+  }, 0);
+  const wrap = (kept: string[]) =>
+    `${[header, CUT, ...kept, CUT].join("\n")}\n`;
+
+  let room = max - size(wrap([""]));
+  const middle = cut(lines[target]?.text ?? "", room);
+  room -= size(middle);
+  const before: string[] = [];
+  const after: string[] = [];
+  const sides = [
+    { kept: before, step: -1, open: true },
+    { kept: after, step: 1, open: true },
+  ];
+  while (sides.some(({ open }) => open))
+    for (const side of sides) {
+      if (!side.open) continue;
+      const next = lines[target + side.step * (side.kept.length + 1)];
+      const cost = next ? size(next.text) + 1 : 0;
+      side.open = next !== undefined && next.far <= AROUND && cost <= room;
+      if (!next || !side.open) continue;
+      side.kept.push(next.text);
+      room -= cost;
+    }
+  return wrap([...before.reverse(), middle, ...after]);
 }
 
 /**
@@ -147,8 +185,7 @@ export function relevantDiff(
   for (const { hunk, index } of nearest) {
     let text = hunk;
     // The nearest hunk is always shown, cut down when it has to be.
-    if (size(text) > room && kept.size === 0)
-      text = cut(window(hunk, target), room);
+    if (size(text) > room && kept.size === 0) text = window(hunk, target, room);
     if (size(text) > room) continue;
     kept.set(index, text);
     room -= size(text);

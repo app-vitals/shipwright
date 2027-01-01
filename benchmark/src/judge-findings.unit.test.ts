@@ -179,6 +179,68 @@ describe("judgeRecords", () => {
     }
   });
 
+  it("shows the judge only the part of the diff at the label or finding", async () => {
+    const big = "f".repeat(40_000);
+    const file = (name: string) =>
+      `diff --git a/src/${name}.ts b/src/${name}.ts\n--- a/src/${name}.ts\n+++ b/src/${name}.ts\n` +
+      `@@ -2 +2 @@\n-old\n+${name}-near ${big}\n@@ -900 +900 @@\n-old\n+${name}-far ${big}\n`;
+    const { judge, prompts } = double("yes");
+    const { decisions } = await judgeRecords({
+      records: [
+        record("case-001", [finding()]),
+        record("case-002", [finding({ file: "src/b.ts", line: 900 })]),
+      ],
+      cases,
+      judge,
+      cache: memoryCache(),
+      diffOf: async () => file("a") + file("b"),
+    });
+    const shown = prompts.map((prompt) =>
+      ["a-near", "a-far", "b-near", "b-far"].filter((t) => prompt.includes(t)),
+    );
+    expect(shown).toEqual([["a-near"], ["b-far"]]);
+    expect(decisions[0]?.diff).toContain("a-near");
+    expect(decisions[0]?.diff).not.toContain("b-near");
+  });
+
+  it("records which of several labels a finding caught", async () => {
+    const two = structuredClone(cases);
+    const [first] = two[0]?.labels ?? [];
+    if (!first) throw new Error("the case has no label");
+    two[0]?.labels?.push({
+      ...first,
+      lines: { start: 50, end: 51 },
+      description: "The second defect.",
+    });
+    const { judge, prompts } = double("yes");
+    const { findings } = await judgeRecords({
+      records: [record("case-001", [finding({ line: 50 }), finding()])],
+      cases: two,
+      judge,
+      cache: memoryCache(),
+      diffOf: async () => DIFF,
+    });
+    expect(findings.map((f) => f.caughtLabels)).toEqual([[1], [0]]);
+    expect(prompts[0]).toContain("The second defect.");
+    expect(prompts[0]).not.toContain(first.description);
+  });
+
+  it("refuses an ok record that holds no valid answer", async () => {
+    for (const rawResponse of [
+      "not JSON",
+      undefined,
+      JSON.stringify({ recommendation: "COMMENT" }),
+      JSON.stringify({ findings: [{}], recommendation: "COMMENT" }),
+    ]) {
+      const { judge, prompts } = double("yes");
+      const corrupt = record("case-001", [], { rawResponse });
+      await expect(run([corrupt], judge)).rejects.toThrow(
+        "holds no valid answer",
+      );
+      expect(prompts).toHaveLength(0);
+    }
+  });
+
   it("takes no findings from a failed unit", async () => {
     const { judge } = double("yes");
     const failed = record("case-001", [finding()], { status: "failed" });

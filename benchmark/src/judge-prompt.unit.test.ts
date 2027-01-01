@@ -148,6 +148,34 @@ describe("relevantDiff", () => {
     expect(part).not.toContain("+line-1 ");
     expect(Buffer.byteLength(part)).toBeLessThanOrEqual(61_000);
   });
+
+  it("keeps the line when the lines around it are too large to send", () => {
+    // 401 lines of 1 kB around the line: several times what may be sent.
+    const added = Array.from(
+      { length: 1000 },
+      (_, i) => `+line-${i + 1} ${"é".repeat(500)}\n`,
+    ).join("");
+    const whole = section("src/a.ts", `@@ -0,0 +1,1000 @@\n${added}`);
+    for (const line of [1, 500, 1000]) {
+      const part = relevantDiff(whole, "src/a.ts", line);
+      expect(part).toContain(`+line-${line} `);
+      expect(Buffer.byteLength(part)).toBeLessThanOrEqual(60_100);
+      expect(Buffer.byteLength(part)).toBeGreaterThan(50_000);
+    }
+    const middle = relevantDiff(whole, "src/a.ts", 500);
+    expect(middle).toContain("+line-499 ");
+    expect(middle).toContain("+line-501 ");
+  });
+
+  it("keeps the start of a line that is itself too large to send", () => {
+    const whole = section(
+      "src/a.ts",
+      `@@ -1,2 +1,3 @@\n before\n-old\n+target ${"x".repeat(90_000)}\n after\n`,
+    );
+    const part = relevantDiff(whole, "src/a.ts", 2);
+    expect(part).toContain("+target x");
+    expect(Buffer.byteLength(part)).toBeLessThanOrEqual(60_100);
+  });
 });
 
 describe("judgeIdentity", () => {

@@ -47,9 +47,13 @@ export interface Judge {
   ask: (prompt: string) => Promise<JudgeAnswer>;
 }
 
-export function judgeIdentity(model: string = JUDGE_MODEL): JudgeIdentity {
+export function judgeIdentity(
+  model: string = JUDGE_MODEL,
+  pluginDir: string = JUDGE_PLUGIN_DIR,
+  buildPrompt: typeof buildJudgePrompt = buildJudgePrompt,
+): JudgeIdentity {
   // A made-up input, so that a change to the prompt's frame changes the hash.
-  const frame = buildJudgePrompt({
+  const frame = buildPrompt({
     label: { file: "f", lines: { start: 1, end: 1 }, description: "d" },
     finding: { file: "f", line: 1, title: "t", description: "d" },
     diff: "x",
@@ -58,7 +62,7 @@ export function judgeIdentity(model: string = JUDGE_MODEL): JudgeIdentity {
     version: JUDGE_VERSION,
     model,
     promptHash: contentHash([
-      ...promptFiles(JUDGE_PLUGIN_DIR, JUDGE_AGENT),
+      ...promptFiles(pluginDir, JUDGE_AGENT),
       { name: "prompt", bytes: new TextEncoder().encode(frame) },
     ]),
   };
