@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { factsFrom, keyInUse, shapeOf, verdictOf } from "./facts.ts";
 import {
   filterSince,
   groupByRule,
@@ -188,6 +189,24 @@ describe("evidence facts", () => {
     expect(seen).toEqual([[VALUE, [found()[0]?.seen]]]);
     expect(group?.keys[0]?.facts?.programs).toEqual(["curl"]);
     expect(JSON.stringify(group)).not.toContain(VALUE);
+  });
+  it("gives each key its shape, use and verdict", () => {
+    const words = "correct horse battery";
+    const settings = { SERVICE_TOKEN: VALUE };
+    const judged = [VALUE, words].map((value) => {
+      const [group] = groupByRule(
+        [{ rule: "r", file: "/f", line: 1, sessionId: "f", value }],
+        (v, seen) =>
+          factsFrom(seen, { inUse: keyInUse(v, [], settings), shape: shapeOf(v) }),
+      );
+      const facts = group?.keys[0]?.facts;
+      const own = facts?.inUse === "yes";
+      return [facts?.look, facts?.inUse, verdictOf(facts, { own }).verdict];
+    });
+    expect(judged).toEqual([
+      ["random-looking", "yes", "real debt"],
+      ["plain words", "no", "false alarm"],
+    ]);
   });
 });
 
