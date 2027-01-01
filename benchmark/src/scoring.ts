@@ -112,6 +112,12 @@ export interface Row {
   };
   costPerCatch: number | null;
   failedUnits: number;
+  /** What a comparison judges run-to-run noise by; catch rate has its own. */
+  perRepetition?: {
+    costUsdPerCase: (number | null)[];
+    /** Null for a repetition that raised nothing on a clean case. */
+    falseAlarmShare: (number | null)[];
+  };
 }
 
 export interface View {
@@ -362,6 +368,23 @@ function rowOf(
         ? null
         : (spend.costUsdPerCase * cases.length * repetitions) / catches,
     failedUnits: units.filter((u) => u.status === "failed").length,
+    perRepetition: {
+      costUsdPerCase: reps.map(
+        (rep) =>
+          spendOf(
+            units.filter((u) => u.repetition === rep),
+            cases.length,
+          ).costUsdPerCase,
+      ),
+      falseAlarmShare: reps.map((rep) => {
+        const raised = cases
+          .filter((c) => c.kind === "clean")
+          .flatMap((c) => at(c, rep, members));
+        return raised.length === 0
+          ? null
+          : raised.filter((f) => f.falseAlarm === true).length / raised.length;
+      }),
+    },
   };
 }
 
@@ -436,7 +459,7 @@ async function scoreView(
   return { view, judged };
 }
 
-const runDate = (runId: string) => {
+export const runDate = (runId: string) => {
   const found = runId.match(/^(\d{4})(\d{2})(\d{2})T\d{6}Z-/);
   return found ? `${found[1]}-${found[2]}-${found[3]}` : null;
 };

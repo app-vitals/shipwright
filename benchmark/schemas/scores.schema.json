@@ -533,6 +533,28 @@
                 "failedUnits": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "perRepetition": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["costUsdPerCase", "falseAlarmShare"],
+                  "properties": {
+                    "costUsdPerCase": {
+                      "type": "array",
+                      "items": {
+                        "type": ["number", "null"],
+                        "minimum": 0
+                      }
+                    },
+                    "falseAlarmShare": {
+                      "type": "array",
+                      "items": {
+                        "type": ["number", "null"],
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
                 }
               }
             }
