@@ -516,6 +516,36 @@ describe("disproven: JWT", () => {
     for (const follower of ['"', "\\nexport A=1", ` ${tail}`])
       expect(disproven(head, { followers: [follower] })).toBe("bad_jwt");
   });
+
+  // Gitleaks takes the backslash of an escaped quote or break into the match.
+  it("drops a quoted fake, whose match ends with the quote's backslash", () => {
+    const fake = jwtOf({ alg: "HS256" }, signatureOf(12));
+    for (const [escapes, follower] of [
+      ["\\", '"}'],
+      ["\\\\\\", '"}\\"'],
+      ["\\", '",\\"b\\":\\"c\\"'],
+      ["\\n", " next"],
+    ] as const)
+      expect(disproven(fake + escapes, { followers: [follower] })).toBe(
+        "bad_jwt",
+      );
+  });
+
+  it("keeps a real token whose match ends with escapes", () => {
+    expect(disproven(`${hs256}\\`, { followers: ['"}'] })).toBeNull();
+    const head = hs256.slice(0, -20);
+    const tail = hs256.slice(-20);
+    for (const [escapes, follower] of [
+      // Wrapped, with the break inside the match.
+      ["\\n", `    13\u2192${tail}`],
+      ["\\\\\\n", `    ${tail}`],
+      // Split over two quoted strings.
+      ["\\", `"\\n\\"${tail}\\"`],
+      ["\\", `" +\\n    13\u2192\\"${tail}\\"`],
+      ["", `' + '${tail}'`],
+    ] as const)
+      expect(disproven(head + escapes, { followers: [follower] })).toBeNull();
+  });
 });
 
 describe("disproven: Sourcegraph git object", () => {

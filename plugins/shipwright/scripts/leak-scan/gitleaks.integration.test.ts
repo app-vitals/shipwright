@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { githubToken } from "./github-token.fixture.ts";
 import { gitleaksUnusable, sweepTranscripts } from "./gitleaks.ts";
-import { runPatrol } from "./patrol.ts";
+import { formatSummary, runPatrol } from "./patrol.ts";
 
 // Assembled at runtime so no secret-shaped literal sits in the repo.
 const FAKE = githubToken("aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0");
@@ -226,6 +226,9 @@ describe("gitleaks sweep: matches whose format proves them fake", () => {
       dropped_bad_jwt: 1,
       dropped_git_object: 1,
     });
+    expect(formatSummary(r)).toContain(
+      "4 dropped (bad_checksum 1, bad_private_key 1, bad_jwt 1, git_object 1)",
+    );
     const filed = (s.posted[0] as Record<string, any>[]).map((p) => [
       p.metadata.leakPatrol.rule,
       p.metadata.leakPatrol.locations

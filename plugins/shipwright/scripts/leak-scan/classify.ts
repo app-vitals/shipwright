@@ -358,6 +358,14 @@ const ESCAPED_BREAK = /(?:\\+[nrt](?:\d+\\+t)?)+/;
 const NEXT_LINE =
   /^(?:(?:\\+[nr]|\r?\n)(?:[ \t]|\\+t)*(?:\d+(?:\\+t|\u2192|:|\t)[ \t]*)?)+([\w+/=-]+)/;
 
+/**
+ * Backslashes and escaped breaks gitleaks takes into the end of a match: those
+ * of the closing quote or line break after the token.
+ */
+const TRAILING_ESCAPES = /\\[\\nrt]*$/;
+/** A closing quote and the next string, as in `"ey..." + "..."`. */
+const SPLIT_STRING = /^\\*["'`](?:[\s\d+.:\u2192]|\\[nrt]?)*["'`][\w+/-]/;
+
 /** The JSON object a part encodes, else undefined. */
 function jsonPart(part: string): Record<string, unknown> | undefined {
   try {
@@ -402,8 +410,13 @@ function mayBeJwt(token: string, wrapped: number): boolean {
   return Math.floor((length * 3) / 4) >= (SIGNATURE_BYTES[alg] as number);
 }
 
-function badJwt(value: string, { followers = [] }: FormatContext): boolean {
-  const segments = value.replace(/\\+\//g, "/").split(ESCAPED_BREAK);
+function badJwt(value: string, context: FormatContext): boolean {
+  // The escapes belong to the text after the token, where they show a wrap.
+  const escapes = TRAILING_ESCAPES.exec(value)?.[0] ?? "";
+  const token = value.slice(0, value.length - escapes.length);
+  const followers = (context.followers ?? []).map((f) => escapes + f);
+  if (followers.some((f) => SPLIT_STRING.test(f))) return false;
+  const segments = token.replace(/\\+\//g, "/").split(ESCAPED_BREAK);
   // The value as a wrapped token, and cut at each line break as a token with
   // other text after it.
   const readings = segments.map((_, i) => segments.slice(0, i + 1).join(""));

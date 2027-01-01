@@ -781,6 +781,22 @@ describe("runPatrol verifies matches before filing", () => {
   const meta = (p: Record<string, unknown>) =>
     (p.metadata as { leakPatrol: Record<string, any> }).leakPatrol;
 
+  it("keeps a damaged copy of the agent's own token", async () => {
+    const damaged = REAL_1.slice(0, -1) + (REAL_1.endsWith("a") ? "b" : "a");
+    const file = join(dir, "proj", "own.jsonl");
+    writeFileSync(file, j({ sessionId: "own", message: `GH=${damaged}` }));
+    const report = () => [
+      { RuleID: "github-pat", Secret: damaged, File: file, StartLine: 1 },
+    ];
+    const s = fakeServer();
+    const r = await run(s.fetchFn, {
+      env: { ...ENV, VAR_C: REAL_1 },
+      runCmd: fakeGitleaks(report).runCmd,
+    });
+    expect(r.metrics.dropped).toBe(0);
+    expect(s.posted.map((p) => meta(p).rule)).toContain("github-pat");
+  });
+
   it("drops false matches, reports each key once and never records a value", async () => {
     const { report } = fixture();
     const s = fakeServer([], [], [], "Helper Bot");
