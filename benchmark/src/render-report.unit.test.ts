@@ -244,6 +244,19 @@ describe("what every report says", () => {
     }
   });
 
+  test("that the set changed since the run, only when it did", () => {
+    const changed = structuredClone(both);
+    changed.set.runHash = "sha256:run";
+    for (const form of ["public", "private"] as const) {
+      expect(renderMarkdown(built(changed, form))).toContain(
+        "- The set changed since the run, which had sha256:run: scored as it is now",
+      );
+      expect(renderMarkdown(built(both, form))).not.toContain(
+        "The set changed",
+      );
+    }
+  });
+
   test("where a reviewer had too few cases in its areas to judge", () => {
     const report = built(both, "private");
     expect(report.tooFewCases.map((r) => r.reviewer)).toEqual([
