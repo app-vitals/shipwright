@@ -1178,6 +1178,75 @@ describe("per-item run rows: stored proof (one-shot-evidence 5.1)", () => {
   });
 });
 
+describe("merged runs: stated reasons on unmeasured steps (report-mode-skip-reasons 9.4)", () => {
+  // A stalled run and its resume (one session) merge into one row; a later
+  // session of the same task stays its own row.
+  const rows = () => [
+    row("r1", "T-1", 5, { sessionId: "s1", completedAt: null }),
+    row("r2", "T-1", 20, { sessionId: "s1" }),
+    row("r3", "T-1", 60, { sessionId: "s2" }),
+  ];
+  const service = () =>
+    makeService(rows(), {
+      getTask: async () => ({
+        id: "T-1",
+        repo: "o/r",
+        pr: null,
+        startedAt: null,
+        prCreatedAt: null,
+      }),
+      getTaskEvents: async () => [
+        gate("pass", {
+          runId: "r1",
+          statedReasons: [{ step: "7", reason: "stated before the stall" }],
+        }),
+        {
+          field: "closingMessage",
+          method: "recordClosingMessage",
+          newValue: JSON.stringify({
+            runId: "r3",
+            message: "done",
+            statedReasons: [{ step: "step-9b", reason: "no CI configured" }],
+          }),
+        },
+      ],
+    });
+
+  it("each merged row shows its own runs' stated lines and no other's", async () => {
+    const report = await service().report(
+      undefined,
+      undefined,
+      undefined,
+      "dev-task",
+      { scope: ALL_ACCOUNTS, itemId: "T-1" },
+    );
+    const items = report.itemRuns ?? [];
+    expect(items.map((r) => r.runId)).toEqual(["r2", "r3"]);
+    const of = (i: number, n: string) =>
+      items[i].steps.find((s) => s.stepNumber === n);
+    expect(of(0, "7")).toMatchObject({
+      status: "unmeasured",
+      reason: "stated before the stall",
+      reasonSource: "self-reported",
+    });
+    expect(of(1, "9b")).toMatchObject({
+      status: "unmeasured",
+      reason: "no CI configured",
+      reasonSource: "self-reported",
+    });
+    for (const step of [of(0, "9b"), of(1, "7")]) {
+      expect(step).not.toHaveProperty("reason");
+    }
+    const listed = skippedStepRows(items).filter(
+      (r) => r.reasonSource === "self-reported",
+    );
+    expect(listed.map((r) => [r.runId, r.stepNumber, r.reasonSource])).toEqual([
+      ["r2", "7", "self-reported"],
+      ["r3", "9b", "self-reported"],
+    ]);
+  });
+});
+
 describe("review 10.4: a missing scan status is shown (report-mode-skip-reasons 9.1)", () => {
   const REASON = "no scan status stored";
   /** One review run on o/r#7 whose PR record holds these passes' statuses. */

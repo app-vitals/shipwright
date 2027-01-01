@@ -419,7 +419,7 @@ describe("adherenceSkippedSteps over the bulk facts", () => {
       "d1 | 8.5 | skipped | no docs touched | docs-skip | o/a | 11",
       "d2a | 5 | skipped | blocked: waiting on access [needs_access] | task-blocked | o/b | 22",
       "d2d | 5 | skipped | blocked: waiting on access [needs_access] | task-blocked | o/b | 22",
-      "d3a | 5 | unmeasured | run did not finish; no record |  | o/a | 13",
+      "d3a | 5 | unmeasured | restarting | self-reported | o/a | 13",
       "d3b | 5 | unmeasured | done before the restart | self-reported | o/a | 13",
       "d4 | 6.5 | unmeasured | run did not finish; no record |  | o/b | 14",
       "r1 | 7 | skipped | tiny diff | self-reported | o/a | 11",
