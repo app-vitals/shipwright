@@ -748,7 +748,8 @@ function buildChain(
       dependencies: previous ? [previous] : [],
       acceptanceCriteria: [
         ...s.acceptanceCriteria,
-        ...(c.patternRules ?? []).map(oneLine),
+        // A blank rule would be a blank criterion, which the cap does not file.
+        ...(c.patternRules ?? []).map(oneLine).filter(Boolean),
       ],
       complexity: s.complexity,
       model: modelFor(s.complexity),

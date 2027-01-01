@@ -288,8 +288,8 @@ curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Con
   "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" --data-binary @/tmp/clean-checkout-{org}-{repo}/selected.json
 ```
 
-Print the cap report's `summary`. If `filed` is empty, skip the POST; a held task is stored
-nowhere and a later run files it. On a non-zero exit from the cap script, print stderr and file
+Print the cap report's `summary`. If `filed` is empty, skip the POST; a held task, or one listed in
+`incomplete` for lacking a field of the standard, is stored nowhere and a later run files it. On a non-zero exit from the cap script, print stderr and file
 nothing. Delete `/tmp/clean-checkout-{org}-{repo}`, and keep the filed task's id for Step 4.
 
 ### Step 2: Determine the starting phase

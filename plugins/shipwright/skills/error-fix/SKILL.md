@@ -168,7 +168,7 @@ PATCH the de-duplicated union of the existing list and the new hint ids — neve
 
 `metadata.errorPatrol` holds `memberIssueIds` (confirmed members, used by dedup) and
 `relatedIssueIds` (suspected, hints). `buildRelatedHints` in `scripts/error-patrol/cluster.ts`
-turns pairs into both-sided lists. A new task that Step 7.3 holds back was not created, so write
+turns pairs into both-sided lists. A new task that Step 7.3 does not file was not created, so write
 no hint naming it on either side. Hints are suggestions: **never auto-merge** tasks, never move
 ids into `memberIssueIds` here, and a pending `relatedIssueIds` hint never changes dedup.
 
@@ -432,13 +432,15 @@ Verdict, Evidence and Risk. It names the gap, the call site, fix guidance and, w
    bun "${CLAUDE_PLUGIN_ROOT}/scripts/patrol-task-cap.ts" --cron "$CRON_ID" --repo "$REPO" \
      --tasks "$TASKS" --out "$SELECTED"
    ```
-   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
-   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
+   The report on stdout has `filed`, `held`, `incomplete`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output.
+   `incomplete` lists tasks not filed because they lack a field of the standard, named in `missing`
+   (a `capGroup` is then held whole). If
    `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
 3. `POST $SHIPWRIGHT_TASK_STORE_URL/tasks/bulk` with `--data-binary @"$SELECTED"` (bearer auth,
    `Content-Type: application/json`); delete both temp files afterwards.
 4. Link a finding to its **primary** task (or the companion for a noise-only issue) in the store,
-   only for ids in `filed` (every member finding of a Step 3c one task); status stays `open`. A finding whose task was held keeps no
+   only for ids in `filed` (every member finding of a Step 3c one task); status stays `open`. A finding whose task was held or `incomplete` keeps no
    `taskId`, so a later run files it:
    ```bash
    curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
@@ -452,9 +454,9 @@ Verdict, Evidence and Risk. It names the gap, the call site, fix guidance and, w
      --commit "$(git rev-parse HEAD)" --result "$RESULT"
    ```
    `$RESULT` (temp file outside the repo) =
-   `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"skipped":N,"capped":N,"on_hold":N}}`
-   (`capped` is `heldCount`; `on_hold` counts Step 3c holds; `"no_op"` when nothing was routed or
-   held). Pass no legacy-import flag; the import belongs to `/error-scan`.
+   `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"skipped":N,"capped":N,"incomplete":N,"on_hold":N}}`
+   (`capped` is `heldCount`; `incomplete` counts that list; `on_hold` counts Step 3c holds;
+   `"no_op"` when nothing was routed, held or incomplete). Pass no legacy-import flag; the import belongs to `/error-scan`.
 
 ---
 
