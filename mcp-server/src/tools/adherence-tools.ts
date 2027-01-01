@@ -316,7 +316,7 @@ export const adherenceSkippedTool = defineTool({
 export const adherenceRunTool = defineTool({
   name: "adherence_run",
   description:
-    "Every dev-task, review and patch run on one task or PR (`itemId`, required), oldest first, each with its required steps as ran, skipped or unmeasured and the stored reason for a skip. Without a period it reads the item's whole history. Optionally narrow to one command.",
+    "Every dev-task, review and patch run on one task or PR (`itemId`, required), oldest first, each with its required steps as ran, skipped or unmeasured and the stored reason for a skip (an unmeasured step shows the reason the run stated for it, if any). Without a period it reads the item's whole history. Optionally narrow to one command.",
   inputSchema: z.object({
     itemId: z
       .string()
