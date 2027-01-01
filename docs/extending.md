@@ -75,6 +75,10 @@ Besides agent crons, each account can define its own **system crons**: scheduled
 
 The page is a thin layer over `POST /system-crons`, `PATCH /system-crons/:id` and `DELETE /system-crons/:id` on the task store (each takes `?accountId=`), which you can call directly. See the [admin console glossary](https://shipwrightharness.com/docs/admin-console-glossary#system-crons).
 
+## Benchmarking your own reviewer
+
+A reviewer subagent from your own plugin can be run on the same labeled cases as the built-in one, from a clone, without changing anything in the shipped plugin. See [review-benchmark.md](./review-benchmark.md) to register, check and run it.
+
 ## Lightweight customization without a companion plugin
 
 If all you need is to tweak config or data — not add a new command or skill — a full companion plugin is overkill. The `entropy-scan` skill, the `review` command, the `plan-session` command, and the `dev-task` command all support a local override file, `.shipwright/principles.yml` in the target repo, merged over the plugin's shipped default — the reference pattern for this kind of lightweight customization:
@@ -99,6 +103,7 @@ Reach for this first if you just need different data or thresholds; reach for a 
 - **[agent-api-resources.md](./agent-api-resources.md)** — full request/response schemas for the Plugins endpoints.
 - **[agent-api-ops.md](./platform/agent-api-ops.md)** — full request/response schemas for the Cron jobs endpoints.
 - **[agent-api.md](./platform/agent-api.md)** — the core admin CRUD API: agents, authentication, env vars, and runtime config.
+- **[review-benchmark.md](./review-benchmark.md)** — registering, checking and running a reviewer on the benchmark.
 - **[architecture.md](./architecture.md)** — the four-artifact design and where the plugin fits.
 - **[`references/principles-pattern.md`](../plugins/shipwright/references/principles-pattern.md)** — the principles override pattern in full.
 - **[patterns.md](./patterns.md)** — enforced repo rules: defaults, overrides, baselines and the PR gate.

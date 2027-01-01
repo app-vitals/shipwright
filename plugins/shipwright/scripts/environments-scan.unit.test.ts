@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { validatePatrolDoc } from "./check-patrol-docs.ts";
 import { activeEntries } from "./environments-decisions.ts";
+import { ENV_GUIDANCE } from "./environments-guidance.ts";
 import {
   type EnvFinding,
   isoWeekSuffix,
@@ -81,6 +82,120 @@ describe("planTasks branches", () => {
       now: () => new Date("2026-12-07T00:00:00Z"),
     });
     expect(a.branch).not.toBe(b.branch);
+  });
+});
+
+describe("planTasks follows the patrol task standard", () => {
+  const tasks = planTasks(
+    scanRepo({
+      listFiles: () => ["package.json"],
+      readFile: (p) => (p === "package.json" ? "{}" : null),
+    }),
+    "acme/widgets",
+    [],
+    { now: () => new Date("2026-11-28T00:00:00Z") },
+  );
+  const of = (check: string) => {
+    const t = tasks.find((x) => x.id.startsWith(`environments-${check}-`));
+    if (!t) throw new Error(`no ${check} task`);
+    return t;
+  };
+  const RECOMMENDATION = /Recommendation: .+ because .+\./;
+
+  it("gives every task acceptance criteria, a test decision, complexity and model", () => {
+    expect(tasks).toHaveLength(7);
+    for (const t of tasks) {
+      expect(t.acceptanceCriteria.length).toBeGreaterThan(1);
+      expect(t.acceptanceCriteria.at(-1)).toStartWith("Test decision: ");
+      expect(Number.isInteger(t.complexity)).toBe(true);
+      expect(t.complexity).toBeGreaterThanOrEqual(1);
+      expect(t.complexity).toBeLessThanOrEqual(5);
+      expect(["haiku", "sonnet", "opus"]).toContain(t.model);
+    }
+    expect(of("tool-versions")).toMatchObject({
+      complexity: 1,
+      model: "haiku",
+    });
+    expect(of("staged-canary")).toMatchObject({
+      complexity: 5,
+      model: "opus",
+    });
+  });
+
+  it("writes verdict, evidence and risk above the Check trailer", () => {
+    for (const t of tasks) {
+      expect(t.description).toMatch(
+        /\nVerdict: real debt\nEvidence: .+\nRisk: .+\n[\s\S]*Check: /,
+      );
+    }
+    expect(of("lockfile").description).toContain(
+      "Evidence: environments-scan read package.json: ",
+    );
+  });
+
+  it("puts a blocked task's recommendation after the question", () => {
+    for (const check of ["error-tracking", "structured-logging"]) {
+      const t = of(check);
+      expect(t.blockedReason).toStartWith("needs-review: ");
+      expect(t.blockedReason).toMatch(RECOMMENDATION);
+      expect(t.description).not.toContain("\nRecommendation: ");
+    }
+    expect(of("error-tracking").blockedReason).toContain("Sentry");
+  });
+
+  it("puts a plan task's recommendation in the description, and none on auto", () => {
+    for (const check of [
+      "preview-environment",
+      "tracing-metrics",
+      "staged-canary",
+    ])
+      expect(of(check).description).toMatch(
+        /\nRecommendation: .+ because .+\./,
+      );
+    for (const check of ["lockfile", "tool-versions"])
+      expect(of(check).description).not.toContain("Recommendation:");
+  });
+
+  it("recommends repairing the job when a met entry no longer holds", () => {
+    const [t] = planTasks(
+      [{ ...finding(1), route: "plan", metFailed: true }],
+      "acme/widgets",
+      [],
+      { now: () => new Date("2026-11-28T00:00:00Z") },
+    );
+    expect(t.description).toMatch(/Recommendation: repair .+ because /);
+  });
+
+  it("asks for the repair, not the standard setup, when a met entry no longer holds", () => {
+    for (const id of ["preview-environment", "error-tracking"] as const) {
+      const g = ENV_GUIDANCE[id];
+      const [t] = planTasks(
+        [
+          {
+            ...finding(1),
+            id,
+            route: "review",
+            choices: ["Sentry", "Rollbar"],
+            metFailed: true,
+          },
+        ],
+        "acme/widgets",
+        [],
+        { now: () => new Date("2026-11-28T00:00:00Z") },
+      );
+      expect(t.acceptanceCriteria).toEqual([
+        `environments-scan no longer reports ${id}`,
+        expect.stringMatching(
+          /job named in the `met` entry .*passes again, or the entry names a job that does/,
+        ),
+        expect.stringMatching(/^Test decision: the tests that job runs/),
+      ]);
+      expect(t.description).not.toContain(`Risk: ${g.risk}`);
+      expect(t.description).toContain("Risk: if changed, a job or entry");
+      expect(t).toMatchObject({ complexity: 3, model: "sonnet" });
+      expect(t.blockedReason).not.toContain("choose one of");
+      expect(t.description).not.toContain("Options:");
+    }
   });
 });
 

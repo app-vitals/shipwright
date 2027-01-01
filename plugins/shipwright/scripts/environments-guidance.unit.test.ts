@@ -65,6 +65,16 @@ const CASES: Record<
 const ids = (files: Record<string, string>) =>
   scanRepo(io(files)).map((f) => f.id);
 
+describe("guidance for the patrol task standard", () => {
+  it.each([...ENV_CHECK_IDS])("%s states risk, acceptance and tests", (id) => {
+    const g = ENV_GUIDANCE[id];
+    expect(g.risk).toContain("if left");
+    expect(g.acceptance.length).toBeGreaterThan(0);
+    expect(g.testDecision).toContain("retired");
+    if (g.recommendation) expect(g.recommendation).toContain(" because ");
+  });
+});
+
 describe("environments guidance", () => {
   it("covers all seven checks with all four sections", () => {
     expect(ENV_CHECK_IDS.length).toBe(7);

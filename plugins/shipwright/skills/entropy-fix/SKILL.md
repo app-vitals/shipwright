@@ -217,8 +217,9 @@ Re-run without --dry-run to queue tasks.
 
 The open-task cap is applied only on a real run, so a preview lists every candidate.
 
-For `pattern:*` groups, take each task's id and route from `pattern-tasks.ts` (6.4), run without
-`--active` since a dry run does not query the task store.
+For `pattern:*` and `tooling_*` groups, take each task's id and route from `pattern-tasks.ts` and
+`entropy-baseline.ts plan` (6.4), run without `--active` since a dry run does not query the task
+store.
 
 Stop after printing.
 
@@ -243,7 +244,17 @@ Queueing is the only mode. Run this workflow for every run.
 
 ### 6.1 Route each finding group (auto / review / plan)
 
-Every rule group gets exactly one route. The route comes from the rule's `**HITL:**` field in
+Every task follows the patrol task standard, `references/patrol-task-standard.md` (relative to the
+plugin root); read it before routing.
+
+Every rule group gets exactly one route. The rule's route is a minimum, ordered
+`auto` < `review` < `plan` (a pattern's `route: hitl` means `plan`): a judged hit may be escalated
+above it, including tooling findings and pattern findings, and you never lower it. Escalate when the standard's "What goes
+to a person for planning" applies. A `false alarm` or `rule weakness` verdict is filed for a person,
+never `auto`, with the exact exemption or rule change proposed (the standard's "False alarms and weak
+rules").
+
+The rule's route comes from the rule's `**HITL:**` field in
 the principles map loaded in Step 2 (the single source of truth — do not keep a duplicate
 table here) plus, for `per-finding` rules, a judgment on the specific group. There is no
 numeric backstop: no file-count or line-count threshold ever forces a route.
@@ -278,14 +289,30 @@ numeric backstop: no file-count or line-count threshold ever forces a route.
 **Built-in tooling baseline findings** (`category: "tooling"`, rule ids `tooling_*`, produced
 by `/entropy-scan` Step 3.2) are not in principles.yml, so they skip the `**PR-worthy:**` /
 `**HITL:**` lookup and the Step 6.3 cross-check, and use the `route` the scan stamped on each
-finding. They are always one task per rule and never human-gated beyond the review route:
+finding as the minimum. They are always one task per rule. The scan's route is
+never human-gated beyond the review route; only your judgment escalates a hit to **plan**. Minimum routes:
 
 - **auto** — adding a config that matches the detected toolchain (linter, formatter, type
   checker), adding the pre-commit standard below, or wiring existing lint/type-check commands into CI.
 - **review** — turning on a stricter mode that may break the build (e.g. TypeScript `strict`):
   created blocked with `needs-review:` asking whether to enable it now and fix the fallout.
 
-The `tooling_pre_commit` fix task prescribes one pre-commit standard, and stays routed `auto`:
+Tooling fixes are not exempt from the standard's "a new blocking check" trigger. It applies when the
+fix adds a CI check that can fail a pull request and CI does not run that check today. A local hook
+alone is not a blocking check, and neither is a config that no CI step runs yet. Read the repo's CI
+workflows, then set `judged.route` (6.4) from this table and cite the workflow file:line in
+`judged.evidence`:
+
+| Rule | Route |
+|---|---|
+| `tooling_ci_lint_typecheck` | **plan** when the new step can fail a pull request (the usual case); **auto** only when it cannot, e.g. it is report-only |
+| `tooling_pre_commit` | **plan** when CI lacks any check the hooks will run, including the secret scan; **auto** when CI already runs all of them |
+| `tooling_linter`, `tooling_formatter`, `tooling_type_checker` | **auto** when the fix only adds the config; **plan** if it also has to add a CI step that can fail a pull request |
+| `tooling_stricter_mode` | **review**: it tightens an existing check rather than adding one |
+
+Other triggers in the standard can still raise any of these.
+
+The `tooling_pre_commit` fix task prescribes one pre-commit standard, whichever route it gets:
 
 - **Tool:** Lefthook.
 - **Required pre-commit hooks:** format and lint on staged files using the repo's existing
@@ -293,10 +320,12 @@ The `tooling_pre_commit` fix task prescribes one pre-commit standard, and stays 
 - **No network calls** in any hook; target about five seconds.
 - **Pre-push type check recommended.** Tests stay in CI, not in hooks.
 - **CI parity:** a hook is a fast local subset of CI. Every check a hook runs must also run in
-  CI, and the fix adds any missing CI step when it adds a hook.
+  CI, and the fix adds any missing CI step when it adds a hook. A missing step makes the task **plan**
+  (table above), so an `auto` task never adds one.
 
 Dedup (6.2) applies unchanged, so re-running on an unchanged repo queues no duplicates. The
-shared `scripts/entropy-baseline.ts` (`planBaselineTasks`) builds these task objects.
+shared `scripts/entropy-baseline.ts` (`planBaselineTasks`, its `plan` command) builds these task
+objects, not by hand (6.4).
 
 **Pattern findings** (rule ids `pattern:{id}`, produced by `/entropy-scan` Step 2.5 for
 patterns in `.shipwright/patterns/` and the plugin defaults) are not in principles.md either, so
@@ -382,16 +411,37 @@ deletion rules are not cross-checked — they pass through unchanged.
 
 ### 6.4 Build Task JSON
 
-**Pattern groups:** write the findings of the `pattern:*` groups still queued (after the Step 5
-cap and 6.2) to a temp JSON array, unchanged, plus the active task ids from 6.2, then run (and
-delete both temp files afterwards):
+**Judged input.** First do the standard's "Before filing" steps for each group still queued (after the
+Step 5 cap and 6.2): confirm the finding, list the callers before removing or tightening anything, and
+load the pattern rules that apply. For `tooling_*` and `pattern:*` findings, record the result in a
+`judged` object on the finding, which the planner scripts merge:
+
+| Field | Content |
+|---|---|
+| `verdict` | `real debt`, `false alarm` or `rule weakness` |
+| `evidence` | What you read or ran, with file:line, what it showed, and any callers list |
+| `risk` | What can go wrong if it is changed, and if it is left |
+| `route` | `review` or `plan` to escalate; a lower value than the rule's is ignored |
+| `recommendation` | `<what> because <why>`, for a task that waits for a person |
+| `proposal` | The exact exemption or rule change; required, with `evidence`, unless `real debt` |
+| `acceptanceCriteria` | Extra bullets: applicable pattern rules, the caller re-check |
+
+Every field is optional except as noted. Put in `evidence` only what you actually read or ran: without
+it the script cites the scan alone.
+
+**Tooling and pattern groups:** write the findings of the `tooling_*` groups still queued, unchanged
+apart from `judged`, to one temp JSON array, those of the `pattern:*` groups to another, and the active
+task ids from 6.2 to a third. Then run (and delete the temp files afterwards):
 
 ```bash
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/entropy-baseline.ts" plan /tmp/entropy-tooling-findings-{unix-timestamp}.json \
+  --repo {org/repo} --active /tmp/entropy-active-ids-{unix-timestamp}.json
 bun "${CLAUDE_PLUGIN_ROOT}/scripts/pattern-tasks.ts" /tmp/entropy-pattern-findings-{unix-timestamp}.json \
   --repo {org/repo} --active /tmp/entropy-active-ids-{unix-timestamp}.json
 ```
 
-Add the printed tasks to the 6.5 array as they are. Build every other group by hand.
+Add the printed tasks to the 6.5 array as they are. A non-zero exit means a finding or its `judged`
+input is invalid: fix what stderr names and run it again. Build every other group by hand.
 
 For each remaining rule group, build a task object using the shape for its route. Reuse the
 `repo` and `repo-slug` values from 6.2. Every task — all three routes — carries
@@ -412,6 +462,9 @@ For each remaining rule group, build a task object using the shape for its route
   "priority": "low",
   "status": "pending",
   "hitl": false,
+  "acceptanceCriteria": ["<testable bullet>", "Test decision: <layers affected, tests added and retired and why>"],
+  "complexity": 2,
+  "model": "haiku",
   "description": "<findings summary — see below>"
 }
 ```
@@ -420,7 +473,7 @@ For each remaining rule group, build a task object using the shape for its route
 ```json
 {
   "status": "blocked",
-  "blockedReason": "needs-review: <the specific question for the human>",
+  "blockedReason": "needs-review: <the specific question for the human> Recommendation: <what> because <why>.",
   "hitl": false
 }
 ```
@@ -439,9 +492,17 @@ For each remaining rule group, build a task object using the shape for its route
   "priority": "low",
   "status": "pending",
   "hitl": true,
+  "acceptanceCriteria": ["Every follow-on fix task planned from this requires: <bullet, including the test decision>"],
+  "complexity": 4,
+  "model": "sonnet",
   "description": "<draft problem statement, then the findings summary>"
 }
 ```
+
+Score `complexity` (1-5) and `model` (`haiku`, `sonnet` or `opus`) with the plan-session
+"Complexity and Model Scoring" table. A plan task also carries
+`Recommendation: <what> because <why>.` in its `description`; a review task carries it in
+`blockedReason`, after the question.
 
 The `description` field must give dev-task (or the human planning it) enough context to act
 without re-reading the handoff file:
@@ -454,6 +515,12 @@ Findings ({count} total):
 
 Fix guidance: {entry's **Detection:** field, or remediation guidance from the principles file}
 {dead_exports / unreferenced_files only: "Never remove anything from a published package's surface (a breaking change)."}
+{false alarm / rule weakness only: the exact exemption or rule change proposed}
+
+Verdict: {real debt | false alarm | rule weakness}
+Evidence: {what was read or run, with file:line, and what it showed}
+Risk: {what can go wrong if this is changed, and if it is left}
+{plan route only: Recommendation: <what> because <why>.}
 
 Rule: {rule.id} | Severity: {rule.severity} | Domain: {rule.domain} | Route: {auto|review|plan}
 ```
@@ -469,7 +536,7 @@ The `{YYYY-Www}` suffix in the task ID uses ISO week format. Compute from the cu
 
 `short-description`: lowercase, hyphens, max 5 words from rule.description.
 
-Give every task object, built by hand or by `pattern-tasks.ts`, a `"capSeverity"` of
+Give every task object, built by hand or by a planner script, a `"capSeverity"` of
 `high`, `medium` or `low`: its rule's severity. The 6.5 cap step files the most severe first.
 
 ### 6.5 Write and Append
@@ -482,10 +549,11 @@ Give every task object, built by hand or by `pattern-tasks.ts`, a `"capSeverity"
      --tasks /tmp/entropy-tasks-{unix-timestamp}.json \
      --out /tmp/entropy-selected-{unix-timestamp}.json
    ```
-   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
-   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
-   `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
-   A held group is not stored anywhere: the next scan finds it again and a later run files it.
+   The report on stdout has `filed`, `held`, `incomplete`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output.
+   `incomplete` lists tasks not filed because they lack a field of the standard, named in `missing`.
+   If `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
+   A held or `incomplete` group is not stored anywhere: the next scan finds it again and a later run files it.
 3. Run:
    ```bash
    curl -sf -X POST \
@@ -544,7 +612,7 @@ result file from the handoff and the routing outcome:
   "outcome": "ok",
   "metrics": {
     "findings": 12, "suppressed": 2, "high": 1, "medium": 6, "low": 5,
-    "auto": 3, "review": 1, "plan": 1, "skipped": 0, "deferred": 0, "capped": 0, "closed": 0
+    "auto": 3, "review": 1, "plan": 1, "skipped": 0, "deferred": 0, "capped": 0, "incomplete": 0, "closed": 0
   }
 }
 ```
@@ -552,7 +620,8 @@ result file from the handoff and the routing outcome:
 `outcome` is `ok` when anything was queued or closed or the scan found open items, `no_op` when the scan
 found nothing and nothing was queued, and `failed` when the run errored (include `"error": 1`
 in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per route, and
-`capped` is the cap script's `heldCount`.
+`capped` is the cap script's `heldCount`
+and `incomplete` the length of its `incomplete` list.
 When the handoff has `patternMetrics`, copy every key into `metrics` unchanged (each
 `patternBaseline.{id}` baseline size and `patternBaselineTotal`, all plain numbers) so the run
 history keeps their trend. Never nest an object in `metrics`: the run-record API rejects non-numbers.

@@ -665,3 +665,209 @@ describe("security-fix — test-code results are judged before filing", () => {
     );
   });
 });
+
+describe("security-fix — tasks follow the patrol task standard", () => {
+  /** A slice between two headings, whitespace collapsed. */
+  const section = (from: string, to: string) => {
+    const a = content.indexOf(from);
+    const b = content.indexOf(to, a + from.length);
+    expect(a).toBeGreaterThan(-1);
+    expect(b).toBeGreaterThan(a);
+    return content.slice(a, b).replace(/\s+/g, " ");
+  };
+  const judge = () => section("## Step 3.7:", "## Step 4:");
+  const route = () => section("## Step 4: Route", "## Step 4.5:");
+  const scanJob = () => section("## Step 4.5:", "## Step 5:");
+  const json = () => section("### 6.2 Build Task JSON", "### 6.3");
+  const description = () => section("### 6.3", "### 6.4");
+  const credential = () => section("### 6.4", "### 6.5");
+  const standardLines = [
+    "Verdict: real debt | false alarm | rule weakness",
+    "Evidence:",
+    "Risk:",
+  ];
+
+  it("follows the standard reference for every task", () => {
+    expect(judge()).toContain("references/patrol-task-standard.md");
+    expect(judge()).toContain("every task");
+  });
+
+  it("puts acceptanceCriteria, complexity and model in the task JSON", () => {
+    expect(json()).toContain('"acceptanceCriteria": [');
+    expect(json()).toContain("Test decision:");
+    expect(json()).toContain('"complexity":');
+    expect(json()).toContain('"model": "haiku | sonnet | opus"');
+    expect(json()).toContain("plan-session");
+    expect(json()).toContain("plan and credential tasks");
+  });
+
+  it("puts the verdict lines above the Rule trailer in both descriptions", () => {
+    for (const body of [description(), credential()]) {
+      const rule = body.indexOf("Rule: {rule}");
+      for (const line of standardLines) {
+        expect(body.indexOf(line)).toBeGreaterThan(-1);
+        expect(body.indexOf(line)).toBeLessThan(rule);
+      }
+      expect(body).toContain("Recommendation: {what} because {why}.");
+    }
+  });
+
+  it("puts a blocked task's recommendation after the question", () => {
+    const reason =
+      "needs-review: <question> Recommendation: <what> because <why>.";
+    expect(json()).toContain(reason);
+    expect(route()).toContain(reason);
+  });
+
+  it("gives every fixed review reason a recommendation with why", () => {
+    expect(scanJob()).toMatch(
+      /If so, unblock to propose it as a met entry\. Recommendation: [^"]+ because [^"]+\."/,
+    );
+    expect(scanJob()).toMatch(
+      /repair that job[^.]*Recommendation: .+? because /,
+    );
+  });
+
+  it("gives the scanning-job task the standard fields", () => {
+    for (const field of [
+      "Verdict: false alarm",
+      "Evidence:",
+      "Risk:",
+      "`acceptanceCriteria`",
+      "Test decision:",
+      "`complexity: 1`",
+      "`model: haiku`",
+    ])
+      expect(scanJob()).toContain(field);
+  });
+
+  it("keeps secret values out of credential tasks and keeps Human steps", () => {
+    expect(credential()).toContain("Never quote a secret value");
+    expect(credential()).toContain("## Human steps");
+  });
+
+  it("lists callers and adds repo pattern rules before filing", () => {
+    expect(judge()).toContain("List the callers");
+    expect(judge()).toContain("over-broad-grant");
+    expect(judge()).toContain("repo pattern rules");
+  });
+
+  it("treats the table route as a minimum and names what goes to plan", () => {
+    expect(route()).toContain("The table route is a minimum");
+    expect(route()).toContain(
+      "raise a group to `plan` when its fix involves any of",
+    );
+    for (const trigger of [
+      "more than one task",
+      "a design choice",
+      "a change to access or behavior",
+      "a new blocking check",
+    ])
+      expect(route()).toContain(trigger);
+    expect(route()).toContain("never lower");
+    expect(route()).toContain("both findings go to a person: `plan`");
+  });
+
+  it("files a false alarm or weak rule for a person, one task per rule", () => {
+    expect(judge()).toContain("`false alarm` or `rule weakness`");
+    expect(judge()).toContain("never `auto`");
+    expect(judge()).toContain("one task per rule");
+    expect(judge()).toContain("evidence");
+    expect(judge()).toContain("exact proposed entry");
+  });
+
+  it("carries mixed verdicts of one rule in one task routed to a person", () => {
+    expect(judge()).toContain("mixes real debt");
+    expect(judge()).toContain("routed for a person");
+  });
+
+  it("says what stops refiling a rule with no suppression entry", () => {
+    for (const phrase of [
+      "no suppression entry",
+      "`.gitleaksignore`",
+      "`.github/zizmor.yml`",
+      "`auth.public_routes`",
+      "Closing the task is not an exemption",
+    ])
+      expect(judge()).toContain(phrase);
+  });
+
+  it("does not file what Step 3 drops or Step 3.6 skips as a false alarm", () => {
+    expect(judge()).toContain("gone or already fixed");
+    expect(judge()).toContain("Step 3.6 skips");
+  });
+});
+
+describe("security-fix — Critical image CVEs are filed", () => {
+  const section = (from: string, to: string) =>
+    content
+      .slice(content.indexOf(from), content.indexOf(to))
+      .replace(/\s+/g, " ");
+  const row = () =>
+    content.split("\n").find((l) => l.startsWith("| `image-cve` |")) ?? "";
+  const filter = () => section("### `image-cve` results", "## Step 3.5:");
+
+  it("has a PR-worthy row that never defaults to auto", () => {
+    expect(row()).toContain(
+      "| true | per-finding | auto, review or plan | false |",
+    );
+    expect(row()).toContain("changes no behavior");
+  });
+
+  it("files only the Critical results", () => {
+    expect(filter()).toContain("`severity: critical`");
+    expect(filter()).toContain(
+      "out of the task's findings list and `{count}`",
+    );
+    expect(filter()).toContain("files no task");
+    expect(filter()).toContain("is not marked resolved");
+  });
+
+  it("never routes a record without per-result severity auto", () => {
+    expect(filter()).toContain("no per-result `severity`");
+    expect(filter()).toContain("route `review`, never `auto`");
+  });
+
+  it("verifies against the Dockerfile, not the image name", () => {
+    expect(filter()).toContain("`file` is an image name, not a repo path");
+    expect(filter()).toContain("the Dockerfile that builds that image");
+    expect(filter()).toContain(
+      "When you cannot identify the Dockerfile, keep the result and route `review`",
+    );
+  });
+
+  it("allows auto only for a confirmed no-behavior upgrade", () => {
+    const route = section("## Step 4: Route", "## Step 4.5:");
+    expect(route).toContain(
+      "`auto` only when reading the Dockerfile and lockfiles confirms the upgrade changes no behavior",
+    );
+    expect(route).toContain("`review` when that cannot be confirmed");
+    expect(route).toContain("`plan` when behavior changes");
+  });
+
+  it("re-checks grype suppressions for image-cve", () => {
+    const step = section("## Step 3.5:", "## Step 3.6:");
+    expect(step).toContain("`grype-cve`, `image-cve`");
+    expect(step).toContain("`image-cve` uses `rule: grype`");
+  });
+});
+
+describe("security-fix — a missing CODEOWNERS goes to a person", () => {
+  const row = () =>
+    content
+      .split("\n")
+      .find((l) => l.startsWith("| `posture-codeowners-missing` |")) ?? "";
+
+  it("routes plan, never auto", () => {
+    expect(row()).toContain("| true | always | plan | false |");
+  });
+
+  it("carries a recommendation with why, for the person to confirm", () => {
+    expect(row()).toContain("who approves what");
+    expect(row()).toContain("Recommendation:");
+    expect(row()).toContain("because");
+    expect(row()).toContain("proposal the person confirms");
+    expect(row()).toContain("require code owner review");
+    expect(row()).toContain("Never put an email address");
+  });
+});

@@ -13,6 +13,11 @@ affected tasks for a human; there is no canary and no promote.
 
 **This command runs autonomously. Do not pause for user input unless pre-flight fails.**
 
+**Ids never carry over.** Each Bash call is a fresh shell. Every API call with an id in the path sets that id
+in the same Bash call, writing in the literal value from earlier output, and sends nothing when it is empty.
+The same goes for every other value a call needs from an earlier one (`SQUASH_SHA`, `RERUN_IDS`, ...).
+The agent id is the `SHIPWRIGHT_AGENT_ID` environment variable; there is no `AGENT_ID` variable.
+
 > **Task store setup:** This command updates task status in the Shipwright task store on merge completion. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `$shipwright:task-store` for setup instructions.
 
 ---
@@ -22,7 +27,7 @@ affected tasks for a human; there is no canary and no promote.
 Parse `the arguments the user gave` to extract `org`, `repo`, and `pr` number. `the arguments the user gave` is required —
 this command always targets an explicit PR:
 - `org/repo#number` (e.g. `app-vitals/shipwright#123`): explicit
-- `number` or `#number`: infer org/repo from the agent config (`curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY" "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config" | jq -r '.repos[0] // empty'`),
+- `number` or `#number`: infer org/repo from the agent config (`[[ $SHIPWRIGHT_AGENT_ID == [!{]* ]] || { echo "SHIPWRIGHT_AGENT_ID is empty - not sending request" >&2; exit 1; }; curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY" "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config" | jq -r '.repos[0] // empty'`),
   defaulting to `app-vitals/shipwright`.
   **Limitation**: bare numbers only check the first configured repo (`repos[0]`). Multi-repo agents should use the full `org/repo#number` form to target a PR in any repo beyond the first.
 - _(no arguments)_: respond `[silent]` and stop — no GitHub scan across own open PRs.
@@ -52,6 +57,7 @@ TASK_TITLE=$(echo "$TASK_JSON" | jq -r '.tasks[0].title // empty')
 TASK_STATUS=$(echo "$TASK_JSON" | jq -r '.tasks[0].status // empty')
 # Same response as TASK_ID/TASK_STATUS: a second request could fail on its own and leave TASK_IDS empty.
 TASK_IDS=$(echo "$TASK_JSON" | jq -r '[.tasks[] | select(.status == "pr_open") | .id] | join(" ")')
+echo "TASK_IDS=$TASK_IDS TASK_ID=$TASK_ID TASK_STATUS=$TASK_STATUS"
 ```
 
 **Bundled PRs (`TASK_IDS`).** A single PR can carry several tasks. `TASK_IDS` is the
@@ -66,9 +72,12 @@ a `phase: "merge"` claim on this PR. Every early exit below (not authored by us,
 pre-flight failure) must release it first so the PR is not stuck until the claim TTL:
 
 ```bash
-[ -n "$PRECLAIM_RECORD_ID" ] && curl -s -o /dev/null -X POST \
-  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PRECLAIM_RECORD_ID/release"
+PRECLAIM_RECORD_ID="{PRECLAIM_RECORD_ID}"  # literal marker value; empty when there was no marker
+if [[ $PRECLAIM_RECORD_ID == [!{]* ]]; then
+  curl -s -o /dev/null -X POST \
+    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PRECLAIM_RECORD_ID/release"
+else echo "PRECLAIM_RECORD_ID is empty - not sending request"; fi
 ```
 
 If `TASK_ID` is empty or `TASK_STATUS` is not `"pr_open"`, proceed in **merge-only mode** — no
@@ -170,8 +179,14 @@ gh pr view {pr} --repo {org}/{repo} --json reviewDecision,reviews \
 **If `reviewDecision` is not `"APPROVED"`**: Read `allow_self_review` DB-first,
 then hardcoded default — the same order as review.md's Step 1:
 ```bash
-ALLOW_SELF_REVIEW=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY" \
-  "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config" | jq -r '.allowSelfReview | select(. != null)')
+# The agent id variable is SHIPWRIGHT_AGENT_ID; there is no `AGENT_ID` variable.
+ALLOW_SELF_REVIEW=""
+if [[ $SHIPWRIGHT_AGENT_ID == [!{]* ]]; then
+  ALLOW_SELF_REVIEW=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY" \
+    "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config" | jq -r '.allowSelfReview | select(. != null)')
+else
+  echo "SHIPWRIGHT_AGENT_ID is empty - not reading agent config" >&2
+fi
 ```
 Use `select(. != null)`, **not** `// empty` — jq's `//` treats `false` as absent, so
 `// empty` would silently discard a deliberately-set `allowSelfReview: false` from the DB
@@ -204,7 +219,7 @@ Print:
 ```
 
 If no matching review is found (or `allow_self_review` is false), release any pre-claim
-(`/prs/$PRECLAIM_RECORD_ID/release`, see Step 1), then print and stop:
+(Step 1's release snippet), then print and stop:
 ```
 ✗ Pre-flight failed: PR #{pr} is not approved.
   GitHub reviewDecision: {decision}
@@ -238,7 +253,7 @@ A run is green when its latest-per-`workflow_id` entry has `conclusion` of `succ
 least one run — an empty run list is not green (fail-closed).
 
 If `ALL_GREEN` is not `"true"` (or the run list is empty), release any pre-claim
-(`/prs/$PRECLAIM_RECORD_ID/release`, see Step 1), then print and stop:
+(Step 1's release snippet), then print and stop:
 ```
 ✗ Pre-flight failed: not all checks are green on PR #{pr} head ({HEAD_SHA[0..7]}).
   Resolve check failures before merging.
@@ -277,7 +292,7 @@ have moved since the orchestrator claimed (Step 2's pre-flight checks take time)
   (`PR_RECORD_ID` is reused by the post-merge update in Step 3c).
 - **`HEAD_SHA_PRE_MERGE != PRECLAIM_COMMIT_SHA`** (stale marker — new commits landed between
   the orchestrator's claim and now) **or no marker present**: self-claim with the call below.
-  If the marker was stale, release the stale pre-claim (`/prs/$PRECLAIM_RECORD_ID/release`)
+  If the marker was stale, release the stale pre-claim (Step 1's release snippet)
   first.
 
 ```bash
@@ -290,6 +305,7 @@ PR_CLAIM=$(curl -s -o /tmp/pr_claim_merge.json -w '%{http_code}' -X POST \
         --arg claimedBy "${SHIPWRIGHT_AGENT_ID:-local}" \
         '{claimedBy: $claimedBy, repo: $repo, prNumber: $prNumber, commitSha: $commitSha, phase: "merge", authorLogin: $authorLogin, headRef: $headRef}')")
 PR_RECORD_ID=$(jq -r '.id // empty' /tmp/pr_claim_merge.json)
+echo "PR_RECORD_ID=$PR_RECORD_ID"
 ```
 
 **If `PR_CLAIM` is `409`** (another merge run already claimed this PR at phase `merge`):
@@ -308,8 +324,9 @@ Squash merge the PR — regardless of `approval_source` from Step 2a — capturi
 output and exit code explicitly rather than trusting an unchecked exit:
 
 ```bash
-MERGE_OUTPUT=$(gh pr merge {pr} --repo {org}/{repo} --squash 2>&1)
+gh pr merge {pr} --repo {org}/{repo} --squash > "/tmp/merge_output_{repo}_{pr}.txt" 2>&1
 MERGE_EXIT=$?
+echo "MERGE_EXIT=$MERGE_EXIT"; cat "/tmp/merge_output_{repo}_{pr}.txt"
 ```
 
 This no longer forces the merge through unconditionally: the command now defers to GitHub's
@@ -324,11 +341,13 @@ opened under a different identity, or ruleset config drift), not the common path
 whether the failure is a branch-protection block:
 
 ```bash
+MERGE_OUTPUT=$(cat "/tmp/merge_output_{repo}_{pr}.txt")  # written by the merge call above
 if echo "$MERGE_OUTPUT" | grep -qi "base branch policy prohibits the merge"; then
   IS_BRANCH_PROTECTION_BLOCK=true
 else
   IS_BRANCH_PROTECTION_BLOCK=false
 fi
+echo "IS_BRANCH_PROTECTION_BLOCK=$IS_BRANCH_PROTECTION_BLOCK"
 ```
 
 **Branch-protection-block case** (`IS_BRANCH_PROTECTION_BLOCK=true`, per the
@@ -339,16 +358,19 @@ explicitly — a self-review APPROVE body does not satisfy GitHub's native requi
 rule, which nothing here forces past anymore:
 
 ```bash
-[ -n "$PR_RECORD_ID" ] && curl -s -o /dev/null -X POST \
-  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the Step 3a claim
+if [[ $PR_RECORD_ID == [!{]* ]]; then
+  curl -s -o /dev/null -X POST \
+    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
 
-if [ -n "$PR_RECORD_ID" ]; then
   curl -sf -X PATCH \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
     -d '{"blocked": true, "blockedReason": "Merge blocked by branch protection — a self-review APPROVE does not satisfy the native GitHub required-review rule; a human must add a real approval or configure this identity as a ruleset bypass actor."}' | jq .
+else
+  echo "PR_RECORD_ID is empty - not sending request" >&2
 fi
 ```
 
@@ -363,19 +385,24 @@ Print and stop:
 release the pre-merge claim first, then mark the PR record `blocked` (never the linked task) with a reason
 referencing the captured output for diagnosis. Build the JSON body with `jq -n --arg` rather
 than interpolating `$MERGE_OUTPUT` directly into a quoted string — `gh`'s error output can
-contain quotes or newlines that would otherwise produce invalid JSON:
+contain quotes or newlines that would otherwise produce invalid JSON. Read it back from the file
+the merge call wrote; never paste it into the command:
 
 ```bash
-[ -n "$PR_RECORD_ID" ] && curl -s -o /dev/null -X POST \
-  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
+MERGE_OUTPUT=$(cat "/tmp/merge_output_{repo}_{pr}.txt" 2>/dev/null)
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the Step 3a claim
+if [[ $PR_RECORD_ID == [!{]* ]]; then
+  curl -s -o /dev/null -X POST \
+    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
 
-if [ -n "$PR_RECORD_ID" ]; then
   curl -sf -X PATCH \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
-    -d "$(jq -n --arg reason "Squash merge failed — $MERGE_OUTPUT" '{"blocked": true, "blockedReason": $reason}')" | jq .
+    -d "$(jq -n --arg reason "Squash merge failed — ${MERGE_OUTPUT:-no output captured}" '{"blocked": true, "blockedReason": $reason}')" | jq .
+else
+  echo "PR_RECORD_ID is empty - not sending request" >&2
 fi
 ```
 
@@ -397,6 +424,7 @@ Poll for the merge to complete — check `gh pr view {pr} --json state --jq '.st
 
 ```bash
 SQUASH_SHA=$(gh api "repos/{org}/{repo}/git/refs/heads/main" --jq '.object.sha')
+echo "SQUASH_SHA=$SQUASH_SHA"
 ```
 
 If the state has not become `"MERGED"` after 60 seconds, release the pre-merge claim from
@@ -404,9 +432,14 @@ Step 3a so a subsequent retry is not blocked by a stale `phase: "merge"` lock �
 never completed, so nothing is actually in flight:
 
 ```bash
-[ -n "$PR_RECORD_ID" ] && curl -s -o /dev/null -X POST \
-  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the Step 3a claim
+if [[ $PR_RECORD_ID == [!{]* ]]; then
+  curl -s -o /dev/null -X POST \
+    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
+else
+  echo "PR_RECORD_ID is empty - not sending request" >&2
+fi
 ```
 
 Then print and stop:
@@ -432,6 +465,8 @@ Mark the task (and every bundle-mate task on `TASK_IDS`) merged via the task sto
 in merge-only mode:
 
 ```bash
+TASK_IDS="{TASK_IDS}"  # literal space-separated ids from Step 1
+[[ $TASK_IDS == [!{]* ]] || { echo "TASK_IDS is empty - not sending request" >&2; exit 1; }
 for tid in $TASK_IDS; do
   curl -sf -X PATCH \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
@@ -443,11 +478,15 @@ done
 
 ### 3c. Update PullRequest Record (post-merge)
 
-The record was already claimed pre-merge in Step 3a — `PR_RECORD_ID` is already set, so
-this is a plain update against the existing claim, not a redundant claim call:
+The record was already claimed pre-merge in Step 3a, so this is a plain update against the
+existing claim, not a redundant claim call. The store accepts an empty `commitSha` and would
+overwrite the stored one, so an empty `SQUASH_SHA` sends nothing:
 
 ```bash
-if [ -n "$PR_RECORD_ID" ]; then
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the Step 3a claim
+SQUASH_SHA="{SQUASH_SHA}"  # literal sha printed in Step 3b
+[[ $SQUASH_SHA == [!{]* ]] || { echo "SQUASH_SHA is empty - not sending request" >&2; exit 1; }
+if [[ $PR_RECORD_ID == [!{]* ]]; then
   curl -sf -X PATCH \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
@@ -455,7 +494,7 @@ if [ -n "$PR_RECORD_ID" ]; then
     -d "{\"state\": \"merged\", \"mergedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"reviewState\": \"approved\", \"commitSha\": \"$SQUASH_SHA\"}" \
     > /dev/null 2>&1 || echo "⚠ PATCH /prs/$PR_RECORD_ID failed — continuing"
 else
-  echo "⚠ Failed to upsert PullRequest record — continuing"
+  echo "PR_RECORD_ID is empty - not sending request; failed to upsert PullRequest record — continuing"
 fi
 ```
 
@@ -463,9 +502,14 @@ Release the claim now that the merge and record update are done, so the PR is no
 until the claim TTL (the post-merge CI watch below does not need it):
 
 ```bash
-[ -n "$PR_RECORD_ID" ] && curl -s -o /dev/null -X POST \
-  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the Step 3a claim
+if [[ $PR_RECORD_ID == [!{]* ]]; then
+  curl -s -o /dev/null -X POST \
+    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/release"
+else
+  echo "PR_RECORD_ID is empty - not sending request" >&2
+fi
 ```
 
 ---
@@ -483,6 +527,8 @@ tasks stay `merged` or get `blocked` for a human.
 
 ```bash
 REPO="{org}/{repo}"
+SQUASH_SHA="{SQUASH_SHA}"  # literal sha printed in Step 3b
+[[ $SQUASH_SHA == [!{]* ]] || { echo "SQUASH_SHA is empty - not watching CI" >&2; exit 1; }
 ALL_GREEN=false
 for i in $(seq 1 20); do
   RUNS_JSON=$(gh api "repos/$REPO/actions/runs?per_page=50" \
@@ -519,11 +565,14 @@ non-green `conclusion` — `failure`, `cancelled`, `timed_out`, `action_required
 **4a. Classify the failed run.** Before blocking anything, build the BKH-1.1 classifier input
 (`conclusion`, `jobs` with their `steps`, and the tail of the failed log) and run it:
 ```bash
+REPO="{org}/{repo}"
 RUN_JSON=$(gh run view {id} --json conclusion,jobs --repo "$REPO")
+printf '%s' "$RUN_JSON" > "/tmp/merge_run_{id}.json"  # the send below reads it in its own Bash call
 FAILED_LOG=$(gh run view {id} --log-failed --repo "$REPO" 2>/dev/null | tail -n 200)
 CLASS_INPUT=$(jq -nc --argjson run "$RUN_JSON" --arg log "$FAILED_LOG" \
   '{conclusion: $run.conclusion, jobs: [$run.jobs[] | {name, conclusion, steps: [.steps[] | {name, conclusion}]}], failedStepLog: $log}')
 CLASS=$(bun run "../../../scripts/classify-ci-failure.ts" "$CLASS_INPUT")
+echo "CLASS=$CLASS"
 # CLASS = {"classification":"infra-flake"|"real-failure","reason":"...","scanNeverRan":true|false}
 ```
 If any of these commands fails, treat the run as a real failure (fail closed).
@@ -545,6 +594,13 @@ what happens next:
   Green below): send the rerun's `{conclusion}` as `finalConclusion`, `attemptCount` 2 and
   `attemptConclusions` `[attempt 1, rerun]`.
 ```bash
+# Set all of these here: none of them survives from an earlier call.
+REPO="{org}/{repo}"
+SQUASH_SHA="{SQUASH_SHA}"  # literal sha printed in Step 3b
+RERUN_IDS="{RERUN_IDS}"  # literal run ids printed by 4b so far; empty before any rerun
+CLASS='{"classification": "{classification}"}'  # from 4a's CLASS output; empty when it failed closed
+RUN_JSON=$(cat "/tmp/merge_run_{id}.json" 2>/dev/null)
+[[ $SQUASH_SHA == [!{]* ]] || { echo "SQUASH_SHA is empty - not sending request" >&2; exit 1; }
 CLS=$(echo "$CLASS" | jq -r '.classification // empty' 2>/dev/null)
 FIRST="{conclusion}"; FC="{conclusion}"; ATTEMPT="{run_attempt}"; ATTEMPTS=null
 if [[ " $RERUN_IDS " == *" {id} "* ]]; then
@@ -554,7 +610,10 @@ if [[ " $RERUN_IDS " == *" {id} "* ]]; then
 elif [ "$CLS" = "infra-flake" ]; then
   FC=""   # 4b reruns it: leave finalConclusion pending
 fi
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the Step 3a claim
+[ -n "$PR_RECORD_ID" ] || echo "PR_RECORD_ID is empty - not sending request" >&2
 if [ -n "$PR_RECORD_ID" ] && [ -n "$CLS" ]; then
+  [[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
   curl -sf -X PATCH \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
@@ -573,8 +632,11 @@ A failed send (or no `PR_RECORD_ID`) prints a warning and never blocks the merge
 There is at most one rerun per run ID. If `classification` is `infra-flake` and `{id}` is not
 in `RERUN_IDS`:
 ```bash
+REPO="{org}/{repo}"
+RERUN_IDS="{RERUN_IDS}"  # literal run ids printed here so far; empty before any rerun
 gh run rerun {id} --failed --repo "$REPO"
 RERUN_IDS="$RERUN_IDS {id}"
+echo "RERUN_IDS=$RERUN_IDS"
 echo "↻ Post-merge CI infra flake ({reason}) — rerunning failed jobs of run {id} once"
 ```
 Then resume the poll loop (re-poll every 30 seconds). The 10-minute cap from the start of
@@ -603,7 +665,15 @@ would regress their status (e.g. an already `deployed`/`done` task). In merge-on
 no task is linked, flag the PR record instead (both the task branch and the PR-record branch use
 the same `BLOCK_REASON` and the same rerun-once behavior above):
 ```bash
+# Set all four here: none of them survives from an earlier call.
+BLOCK_REASON="{BLOCK_REASON}"  # the one reason chosen above
+MERGE_ONLY="{MERGE_ONLY}"  # true or false, from Step 1
+TASK_IDS="{TASK_IDS}"  # literal ids from Step 1; may be empty
+PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the Step 3a claim
+[[ $BLOCK_REASON == [!{]* ]] || { echo "BLOCK_REASON is empty - not sending request" >&2; exit 1; }
+[[ $MERGE_ONLY == [!{]* ]] || { echo "MERGE_ONLY is empty - not sending request" >&2; exit 1; }
 if [ "$MERGE_ONLY" != "true" ] && [ -n "$TASK_IDS" ]; then
+  [[ $TASK_IDS == [!{]* ]] || { echo "TASK_IDS is empty - not sending request" >&2; exit 1; }
   for tid in $TASK_IDS; do
     curl -sf -X PATCH \
       -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
@@ -612,11 +682,14 @@ if [ "$MERGE_ONLY" != "true" ] && [ -n "$TASK_IDS" ]; then
       -d "{\"status\": \"blocked\", \"blockedReason\": \"$BLOCK_REASON\"}" | jq .
   done
 elif [ -n "$PR_RECORD_ID" ]; then
+  [[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
   curl -sf -X PATCH \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
     -d "{\"blocked\": true, \"blockedReason\": \"$BLOCK_REASON\"}" | jq .
+else
+  echo "TASK_IDS and PR_RECORD_ID are empty - not sending request" >&2
 fi
 ```
 Proceed to Step 5.

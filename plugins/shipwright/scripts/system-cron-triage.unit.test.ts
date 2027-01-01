@@ -163,6 +163,160 @@ describe("selectItems", () => {
   });
 });
 
+describe("selectItems — leaked keys", () => {
+  const all = new Set<string>([...BUILT_IN_PATROLS, ...AGENT_PATROLS]);
+  const day = (n: number) => `2026-01-0${n}T00:00:00.000Z`;
+  const leak = (id: string, n: number, leakPatrol?: unknown) =>
+    row(id, {
+      originRef: "leak-patrol",
+      status: "pending",
+      hitl: true,
+      blockedReason: null,
+      createdAt: day(n),
+      metadata: leakPatrol === undefined ? undefined : { leakPatrol },
+    });
+  const facts = (inUse: string, look = "random-looking") => ({
+    programs: ["curl"],
+    names: ["API_TOKEN"],
+    destinations: ["public host"],
+    length: 40,
+    look,
+    inUse,
+  });
+  const env = (inUse: string, look?: string) => ({
+    envVar: "API_TOKEN",
+    facts: facts(inUse, look),
+  });
+  const rule = (...keys: unknown[]) => ({
+    rule: "some-rule",
+    keyCount: keys.length,
+    keys,
+  });
+  const key = (inUse: string, look?: string) => ({
+    facts: facts(inUse, look),
+  });
+  const select = (rows: TaskRow[]) => selectItems(rows, { patrols: all });
+  const order = (rows: TaskRow[]) => select(rows).map((i) => i.id);
+
+  it("lists keys in use, then unknown real debt, then the rest by age", () => {
+    const rows = [
+      row("other", { createdAt: day(1) }),
+      leak("unused", 2, env("no")),
+      leak("unknown", 3, env("not known")),
+      leak("used", 5, env("yes")),
+      leak("unknown-old", 2, env("not known")),
+      leak("used-old", 4, env("yes")),
+    ];
+    expect(order(rows)).toEqual([
+      "used-old",
+      "used",
+      "unknown-old",
+      "unknown",
+      "other",
+      "unused",
+    ]);
+  });
+
+  it("gives the reason only for items listed early", () => {
+    const items = select([
+      leak("used", 1, env("yes")),
+      leak("unknown", 2, env("not known")),
+      leak("unused", 3, env("no")),
+    ]);
+    expect(items.map((i) => i.early)).toEqual([
+      "the agent still uses a leaked key",
+      "real debt, and not known whether the agent still uses the key",
+      undefined,
+    ]);
+    expect(Object.hasOwn(items[2] ?? {}, "early")).toBe(false);
+  });
+
+  it("does not move an unknown item whose verdict is false alarm", () => {
+    const rows = [
+      row("other", { createdAt: day(1) }),
+      leak("words-env", 2, env("not known", "plain words")),
+      leak("words-rule", 3, rule(key("not known", "plain words"))),
+    ];
+    expect(order(rows)).toEqual(["other", "words-env", "words-rule"]);
+  });
+
+  it("moves plain words that the agent still uses", () => {
+    expect(
+      order([
+        row("other", { createdAt: day(1) }),
+        leak("words", 2, env("yes", "plain words")),
+      ]),
+    ).toEqual(["words", "other"]);
+  });
+
+  it("reads every key of a rule task", () => {
+    const rows = [
+      row("other", { createdAt: day(1) }),
+      leak("unused", 2, rule(key("no"), key("no"))),
+      leak("unknown", 3, rule(key("no"), key("not known"))),
+      leak("used", 4, rule(key("not known"), key("yes"))),
+      // Unlisted keys keep the verdict at real debt.
+      leak("unlisted", 5, {
+        ...rule(key("not known", "plain words")),
+        keyCount: 30,
+      }),
+    ];
+    expect(order(rows)).toEqual([
+      "used",
+      "unknown",
+      "unlisted",
+      "other",
+      "unused",
+    ]);
+  });
+
+  it("only moves items of the leak patrol", () => {
+    const rows = [
+      row("other", { createdAt: day(1) }),
+      row("not-leak", {
+        createdAt: day(2),
+        metadata: { leakPatrol: env("yes") },
+      }),
+    ];
+    expect(order(rows)).toEqual(["other", "not-leak"]);
+  });
+
+  it("keeps items with missing or malformed evidence in place by age", () => {
+    const malformed: unknown[] = [
+      undefined,
+      null,
+      "text",
+      7,
+      [],
+      {},
+      { facts: null },
+      { facts: "yes" },
+      { facts: [] },
+      { facts: {} },
+      { envVar: "A", facts: { inUse: "maybe" } },
+      { envVar: "A", facts: { inUse: true } },
+      { rule: "r" },
+      { rule: "r", keys: null },
+      { rule: "r", keys: "yes" },
+      { rule: "r", keys: { facts: facts("yes") } },
+      { rule: "r", keys: [null, 3, "x", {}, { facts: null }] },
+      { rule: "r", keys: [{ facts: { inUse: "YES" } }], keyCount: "9" },
+    ];
+    const rows = [
+      row("first", { createdAt: day(1) }),
+      ...malformed.map((m, i) => leak(`m${String(i).padStart(2, "0")}`, 2, m)),
+      row("bad-metadata", {
+        originRef: "leak-patrol",
+        createdAt: day(3),
+        metadata: "nonsense",
+      }),
+    ];
+    const items = select(rows);
+    expect(items.map((i) => i.id)).toEqual(rows.map((r) => r.id));
+    expect(items.filter((i) => i.early !== undefined)).toEqual([]);
+  });
+});
+
 describe("mergeEntry", () => {
   const at1 = "2026-02-01T00:00:00.000Z";
   const at2 = "2026-02-02T00:00:00.000Z";
@@ -318,23 +472,40 @@ describe("agent patrols", () => {
     blockedReason: "needs-review: which doc owns this?",
   });
 
-  /** A store with no system crons of its own and one task. */
-  async function cli(args: string[], task: TaskRow = leak) {
+  /**
+   * One command against a store holding `tasks`. `crons` answers GET
+   * /system-crons (default: no custom crons). Returns the exit code, the
+   * parsed JSON output, stderr, every PATCH body and every request path.
+   */
+  async function cli(
+    args: string[],
+    {
+      tasks = [leak],
+      crons = () => Response.json({ systemCrons: [] }),
+    }: { tasks?: TaskRow[]; crons?: () => Response } = {},
+  ) {
     const patched: unknown[] = [];
+    const paths: string[] = [];
     let out = "";
+    let err = "";
     const fetchFn = (async (
       input: string | URL | Request,
       init?: RequestInit,
     ) => {
       const url = new URL(String(input));
+      paths.push(url.pathname);
       if (init?.method === "PATCH") patched.push(JSON.parse(String(init.body)));
-      if (url.pathname === "/system-crons") {
-        return Response.json({ systemCrons: [] });
-      }
+      if (url.pathname === "/system-crons") return crons();
       if (url.pathname === "/tasks") {
-        return Response.json({ tasks: [task], nextCursor: null });
+        // The store filters by origin; the fake does too.
+        const origin = url.searchParams.get("originRef");
+        const matching = tasks.filter((t) => !origin || t.originRef === origin);
+        return Response.json({ tasks: matching, nextCursor: null });
       }
-      return Response.json(task);
+      const task = tasks.find((t) => `/tasks/${t.id}` === url.pathname);
+      return task
+        ? Response.json(task)
+        : new Response("not found", { status: 404 });
     }) as typeof fetch;
     const code = await main([...args, "--json"], {
       env: {
@@ -344,10 +515,18 @@ describe("agent patrols", () => {
       stdout: (text) => {
         out += text;
       },
-      stderr: () => {},
+      stderr: (text) => {
+        err += text;
+      },
       fetchFn,
     });
-    return { code, body: out ? JSON.parse(out) : null, patched };
+    return {
+      code,
+      body: out ? JSON.parse(out) : null,
+      err,
+      patched,
+      paths,
+    };
   }
 
   it("is kept apart from the task store's built-in crons", () => {
@@ -369,9 +548,37 @@ describe("agent patrols", () => {
     }
   });
 
+  it("says why a leak item is listed early, as JSON and as text", async () => {
+    const used = {
+      ...leak,
+      metadata: { leakPatrol: { envVar: "A", facts: { inUse: "yes" } } },
+    };
+    const r = await cli(["list"], { tasks: [used] });
+    expect(r.body.items[0].early).toBe("the agent still uses a leaked key");
+
+    let out = "";
+    await main(["list"], {
+      env: {
+        SHIPWRIGHT_TASK_STORE_URL: "http://store.test",
+        SHIPWRIGHT_TASK_STORE_TOKEN: "t",
+      },
+      stdout: (text) => {
+        out += text;
+      },
+      fetchFn: (async (input: string | URL | Request) =>
+        String(input).includes("/system-crons")
+          ? Response.json({ systemCrons: [] })
+          : Response.json({
+              tasks: [used],
+              nextCursor: null,
+            })) as typeof fetch,
+    });
+    expect(out).toContain("early: the agent still uses a leaked key");
+  });
+
   it("lists a learn-dream review task", async () => {
     for (const args of [["list"], ["list", "--patrol", "learn-dream"]]) {
-      const r = await cli(args, learning);
+      const r = await cli(args, { tasks: [learning] });
       expect(r.code).toBe(0);
       expect(r.body.counts).toEqual({ "learn-dream": 1 });
       expect(r.body.items[0]).toMatchObject({
@@ -392,5 +599,154 @@ describe("agent patrols", () => {
     ]);
     expect(r.code).toBe(0);
     expect(r.patched).toHaveLength(1);
+  });
+
+  describe("when GET /system-crons cannot be read", () => {
+    const custom = row("custom-1", { originRef: "my-custom-cron" });
+    const notFound = () => new Response("not found", { status: 404 });
+    const broken = () => new Response("boom", { status: 500 });
+    const everything = [row("built-in-1"), leak, learning, custom];
+    const reads = (paths: string[]) => paths.includes("/system-crons");
+
+    it("list: a 404 exits 0 with built-in and agent items and a warning", async () => {
+      const r = await cli(["list"], { tasks: everything, crons: notFound });
+      expect(r.code).toBe(0);
+      expect(r.body.incomplete).toBeNull();
+      expect(r.body.warnings).toEqual([
+        expect.stringContaining("custom crons were not checked"),
+      ]);
+      expect(r.body.items.map((i: { id: string }) => i.id).sort()).toEqual([
+        "built-in-1",
+        "leak-1",
+        "learn-1",
+      ]);
+      expect(r.body.counts).toEqual({
+        "entropy-patrol": 1,
+        "leak-patrol": 1,
+        "learn-dream": 1,
+      });
+    });
+
+    it("list: a 500 still exits 1 and marks the list incomplete", async () => {
+      const r = await cli(["list"], { tasks: everything, crons: broken });
+      expect(r.code).toBe(1);
+      expect(r.body.incomplete).toBe("GET /system-crons failed: HTTP 500");
+    });
+
+    it("list: a 404 from /tasks is not a missing custom-cron route", async () => {
+      const fetchFn = (async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        return url.pathname === "/tasks"
+          ? new Response("not found", { status: 404 })
+          : Response.json({ systemCrons: [] });
+      }) as typeof fetch;
+      const r = await main(["list", "--json"], {
+        env: {
+          SHIPWRIGHT_TASK_STORE_URL: "http://store.test",
+          SHIPWRIGHT_TASK_STORE_TOKEN: "t",
+        },
+        stdout: () => {},
+        stderr: () => {},
+        fetchFn,
+      });
+      expect(r).toBe(1);
+    });
+
+    it("list --patrol: a built-in or agent name is accepted after a 404", async () => {
+      const r = await cli(["list", "--patrol", "leak-patrol"], {
+        tasks: everything,
+        crons: notFound,
+      });
+      expect(r.code).toBe(0);
+      expect(r.body.counts).toEqual({ "leak-patrol": 1 });
+    });
+
+    it("list --patrol: an unknown name after a 404 is refused and says so", async () => {
+      const r = await cli(["list", "--patrol", "my-custom-cron"], {
+        tasks: everything,
+        crons: notFound,
+      });
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("custom crons could not be checked");
+      expect(r.err).toContain("entropy-patrol");
+    });
+
+    it("list --patrol: an unknown name when the route was read is refused without the note", async () => {
+      const r = await cli(["list", "--patrol", "nope"], { tasks: everything });
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("unknown patrol 'nope'");
+      expect(r.err).not.toContain("could not be checked");
+    });
+
+    it("missed: a built-in or agent name needs no read of the route", async () => {
+      for (const patrol of ["security-patrol", "leak-patrol"]) {
+        const r = await cli(
+          ["missed", "built-in-1", "--patrol", patrol, "--text", "a miss"],
+          { tasks: everything, crons: notFound },
+        );
+        expect(r.code).toBe(0);
+        expect(reads(r.paths)).toBe(false);
+        expect(r.patched).toHaveLength(1);
+      }
+    });
+
+    it("missed: an unknown name after a 404 is refused and says so", async () => {
+      const r = await cli(
+        ["missed", "built-in-1", "--patrol", "my-custom-cron", "--text", "x"],
+        { tasks: everything, crons: notFound },
+      );
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("custom crons could not be checked");
+      expect(r.patched).toHaveLength(0);
+    });
+
+    it("missed: a custom name the route lists is accepted", async () => {
+      const r = await cli(
+        ["missed", "built-in-1", "--patrol", "my-custom-cron", "--text", "x"],
+        {
+          tasks: everything,
+          crons: () =>
+            Response.json({ systemCrons: [{ id: "my-custom-cron" }] }),
+        },
+      );
+      expect(r.code).toBe(0);
+      expect(r.patched).toHaveLength(1);
+    });
+
+    it("missed: a custom name after a 500 is an error, not a refusal", async () => {
+      const r = await cli(
+        ["missed", "built-in-1", "--patrol", "my-custom-cron", "--text", "x"],
+        { tasks: everything, crons: broken },
+      );
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("HTTP 500");
+      expect(r.err).toContain("custom crons could not be checked");
+      expect(r.patched).toHaveLength(0);
+    });
+
+    it("improvements: works with the route unreachable and reads it never", async () => {
+      const r = await cli(["improvements"], {
+        tasks: [
+          row("built-in-1", {
+            metadata: {
+              systemCronTriage: {
+                improvements: [
+                  {
+                    id: "x1",
+                    area: "skill",
+                    text: "t",
+                    at: "2026-01-01T00:00:00Z",
+                  },
+                ],
+              },
+            },
+          }),
+        ],
+        crons: broken,
+      });
+      expect(r.code).toBe(0);
+      expect(r.body.items).toHaveLength(1);
+      expect(reads(r.paths)).toBe(false);
+    });
   });
 });

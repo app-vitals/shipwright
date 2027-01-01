@@ -219,11 +219,16 @@ describe("reliability findings", () => {
       value,
       timestamp: at,
     });
-    const events = (service: string, reason: string, n: number) =>
+    const events = (
+      service: string,
+      reason: string,
+      n: number,
+      message = "m",
+    ) =>
       Array.from({ length: n }, () => ({
         service,
         reason,
-        message: "m",
+        message,
         timestamp: at,
       }));
     const logs = (service: string, severity: string, n: number) =>
@@ -247,8 +252,8 @@ describe("reliability findings", () => {
         events: [
           ...events("a", "OOMKilling", 1),
           ...events("c", "OOMKilled", 1),
-          ...events("a", "Unhealthy", 5),
-          ...events("b", "Unhealthy", 4),
+          ...events("a", "Unhealthy", 5, "Liveness probe failed: timeout"),
+          ...events("b", "Unhealthy", 4, "Liveness probe failed: timeout"),
         ],
         logs: [
           ...logs("a", "error", 5),
@@ -270,6 +275,68 @@ describe("reliability findings", () => {
       "a unhealthy_count 5",
       "c oom_kill_count 1",
     ]);
+  });
+
+  describe("unhealthy_count", () => {
+    const unhealthy = (message: string, n: number) =>
+      Array.from({ length: n }, () => ({
+        service: "storefront-api",
+        reason: "Unhealthy",
+        message,
+        timestamp: "2026-01-02T10:00:00Z",
+      }));
+    const only = (events: ReturnType<typeof unhealthy>) =>
+      run({ providers: providers({ metrics: [], logs: [], events }) });
+    const LIVENESS = "Liveness probe failed: HTTP probe failed with 500";
+
+    it.each([
+      ["at", 5],
+      ["over", 8],
+    ])("counts failed liveness probes %s the threshold", async (_, n) => {
+      const { result, after } = await only(unhealthy(LIVENESS, n));
+      expect(result.findings).toHaveLength(1);
+      expect(result.findings[0].detail).toMatchObject({
+        signal: "unhealthy_count",
+        value: n,
+        count: n,
+      });
+      expect(after).not.toContain("probe");
+    });
+
+    it("counts a liveness failure the cluster combined with others", async () => {
+      const { result } = await only(
+        unhealthy(`(combined from similar events): ${LIVENESS}`, 5),
+      );
+      expect(result.findings).toHaveLength(1);
+    });
+
+    it.each([
+      ["readiness", "Readiness probe failed: connection refused"],
+      ["startup", "Startup probe failed: connection refused"],
+      ["unrecognised", "Container is unhealthy"],
+      ["empty", ""],
+      ["quoted", "Readiness probe failed: Liveness probe failed: no"],
+    ])("ignores %s messages at and over the threshold", async (_, message) => {
+      for (const n of [5, 50]) {
+        const out = await only(unhealthy(message, n));
+        expect(out.result.findings).toEqual([]);
+        expect(out.after).toBe(out.before);
+      }
+    });
+
+    it("leaves other probe failures out of the value and count", async () => {
+      const others = [
+        ...unhealthy("Readiness probe failed: refused", 20),
+        ...unhealthy("Startup probe failed: refused", 20),
+      ];
+      const under = await only([...unhealthy(LIVENESS, 4), ...others]);
+      expect(under.result.findings).toEqual([]);
+      const at = await only([...unhealthy(LIVENESS, 5), ...others]);
+      expect(at.result.findings[0].detail).toMatchObject({
+        value: 5,
+        count: 5,
+      });
+    });
   });
 
   it("applies per-repo thresholds and warns about an unknown name", async () => {
@@ -594,6 +661,89 @@ describe("reliability findings", () => {
       expect(out.code).toBe(1);
       expect(out.stderr).not.toContain("hunter2");
       expect(readFileSync(path, "utf8")).toBe("hunter2");
+    });
+  });
+
+  describe("names the provider for each kind in the printed summary", () => {
+    const named = <T>(
+      name: string,
+      items: T[],
+      reachable = true,
+    ): DataProvider<T>[] => [
+      { name, read: async () => ({ items, truncated: false, reachable }) },
+    ];
+
+    it("names the provider that supplied each kind", async () => {
+      const out = await run({
+        env: { SENTRY_AUTH_TOKEN: "token-made-up" },
+        providers: {
+          metrics: named("metrics-src", FIXTURE.metrics),
+          events: named("events-src", FIXTURE.events),
+          logs: named("logs-src", FIXTURE.logs),
+        } as ProviderSets,
+      });
+      expect(out.code).toBe(0);
+      const printed = JSON.parse(out.stdout);
+      expect(printed.providers).toEqual({
+        metrics: "metrics-src",
+        events: "events-src",
+        logs: "logs-src",
+      });
+      expect(printed.reliability).toEqual(out.result.metrics);
+      expect(printed.reliability.new).toBe(2);
+      expect(out.stdout).not.toContain("http");
+      expect(out.stdout).not.toContain("token-made-up");
+    });
+
+    it("gives null for a kind no provider supplied", async () => {
+      const out = await run({
+        providers: {
+          metrics: named("metrics-src", FIXTURE.metrics),
+          events: named("events-src", [], false),
+          logs: named("logs-src", FIXTURE.logs),
+        } as ProviderSets,
+      });
+      const printed = JSON.parse(out.stdout);
+      expect(printed.providers).toEqual({
+        metrics: "metrics-src",
+        events: null,
+        logs: "logs-src",
+      });
+      // Only the volume finding: the eviction needs the events kind.
+      expect(printed.reliability).toEqual(out.result.metrics);
+      expect(printed.reliability.new).toBe(1);
+    });
+
+    it("prints the names when there are no findings", async () => {
+      const out = await run({
+        providers: {
+          metrics: named("metrics-src", []),
+          events: named("events-src", []),
+          logs: named("logs-src", []),
+        } as ProviderSets,
+      });
+      expect(out.code).toBe(0);
+      expect(out.after).toBe(out.before);
+      const printed = JSON.parse(out.stdout);
+      expect(printed.reliability).toEqual({
+        new: 0,
+        regressed: 0,
+        unchanged: 0,
+        resolved: 0,
+      });
+      expect(printed.providers).toEqual({
+        metrics: "metrics-src",
+        events: "events-src",
+        logs: "logs-src",
+      });
+    });
+
+    it("prints nothing without reliability.yml or a configured provider", async () => {
+      expect((await run({ dir: workspace(null) })).stdout).toBe("");
+      const none = await run({
+        providers: { metrics: [], events: [], logs: [] },
+      });
+      expect(none.stdout).toBe("");
     });
   });
 });

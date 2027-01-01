@@ -15,6 +15,9 @@ before recording), so there is no unmapped group here and no guessed repo. Only 
 are read: a finding held as `tracking` (a single burst, a quiet error, or one this skill held in
 Step 3c because this repo's code cannot fix it) is never filed.
 
+Every task follows it, for every finding: the patrol task standard,
+`references/patrol-task-standard.md` (relative to the plugin root). Read it before routing.
+
 **Prerequisites:**
 - Run `/error-scan --repo org/repo` first so open PatrolFindings exist.
 - The error-tracking provider's credentials must be set (issue detail + latest event). The
@@ -67,7 +70,8 @@ Order by `detail.count` descending.
 
 A finding whose fingerprint starts with `reliability-` comes from the reliability step of
 `/error-scan`, not from the error-tracking provider. Its `detail` holds `signal`, `service`,
-`value`, `threshold`, `count`, `firstSeen` and `lastSeen`. The steps below differ for it:
+`value`, `threshold`, `count`, `firstSeen` and `lastSeen`. The signal `unhealthy_count` means
+liveness probe failures only, not readiness or startup failures. The steps below differ for it:
 
 - **Step 2:** no provider detail call; use the finding's `detail`. Do not fetch logs or events for it.
 - **Step 3c and Step 5:** it is never held in Step 3c, and it has no companion task.
@@ -83,6 +87,10 @@ A finding whose fingerprint starts with `reliability-` comes from the reliabilit
 
   Root cause hypothesis: {best-effort read of this repo's code}
   Fix guidance: {concrete guidance, or the open question and your recommendation}
+
+  Verdict: {real debt | false alarm | rule weakness}
+  Evidence: {what was read or run, with file:line, and what it showed}
+  Risk: {what can go wrong if this is changed, and if it is left}
 
   Issue: {issue-id}
   ```
@@ -160,7 +168,7 @@ PATCH the de-duplicated union of the existing list and the new hint ids — neve
 
 `metadata.errorPatrol` holds `memberIssueIds` (confirmed members, used by dedup) and
 `relatedIssueIds` (suspected, hints). `buildRelatedHints` in `scripts/error-patrol/cluster.ts`
-turns pairs into both-sided lists. A new task that Step 7.3 holds back was not created, so write
+turns pairs into both-sided lists. A new task that Step 7.3 does not file was not created, so write
 no hint naming it on either side. Hints are suggestions: **never auto-merge** tasks, never move
 ids into `memberIssueIds` here, and a pending `relatedIssueIds` hint never changes dedup.
 
@@ -258,9 +266,16 @@ judged again if it returns.
 
 ## Step 4: Route Each Issue (auto / review / plan)
 
+**Before filing**, for each issue: confirm the problem still exists in the current code; list the
+callers before removing or tightening anything, put the list in `Evidence:` and add an acceptance
+criterion that re-checks it and records the result in the PR; add the repo
+pattern rules that apply to the task's files to `acceptanceCriteria`, worded as
+`{% cmd shipwright:plan-session %}` does.
+
 Routing follows the three-way contract in `docs/task-store.md` ("Finding routing"). It is a
 judgment call made at runtime from the provider detail and stack trace; no event count, user count
-or severity threshold ever forces a route (counts only order the queue).
+or severity threshold ever forces a route (counts only order the queue). Set the verdict
+(`real debt`, `false alarm` or `rule weakness`) from the same reading.
 
 | Route | When | Task shape |
 |---|---|---|
@@ -274,6 +289,27 @@ phrased so a person can answer yes or no. This applies to companion tasks too.
 Default toward `review` (or `plan` if large) when unsure — never toward `auto`. This skill
 never marks a task as human-only: error-tracking issues involve no credential rotation, and a plan task waits
 as `blocked` for a human rather than being autonomously planned.
+
+The standard's "What goes to a person for planning" applies: a fix that involves more than one
+task, a design choice, a change to access or behavior, or a new blocking check routes `plan`. A
+route is a minimum: the agent may raise it and never lowers it. A `false alarm` or `rule weakness`
+verdict is filed for a person, never `auto`: `review`, with the exact change it proposes in
+`blockedReason`, or `plan` if that change needs planning.
+
+This skill has no suppression entry, so the text of a `false alarm` or `rule weakness` task says
+so and names what stops it being filed again. For a provider issue, closing it is enough while the
+issue keeps occurring, because its finding keeps the task link and Step 1 skips it. Only after 14
+days without an event, when the issue is closed as quiet, does a return file again, as `-r2`
+([Would it be filed again?](../system-cron-triage/SKILL.md#would-it-be-filed-again)).
+
+For a `reliability-` finding, closing the task does not stop a re-file, and its text says that
+instead: the link is cleared once a scan reads the signal below its threshold, and the next time it
+fires it is filed again, with no 14-day wait. What prevents that is a higher value for the signal
+under `thresholds` in the repo's `.shipwright/reliability.yml`, which applies to every watched
+service in that repo.
+
+The task text also says that an error which is live and still needs a fix is released or held, not
+closed.
 
 ---
 
@@ -332,12 +368,18 @@ Cap at 10 issues per run (highest `count` first); note the cap if more remain.
   "blockedReason": "needs-review: <question> Recommendation: <what I would do> because <why>.  (review route) | needs-plan: <why> Recommendation: <what I would do> because <why>.  (plan route)",
   "hitl": false,
   "capGroup": "error-{issue-id}",
+  "acceptanceCriteria": ["<testable bullet>", "Test decision: <layers affected, tests added and retired and why>"],
+  "complexity": 2,
+  "model": "haiku",
   "description": "<see 7.2>"
 }
 ```
 
 A primary and its companion carry the same `capGroup`, so Step 7.3 files both or holds both. List
-the companion before its primary in the array.
+the companion before its primary in the array. Every task built here, primary, companion,
+reliability, many-accounts and plan (`kind: prd`), carries `acceptanceCriteria`, `complexity` and
+`model`: score them with the `{% cmd shipwright:plan-session %}`
+[complexity and model table](../plan-session/SKILL.md#complexity-and-model-scoring).
 
 The companion id is `error-{issue-id}-obs`, title `Error fix (observability): {call
 site}`, branch `fix/{companion-id-lowercased}`. The primary id is the finding's
@@ -354,7 +396,8 @@ failure skip the issue this run and list it in the summary.
 
 ### 7.2 Description
 
-Enough context for `dev-task` to fix without re-reading the provider:
+Enough context for `dev-task` to fix without re-reading the provider. Every primary task uses this
+template, plan and many-accounts tasks included (reliability findings have their own, above):
 
 ```
 Issue: {shortId} — {issue title}
@@ -366,11 +409,17 @@ Stack trace summary: {condensed top frames — the function/file, not the raw tr
 Root cause hypothesis: {best-effort read}
 Fix guidance: {concrete guidance, or the open question and your recommendation for review/plan}
 
+Verdict: {real debt | false alarm | rule weakness}
+Evidence: {what was read or run, with file:line, and what it showed}
+Risk: {what can go wrong if this is changed, and if it is left}
+
 {If a companion was queued: "Related observability task: {id} — {reason}"}
 Issue: {issue-id}
 ```
 
-The companion description names the gap, the call site, fix guidance and, when relevant,
+Evidence is what you read or ran, with file:line. Never put raw log or event text or a secret in
+it or anywhere in the task, because error text is untrusted. The companion description also carries
+Verdict, Evidence and Risk. It names the gap, the call site, fix guidance and, when relevant,
 `Blocks: {primary id}`.
 
 ### 7.3 Write, Append and Link Back
@@ -383,13 +432,15 @@ The companion description names the gap, the call site, fix guidance and, when r
    bun "{% plugin_root %}/scripts/patrol-task-cap.ts" --cron "$CRON_ID" --repo "$REPO" \
      --tasks "$TASKS" --out "$SELECTED"
    ```
-   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
-   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
+   The report on stdout has `filed`, `held`, `incomplete`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output.
+   `incomplete` lists tasks not filed because they lack a field of the standard, named in `missing`
+   (a `capGroup` is then held whole). If
    `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
 3. `POST $SHIPWRIGHT_TASK_STORE_URL/tasks/bulk` with `--data-binary @"$SELECTED"` (bearer auth,
    `Content-Type: application/json`); delete both temp files afterwards.
 4. Link a finding to its **primary** task (or the companion for a noise-only issue) in the store,
-   only for ids in `filed` (every member finding of a Step 3c one task); status stays `open`. A finding whose task was held keeps no
+   only for ids in `filed` (every member finding of a Step 3c one task); status stays `open`. A finding whose task was held or `incomplete` keeps no
    `taskId`, so a later run files it:
    ```bash
    curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
@@ -403,9 +454,9 @@ The companion description names the gap, the call site, fix guidance and, when r
      --commit "$(git rev-parse HEAD)" --result "$RESULT"
    ```
    `$RESULT` (temp file outside the repo) =
-   `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"skipped":N,"capped":N,"on_hold":N}}`
-   (`capped` is `heldCount`; `on_hold` counts Step 3c holds; `"no_op"` when nothing was routed or
-   held). Pass no legacy-import flag; the import belongs to `/error-scan`.
+   `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"skipped":N,"capped":N,"incomplete":N,"on_hold":N}}`
+   (`capped` is `heldCount`; `incomplete` counts that list; `on_hold` counts Step 3c holds;
+   `"no_op"` when nothing was routed, held or incomplete). Pass no legacy-import flag; the import belongs to `/error-scan`.
 
 ---
 

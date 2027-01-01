@@ -17,7 +17,7 @@ does no phase-specific adaptation.
 > **Subagent selection is wired up (PTM-1.2).** A per-agent, per-phase `AgentPhaseMethodology`
 > record (`{phase, subagentType | null}`, with `patch` as a valid phase key) exists as a Prisma
 > model plus CRUD service in `admin/src/coding/agent-phase-methodology.ts`. `skills/patch/SKILL.md`'s Step
-> 2.2 reads `phaseMethodology.patch` off `GET /agents/{id}/config` once per run and resolves
+> 2.2 reads `phaseMethodology.patch` off `GET /agents/$SHIPWRIGHT_AGENT_ID/config` (there is no `AGENT_ID` variable) once per run and resolves
 > `PATCH_SUBAGENT_TYPE` — falling back to the built-in `general-purpose` when no override is
 > configured, or on any lookup failure (fail-closed, never fail-open). All three of
 > `skills/patch/SKILL.md`'s dispatch sites (Steps 4b, 5b, and 6c) dispatch `PATCH_SUBAGENT_TYPE`
@@ -131,7 +131,7 @@ responsibilities stay entirely with the caller, never delegated to the subagent:
   already-prepared worktree.
 - **Model-tier resolution** (Step 2.1) — the caller resolves which model tier the dispatch runs
   at; the subagent does not choose its own tier.
-- **The commit-bump handback to the PR record** — `POST /prs/{id}/patch`, updating `commitSha`
+- **The commit-bump handback to the PR record** — `POST /prs/{id}/patch` (id set in the same Bash call), updating `commitSha`
   (and, for a List D fix, `ciFailureSignature`) on the task-store PR record after any successful
   fix — happens regardless of which list (A/C/D) produced the fix. This is caller-owned
   bookkeeping the subagent never touches directly; the subagent's only responsibility toward it

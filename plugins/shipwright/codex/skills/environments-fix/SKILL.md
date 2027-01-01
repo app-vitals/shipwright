@@ -52,6 +52,12 @@ three routes.
 
 For preview-environment this is the shape before Step 3 judges the goal, which may change it.
 
+**Patrol task standard.** Every task follows `references/patrol-task-standard.md` (relative to the
+plugin root). The scan fills `acceptanceCriteria` (with the test decision), `complexity`, `model`,
+the `Verdict:` / `Evidence:` / `Risk:` lines and, for a review or plan task, the recommendation (in
+`blockedReason` on a blocked task, in `description` otherwise). Do not restate or drop them. The
+scan judges nothing, so Step 3 does.
+
 `hitl: true` is used only on plan-route `kind: prd` tasks. Every task carries
 `originKind: "cron"`, `originRef: "environments"` and `repo`. The scan already planned the
 tasks (`tasks` in the handoff) with ids `environments-{check}-{repo-slug}-{YYYY-Www}`.
@@ -90,6 +96,24 @@ Write the remaining tasks, in handoff order, as a JSON array to a temp file outs
 TASKS="$(mktemp -d)/environments-tasks.json"   # write the array here
 ```
 
+### Judge each task before filing
+
+Read the code behind each remaining task, as the standard's "Before filing" says, and edit it in
+`$TASKS`:
+
+- **Gone:** the check already passes. Drop the task.
+- **Evidence:** add what you read, with file:line, and the callers where the fix would tighten or
+  remove something.
+- Add the repo pattern rules that apply to the task's files to `acceptanceCriteria`.
+- **`false alarm` or `rule weakness`:** file it for a person, never `auto`. Set `Verdict:`, make it
+  `kind: dev`, `blocked`, `hitl: false` (dropping any `Recommendation:` line from the description)
+  with `blockedReason: "needs-review: <question> Recommendation: <what> because <why>."`, and replace
+  the criteria with the exemption: the exact waiver entry for `.shipwright/suppressions.yml` shown in
+  the description (see the environments-scan skill, "Waiving a check"), nothing else changed, and
+  `Test decision: no test changes, only a config entry`. Use `complexity: 1`, `model: haiku`.
+
+The preview task has its own verdict step:
+
 ### Judge the preview goal first
 
 Only when a `preview-environment` task remains (the check fails and has no active task), also
@@ -110,19 +134,20 @@ Then pick one verdict by your own judgment:
   {"verdict": "gap", "missing": "no job starts the app; extend job test in ci.yml to start it and run requests against it"}
   ```
 
-- **Met another way**: a job already does it. The task is a normal pipeline task
-  (`kind: dev`, `pending`, `hitl: false`) to add a `met` entry to `.shipwright/suppressions.yml`,
-  with the job, what it starts and what it tests. `reason` says in one line how the goal is met.
+- **Met another way**: a job already does it, so the finding is a false alarm and goes to a person.
+  The task (`kind: dev`, `blocked`, `hitl: false`, `needs-review:` with a recommendation) adds a
+  `met` entry to `.shipwright/suppressions.yml`, with the job, what it starts and what it tests.
+  `reason` says in one line how the goal is met.
 
   ```json
   {"verdict": "met", "reason": "CI starts the server and sends it requests", "proof": {"workflow": ".github/workflows/ci.yml", "job": "job-id"}, "starts": "what the job starts", "tests": "what the job tests"}
   ```
 
-- **Unsure**: you cannot tell. The task is filed blocked (`needs-review:`) with one question and
-  your recommendation.
+- **Unsure**: you cannot tell. The task is filed blocked (`needs-review:`) with one question, your
+  recommendation and why.
 
   ```json
-  {"verdict": "unsure", "question": "Does the smoke script start the real app?", "recommendation": "Treat it as a gap"}
+  {"verdict": "unsure", "question": "Does the smoke script start the real app?", "recommendation": "Treat it as a gap", "why": "the script only builds the image"}
   ```
 
 Write the verdict to a temp file and let the script shape the task inside `$TASKS`:
@@ -152,12 +177,13 @@ curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Con
   "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" --data-binary @"$SELECTED"
 ```
 
-The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
-`summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
-`filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop. A held
+The report on stdout has `filed`, `held`, `incomplete`, `existing` (ids already in the store), `heldCount`,
+`summary` and, when the cap could not be read, `error`. Print `summary` in this run's output.
+`incomplete` lists tasks not filed because they lack a field of the standard, named in `missing`. If
+`filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop. A held or `incomplete`
 check is not stored anywhere: the next scan plans it again and a later run files it. Delete the
-temp files and count the accepted tasks per route (a `met` task counts as `auto`, an unsure one as
-`review`).
+temp files and count the accepted tasks per route (`met`, unsure, false alarm and weak rule tasks
+count as `review`).
 
 ## Step 3.5: Close tasks whose check now passes
 
@@ -179,16 +205,16 @@ carry on; it never fails the run.
 
 ## Step 4: Record the run
 
-Skip under `--dry-run`. `outcome` is `ok` when anything was queued or closed or the docs changed,
-`no_op` otherwise, `failed` on error (`"error": 1`).
+Skip under `--dry-run`. `outcome` is `ok` when anything was queued, closed, held or incomplete, or the
+docs changed, `no_op` otherwise, `failed` on error (`"error": 1`).
 
 ```bash
-echo '{"outcome":"ok","metrics":{"findings":7,"auto":1,"review":1,"plan":1,"capped":4,"closed":1}}' > /tmp/environments-result.json
+echo '{"outcome":"ok","metrics":{"findings":7,"auto":1,"review":1,"plan":1,"capped":4,"incomplete":0,"closed":1}}' > /tmp/environments-result.json
 bun run "../../../scripts/cron-run-recorder.ts" record --cron environments \
   --repo {org}/{repo} --commit {handoff.commitSha} --result /tmp/environments-result.json
 ```
 
-`capped` is the cap script's `heldCount`. Add `--task {SC-... id}` when dispatched from a
+`capped` is the cap script's `heldCount` and `incomplete` the length of its `incomplete` list. Add `--task {SC-... id}` when dispatched from a
 system-cron task. Print a 3-5 line summary that includes the cap script's `summary` line (how many
 tasks were held back).
 

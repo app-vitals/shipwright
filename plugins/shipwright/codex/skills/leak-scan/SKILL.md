@@ -1,6 +1,6 @@
 ---
 name: leak-scan
-description: "Scan this agent's Codex transcripts for the exact values of its own secret, credential-named and model sign-in variables and file one HITL rotation task per leaked variable. Agent-scoped (repo-less tasks assigned to the agent); never prints a secret value. Flags: --cron ID, --dry-run (scan and report, file nothing)."
+description: "Scan this agent's Codex transcripts for the exact values of its own secret, credential-named and model sign-in variables, cut-off pieces of them and random-looking values beside those names, and file one HITL rotation task per leaked variable. Agent-scoped (repo-less tasks assigned to the agent); never prints a secret value. Flags: --cron ID, --dry-run (scan and report, file nothing)."
 ---
 
 # Leak Scan
@@ -8,7 +8,8 @@ description: "Scan this agent's Codex transcripts for the exact values of its ow
 Agents run Codex with every configured env var in scope, so a secret can end up in a
 session transcript. This patrol runs **on the agent itself** (the real values and
 `~/.codex/sessions` live there), finds transcript lines containing the exact value of one of the
-agent's credential variables (raw, base64 or URL-encoded), and files **one HITL task per leaked env
+agent's credential variables (raw, base64 or URL-encoded), a cut-off piece of one, or a random-looking value assigned
+to a credential name, and files **one HITL task per leaked env
 var** so a human rotates the key. A gitleaks sweep also keeps one open HITL task per matched
 credential type. A key whose task was closed is not filed again, unless its value is still in the
 agent's settings. It is a per-agent patrol, not a per-repo scan, and makes no code
@@ -19,9 +20,9 @@ The ledger is task metadata: each task carries `metadata.leakPatrol = { agentId,
 firstSeen, lastSeen, sessionCount, sessions[], locationCount, locations[], sources[],
 fingerprints[] }`, or for a gitleaks task `{ agentId, rule, firstSeen,
 lastSeen, sessionCount, sessions[], locationCount, locations[], keyCount, keys[], fingerprints[] }`
-(plus `notReplaced[]`, `partialFingerprints` or `partialPlaces` when they apply), where each
-key is `{ kind, source, last4?, fingerprint?, count, example }` (`last4` and `fingerprint` only for
-values whose secret part, such as the password in `user:password`, can be isolated and has 16+ characters). The lists hold at most 20 entries, newest first; the counts are totals. `fingerprints` holds at most 400. There are no PatrolFinding rows.
+(plus `notReplaced[]`, `partialFingerprints`, `partialPlaces`, `missing` with the piece's `last4`, or `byName` when they apply), where each
+key is `{ kind, source, last4?, fingerprint?, count, example, facts? }` (`last4` and `fingerprint` only for
+values whose secret part, such as the password in `user:password`, can be isolated and has 16+ characters). An env-var task has `facts` too (see [Evidence and verdict](#evidence-and-verdict)). The lists hold at most 20 entries, newest first; the counts are totals. `fingerprints` holds at most 400. There are no PatrolFinding rows.
 
 ## Patrol contract
 
@@ -84,13 +85,16 @@ The script:
    credential broker (`GH_TOKEN`, `SHIPWRIGHT_AGENT_API_KEY`, `SHIPWRIGHT_TASK_STORE_TOKEN`,
    `SHIPWRIGHT_CHAT_SERVICE_TOKEN`) hold a placeholder in the session env, so the scan cannot
    match their real values and they are not reported as leaked.
-2. Scans transcripts for lines newer than `SINCE` (`scanTranscripts`; the cron run-log lookup above).
-3. Runs the gitleaks sweep (`scripts/leak-scan/gitleaks.ts`) when `gitleaks` is on PATH: `gitleaks dir` over the transcripts with the report on stdout (needs gitleaks 8.21.4+; older versions would write it to a file), filtered per line to the since window (by the line's `timestamp`, else the next timestamped line's, else the previous one's). Matched values are read in memory only, never written, sent or tested against a provider. Examples, placeholders, masked values, fixtures and API feature names on `api-request` lines are dropped and counted by reason. If gitleaks is absent, too old or of unreadable version it logs why (`...; skipping the gitleaks sweep`) and continues; if gitleaks fails it logs `gitleaks sweep failed; env-var scan continues` and files env-var tasks as usual. `generic-api-key` matches are not filed (the rule matches most transcripts), only counted. Every other rule has at most one open HITL task per agent (`metadata.leakPatrol.rule`). While it is open, new matches `PATCH` its `metadata` and `description` (totals, `lastSeen`, keys, examples) and no second task is filed; a match is new when its file:line is not among the task's stored locations and its line is newer than `lastSeen` (or has no timestamp). A key missing from the task's complete `fingerprints` list is also new, even at a counted place. With nothing new the task is left alone and the rule counts as skipped. Once the task is closed, its keys are not filed again (see Dedup); a new key files a new one.
+2. Scans transcripts for lines newer than `SINCE` (`scanTranscripts`; the cron run-log lookup above), for three things:
+   - **Complete values** of the searched variables, raw, base64 or URL-encoded.
+   - **Cut-off pieces:** a contiguous piece of a searched value's raw form that is at least half the value and at least 16 characters. For a compound value (URL, `user:password`) only the secret part is searched for; when that cannot be isolated, no pieces are. The task records how many characters are missing (`missing`) from the longest piece found so far of the current value. A line with the complete value is never also a piece.
+   - **Values next to a name:** `NAME=value` or `"NAME": "value"`, where `NAME` is in `secretKeys` or `exposedSecretKeys` or is credential-named (locator endings left out), whatever the variable holds now, including the broker placeholder. The value must have 20+ characters, look random (letters and digits, 10+ distinct characters, not a path, URL, reference or word-like identifier), not be a placeholder, example, fixture or masked value, and not be the current value or a piece of one, with or without a `...` or `***` cut mark (`byName`). One whose fingerprint only closed tasks hold is dropped and counted as already judged.
+3. Runs the gitleaks sweep (`scripts/leak-scan/gitleaks.ts`) when `gitleaks` is on PATH: `gitleaks dir` over the transcripts with the report on stdout (needs gitleaks 8.21.4+; older versions would write it to a file), filtered per line to the since window (by the line's `timestamp`, else the next timestamped line's, else the previous one's). Matched values are read in memory only, never written, sent or tested against a provider. Examples, placeholders, masked values, fixtures and API feature names on `api-request` lines are dropped and counted by reason. So are values whose format proves them fake: a GitHub `ghp_`/`gho_`/`ghu_`/`ghs_` token with a wrong checksum (`bad_checksum`), private key markers around too little key data (`bad_private_key`), a JWT that does not decode or has a signature too short for its `alg` (`bad_jwt`), and, under the Sourcegraph rule, a git object id of a checked-out repo (`git_object`). A value that only looks fake, any doubt, and any value holding a searched value or a reportable piece of one are kept. If gitleaks is absent, too old or of unreadable version it logs why (`...; skipping the gitleaks sweep`) and continues; if gitleaks fails it logs `gitleaks sweep failed; env-var scan continues` and files env-var tasks as usual. `generic-api-key` matches are not filed (the rule matches most transcripts), only counted. Every other rule has at most one open HITL task per agent (`metadata.leakPatrol.rule`). While it is open, new matches `PATCH` its `metadata` and `description` (totals, `lastSeen`, keys, examples) and no second task is filed; a match is new when its file:line is not among the task's stored locations and its line is newer than `lastSeen` (or has no timestamp). A key missing from the task's complete `fingerprints` list is also new, even at a counted place. With nothing new the task is left alone and the rule counts as skipped. Once the task is closed, its keys are not filed again (see Dedup); a new key files a new one.
 4. Groups findings per env var (earliest `firstSeen`, unique `sessions`) and gitleaks matches per distinct value, so one key is listed once with its count of places. Reads the agent's name from `GET /agents/{id}` (falls back to the id; an agent token currently gets 403).
 5. Dedups against all of the agent's leak tasks, open and closed (see below).
 6. Files the survivors with `POST /tasks/bulk`, then sends the updates of open tasks with
    `PATCH /tasks/{id}`. It writes nothing if any of those bodies contains a
-   searched value or an encoding of it, and replaces a matched gitleaks value in quoted text (paths, session ids, stored
+   searched value, a reportable piece of one or an encoding of it, and replaces a matched gitleaks value in quoted text (paths, session ids, stored
    keys, agent name) with `[***]`. If a body still holds a matched value outside the script's own
    wording, all quoted text in that one task is replaced and the task is still filed.
 
@@ -102,12 +106,13 @@ following `nextCursor`. A failed or partial read stops the run before anything i
 
 - **Open env-var task** (same `metadata.leakPatrol.agentId` and `envVar`): it is updated with new
   places or a value it does not hold; with nothing new the var is **skipped**
-  (`Skipping {ENV_VAR} — leak task already active`).
+  (`Skipping {ENV_VAR} — leak task already active`). A different length of a piece is not a new value.
 - **Judged keys:** a key whose fingerprint only closed tasks hold, `cancelled` (false alarm) or
   `done` (revoked), is **not filed again** and is counted as already judged. This covers env-var and
   gitleaks tasks alike.
 - **Not replaced:** a key whose exact value is still in the agent's settings is filed again, and the
-  task says it was not replaced. An env-var match is always such a value.
+  task says it was not replaced. A complete or cut-off env-var match is always of such a value; a value
+  found only next to its name is not, so a closed task settles it.
 - **Unknown:** a different value is always reported. A key with no fingerprint (short, or its secret
   cannot be isolated), one from a task filed without fingerprints, or one past the 400 limit is
   unknown and reported again.
@@ -117,16 +122,24 @@ following `nextCursor`. A failed or partial read stops the run before anything i
 `id` `leak-{agent}-{env-var}-{timestamp}`, `source: "leak-scan"`, `originKind: "cron"`,
 `originRef: CRON_ID`, `repo: null`, `assignee: $SHIPWRIGHT_AGENT_ID` (agent tokens only see repo-less tasks assigned to them), `kind: dev`, `status: pending`,
 **`hitl: true`**, and `metadata.leakPatrol`. The title and description name the agent; the description gives the env var, sources, last 4
-characters (none when the secret part is under 16 or cannot be isolated), place count and sessions (never the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
+characters (none when the secret part is under 16 or cannot be isolated; of the piece or named value when no complete match was found), place count and sessions (never the value) and has a **Human steps** section pointing at `rotate-leaked-key <task-id>`, which
 reads the agent and env var from the task, prompts for the new value without echo, updates only
 that key and releases the task. Humans run it through `$shipwright:hitl`. That applies only
 when the name is in the `env` response, not in `exposedSecretKeys` and not a managed or model
 sign-in name; otherwise the Human steps
 say where else to rotate it.
 
+### Evidence and verdict
+
+Each task filed or updated follows the [patrol task standard](../../references/patrol-task-standard.md): its description has `Verdict:`, `Evidence:`, `Risk:` and `Recommendation:` lines, and it carries `acceptanceCriteria` (with a test decision), `complexity: 1` and `model: haiku`. The script writes all of it; add nothing from a transcript.
+
+- **Facts** per key, never transcript text: `programs` (a fixed list, else `other`), `names` (known credential or header names), `destinations` (`this machine`, `inside the cluster`, a public host name, `public host` or `none seen`), `length`, `look` (`plain words` or `random-looking`), `missing`, and `inUse` (`yes`, `no`, or `not known` when the broker holds the credential or it cannot be compared). A host name is stored without user info, port, path or query, and as `public host` when it holds part of a matched value or looks like a token.
+- **Verdict:** `real debt` for one of the agent's own values, `false alarm` for other values that are plain words, else `real debt` with an `Open question:` line.
+- **Recommendation:** the next step; when other settings hold the value found beside a name, it and the Human steps name those settings, not the variable, and `rotate-leaked-key` does not apply; when no setting holds it (`inUse: no`), the title, steps and criteria ask only to check and revoke the found value, never to replace the variable; when the patrol cannot tell (`inUse: not known`), they ask to revoke the found value and replace the variable only if it then stopped working, without `rotate-leaked-key`; a false alarm asks to check one place and cancel; for a cut-off key it says whether guessing the rest of the secret part is practical (4 characters or fewer), or that this part was found complete.
+
 ### Where to rotate
 
-Always mint a replacement and revoke the old value at the provider, then:
+Follow the task's Human steps. For a value found beside a name (`byName`) with `inUse: no`, only revoke it; with `not known`, revoke it and replace the variable only if it stopped working, never with `rotate-leaked-key`. Otherwise mint a replacement and revoke the old value at the provider, then:
 
 | The value is | Set the new value |
 |---|---|
@@ -146,7 +159,7 @@ Cap the final response at 3-5 lines:
 
 ```
 LEAK SCAN COMPLETE — agent {id}: {N} leaked var(s), {R} gitleaks rule(s), {F} filed, {U} updated, {S} skipped (already active), {J} already judged, {I} generic match(es) ignored, {D} dropped ({reason counts})
-{If filed: "HITL tasks: {ids}. Rotate with: rotate-leaked-key <task-id>"}  {If zero: "No leaks found."}
+{If filed: "HITL tasks: {ids}. Rotate with each task's Human steps"}  {If zero: "No leaks found."}
 {If --dry-run: "Dry run — nothing filed."}
 ```
 

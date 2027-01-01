@@ -1388,6 +1388,99 @@ describe("task-store API (smoke)", () => {
     expect(seen?.to).toBeUndefined();
   });
 
+  it("POST /tasks/:id/unblock with Content-Type application/json and an empty body passes no target", async () => {
+    let seen: { to?: string } | undefined = { to: "sentinel" };
+    let called = false;
+    const app = makeApp({
+      taskService: fakeTaskService({
+        getResult: makeTask({ id: "task-1", status: "blocked" }),
+        onUnblock: (_id, o) => {
+          called = true;
+          seen = o;
+        },
+      }),
+    });
+    const res = await app.request("/tasks/task-1/unblock", {
+      method: "POST",
+      headers: { ...auth(), "Content-Type": "application/json" },
+    });
+    expect(res.status).toBe(200);
+    expect(called).toBe(true);
+    expect(seen?.to).toBeUndefined();
+  });
+
+  it("POST /tasks/:id/unblock returns 400 for a non-JSON body and never reaches the service", async () => {
+    let called = false;
+    const app = makeApp({
+      taskService: fakeTaskService({
+        getResult: makeTask({ id: "task-1", status: "blocked" }),
+        onUnblock: () => {
+          called = true;
+        },
+      }),
+    });
+    const res = await app.request("/tasks/task-1/unblock", {
+      method: "POST",
+      headers: { ...auth(), "Content-Type": "application/json" },
+      body: "{not json",
+    });
+    expect(res.status).toBe(400);
+    expect(called).toBe(false);
+  });
+
+  it("POST /tasks/:id/unblock decides ownership (403/404) before reading the body", async () => {
+    for (const [getResult, status] of [
+      [makeTask({ id: "task-1", assignee: "agent-2" }), 403],
+      [null, 404],
+    ] as const) {
+      let called = false;
+      const app = makeApp({
+        tokenService: fakeAgentTokenService(),
+        taskService: fakeTaskService({
+          getResult,
+          onUnblock: () => {
+            called = true;
+          },
+        }),
+      });
+      const res = await app.request("/tasks/task-1/unblock", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${AGENT_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: "{not json",
+      });
+      expect(res.status).toBe(status);
+      expect(called).toBe(false);
+    }
+  });
+
+  it("POST /tasks/:id/unblock still returns 415 for a non-JSON content type or a body without one", async () => {
+    let called = false;
+    const app = makeApp({
+      taskService: fakeTaskService({
+        getResult: makeTask({ id: "task-1", status: "blocked" }),
+        onUnblock: () => {
+          called = true;
+        },
+      }),
+    });
+    const body = new TextEncoder().encode(JSON.stringify({ to: "merged" }));
+    for (const headers of [
+      { ...auth(), "Content-Type": "text/plain" },
+      auth(),
+    ]) {
+      const res = await app.request("/tasks/task-1/unblock", {
+        method: "POST",
+        headers,
+        body,
+      });
+      expect(res.status).toBe(415);
+    }
+    expect(called).toBe(false);
+  });
+
   it("POST /tasks/:id/unblock forwards a valid {to} body to the service (UBL-1.1)", async () => {
     let seen: { to?: string } | undefined;
     const app = makeApp({

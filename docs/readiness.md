@@ -155,7 +155,7 @@ The seven `environments` checks other than `environments-self-maintaining` follo
 
 Both use one function (`plugins/shipwright/scripts/environments-decisions.ts`), and `environments-checks.ts` maps the short check ids of the file to the ids above.
 
-Scoring applies these entries by script only; no agent judgment runs. Judgment happens before filing: when the preview check fails with no active task, `/environments-fix` reads the repo's CI workflows and compares them with the goal, "a PR that breaks the running app fails CI". A real gap files the preview task and names what is missing; a goal already met files a task to add the `met` entry, which counts once its PR is reviewed and merged; an unsure case files a blocked task with a question (`environments-preview-verdict.ts`).
+Scoring applies these entries by script only; no agent judgment runs. Judgment happens before filing: when the preview check fails with no active task, `/environments-fix` reads the repo's CI workflows and compares them with the goal, "a PR that breaks the running app fails CI". A real gap files the preview task and names what is missing; a goal already met files a blocked task, for a person, to add the `met` entry, which counts once its PR is reviewed and merged; an unsure case files a blocked task with a question (`environments-preview-verdict.ts`).
 
 ## README badge
 

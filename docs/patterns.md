@@ -121,7 +121,7 @@ CI is the gate to rely on. See [Known gaps](#known-gaps).
 ## Scan and fix flow
 
 1. [`entropy-scan`](../plugins/shipwright/skills/entropy-scan/SKILL.md) runs the patterns. A principle named by an applicable pattern's `principle` field is not also scanned from its `detection` text.
-2. [`entropy-fix`](../plugins/shipwright/skills/entropy-fix/SKILL.md) queues one task per pattern, routed by `route` (`auto`, `review`, or `hitl` for a planning task). Its acceptance criteria require the baseline to shrink.
+2. [`entropy-fix`](../plugins/shipwright/skills/entropy-fix/SKILL.md) queues one task per pattern, routed by `route` as a minimum (`auto`, `review`, or `hitl` for a planning task). The agent's judgment can raise the route, never lower it. Its acceptance criteria require the baseline to shrink.
 3. [`duplication-scan`](../plugins/shipwright/skills/duplication-scan/SKILL.md) finds rules implemented more than once and drafts a `proposed_pattern` for each one it promotes.
 4. [`duplication-fix`](../plugins/shipwright/skills/duplication-fix/SKILL.md) queues one task for a small fix, or a migration chain for a large one. A pattern is optional: when the proposal is exact, the final PR adds it with an empty baseline. See [duplication](./duplication.md).
 
@@ -152,6 +152,8 @@ Not every cron meets all five. "None" means the part does not exist today.
 | `error-patrol`: new and regressed errors are triaged | `error-scan` | `error-fix`, `error-resolve` | None | `no-untriaged-error-7d`, `no-untriaged-error-2d` |
 | `agent-readiness`: score the repo (a scorer, not a patrol) | `agent-readiness` | None | None | None of its own; it evaluates the others' |
 | `leak-patrol` ([agent cron](./leak-patrol.md)): no agent secret left in transcripts | `leak-scan` | Files human rotation tasks | None | None |
+
+`test-readiness` also files a task itself, outside its fix skill, when the documented test command fails in a clean checkout.
 
 The seven patrols above `agent-readiness` also own a `<cron>-self-maintaining` check (for example `entropy-patrol-self-maintaining`).
 

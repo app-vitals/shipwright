@@ -70,9 +70,12 @@ describe("applyPreviewVerdict", () => {
     expect(out.description).toContain(
       "Extend an existing CI job before adding a new one",
     );
+    expect(out.description).toMatch(
+      /\nEvidence: .+CI workflows: no job starts the app; CI runs unit tests\n/,
+    );
   });
 
-  it("met: a pending dev task that adds the entry, with the evidence", async () => {
+  it("met: a task for a person that adds the entry, with the evidence", async () => {
     const task = previewTask();
     const out = await applyPreviewVerdict(task, MET, ctx());
     expect(out).toMatchObject({
@@ -82,11 +85,19 @@ describe("applyPreviewVerdict", () => {
       originRef: "environments",
       repo: REPO,
       kind: "dev",
-      status: "pending",
+      status: "blocked",
       hitl: false,
+      complexity: 1,
+      model: "haiku",
       branch: `fix/${task.id.toLowerCase()}`,
     });
-    expect(out.blockedReason).toBeUndefined();
+    expect(out.blockedReason).toStartWith("needs-review: Does job boot in ");
+    expect(out.blockedReason).toMatch(/Recommendation: unblock because .+\./);
+    expect(out.description).toMatch(
+      /\nVerdict: false alarm\nEvidence: .+\nRisk: .+\n/,
+    );
+    expect(out.acceptanceCriteria.at(-1)).toStartWith("Test decision: ");
+    expect(out.acceptanceCriteria.join("\n")).toContain("exactly");
     for (const text of [
       ".shipwright/suppressions.yml",
       "boot",
@@ -149,6 +160,7 @@ describe("applyPreviewVerdict", () => {
         verdict: "unsure",
         question: "Does the smoke script start the real app?",
         recommendation: "treat it as a gap",
+        why: "the script only builds.",
       },
       ctx(),
     );
@@ -158,10 +170,12 @@ describe("applyPreviewVerdict", () => {
       hitl: true,
       status: "blocked",
       blockedReason:
-        "needs-review: Does the smoke script start the real app? Recommendation: treat it as a gap",
+        "needs-review: Does the smoke script start the real app? Recommendation: treat it as a gap because the script only builds.",
     });
     expect(out.description).toContain("Does the smoke script start");
     expect(out.description).toContain("treat it as a gap");
+    expect(out.description).not.toContain("\nRecommendation: ");
+    expect(out.acceptanceCriteria).toEqual(task.acceptanceCriteria);
   });
 });
 
@@ -170,7 +184,7 @@ describe("parseVerdict", () => {
     for (const v of [
       { verdict: "gap", missing: "x" },
       MET,
-      { verdict: "unsure", question: "q", recommendation: "r" },
+      { verdict: "unsure", question: "q", recommendation: "r", why: "w" },
     ])
       expect(parseVerdict(v).verdict).toBe(v.verdict as never);
   });
@@ -182,6 +196,9 @@ describe("parseVerdict", () => {
     );
     expect(() => parseVerdict({ ...MET, tests: undefined })).toThrow("tests");
     expect(() => parseVerdict({ ...MET, proof: undefined })).toThrow("proof");
+    expect(() =>
+      parseVerdict({ verdict: "unsure", question: "q", recommendation: "r" }),
+    ).toThrow("why");
     expect(() => parseVerdict(null)).toThrow("object");
   });
 });

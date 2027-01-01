@@ -11,6 +11,9 @@
  * RESULT.json is rewritten only when there is something to record, so a repo
  * without reliability.yml, or with no configured provider, is left as it was.
  *
+ * On success it prints one JSON line: the counts, and the name of the provider
+ * that supplied metrics, events and logs (null when none did).
+ *
  * A finding holds only structured data. No log or event message, reason text or
  * trace id is ever copied into one or printed.
  */
@@ -62,6 +65,13 @@ const EVENT_SIGNALS = new Map<string, Signal>([
   ["OOMKilled", "oom_kill_count"],
   ["Unhealthy", "unhealthy_count"],
 ]);
+/**
+ * The kubelet's liveness failure message, also when the cluster combined several.
+ * Readiness and startup probes fail in a normal rollout, and a startup failure
+ * that lasts restarts the container, which `restart_count` reports.
+ */
+const LIVENESS_FAILURE =
+  /^(\(combined from similar events\): )?Liveness probe failed/;
 const ERROR_SEVERITIES = new Set(["error", "fatal"]);
 
 /** The providers' read window: a fixed error's old data is in it this long. */
@@ -142,7 +152,10 @@ function observe(
       add(m.metric, m.service, m.timestamp, m.value);
   for (const e of report.events.items) {
     const signal = EVENT_SIGNALS.get(e.reason);
-    if (signal) add(signal, e.service, e.timestamp);
+    if (!signal) continue;
+    if (signal === "unhealthy_count" && !LIVENESS_FAILURE.test(e.message))
+      continue;
+    add(signal, e.service, e.timestamp);
   }
   for (const l of report.logs.items)
     if (ERROR_SEVERITIES.has(l.severity.toLowerCase()))
@@ -310,7 +323,15 @@ export async function runFindings(
         return state === "dead";
       },
     });
-    const summary = JSON.stringify({ reliability: merged.metrics });
+    // Provider names only: no URL, project id or credential is ever printed.
+    const summary = JSON.stringify({
+      reliability: merged.metrics,
+      providers: {
+        metrics: report.metrics.provider,
+        events: report.events.provider,
+        logs: report.logs.provider,
+      },
+    });
     if (merged.findings.length === 0) return done(0, summary);
 
     result.findings.push(...merged.findings);

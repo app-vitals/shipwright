@@ -1,7 +1,7 @@
 /**
- * benchmark:plan, benchmark:run and benchmark:smoke end to end on the fixture
- * set: real git and files, and a recorded double in place of the model client.
- * Nothing here calls a model.
+ * benchmark:plan, benchmark:run, benchmark:smoke and benchmark:check-reviewer
+ * end to end on the fixture set: real git and files, and a recorded double in
+ * place of the model client. Nothing here calls a model.
  */
 import {
   afterAll,
@@ -24,6 +24,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { checkReviewerCommand } from "./check-reviewer.ts";
 import type { ClientRunner } from "./client-command.ts";
 import { buildFixture, FIXTURE_REPO_URL } from "./fixture.ts";
 import type { Case } from "./format.ts";
@@ -675,5 +676,134 @@ describe("benchmark:smoke", () => {
       timedOut: false,
     });
     expect((await smoke({ runClient })).code).toBe(1);
+  });
+});
+
+/** The recorded response, its answer replaced. */
+const answering = (contract: unknown) =>
+  RESPONSE.split("\n")
+    .map((line) => {
+      if (!line.includes('"type":"result"')) return line;
+      const result = `\`\`\`json\n${JSON.stringify(contract)}\n\`\`\``;
+      return JSON.stringify({ ...JSON.parse(line), result });
+    })
+    .join("\n");
+
+describe("benchmark:check-reviewer", () => {
+  const check = (args: string[], given?: Given) =>
+    call(checkReviewerCommand, args, given);
+  const finding = {
+    title: "Made-up finding",
+    line: 7,
+    severity: "important",
+    confidence: 80,
+    description: "Made-up description.",
+  };
+  const repositoryResults = join(import.meta.dir, "../results");
+  const inRepository = () =>
+    existsSync(repositoryResults) ? readdirSync(repositoryResults).sort() : [];
+
+  test.each(["code-reviewer", "baseline"])(
+    "passes %s on the recorded response, one call and nothing kept",
+    async (id) => {
+      const before = inRepository();
+      // An earlier test may have left a unit's folder behind.
+      const units = readdirSync(parentDir);
+      const { calls, runClient } = client();
+      const { code, out, err } = await check([id], { runClient });
+      expect(err).toBe("");
+      expect(out).toBe(`${id}: meets the review contract`);
+      expect(code).toBe(0);
+      expect(calls).toHaveLength(1);
+      expect(inRepository()).toEqual(before);
+      expect(readdirSync(parentDir)).toEqual(units);
+    },
+  );
+
+  test.each([
+    ["findings", { recommendation: "COMMENT" }],
+    ["findings[0].file", { findings: [finding], recommendation: "COMMENT" }],
+  ])("fails naming %s when it is missing", async (field, contract) => {
+    const { runClient } = client(() => answering(contract));
+    const { code, out } = await check(["baseline"], { runClient });
+    expect(code).toBe(1);
+    expect(out).toContain("baseline: does not meet the review contract");
+    expect(out).toContain(`  ${field}: is required`);
+  });
+
+  test("checks a reviewer of the local file, with the model asked for", async () => {
+    const plugin = join(scratch, "own-plugin");
+    writePlugin(plugin, "own");
+    const localFile = join(scratch, "own-reviewers.json");
+    writeFiles(scratch, {
+      "own-reviewers.json": JSON.stringify({
+        reviewers: [
+          { id: "mine", type: "own:checker", plugin: { path: "own-plugin" } },
+        ],
+      }),
+    });
+    const { calls, runClient } = client();
+    const { code, out } = await check(["mine", "--models", "opus"], {
+      runClient,
+      reviewerFiles: { localFile },
+    });
+    expect(out).toBe("mine: meets the review contract");
+    expect(code).toBe(0);
+    expect(calls[0]).toContain("own:checker");
+    expect(calls[0]).toContain("opus");
+  });
+
+  test("tells a launch failure from a contract failure, redacted", async () => {
+    const runClient: ClientRunner = async ({ argv }) =>
+      argv[1] === "--version"
+        ? { exitCode: 0, stdout: "9.9.9\n", stderr: "", timedOut: false }
+        : {
+            exitCode: 1,
+            stdout: "",
+            stderr: `refused ${SECRET}`,
+            timedOut: false,
+          };
+    const { code, out, err } = await check(["baseline"], { runClient });
+    expect(code).toBe(1);
+    expect(out).toContain("the contract was not checked");
+    expect(out).toContain("[credential]");
+    expect(out + err).not.toContain(SECRET);
+    expect(out).not.toContain("does not meet");
+  });
+
+  test("redacts a credential an answer echoes", async () => {
+    const { runClient } = client(() =>
+      answering({ findings: [], recommendation: SECRET }),
+    );
+    const { code, out, err } = await check(["baseline"], { runClient });
+    expect(code).toBe(1);
+    expect(out).toContain("  recommendation: must be one of");
+    expect(out + err).not.toContain(SECRET);
+  });
+
+  test.each([
+    [["nobody"], {}, "there is no reviewer nobody"],
+    [["baseline"], { env: { PATH } }, "no model credential"],
+  ])("%p exits 1 without a call: %p", async (args, given, message) => {
+    const { calls, runClient } = client();
+    const { code, err } = await check(args, { runClient, ...given });
+    expect(code).toBe(1);
+    expect(err).toContain(message);
+    expect(err).toContain("the contract was not checked");
+    expect(calls).toEqual([]);
+  });
+
+  test.each([
+    [[]],
+    [["baseline", "code-reviewer"]],
+    [["a,b"]],
+    [["baseline", "--models", "sonnet,opus"]],
+    [["baseline", "--results-dir", "/tmp/x"]],
+  ])("%p is a usage error", async (args) => {
+    const { calls, runClient } = client();
+    const { code, err } = await check(args, { runClient });
+    expect(code).toBe(2);
+    expect(err).toContain("usage: task benchmark:check-reviewer");
+    expect(calls).toEqual([]);
   });
 });

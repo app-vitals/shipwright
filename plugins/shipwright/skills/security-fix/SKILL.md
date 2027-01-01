@@ -74,6 +74,7 @@ exception.
 | `hardcoded-credential` | true | always | credential | true | Same reasoning as gitleaks-secret — a live credential value found in code (Tier 2 LLM check) needs rotation, not just removal. |
 | `osv-cve` | true | never | auto | false | Mechanical dependency-lockfile bump to the patched version. If no patched version exists, route review instead. |
 | `grype-cve` | true | never | auto | false | Mechanical base-image/dependency bump to the patched version. |
+| `image-cve` | true | per-finding | auto, review or plan | false | A published image ships a package with a fixed CVE; only Critical results are filed (Step 3). Fix: take the fixed version in the Dockerfile or lockfile that builds the image, and republish it. `auto` only when the upgrade changes no behavior (Step 4). |
 | `zizmor-lint` | true | never | auto | false | Mostly mechanical — SHA-pin unpinned GitHub Actions; for other zizmor findings in the group that aren't simple pinning fixes, fix if straightforward, else note as a follow-up in the PR body. |
 | `secret-weak-compare` | true | never | auto | false | Mechanical — swap a non-constant-time comparison for `crypto.timingSafeEqual` or equivalent. |
 | `secret-in-log` | true | per-finding | review or plan | false | A secret reaches a log call. Fix: log an id, a length or a redacted form. Ask in `blockedReason` whether the logged value has to be rotated: logs may already hold it. |
@@ -99,6 +100,7 @@ exception.
 | `posture-cve-scan-stale` | false | n/a | none | false | Not filed — a stale scan means an existing workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
 | `posture-sbom-missing` | false | n/a | none | false | Not filed — SBOM generation is a CI/tooling decision, not a single mechanical code fix. Left for manual triage. |
 | `posture-branch-protection-missing` | false | n/a | none | false | Not filed — a GitHub repo settings change, not a code PR. Left for manual triage. |
+| `posture-codeowners-missing` | true | always | plan | false | No CODEOWNERS file. Choosing owners is a design choice that changes who approves what, so a person decides; never `auto`. Fix: add `.github/CODEOWNERS`. Propose owners from who has been committing to and reviewing each area (read recent history and merged PRs), and write `Recommendation: <paths and owner handles or teams> because <what the history shows>.` as a proposal the person confirms. Say that it is only enforced when branch protection is set to require code owner review. Never put an email address in the task. |
 
 `PR-worthy: false` rules are **never** queued — Step 3 filters them out.
 
@@ -127,6 +129,23 @@ duplicate copy of this table elsewhere.
    by a literal check routes `review`, never `auto` (Item 3); Item 4 (id/branch collisions) is
    covered by Step 6.1 dedup.
 
+### `image-cve` results: Critical only, checked against the Dockerfile
+
+Apply this to an `image-cve` group before the Step 3 item 6 verification.
+
+- **Critical only.** Keep the entries with `severity: critical`. Leave the others out of the task's
+  findings list and `{count}`. A group with no Critical result files no task and is not marked
+  resolved: it stays `open` with no `taskId`, counts towards `skipped`, and prints
+  `Skipping image-cve — no Critical result`.
+- **Older records.** When the entries carry no per-result `severity`, do not guess which are
+  Critical. If `detail.severity` is `critical`, file the group with every entry and route `review`,
+  never `auto`, asking which results are Critical; otherwise skip it as above.
+- **Verification.** The `file` is an image name, not a repo path, so never drop a result because no
+  such file exists. Run item 6 against the Dockerfile that builds that image (find it through the
+  publish workflow) and the lockfiles it installs from. Drop a result only when those already pin
+  the fixed version or later. When you cannot identify the Dockerfile, keep the result and route
+  `review`.
+
 ---
 
 ## Step 3.5: Re-check Suppressions (defense in depth)
@@ -136,7 +155,7 @@ suppression landed can still list them. Before dedup, re-check every surviving
 finding against `.shipwright/suppressions.yml` in the **repo being fixed** (schema:
 `references/suppressions-schema.md`) so a stale finding cannot refile it.
 
-1. **Build candidates** for `osv-cve`, `grype-cve`, `posture-*`, `access-control-*`, `sast-finding` and security-question findings (`secret-weak-compare` to `workflow-job-timeout` and `question-*` in the Step 2 table) only, parsing the
+1. **Build candidates** for `osv-cve`, `grype-cve`, `image-cve` (`image-cve` uses `rule: grype`), `posture-*`, `access-control-*`, `sast-finding` and security-question findings (`secret-weak-compare` to `workflow-job-timeout` and `question-*` in the Step 2 table) only, parsing the
    match key from the finding description (never a line number): `{rule: "osv"|"grype", cve,
    package, aliases}` (description shape `<id> (<alias>, ...) <package>@<version> (fixed in ...)`:
    the first id is `cve`, the parenthesised ids are `aliases`; a description without the
@@ -168,7 +187,7 @@ finding against `.shipwright/suppressions.yml` in the **repo being fixed** (sche
 
 A result is one entry in a finding's `detail.findings` list. For every rule, judge each result
 that points at a file in test code (tests, fixtures, end-to-end suites) before it counts towards
-a task. Read the code and use judgment, not a fixed path list. Results outside test code are
+a task (for `image-cve`, whose `file` is an image name, judge the Dockerfile that builds it). Read the code and use judgment, not a fixed path list. Results outside test code are
 handled as before.
 
 File a test-code result only when there is a real risk, for example:
@@ -190,6 +209,60 @@ When unsure, keep it.
 
 ---
 
+## Step 3.7: Judge Each Group (patrol task standard)
+
+Follow `references/patrol-task-standard.md` (relative to the plugin root) for every task this skill
+files, including review, plan, credential and Step 4.5 tasks. Read the code behind each surviving
+result and give it a verdict (`real debt`, `false alarm` or `rule weakness`) with evidence and
+risk. A result Step 3 drops as gone or already fixed stays dropped. A test-code result Step 3.6
+skips is not filed as a false alarm either: it follows Step 3.6.
+
+Before filing:
+
+- **List the callers** before removing or tightening anything (`over-broad-grant`,
+  `authorization-gap`, a stricter input check). Put the list in `Evidence:` and add an acceptance
+  criterion that re-checks it and records the result in the PR.
+- **Add the repo pattern rules** that apply to the task's files to `acceptanceCriteria`, worded as
+  the standard says.
+
+### False alarms and weak rules
+
+A group with a `false alarm` or `rule weakness` is filed for a person, never `auto`: route `review`,
+or `plan` when the change itself needs planning. Credential groups stay on the credential route.
+The description gives the evidence and the exact proposed entry or rule change.
+
+It is still one task per rule (the task id is the rule's fingerprint). When a group mixes real debt
+with either of the others, the one task carries both: a Verdict / Evidence / Risk block per verdict,
+each naming its findings, acceptance criteria for the fixes and the exemptions, and it is routed for
+a person.
+
+For a rule Step 3.5 has match keys for, propose this entry for `.shipwright/suppressions.yml`, one
+per match key, filled in (schema: `references/suppressions-schema.md`), and say why it exempts the
+finding:
+
+```yaml
+suppressions:
+  - rule: {osv | grype | posture | contract}
+    match: { {the Step 3.5 match key fields} }
+    status: {false_positive | accepted_risk}  # contract takes accepted_risk only
+    reason: {why this is not a problem, or why the risk is accepted}
+    addedBy: {the person who approves}
+    date: {YYYY-MM-DD}
+    expires: {date + 90 days}  # accepted_risk only; omit for false_positive
+```
+
+The other rules have no suppression entry. Say so, and name what would stop it being filed again:
+
+- `gitleaks-secret`: the `commit:file:rule:startLine` fingerprint in `.gitleaksignore`.
+- `zizmor-lint`: an `ignore` entry in `.github/zizmor.yml`.
+- `hardcoded-credential`: nothing exempts it; the flagged value has to leave the code.
+- `authz-missing-check`: an intentionally public route declared in `auth.public_routes` of
+  `.shipwright/security.yml`, with the reason.
+
+Closing the task is not an exemption.
+
+---
+
 ## Step 4: Route Each Group
 
 Decide the route per group using the Step 2 table:
@@ -200,20 +273,32 @@ Decide the route per group using the Step 2 table:
   fix that.
 - **auto** → the rule's Step 2 **Route** is `auto` (the `HITL: never` rows whose Route is
   `auto` — never the `HITL: never` rows routed `review`), an `authz-missing-check` group with a
-  **single, obvious, canonical fix shape** and existing precedent in the same repo, or a
+  **single, obvious, canonical fix shape** and existing precedent in the same repo (unless the
+  minimum below raises it because the fix changes who can reach a route), or a
   `sast-finding` whose class has only `auto` fix options in the catalog.
+- **`image-cve`** → `auto` only when reading the Dockerfile and lockfiles confirms the upgrade
+  changes no behavior: a rebuild, or a patch-level or base-image digest bump to the fixed version
+  with no API, config or runtime change. `review` when that cannot be confirmed. `plan` when
+  behavior changes, such as a major or minor runtime or base-image move. One task covers the group,
+  so its most human route wins.
 - **review** → `posture-security-contract-missing`, `posture-security-contract-incomplete` and
   `posture-sast-scan-missing` always (their Route is `review` even though HITL was `never`); a
   `sast-finding` whose class has any non-auto fix option or no catalog options; and
   `authz-missing-check`, `access-control-undeclared-route`,
   `access-control-sweep-missing`, `access-control-custom-rule`, every security-question rule the Step 2
   table routes `review or plan` (or any group failing pre-filing verification) where
-  multiple plausible fixes exist, intent is unclear (public vs authenticated), there is no
-  precedent, or you are unsure. State the specific question in `blockedReason`
-  (`needs-review: <question>`).
-- **plan** → the fix is bigger than one task: it would cross repo or service boundaries or
+  intent is unclear (public vs authenticated), there is no precedent, or you are unsure. State the
+  specific question and your recommendation in `blockedReason`
+  (`needs-review: <question> Recommendation: <what> because <why>.`).
+- **plan** → `posture-codeowners-missing` always, and any group whose fix is bigger than one task: it would cross repo or service boundaries or
   needs a design decision first. `kind: prd`, `hitl: true`, description = draft problem
   statement plus the findings.
+
+**The table route is a minimum.** After the bullets above, raise a group to `plan` when its fix
+involves any of: more than one task; a design choice; a change to access or behavior (adding an
+authorization or signature check, narrowing a grant, rejecting input that was accepted); or a new
+blocking check. Adding a test needs no person. You may raise a route and never lower it; credential
+groups keep the credential route.
 
 Default toward `review` (or `plan` if large) when genuinely unsure — never toward `auto`.
 
@@ -225,8 +310,9 @@ had auth wired up — a judgment call. Per the criterion above, this finding is 
 no clear precedent, ambiguous intent. Contrast that with a second finding at
 `src/routes/billing-export.ts:19`, where the file already imports `requireAuth()` and uses
 it on every other route in the same file except this one — the fix is a single, obvious,
-mechanical addition of the same middleware call already used throughout the file, so this
-finding is `hitl: false`.
+mechanical addition of the same middleware call already used throughout the file. The shape is
+clear, but adding it changes who can reach the route, so both findings go to a person: `plan`,
+with that fix as the recommendation for the second.
 
 ---
 
@@ -250,19 +336,27 @@ the job is neither accepted nor refused. Any other exit refuses the job. Print w
 
 - **A job is accepted:** queue the same task id, but propose the entry instead of a second scanner.
   Route `review`: `kind: dev`, `status: blocked`, `hitl: false`,
-  `blockedReason: "needs-review: Does job {job-id} in {workflow} scan all of this repo's dependencies? If so, unblock to propose it as a met entry."`
+  `blockedReason: "needs-review: Does job {job-id} in {workflow} scan all of this repo's dependencies? If so, unblock to propose it as a met entry. Recommendation: unblock because {how the job scans the dependencies}, so a second scanner would duplicate it."`
+  If your reading of the job shows it misses dependencies, recommend adding the workflow instead and
+  say which it misses.
   Title: `Security fix: record the CI job that scans dependencies`. The description names the job and
   what it scans, and says to add exactly the printed entry under `suppressions:` in
   `.shipwright/suppressions.yml`, to change nothing else, and that a person approves it by merging
   the PR. It also says: do not merge until every agent and CI job that reads the file runs a plugin
-  version that accepts this entry, because older versions reject the whole file. It keeps the
-  `Rule: posture-cve-scan-missing | ...` trailer of 6.3.
+  version that accepts this entry, because older versions reject the whole file. Above the
+  `Rule: posture-cve-scan-missing | ...` trailer of 6.3, which it keeps, it carries
+  `Verdict: false alarm`, `Evidence:` (the workflow file and line, and what the job and the script
+  showed) and `Risk:` (dependencies the job does not read go unscanned; a second scanner
+  duplicates alerts). Its `acceptanceCriteria`: the file gains exactly that entry and nothing else
+  changes; it passes `suppressions.ts`; `Test decision: no test changes, only a config entry`.
+  `complexity: 1`, `model: haiku`.
 - **No job is accepted and any check exited 3:** drop the group for this run and print
   `Skipping {rule} — {the script's error}`. Queue neither task: the job may already cover the scan, and
   the next run checks it again.
 - **Every job is refused, or there is none:** queue the add-the-workflow task from the Step 2 table. If Step 3.5
   returned `report` (an existing `met` entry no longer holds), route it `review` instead and ask in
-  `blockedReason` whether to repair that job or add the workflow, quoting the script's `reason`.
+  `blockedReason` whether to repair that job or add the workflow, quoting the script's `reason`, then
+  `Recommendation: {repair the job | add the workflow} because {why}.`
 
 Under `--dry-run`, run these checks too and show which task would be queued.
 
@@ -366,12 +460,22 @@ For each rule group:
   "layer": "Shared",
   "priority": "low",
   "status": "pending | blocked",
-  "blockedReason": "needs-review: <question>  (review route only)",
+  "blockedReason": "needs-review: <question> Recommendation: <what> because <why>.  (review route only)",
   "hitl": false,
   "capSeverity": "<detail.severity: critical | high | medium | low>",
+  "acceptanceCriteria": [
+    "<specific, testable outcome>",
+    "Test decision: <layers affected; tests added; tests retired and why, or why none change>"
+  ],
+  "complexity": 3,
+  "model": "haiku | sonnet | opus",
   "description": "<see 6.3 / 6.4>"
 }
 ```
+
+Every route carries `acceptanceCriteria`, `complexity` (a JSON number) and `model`, plan and
+credential tasks included. Score them with the
+[plan-session table](../plan-session/SKILL.md#complexity-and-model-scoring).
 
 Route shapes: auto = `kind: dev`, `status: pending`, `hitl: false`; review = `kind: dev`,
 `status: blocked`, `blockedReason` set, `hitl: false` (a human unblocks with
@@ -390,6 +494,11 @@ Findings ({count} total):
 {First 20 only; append "(+N more — see the PatrolFinding {fingerprint} in the task store)"}
 
 Fix guidance: {rule's fix guidance from the Step 2 table}
+
+Verdict: real debt | false alarm | rule weakness
+Evidence: {what was read or run, with file:line, and what it showed; callers when listed}
+Risk: {what can go wrong if this is changed, and if it is left}
+Recommendation: {what} because {why}.  (plan only; a review task has it in blockedReason)
 
 Rule: {rule} | Severity: {severity} | Tier: {tier} | Route: {auto|review|plan}
 ```
@@ -413,6 +522,11 @@ For review, open with the question; for plan, open with a draft problem statemen
 Filing the task with `hitl: true` plus a well-formed `## Human steps` block IS the routing
 mechanism: `/shipwright:hitl {task-id}` finds and displays this section.
 
+Never quote a secret value in any field; redact it if a `{finding_description}` holds one. The
+`acceptanceCriteria` cover the outcome: the old value is revoked, no live system or tracked file
+uses it, and the test decision (rotation happens outside the code, so name tests only for a code
+change). For a `false alarm` they cover the Step 3.7 exemption instead.
+
 ```
 Security patrol finding: {rule} — {rule description} ({severity}, tier {tier})
 
@@ -425,6 +539,11 @@ Findings ({count} total):
 - {file}:{line} — {finding_description}
 {Include ALL findings that survived filtering. If there are more than 20, include the first
 20 and append: "(+N more — re-run /security-fix to see all)"}
+
+Verdict: real debt | false alarm | rule weakness
+Evidence: {what was read, with file:line, and what it showed; never the value}
+Risk: {what can go wrong if the credential is rotated, and if it is left}
+Recommendation: {what} because {why}.
 
 ## Human steps
 
@@ -448,19 +567,21 @@ Rule: {rule} | Severity: {severity} | Tier: {tier} | HITL: true | requires-crede
 1. Write the task array to a temp file outside the repo (`TASKS="$(mktemp -d)/security-tasks.json"`).
 2. **Apply the open-task cap.** The cron has a max-open-tasks number per repo; the shared script
    writes to `$SELECTED` the most severe tasks that fit the free slots. Critical and high findings
-   are filed even when the cap is reached (the script reads `source` and `capSeverity`):
+   are filed even when the cap is reached (the script reads `source` and `capSeverity`). No
+   severity files a task that lacks a field of the standard:
    ```bash
    SELECTED="${TASKS%.json}-selected.json"
    bun "${CLAUDE_PLUGIN_ROOT}/scripts/patrol-task-cap.ts" --cron "$CRON_ID" --repo "$REPO" \
      --tasks "$TASKS" --out "$SELECTED"
    ```
-   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
-   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
-   `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
+   The report on stdout has `filed`, `held`, `incomplete`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output.
+   `incomplete` lists tasks not filed because they lack a field of the standard, named in `missing`.
+   If `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
 3. `POST $SHIPWRIGHT_TASK_STORE_URL/tasks/bulk` with `--data-binary @"$SELECTED"` (bearer auth,
    `Content-Type: application/json`); delete both temp files afterwards.
 4. Set `taskId` back on a finding only for ids in `filed` (the batch keeps `detail`; status stays
-   `open`). A finding whose task was held keeps no `taskId`, so a later run files it:
+   `open`). A finding whose task was held or `incomplete` keeps no `taskId`, so a later run files it:
    ```bash
    curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
      "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings/batch" \
@@ -472,8 +593,9 @@ Rule: {rule} | Severity: {severity} | Tier: {tier} | HITL: true | requires-crede
    bun "${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts" record --cron "$CRON_ID" --repo "$REPO" \
      --commit "$(git rev-parse HEAD)" --result "$RESULT"
    ```
-   `$RESULT` = `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"credential":N,"skipped":N,"capped":N}}`
-   (`capped` is `heldCount`; `"no_op"` when nothing was routed). Do not pass a legacy-import flag; the import belongs to
+   `$RESULT` = `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"credential":N,"skipped":N,"capped":N,"incomplete":N}}`
+   (`capped` is `heldCount`; `incomplete` counts that list; `"no_op"` when nothing was routed, held
+   or incomplete). Do not pass a legacy-import flag; the import belongs to
    `/security-scan`.
 
 ### 6.6 Print Summary
@@ -504,6 +626,8 @@ Stop after printing.
 
 - **`--repo` is required** — no fallback to the current directory.
 - **One task per rule** — never bundle multiple rule findings into one task.
+- **Patrol task standard** — every task carries what Step 3.7 requires; a false alarm or weak rule
+  goes to a person.
 - **Store only** — findings are read from, and linked back to, the task store; no finding
   detail is written to any repo path, and no other local state is read or written.
 - **Queue only** — never opens PRs and never leaves the base branch.

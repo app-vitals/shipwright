@@ -148,4 +148,21 @@ describe("error-scan — files reliability findings (system-cron-improvements-8.
       skill.match(/## Step 6: Print Summary[\s\S]*?\n---/)?.[0] ?? "";
     expect(summary).toContain("Reliability: {N}");
   });
+
+  it("names the providers, with or without findings", () => {
+    const text = step.replace(/\s+/g, " ");
+    expect(text).toContain(
+      "Name them in the summary as `metrics: {name|none}, events: {name|none}, logs: {name|none}`",
+    );
+    expect(text).toContain("whether or not there are findings");
+    expect(text).toContain("say nothing about providers");
+  });
+
+  it("names the providers in the capped summary", () => {
+    const summary =
+      skill.match(/## Step 6: Print Summary[\s\S]*?\n---/)?.[0] ?? "";
+    expect(summary).toContain(
+      "Reliability providers: metrics {name|none} · events {name|none} · logs {name|none}",
+    );
+  });
 });

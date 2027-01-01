@@ -115,7 +115,7 @@ Each environment check has a goal; for `preview-environment` it is "a PR that br
     date: 2026-01-01
 ```
 
-The check then passes in the scan and the score, and both show how. The entry has no end date; the job is checked on every run instead. If the job is gone, no longer runs on pull requests or failed in its latest run, the check fails with a reason that names the job. `lockfile` and `tool-versions` do not accept `met`. Review the entry like any claim: a passing job that does not prove the goal is caught only there. When the preview check fails and CI already meets the goal, `/shipwright:environments-fix` files a task to add this entry instead of a preview task; the entry counts once that task's PR is reviewed and merged. Exact rules: [schema](../plugins/shipwright/references/suppressions-schema.md#a-goal-met-another-way).
+The check then passes in the scan and the score, and both show how. The entry has no end date; the job is checked on every run instead. If the job is gone, no longer runs on pull requests or failed in its latest run, the check fails with a reason that names the job. `lockfile` and `tool-versions` do not accept `met`. Review the entry like any claim: a passing job that does not prove the goal is caught only there. When the preview check fails and CI already meets the goal, `/shipwright:environments-fix` files a task to add this entry instead of a preview task; that task is blocked for a person to confirm before it is worked, and the entry counts once its PR is reviewed and merged. Exact rules: [schema](../plugins/shipwright/references/suppressions-schema.md#a-goal-met-another-way).
 
 Plugin versions that do not accept a `met` entry reject the whole file, so do not add one until every reader of the file (each agent and CI job) runs a version that accepts it.
 
@@ -154,7 +154,7 @@ To renew a risk, edit the entry's `expires` (and `reason` if it changed) in a PR
 
 `/shipwright:hitl` (Step 6b) proposes entries when a human closes a scanner-generated HITL task as a false positive or accepted risk. Nothing is written without confirmation.
 
-1. **Gate.** hitl parses the `Rule:` trailer that `security-fix` or `entropy-fix` wrote into the task description and maps it to a suppression rule (`osv-cve` → `osv`, `grype-cve` → `grype`, `posture-*` → `posture`, an entropy trailer carrying `Domain:` → `entropy`). With no trailer, an unmapped rule, or a close-out that is not a false positive or accepted risk (fixed, rotated, deferred, still deciding), the step is skipped.
+1. **Gate.** hitl parses the `Rule:` trailer that `security-fix` or `entropy-fix` wrote into the task description and maps it to a suppression rule (`osv-cve` → `osv`, `grype-cve` and `image-cve` → `grype`, `posture-*` → `posture`, an entropy trailer carrying `Domain:` → `entropy`). With no trailer, an unmapped rule, or a close-out that is not a false positive or accepted risk (fixed, rotated, deferred, still deciding), the step is skipped.
 2. **Ask** which disposition applies and for which findings; the close-out note supplies `reason`.
 3. **Draft** the entry with a no-line-number match key, and for `accepted_risk` a default `expires` of `date` + 90 days.
 4. **Confirm.** hitl prints the draft and waits for an explicit yes. On decline it revises or skips; it never opens a PR unconfirmed.

@@ -11,10 +11,17 @@ import {
 const REPO = "acme/widgets";
 const TOKEN = "made-up-token-value";
 
+/** The fields references/patrol-task-standard.md asks of every task. */
+const STANDARD = {
+  acceptanceCriteria: ["the check passes", "Test decision: none change"],
+  complexity: 2,
+  model: "haiku",
+};
+
 const task = (
   id: string,
   extra: Partial<CandidateTask> = {},
-): CandidateTask => ({ id, source: "entropy-fix", ...extra });
+): CandidateTask => ({ id, source: "entropy-fix", ...STANDARD, ...extra });
 
 const sec = (id: string, capSeverity: string) =>
   task(id, { source: "security-fix", capSeverity });
@@ -214,6 +221,159 @@ describe("selectPatrolTasks — groups", () => {
   });
 });
 
+describe("selectPatrolTasks — the task standard", () => {
+  const missingOf = (extra: Partial<CandidateTask>) =>
+    select([task("a", extra)]).incomplete;
+
+  it.each<[string, unknown]>([
+    ["absent", undefined],
+    ["empty", []],
+    ["a string", "the check passes"],
+    ["holding a blank bullet", ["ok", "  "]],
+    ["holding a non-string", ["ok", 3]],
+  ])("does not select a task whose acceptanceCriteria are %s", (_n, value) => {
+    const r = select([task("a", { acceptanceCriteria: value })]);
+    expect(ids(r)).toEqual([]);
+    expect(r.incomplete).toEqual([
+      { id: "a", missing: ["acceptanceCriteria"] },
+    ]);
+  });
+
+  it.each([undefined, 0, 6, 2.5, "3"])("reports complexity %p", (value) => {
+    expect(missingOf({ complexity: value })).toEqual([
+      { id: "a", missing: ["complexity"] },
+    ]);
+  });
+
+  it.each([undefined, "", "gpt", "Haiku"])("reports model %p", (value) => {
+    expect(missingOf({ model: value })).toEqual([
+      { id: "a", missing: ["model"] },
+    ]);
+  });
+
+  it.each([1, 5])("accepts complexity %p", (complexity) => {
+    expect(missingOf({ complexity })).toEqual([]);
+  });
+
+  it.each(["haiku", "sonnet", "opus"])("accepts model %s", (model) => {
+    expect(missingOf({ model })).toEqual([]);
+  });
+
+  const why = "Recommendation: do it because it is safe.";
+
+  it("wants a blocked task's recommendation in blockedReason", () => {
+    const blocked = { status: "blocked", description: why };
+    expect(
+      missingOf({ ...blocked, blockedReason: "needs-review: which one?" }),
+    ).toEqual([{ id: "a", missing: ["blockedReason Recommendation:"] }]);
+    expect(
+      missingOf({ status: "blocked", blockedReason: `needs-review: ? ${why}` }),
+    ).toEqual([]);
+  });
+
+  it("wants any other person-bound task's recommendation in description", () => {
+    expect(missingOf({ hitl: true, description: "Rotate it." })).toEqual([
+      { id: "a", missing: ["description Recommendation:"] },
+    ]);
+    expect(missingOf({ hitl: true, description: "Recommendation: " })).toEqual([
+      { id: "a", missing: ["description Recommendation:"] },
+    ]);
+    expect(missingOf({ hitl: true, description: `Text.\n${why}` })).toEqual([]);
+  });
+
+  it("asks no recommendation of a task an agent runs", () => {
+    expect(missingOf({ status: "pending", hitl: false })).toEqual([]);
+  });
+
+  it("lists everything a task is missing", () => {
+    const r = select([{ id: "bare", source: "entropy-fix", hitl: true }]);
+    expect(r.incomplete).toEqual([
+      {
+        id: "bare",
+        missing: [
+          "acceptanceCriteria",
+          "complexity",
+          "model",
+          "description Recommendation:",
+        ],
+      },
+    ]);
+  });
+
+  it("files the complete tasks of a mixed batch, without using a slot", () => {
+    const r = select(
+      [
+        task("bad", { capSeverity: "high", model: undefined }),
+        task("b", { capSeverity: "medium" }),
+        task("c", { capSeverity: "low" }),
+      ],
+      { cap: 2 },
+    );
+    expect(ids(r)).toEqual(["b", "c"]);
+    expect(r.incomplete.map((i) => i.id)).toEqual(["bad"]);
+    expect(r.held).toEqual([]);
+    expect(r.free).toBe(0);
+  });
+
+  it("holds a dependent of an incomplete task, and no unrelated one", () => {
+    const r = select([
+      task("base", { complexity: undefined }),
+      task("next", { dependencies: ["base"] }),
+      task("other"),
+    ]);
+    expect(ids(r)).toEqual(["other"]);
+    expect(r.held).toEqual([{ id: "next", reason: "dependency" }]);
+  });
+
+  it.each([3, 1])(
+    "holds a whole group with one incomplete member, at cap %i",
+    (cap) => {
+      const r = select(
+        [
+          task("obs", { capGroup: "g" }),
+          task("fix", { capGroup: "g", model: undefined }),
+          task("other"),
+        ],
+        { cap },
+      );
+      expect(ids(r)).toEqual(["other"]);
+      expect(r.held).toEqual([{ id: "obs", reason: "group" }]);
+      expect(r.incomplete.map((i) => i.id)).toEqual(["fix"]);
+    },
+  );
+
+  it("does not check a candidate already in the store", () => {
+    const r = select([{ id: "old", source: "entropy-fix" }], {
+      existing: ["old"],
+    });
+    expect(r.existing).toEqual(["old"]);
+    expect(r.incomplete).toEqual([]);
+  });
+
+  it("does not exempt a critical security finding from the check", () => {
+    const r = select(
+      [{ ...sec("c", "critical"), acceptanceCriteria: [] }, sec("h", "high")],
+      { open: 3 },
+    );
+    expect(ids(r)).toEqual(["h"]);
+    expect(r.incomplete.map((i) => i.id)).toEqual(["c"]);
+  });
+
+  it("applies the check when the cap could not be read", () => {
+    const r = select([{ ...sec("h", "high"), model: undefined }], {
+      cap: null,
+    });
+    expect(ids(r)).toEqual([]);
+    expect(r.incomplete.map((i) => i.id)).toEqual(["h"]);
+  });
+
+  it("does not check test-fix rows, which are not findings", () => {
+    const r = select([{ id: "T-001", source: "test-fix" }]);
+    expect(ids(r)).toEqual(["T-001"]);
+    expect(r.incomplete).toEqual([]);
+  });
+});
+
 describe("countOpenCronTasks", () => {
   const row = (id: string, o: Partial<StoreTask> = {}): StoreTask => ({
     id,
@@ -407,6 +567,29 @@ describe("applyTaskCap", () => {
     expect(JSON.stringify(r)).not.toContain(TOKEN);
   });
 
+  it("names what each unfiled task is missing, and no task text", async () => {
+    const secret = "text-from-the-task";
+    const r = await apply(fakeStore(), [
+      task("bad", {
+        title: secret,
+        description: secret,
+        acceptanceCriteria: [secret, ""],
+        model: secret,
+      }),
+      task("mate", { capGroup: "g" }),
+      task("worse", { capGroup: "g", complexity: 9 }),
+      task("ok"),
+    ]);
+    expect(r.summary).toContain(
+      "not filed, missing fields: bad (acceptanceCriteria, model); worse (complexity)",
+    );
+    expect(r.summary).toContain("not filed, grouped with those: mate");
+    expect(r.heldCount).toBe(0);
+    const { file, ...report } = r;
+    expect(JSON.stringify(report)).not.toContain(secret);
+    expect(ids(r)).toEqual(["ok"]);
+  });
+
   it("states the HTTP status in the error", async () => {
     const r = await apply(fakeStore({ cronStatus: 403 }), two);
     expect(r.error).toBe("GET /system-crons failed: HTTP 403");
@@ -463,8 +646,20 @@ describe("CLI", () => {
     expect(report.filed).toEqual(["a", "b"]);
     expect(report.held).toEqual([{ id: "c", reason: "cap" }]);
     expect(report.heldCount).toBe(1);
+    expect(report.incomplete).toEqual([]);
     expect(report.file).toBeUndefined();
     expect(r.out.join("\n")).not.toContain(TOKEN);
+  });
+
+  it("reports an incomplete task and leaves it out of --out", async () => {
+    const r = await cli(ARGS, [task("a", { model: undefined }), task("b")]);
+    expect(r.code).toBe(0);
+    const report = JSON.parse(r.out.join("\n"));
+    expect(report.filed).toEqual(["b"]);
+    expect(report.incomplete).toEqual([{ id: "a", missing: ["model"] }]);
+    expect(
+      JSON.parse(r.written["selected.json"]).map((t: StoreTask) => t.id),
+    ).toEqual(["b"]);
   });
 
   it("sends SHIPWRIGHT_ACCOUNT_ID for an admin token only", async () => {

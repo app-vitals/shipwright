@@ -629,10 +629,12 @@ Skip this step if `--dry-run` was passed (handled in Step 6).
      --tasks /tmp/test-fix-tasks-{unix-timestamp}.json \
      --out /tmp/test-fix-selected-{unix-timestamp}.json
    ```
-   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
+   The report on stdout has `filed`, `held`, `incomplete`, `existing` (ids already in the store), `heldCount`,
    `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
    `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
-   A held row is not written anywhere; a later run files it as slots free up.
+   A held row is not written anywhere; a later run files it as slots free up. `incomplete` is always
+   empty here: the script checks finding-based patrol tasks against the patrol task standard, not
+   rows with `source: "test-fix"`.
 
    A standalone run has no cap: skip the script and copy the array to
    `/tmp/test-fix-selected-{unix-timestamp}.json`.

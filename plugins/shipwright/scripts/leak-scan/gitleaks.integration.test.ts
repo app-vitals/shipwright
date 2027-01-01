@@ -1,12 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { githubToken } from "./github-token.fixture.ts";
 import { gitleaksUnusable, sweepTranscripts } from "./gitleaks.ts";
-import { runPatrol } from "./patrol.ts";
+import { formatSummary, runPatrol } from "./patrol.ts";
 
 // Assembled at runtime so no secret-shaped literal sits in the repo.
-const FAKE = ["ghp", "_", "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"].join("");
+const FAKE = githubToken("aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0");
 const ENV = {
   SHIPWRIGHT_API_URL: "https://api.test",
   SHIPWRIGHT_AGENT_ID: "agent-1",
@@ -31,7 +40,9 @@ function server() {
   const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = new URL(String(url));
     const json = (b: unknown) =>
-      new Response(JSON.stringify(b), { headers: { "Content-Type": "application/json" } });
+      new Response(JSON.stringify(b), {
+        headers: { "Content-Type": "application/json" },
+      });
     if (u.pathname.endsWith("/envs")) return json({ secretKeys: [] });
     if (u.pathname.endsWith("/crons")) return json([]);
     if (u.pathname === "/tasks") return json({ tasks: [] });
@@ -73,37 +84,51 @@ describe("gitleaks sweep (default runner, stub binary)", () => {
 });
 
 describe("gitleaks sweep (real binary)", () => {
-  it.skipIf(gitleaksUnusable() !== undefined)("reports a planted secret with rule, file, line, session and no value", async () => {
-    const s = server();
-    const logs: string[] = [];
-    const r = await runPatrol({
-      env: ENV,
-      fetchFn: s.fetchFn,
-      projectsDir: dir,
-      log: (m) => logs.push(m),
-    });
-    expect(r.outcome).toBe("ok");
-    expect(r.metrics.rules).toBeGreaterThan(0);
-    const payload = (s.posted[0] as Record<string, any>[])[0] as Record<string, any>;
-    expect(payload.hitl).toBe(true);
-    expect(payload.metadata.leakPatrol.sessions).toEqual(["sess-fx"]);
-    expect(payload.metadata.leakPatrol.locations[0].line).toBe(2);
-    expect(payload.metadata.leakPatrol.locations[0].file).toContain("sess-fx.jsonl");
-    const everything = JSON.stringify(s.posted) + logs.join("\n");
-    expect(everything).not.toContain(FAKE);
-    expect(everything).not.toContain(FAKE.slice(4));
-  });
+  it.skipIf(gitleaksUnusable() !== undefined)(
+    "reports a planted secret with rule, file, line, session and no value",
+    async () => {
+      const s = server();
+      const logs: string[] = [];
+      const r = await runPatrol({
+        env: ENV,
+        fetchFn: s.fetchFn,
+        projectsDir: dir,
+        log: (m) => logs.push(m),
+      });
+      expect(r.outcome).toBe("ok");
+      expect(r.metrics.rules).toBeGreaterThan(0);
+      const payload = (s.posted[0] as Record<string, any>[])[0] as Record<
+        string,
+        any
+      >;
+      expect(payload.hitl).toBe(true);
+      expect(payload.metadata.leakPatrol.sessions).toEqual(["sess-fx"]);
+      expect(payload.metadata.leakPatrol.locations[0].line).toBe(2);
+      expect(payload.metadata.leakPatrol.locations[0].file).toContain(
+        "sess-fx.jsonl",
+      );
+      const everything = JSON.stringify(s.posted) + logs.join("\n");
+      expect(everything).not.toContain(FAKE);
+      expect(everything).not.toContain(FAKE.slice(4));
+    },
+  );
 
-  it.skipIf(gitleaksUnusable() !== undefined)("numbers lines from 1 across a multi-line transcript", () => {
-    const file = join(dir, "proj", "multi.jsonl");
-    const hit = JSON.stringify({ message: `export GITHUB_TOKEN=${FAKE}` });
-    const filler = JSON.stringify({ message: "nothing here" });
-    writeFileSync(file, `${[hit, filler, filler, hit, filler, hit].join("\n")}\n`);
-    const r = sweepTranscripts(dir, [file]);
-    expect(r.findings.map((f) => f.line).sort()).toEqual([1, 4, 6]);
-    expect(r.findings.every((f) => f.value === FAKE)).toBe(true);
-    expect(r.findings.every((f) => f.source === "other")).toBe(true);
-  });
+  it.skipIf(gitleaksUnusable() !== undefined)(
+    "numbers lines from 1 across a multi-line transcript",
+    () => {
+      const file = join(dir, "proj", "multi.jsonl");
+      const hit = JSON.stringify({ message: `export GITHUB_TOKEN=${FAKE}` });
+      const filler = JSON.stringify({ message: "nothing here" });
+      writeFileSync(
+        file,
+        `${[hit, filler, filler, hit, filler, hit].join("\n")}\n`,
+      );
+      const r = sweepTranscripts(dir, [file]);
+      expect(r.findings.map((f) => f.line).sort()).toEqual([1, 4, 6]);
+      expect(r.findings.every((f) => f.value === FAKE)).toBe(true);
+      expect(r.findings.every((f) => f.source === "other")).toBe(true);
+    },
+  );
 
   it("prints a skip notice and still runs when gitleaks is absent", async () => {
     const s = server();
@@ -117,5 +142,104 @@ describe("gitleaks sweep (real binary)", () => {
     });
     expect(r.outcome).toBe("no_op");
     expect(logs.some((l) => l.includes("gitleaks not found"))).toBe(true);
+  });
+});
+
+describe("gitleaks sweep: matches whose format proves them fake", () => {
+  const git = (cwd: string, args: string[], input?: string) =>
+    spawnSync("git", ["-C", cwd, ...args], {
+      input,
+      encoding: "utf8",
+    }).stdout.trim();
+  const damaged = FAKE.slice(0, -1) + (FAKE.endsWith("a") ? "b" : "a");
+  const b64url = (v: string) => Buffer.from(v).toString("base64url");
+  const jwt = (signatureBytes: number) =>
+    [
+      b64url(JSON.stringify({ alg: "HS256" })),
+      b64url(JSON.stringify({ sub: "1" })),
+      Buffer.alloc(signatureBytes, 7).toString("base64url"),
+    ].join(".");
+  const armor = (edge: string) => ["-----", edge, " PRIVATE KEY-----"].join("");
+  const pem = (body: string) => `${armor("BEGIN")}\n${body}\n${armor("END")}`;
+
+  it("drops and counts the proven fakes and files the rest", async () => {
+    const repo = join(dir, "repo");
+    mkdirSync(repo);
+    git(repo, ["init", "-q"]);
+    const oid = git(repo, ["hash-object", "-w", "--stdin"], "x\n");
+    const realKey = String(
+      generateKeyPairSync("ed25519", {
+        publicKeyEncoding: { type: "spki", format: "pem" },
+        privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      }).privateKey,
+    ).trim();
+    const sg = "sourcegraph-access-token";
+    const short = "MIIEpAIBAAKCAQEA0Z3VS5JJcds3xfn";
+    const notAnObject = "9f3c1a7e5b2d8c4f6a0e".repeat(2);
+    const wrappedJwt = jwt(32).slice(0, -10);
+    const rows: [string, string, string][] = [
+      ["github-pat", FAKE, `GH=${FAKE}`],
+      ["github-pat", damaged, `GH=${damaged}`],
+      // The start of a longer token, which the rule cuts off.
+      ["github-pat", damaged, `GH=${damaged}Q7w2E9r4`],
+      ["private-key", realKey, realKey],
+      ["private-key", pem(short), pem(short)],
+      ["jwt", jwt(32), `T=${jwt(32)}`],
+      ["jwt", jwt(6), `T=${jwt(6)}`],
+      // Wrapped: the signature ends on the next line.
+      ["jwt", wrappedJwt, `T=${wrappedJwt}\n${jwt(32).slice(-10)}`],
+      [sg, oid, `sourcegraph ${oid}`],
+      [sg, notAnObject, `sourcegraph ${notAnObject}`],
+    ];
+    const file = join(dir, "proj", "mixed.jsonl");
+    writeFileSync(
+      file,
+      rows
+        .map((r) => JSON.stringify({ sessionId: "mixed", message: r[2] }))
+        .join("\n"),
+    );
+    // As gitleaks reports it: the match as the file holds it.
+    const report = JSON.stringify(
+      rows.map(([RuleID, value], i) => ({
+        RuleID,
+        Secret: JSON.stringify(value).slice(1, -1),
+        File: file,
+        StartLine: i + 1,
+      })),
+    );
+    const s = server();
+    const r = await runPatrol({
+      env: ENV,
+      fetchFn: s.fetchFn,
+      projectsDir: join(dir, "proj"),
+      repoDirs: () => [repo],
+      runCmd: (_, args) => ({
+        status: 0,
+        stdout: args[0] === "version" ? "8.30.1" : report,
+      }),
+    });
+
+    expect(r.metrics).toMatchObject({
+      dropped: 4,
+      dropped_bad_checksum: 1,
+      dropped_bad_private_key: 1,
+      dropped_bad_jwt: 1,
+      dropped_git_object: 1,
+    });
+    expect(formatSummary(r)).toContain(
+      "4 dropped (bad_checksum 1, bad_private_key 1, bad_jwt 1, git_object 1)",
+    );
+    const filed = (s.posted[0] as Record<string, any>[]).map((p) => [
+      p.metadata.leakPatrol.rule,
+      p.metadata.leakPatrol.locations
+        .map((l: { line: number }) => l.line)
+        .sort((a: number, b: number) => a - b),
+    ]);
+    expect(filed.sort()).toEqual([
+      ["github-pat", [1, 3]],
+      ["jwt", [6, 8]],
+      ["private-key", [4]],
+      [sg, [10]],
+    ]);
   });
 });

@@ -84,8 +84,13 @@ If the retry still fails, the review fails: any reviewer (configured or built-in
 fails the whole review. There is no substitute reviewer and no main-thread fallback. Abort:
 
 1. Print one line naming the reviewer.
-2. Release the claim: `curl -s -o /dev/null -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN"
-   "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/release"`.
+2. Release the claim:
+   ```bash
+   PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
+   [[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
+   curl -s -o /dev/null -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+     "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/release"
+   ```
 3. Emit `[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` (bare subagent type, no model suffix) immediately before `[silent]` and stop: no review
    file, no post, no PATCH of `reviewState` or `reviewedCommitSha`, no later steps.
 
