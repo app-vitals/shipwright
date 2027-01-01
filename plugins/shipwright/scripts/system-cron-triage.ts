@@ -474,12 +474,12 @@ interface Patrols {
   unchecked: boolean;
 }
 
-const NOT_CHECKED = "custom crons were not checked";
+const FIXED_PATROLS = [...BUILT_IN_PATROLS, ...AGENT_PATROLS];
 const NOT_REACHED = "custom crons could not be checked";
 
 /** Built-in and agent crons plus the custom ones the token can see. */
 async function readPatrols(o: StoreOpts, account?: string): Promise<Patrols> {
-  const patrols = new Set<string>([...BUILT_IN_PATROLS, ...AGENT_PATROLS]);
+  const patrols = new Set<string>(FIXED_PATROLS);
   const qs = account
     ? `?${new URLSearchParams({ accountId: account }).toString()}`
     : "";
@@ -499,10 +499,6 @@ async function readPatrols(o: StoreOpts, account?: string): Promise<Patrols> {
   }
 }
 
-const isFixedPatrol = (patrol: string) =>
-  (BUILT_IN_PATROLS as readonly string[]).includes(patrol) ||
-  (AGENT_PATROLS as readonly string[]).includes(patrol);
-
 /** Refuses a patrol the list does not have; says so when custom crons went unchecked. */
 function refusePatrol(patrol: string, known: Patrols): never {
   const note = known.unchecked ? `; ${NOT_REACHED}` : "";
@@ -512,7 +508,7 @@ function refusePatrol(patrol: string, known: Patrols): never {
 }
 
 async function requirePatrol(o: StoreOpts, patrol: string): Promise<void> {
-  if (isFixedPatrol(patrol)) return;
+  if ((FIXED_PATROLS as string[]).includes(patrol)) return;
   const known = await readPatrols(o);
   if (known.patrols.has(patrol)) return;
   if (known.incomplete) {
@@ -612,7 +608,7 @@ async function list(o: StoreOpts, flags: Flags): Promise<Result> {
   const warnings: string[] = [];
   if (known.unchecked) {
     warnings.push(
-      `${NOT_CHECKED}: GET /system-crons answered 404, so custom crons could not be checked; their items may be missing`,
+      "custom crons were not checked (GET /system-crons answered 404); their items may be missing",
     );
   }
   let mineIds: Set<string> | undefined;
