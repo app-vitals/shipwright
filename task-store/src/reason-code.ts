@@ -19,6 +19,8 @@ export interface SeededReasonCode {
   prefix?: string;
   /** Text must contain this (case-sensitive). When `prefix` is also set, both must hold. */
   substring?: string;
+  /** For text with no fixed prefix or substring. Anchor it, so prose does not match. */
+  pattern?: RegExp;
   /** Sample raw text that the row matches; used by tests. */
   sample: string;
   /** True when the unblock command's pattern table lists this row. */
@@ -54,6 +56,116 @@ export const SEEDED_REASON_CODES: readonly SeededReasonCode[] = [
     prefix: "ci_needs_human:",
     sample: "ci_needs_human: needs a credential rotation",
     inUnblock: true,
+  },
+  {
+    code: "patch_no_progress",
+    resolver: "either",
+    prefix: "patch dispatch made no progress",
+    sample:
+      "patch dispatch made no progress at abc1234 — still unsettled: failing CI",
+    inUnblock: false,
+  },
+  {
+    code: "orphaned",
+    resolver: "automation",
+    prefix: "orphaned --",
+    sample: "orphaned -- PR does not exist on GitHub",
+    inUnblock: false,
+  },
+  {
+    code: "invalid_task",
+    resolver: "either",
+    prefix: "missing_branch",
+    sample: "missing_branch",
+    inUnblock: false,
+  },
+  {
+    code: "invalid_task",
+    resolver: "either",
+    prefix: "missing_command",
+    sample: "missing_command",
+    inUnblock: false,
+  },
+  {
+    code: "invalid_task",
+    resolver: "either",
+    prefix: "misrouted_needs_plan_session_not_dev_task",
+    sample: "misrouted_needs_plan_session_not_dev_task",
+    inUnblock: false,
+  },
+  {
+    code: "precondition_missing",
+    resolver: "either",
+    prefix: "plan_source_not_found:",
+    sample: "plan_source_not_found: planning/widgets is on no branch",
+    inUnblock: false,
+  },
+  {
+    code: "precondition_missing",
+    resolver: "either",
+    prefix: "plan_session_autonomous_no_spec:",
+    sample: "plan_session_autonomous_no_spec: no spec to plan from",
+    inUnblock: false,
+  },
+  {
+    code: "precondition_missing",
+    resolver: "either",
+    prefix: "plan_session_account_unclear",
+    sample: "plan_session_account_unclear",
+    inUnblock: false,
+  },
+  {
+    code: "precondition_missing",
+    resolver: "either",
+    prefix: "plan_session_invalid_session_slug",
+    sample: "plan_session_invalid_session_slug",
+    inUnblock: false,
+  },
+  {
+    code: "plan_contradiction",
+    resolver: "human",
+    prefix: "plan_session_autonomous_hard_contradiction:",
+    sample: "plan_session_autonomous_hard_contradiction: a contradicts b",
+    inUnblock: false,
+  },
+  {
+    code: "methodology_failed",
+    resolver: "either",
+    prefix: "plan_session_methodology_",
+    sample: "plan_session_methodology_schema_invalid: no tasks",
+    inUnblock: false,
+  },
+  {
+    code: "needs_plan",
+    resolver: "human",
+    prefix: "needs-plan:",
+    sample: "needs-plan: spans two services",
+    inUnblock: false,
+  },
+  // dev-task non-retryable failures: `{METHOD} {endpoint} returned {status}`
+  {
+    code: "api_call_failed",
+    resolver: "either",
+    pattern: /^(?:GET|HEAD|POST|PUT|PATCH|DELETE) \S+ returned [45]\d\d\b/,
+    sample: "GET /prs/claim returned 403",
+    inUnblock: false,
+  },
+  // and `{script} failed: {status or exit code}`, where the script is a file or path
+  {
+    code: "api_call_failed",
+    resolver: "either",
+    pattern:
+      /^(?:(?:bash|sh|node|python3?|bun(?: run)?) )?[\w./-]*[./][\w./-]* failed: (?:(?:status|exit(?: code| status)?) )?\d{1,3}$/,
+    sample: "scripts/publish.sh failed: exit code 126",
+    inUnblock: false,
+  },
+  {
+    code: "access_required",
+    resolver: "human",
+    pattern:
+      /^repo \S+ was removed from the agent(?:'s repos| because its bound GitHub user lost push access| because the agent App was uninstalled from its org)/,
+    sample: "repo acme/widgets was removed from the agent's repos",
+    inUnblock: false,
   },
   {
     code: "post_merge_ci_failed",
@@ -107,6 +219,55 @@ export const SEEDED_REASON_CODES: readonly SeededReasonCode[] = [
     resolver: "human",
     prefix: "needs-review:",
     sample: "needs-review: choose one of a, b",
+    inUnblock: false,
+  },
+  {
+    code: "post_merge_ci_pending",
+    resolver: "either",
+    substring: "Post-merge CI still pending",
+    sample: "Post-merge CI still pending",
+    inUnblock: false,
+  },
+  {
+    code: "post_merge_ci_pending",
+    resolver: "either",
+    substring: "No GitHub Actions runs observed on the post-merge",
+    sample: "No GitHub Actions runs observed on the post-merge",
+    inUnblock: false,
+  },
+  {
+    code: "post_merge_ci_pending",
+    resolver: "either",
+    substring: "No post-merge CI run appeared",
+    sample: "No post-merge CI run appeared",
+    inUnblock: false,
+  },
+  {
+    code: "post_merge_ci_pending",
+    resolver: "either",
+    substring: "Post-merge CI never triggered",
+    sample: "Post-merge CI never triggered",
+    inUnblock: false,
+  },
+  {
+    code: "post_merge_deploy_failed",
+    resolver: "human",
+    substring: "Deploy stage failed",
+    sample: "Deploy stage failed",
+    inUnblock: false,
+  },
+  {
+    code: "post_merge_deploy_failed",
+    resolver: "human",
+    substring: "Deploy stage cancelled",
+    sample: "Deploy stage cancelled",
+    inUnblock: false,
+  },
+  {
+    code: "post_merge_deploy_failed",
+    resolver: "human",
+    substring: "Post-merge deploy",
+    sample: "Post-merge deploy",
     inUnblock: false,
   },
   {
@@ -188,20 +349,15 @@ export const SEEDED_REASON_CODES: readonly SeededReasonCode[] = [
   },
 ];
 
-/** Generic codes with no pattern; written only through an explicit `reasonCode`. */
+/** Generic codes with no pattern row; written only through an explicit `reasonCode`. */
 export const GENERIC_REASON_CODES: Readonly<Record<string, Resolver>> = {
   superseded: "automation",
   contract_change_gate: "human",
-  patch_no_progress: "either",
   needs_decision: "human",
-  precondition_missing: "either",
-  access_required: "human",
-  invalid_task: "either",
   quality_gate_failed: "human",
   policy_guard: "human",
   waiting_on_dependency: "either",
   human_in_progress: "human",
-  orphaned: "automation",
 };
 
 const RESOLVER_BY_CODE: ReadonlyMap<string, Resolver> = new Map<
@@ -216,6 +372,7 @@ function matches(row: SeededReasonCode, text: string): boolean {
   if (row.prefix !== undefined && !text.startsWith(row.prefix)) return false;
   if (row.substring !== undefined && !text.includes(row.substring))
     return false;
+  if (row.pattern !== undefined && !row.pattern.test(text)) return false;
   return true;
 }
 
@@ -239,6 +396,90 @@ export function deriveReasonCode(
 /** Expected resolver for a code; `unknown` for an unseeded code and for `unclassified`. */
 export function resolverFor(code: string): ResolverOrUnknown {
   return RESOLVER_BY_CODE.get(code) ?? "unknown";
+}
+
+/** Every code belongs to exactly one category; a code not listed here is `unnamed`. */
+export const REASON_CATEGORIES = {
+  ci: [
+    "main_red",
+    "external_ci",
+    "ci_flaky",
+    "ci_needs_human",
+    "ci_streak",
+    "ci_max_retries_exhausted",
+    "ci_fix_blocked",
+  ],
+  post_merge: [
+    "post_merge_ci_failed",
+    "post_merge_ci_pending",
+    "post_merge_deploy_failed",
+  ],
+  review: [
+    "review_disagreement",
+    "review_finding_fix_blocked",
+    "structurally_unfixable",
+    "withheld_for_privacy",
+    "quality_gate_failed",
+    "pattern_violations",
+  ],
+  merge: ["squash_merge_failed", "branch_protection", "merge_conflict"],
+  /** The plan no longer fits. */
+  plan: [
+    "requirements_not_met",
+    "invalid_task",
+    "precondition_missing",
+    "plan_contradiction",
+    "implementation_blocked",
+  ],
+  /** A person has to decide. */
+  decision: [
+    "needs_review",
+    "needs_plan",
+    "needs_decision",
+    "contract_change_gate",
+    "policy_guard",
+    "access_required",
+    "human_in_progress",
+  ],
+  no_progress: ["skip_spin", "patch_no_progress"],
+  adherence: ["gate"],
+  tooling: ["pr_creation_failed", "api_call_failed", "methodology_failed"],
+  housekeeping: ["superseded", "orphaned"],
+  dependency: ["waiting_on_dependency"],
+  unnamed: [UNCLASSIFIED, NONE],
+} as const satisfies Record<string, readonly string[]>;
+
+export type ReasonCategory = keyof typeof REASON_CATEGORIES;
+
+const CATEGORY_BY_CODE: ReadonlyMap<string, ReasonCategory> = new Map(
+  (Object.keys(REASON_CATEGORIES) as ReasonCategory[]).flatMap((category) =>
+    REASON_CATEGORIES[category].map((code) => [code, category] as const),
+  ),
+);
+
+export function categoryFor(code: string): ReasonCategory {
+  return CATEGORY_BY_CODE.get(code) ?? "unnamed";
+}
+
+export interface ClassifiedReason {
+  code: string;
+  resolver: ResolverOrUnknown;
+  category: ReasonCategory;
+}
+
+/**
+ * Classify a recorded block on read. A stored `unclassified` is derived again from the
+ * raw text, so later rows apply to history; any other stored code is kept.
+ */
+export function classifyBlockReason(
+  storedCode: string | null | undefined,
+  text: string | null | undefined,
+): ClassifiedReason {
+  const code = deriveReasonCode(
+    text,
+    storedCode === UNCLASSIFIED ? null : storedCode,
+  );
+  return { code, resolver: resolverFor(code), category: categoryFor(code) };
 }
 
 export interface MainRedGroupKey {
