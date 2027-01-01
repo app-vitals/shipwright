@@ -163,6 +163,7 @@ It counts once merged. An open or held task stops a second one.
 | `duplication-patrol` | yes, as a new chain, once every task in the chain is closed (for a one-task fix, this close); nothing new while any is open | `duplication` suppression (`pattern`), always needed; rejecting a chain also means closing every task in it, so say how many |
 | `error-patrol` | no, not while the issue keeps occurring: its finding keeps the closed task and `error-fix` skips it. Only after 14 days without an event, when it is closed as quiet, does a return file it again, as `-r2` | nothing needed to stop a new task; if the error is live and still needs a fix, do not close: release or hold it |
 | `test-readiness` | it can, when a later roadmap lists the work again | a decision entry in `.shipwright/test-readiness-decisions.yml` |
+| `test-readiness`, `clean-checkout-` task | yes, while the test command still fails from a clean checkout | no suppression exists: make the command pass, or change the documented command |
 | `docs-freshness` | only if the doc or its sources change again | nothing needed |
 | `agent-readiness` | files no tasks | nothing needed |
 | `leak-patrol` | no: a key only closed tasks hold is judged (`cancelled` = false alarm, `done` = revoked). A key still in the agent's settings is filed again | close with the right status; rotate a live key through hitl |
