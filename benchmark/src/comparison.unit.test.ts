@@ -254,6 +254,29 @@ describe("compareScores", () => {
     );
   });
 
+  test("marks a difference wider than either run's own spread as real", async () => {
+    // Both runs vary, and each change is larger than the wider spread but
+    // smaller than the two added up. Catch rate: 0, 0.5, 0, then 1, 0.5, 1.
+    const one = await scored("run-1", {
+      reviewers: {
+        alpha: { hits: { "case-a": [2] }, costUsd: [0.1, 0.2, 0.1] },
+      },
+    });
+    const two = await scored("run-2", {
+      reviewers: {
+        alpha: {
+          hits: { "case-a": ALL, "case-b": [1, 3] },
+          costUsd: [0.25, 0.35, 0.25],
+        },
+      },
+    });
+    const entry = of(compareScores(one, two, privately), "alpha");
+    expect(entry.catchRate.delta).toBeCloseTo(2 / 3);
+    expect(entry.catchRate.noise).toBe("outside");
+    expect(entry.costUsdPerCase.delta).toBeCloseTo(0.15);
+    expect(entry.costUsdPerCase.noise).toBe("outside");
+  });
+
   test("does not judge noise from a single repetition", async () => {
     const plan = { repetitions: 1, reviewers: { alpha } };
     const entry = of(
