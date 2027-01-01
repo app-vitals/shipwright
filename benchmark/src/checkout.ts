@@ -66,7 +66,7 @@ const decode = (bytes: Uint8Array) =>
 const records = (bytes: Uint8Array) =>
   decode(bytes).split("\0").filter(Boolean);
 
-function assertObjectId(value: string): string {
+export function assertObjectId(value: string): string {
   if (!/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(value))
     throw new Error("a commit of the case is not an object id");
   return value;
