@@ -1995,7 +1995,7 @@ describe("runPatrol cut-off and name-matched keys", () => {
     write("x");
     writeFileSync(
       join(dir, "proj", "c.jsonl"),
-      j({ sessionId: own.slice(20, 80), message: own }),
+      j({ sessionId: own.slice(20, 80), message: "x" }),
     );
     await expect(
       run(fakeServer([], [], keys).fetchFn, { env }),
