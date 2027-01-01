@@ -53,7 +53,11 @@ describe("fileCache", () => {
     const dir = join(repo, "ignored");
     mkdirSync(dir, { recursive: true });
     const git = (...args: string[]) =>
-      expect(Bun.spawnSync(["git", "-C", repo, ...args]).exitCode).toBe(0);
+      expect(
+        Bun.spawnSync(["git", "-C", repo, ...args], {
+          env: { ...process.env },
+        }).exitCode,
+      ).toBe(0);
     git("init", "--quiet", "--template=");
     writeFileSync(join(repo, ".gitignore"), "ignored/\n");
     writeFileSync(join(dir, "entry.json"), "{}\n");

@@ -319,7 +319,11 @@ describe("a path git would track", () => {
     const dir = join(scratch, `repository-${count++}`);
     mkdirSync(dir);
     const git = (...a: string[]) =>
-      expect(Bun.spawnSync(["git", "-C", dir, ...a]).exitCode).toBe(0);
+      expect(
+        Bun.spawnSync(["git", "-C", dir, ...a], {
+          env: { ...process.env },
+        }).exitCode,
+      ).toBe(0);
     git("init", "--quiet", "--template=");
     writeFiles(dir, { ".gitignore": gitignore });
     return { dir, git };

@@ -298,6 +298,18 @@ describe("measures", () => {
     expect(alpha.costPerCatch).toBeNull();
   });
 
+  test("one unreported unit is enough to mark the spend a lower bound", async () => {
+    const records = RECORDS.map((r) =>
+      r.reviewerId === "alpha" && r.caseId === "case-a" && r.repetition === 1
+        ? { ...r, costUsd: null, spendComplete: false }
+        : r,
+    );
+    const view = (await scoreRun(input({ records }))).scores.views[0] as View;
+    const { spend } = row(view, "alpha");
+    expect(spend.complete).toBe(false);
+    expect(spend.costUsdPerCase).toBeCloseTo(0.8 / 9);
+  });
+
   test("a failed unit lowers the catch rate and is listed", () => {
     expect(row(all, "beta").catchRate?.byRepetition).toEqual([0.5, 1, 0.5]);
     expect(row(all, "beta").failedUnits).toBe(1);
@@ -434,6 +446,17 @@ describe("breakdowns", () => {
     ).toEqual([1, 1, 0]);
   });
 
+  test("spend and failed units are those of the slice's cases alone", () => {
+    const security = row(all, "beta", "all", "category", "security");
+    expect(security.failedUnits).toBe(0);
+    expect(security.spend.costUsdPerCase).toBeCloseTo(0.1);
+    expect(security.costPerCatch).toBeCloseTo(0.1);
+    const bug = row(all, "beta", "all", "category", "bug");
+    expect(bug.failedUnits).toBe(1);
+    expect(bug.spend.costUsdPerCase).toBeCloseTo(0.1);
+    expect(bug.costPerCatch).toBeCloseTo(0.3);
+  });
+
   test("a catch counts only in the slice of the label it caught", async () => {
     const bug = defect("case-ab", "src/a.ts", 10, 12, "bug", ["logic"]);
     const security = defect("case-ab", "src/a.ts", 200, 202, "security", [
@@ -495,6 +518,17 @@ describe("combined row", () => {
     expect(pair.costPerCatch).toBeCloseTo(1.8 / 5);
   });
 
+  test("counts a clean case repetition once, however many members answered", () => {
+    expect(row(all, "pair").clean).toEqual({
+      cases: 1,
+      answeredUnits: 3,
+      findings: 2,
+      findingsPerCase: 2 / 3,
+      falseAlarms: 1,
+      falseAlarmShare: 0.5,
+    });
+  });
+
   test("catches alone for a group is against the reviewers outside it", () => {
     expect(alone(row(all, "pair"))).toEqual([
       ["case-a", "case-b"],
@@ -522,6 +556,43 @@ describe("publishable-only view", () => {
       [],
     ]);
     expect(JSON.stringify(publishable)).not.toContain("beta");
+  });
+
+  test("its judge agreement leaves out the other reviewers' decisions", async () => {
+    const onlyAlpha = {
+      records: RECORDS.filter((r) => r.reviewerId === "alpha"),
+      reviewers: REVIEWERS.filter((r) => r.id === "alpha"),
+    };
+    const { decisions } = await scoreRun(input());
+    const alphas = new Set(
+      (await scoreRun(input(onlyAlpha))).decisions.map((d) => d.key),
+    );
+    expect(alphas.size).toBeLessThan(decisions.length);
+    const checkFile: CheckFile = {
+      judge: judge().identity,
+      instructions: "",
+      decisions: decisions.map((d) => ({
+        ...d,
+        verdict: alphas.has(d.key) ? "agree" : "disagree",
+      })),
+    };
+    const { scores: both } = await scoreRun(input({ checkFile }));
+    const { scores: withoutBeta } = await scoreRun(
+      input({ ...onlyAlpha, checkFile }),
+    );
+    expect(both.views[1]?.judgeCheck).toEqual({
+      checked: true,
+      agreed: alphas.size,
+      sample: alphas.size,
+      rate: 1,
+    });
+    expect(both.views[1]?.judgeCheck).toEqual(
+      withoutBeta.views[0]?.judgeCheck as View["judgeCheck"],
+    );
+    expect(both.views[0]?.judgeCheck).toMatchObject({
+      agreed: alphas.size,
+      sample: decisions.length,
+    });
   });
 
   test("is absent when no reviewer is publishable", async () => {
