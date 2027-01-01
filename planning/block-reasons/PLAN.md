@@ -148,3 +148,12 @@ Layer Frontend. 5h. Complexity 3 (sonnet). Depends: 5.1, 4.3. Branch `feat/block
 ## Not carried
 
 - Switching to `enforce`: the owner's configuration change, after `missing` reads zero.
+
+## Change 2027-01-01: report only
+
+Owner decision after queueing: nothing is refused, blocked or enforced. This overrides the text above and the spec wherever they describe `enforce`.
+
+- `block-reasons-5.4` (enforce-mode refusal) is cancelled. No other task depended on it.
+- `SHIPWRIGHT_BLOCK_REASON_REQUIRED` takes `off` or `report` only (5.1). No `422` refusal is built.
+- 5.3 instructions carry no resend-if-refused step.
+- Spec Feature 5 acceptance criteria for `enforce` (the `422` cases and the 19/20 character limit) are not carried. The success criterion that assumes `enforce` is not carried either.
