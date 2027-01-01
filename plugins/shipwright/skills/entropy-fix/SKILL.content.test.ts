@@ -205,6 +205,20 @@ describe("RDY-3.1 — built-in tooling baseline routing", () => {
     );
   });
 
+  it("does not exempt tooling fixes from the new-blocking-check trigger", () => {
+    const c = readSkill();
+    expect(c).toMatch(/not exempt from the standard's "a new blocking check"/);
+    expect(c).toMatch(/A local hook\s+alone is not a blocking check/);
+    expect(c).toMatch(
+      /\| `tooling_ci_lint_typecheck` \| \*\*plan\*\* when the new step can fail a pull request/,
+    );
+    expect(c).toMatch(
+      /\| `tooling_pre_commit` \| \*\*plan\*\* when CI lacks any check the hooks will run[^|]*\*\*auto\*\* when CI already runs all of them/,
+    );
+    expect(c).toMatch(/an `auto` task never adds one/);
+    expect(c).not.toContain("stays routed `auto`");
+  });
+
   it("describes the Lefthook pre-commit standard", () => {
     const c = readSkill();
     expect(c).toContain(

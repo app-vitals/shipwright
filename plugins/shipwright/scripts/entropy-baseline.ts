@@ -43,6 +43,12 @@ export const PRE_COMMIT_STANDARD =
   "A hook is a fast local subset of CI: every check a hook runs must also run in CI, " +
   "so add any missing CI step when you add a hook.";
 
+/** Keeps an `auto` task from adding a gate: a new blocking check is planned by a person. */
+export const NEW_CI_CHECK_RULE =
+  "A new CI check that can fail a pull request needs a person to plan it first. " +
+  "If this task's route is `auto` and the fix turns out to need one, do not add it: " +
+  "block the task and say which check is missing from CI.";
+
 export type Ecosystem = "node" | "python" | "go" | "rust";
 export type BaselineRoute = "auto" | "review";
 
@@ -55,7 +61,10 @@ export interface BaselineFinding {
   symbol: string;
   description: string;
   effort: "trivial" | "small" | "medium";
-  /** auto: add config / wire into CI. review: stricter mode that may break the build. */
+  /**
+   * The minimum route. auto: add config / wire into CI. review: stricter mode that
+   * may break the build. `judged.route` raises it, e.g. to plan for a new blocking check.
+   */
   route: BaselineRoute;
   ecosystem: Ecosystem;
   /** The agent's judgment, added before planning; the scan never sets it. */
@@ -408,7 +417,8 @@ export function planBaselineTasks(
           `Entropy patrol finding: ${f.ruleId} — ${f.description} (${f.severity})\n\n` +
           `Fix guidance: add the ${f.symbol} setup that matches the detected ${f.ecosystem} toolchain; ` +
           `reuse commands the repo already has.` +
-          (f.ruleId === "tooling_pre_commit" ? ` ${PRE_COMMIT_STANDARD}` : ""),
+          (f.ruleId === "tooling_pre_commit" ? ` ${PRE_COMMIT_STANDARD}` : "") +
+          (strict ? "" : ` ${NEW_CI_CHECK_RULE}`),
         ruleLine: `Rule: ${f.ruleId} | Severity: ${f.severity} | Domain: tooling`,
         evidence:
           `deterministic baseline scan (entropy-baseline.ts scan) reported ${f.ruleId} ` +

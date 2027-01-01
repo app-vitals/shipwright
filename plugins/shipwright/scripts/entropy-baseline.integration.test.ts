@@ -312,6 +312,26 @@ describe("entropy baseline — tasks follow the patrol task standard", () => {
       expect(c).toStartWith("Every follow-on fix task");
   });
 
+  it("plans a tooling fix that adds a blocking CI check, and bars auto tasks from adding one", () => {
+    const findings = scanBaseline(fixture(bare));
+    for (const rule of ["tooling_ci_lint_typecheck", "tooling_pre_commit"]) {
+      const f = findings.find((x) => x.ruleId === rule) as BaselineFinding;
+      const plan = (judged?: Judged) =>
+        planBaselineTasks([{ ...f, judged }], "acme/widgets", week, [])[0];
+      expect(plan({ route: "plan" })).toMatchObject({
+        kind: "prd",
+        status: "pending",
+        hitl: true,
+      });
+      const auto = plan();
+      expect(routeOf(auto.description)).toBe("auto");
+      expect(auto.description).toContain(
+        "A new CI check that can fail a pull request needs a person to plan it first.",
+      );
+      expect(auto.description).toMatch(/route is `auto`[^\n]*do not add it/);
+    }
+  });
+
   it("never lowers a rule's route", () => {
     for (const rule of ["auto", "review"] as const) {
       for (const judged of ["auto", "review", "plan", "hitl"] as const) {

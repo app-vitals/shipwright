@@ -298,7 +298,7 @@ bun "${CLAUDE_PLUGIN_ROOT}/scripts/entropy-baseline.ts" scan .
 ```
 
 It prints a findings array in the handoff shape, with `category: "tooling"` and a `route` of
-`auto` or `review` per finding (rule ids `tooling_linter`, `tooling_formatter`,
+`auto` or `review` per finding, a minimum that `/entropy-fix` may raise (rule ids `tooling_linter`, `tooling_formatter`,
 `tooling_type_checker`, `tooling_pre_commit`, `tooling_ci_lint_typecheck`,
 `tooling_stricter_mode`). Merge these into the Step 3 findings. They pass through Step 3.5
 suppressions like any other finding (`symbol` is the match key) and are written to the same

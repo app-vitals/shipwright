@@ -289,15 +289,30 @@ numeric backstop: no file-count or line-count threshold ever forces a route.
 **Built-in tooling baseline findings** (`category: "tooling"`, rule ids `tooling_*`, produced
 by `/entropy-scan` Step 3.2) are not in principles.yml, so they skip the `**PR-worthy:**` /
 `**HITL:**` lookup and the Step 6.3 cross-check, and use the `route` the scan stamped on each
-finding. They are always one task per rule. The scan's route is
-never human-gated beyond the review route; only your judgment escalates a hit to **plan**:
+finding as the minimum. They are always one task per rule. The scan's route is
+never human-gated beyond the review route; only your judgment escalates a hit to **plan**. Minimum routes:
 
 - **auto** — adding a config that matches the detected toolchain (linter, formatter, type
   checker), adding the pre-commit standard below, or wiring existing lint/type-check commands into CI.
 - **review** — turning on a stricter mode that may break the build (e.g. TypeScript `strict`):
   created blocked with `needs-review:` asking whether to enable it now and fix the fallout.
 
-The `tooling_pre_commit` fix task prescribes one pre-commit standard, and stays routed `auto`:
+Tooling fixes are not exempt from the standard's "a new blocking check" trigger. It applies when the
+fix adds a CI check that can fail a pull request and CI does not run that check today. A local hook
+alone is not a blocking check, and neither is a config that no CI step runs yet. Read the repo's CI
+workflows, then set `judged.route` (6.4) from this table and cite the workflow file:line in
+`judged.evidence`:
+
+| Rule | Route |
+|---|---|
+| `tooling_ci_lint_typecheck` | **plan** when the new step can fail a pull request (the usual case); **auto** only when it cannot, e.g. it is report-only |
+| `tooling_pre_commit` | **plan** when CI lacks any check the hooks will run, including the secret scan; **auto** when CI already runs all of them |
+| `tooling_linter`, `tooling_formatter`, `tooling_type_checker` | **auto** when the fix only adds the config; **plan** if it also has to add a CI step that can fail a pull request |
+| `tooling_stricter_mode` | **review**: it tightens an existing check rather than adding one |
+
+Other triggers in the standard can still raise any of these.
+
+The `tooling_pre_commit` fix task prescribes one pre-commit standard, whichever route it gets:
 
 - **Tool:** Lefthook.
 - **Required pre-commit hooks:** format and lint on staged files using the repo's existing
@@ -305,7 +320,8 @@ The `tooling_pre_commit` fix task prescribes one pre-commit standard, and stays 
 - **No network calls** in any hook; target about five seconds.
 - **Pre-push type check recommended.** Tests stay in CI, not in hooks.
 - **CI parity:** a hook is a fast local subset of CI. Every check a hook runs must also run in
-  CI, and the fix adds any missing CI step when it adds a hook.
+  CI, and the fix adds any missing CI step when it adds a hook. A missing step makes the task **plan**
+  (table above), so an `auto` task never adds one.
 
 Dedup (6.2) applies unchanged, so re-running on an unchanged repo queues no duplicates. The
 shared `scripts/entropy-baseline.ts` (`planBaselineTasks`, its `plan` command) builds these task
