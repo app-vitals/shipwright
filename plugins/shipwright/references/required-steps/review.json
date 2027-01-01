@@ -40,7 +40,7 @@
       "stepNumber": "10.4",
       "title": "Private-Detail Check",
       "mandatory": true,
-      "proofOfRunning": "task-store review pass: any pass of the PR record has a stored privateScanStatus (unchanged, rewritten, fallback, held, error or skipped). None stored reads unmeasured, never skipped",
+      "proofOfRunning": "task-store review pass: at least one pass of the PR record has a stored privateScanStatus (unchanged, rewritten, fallback, held, error or skipped) and no pass is not_recorded; blank passes are ignored. Otherwise reads unmeasured with the reason 'no scan status stored', never skipped",
       "measurable": true,
       "proofKind": "taskStoreState",
       "lane": "any"

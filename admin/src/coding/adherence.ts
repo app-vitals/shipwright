@@ -171,8 +171,10 @@
  * run's passes, else unmeasured (staged and already-reviewed runs do not call
  * complete), never skipped. The record's current reviewState is not read: a
  * later patch resets it. A write that also falls in the window of another run
- * of the item counts for neither. Step 10.4 reads ran when any pass of the PR
- * has a stored scan status. The bulk path reads both from the facts read.
+ * of the item counts for neither. Step 10.4 reads ran when a pass of the PR has
+ * a stored scan status and no pass has `not_recorded` (blank passes are
+ * ignored), else unmeasured with the reason "no scan status stored". The bulk
+ * path reads both from the facts read.
  *
  * IMPORTANT: a dispatch proves a step *started*, not that it was done well.
  * Step 7 is proven by the run's own `[step-ran:7]` line; a step with no proof
@@ -216,6 +218,7 @@ import {
   parseStatedReasons,
   parseStepsRan,
   REASON_LOST_RECORD,
+  REASON_NO_SCAN_STATUS,
   REASON_NO_REASON_GIVEN,
   REASON_NOT_RECORDED,
   REASON_REVIEWER_LIST_UNKNOWN,
@@ -728,8 +731,9 @@ interface RunStepResult {
    */
   noReasonGiven?: true;
   /**
-   * Bulk reads only, skipped steps only: the stored reason text ("no reason
-   * given" / "not recorded" when none). Read by the period comparison.
+   * Skipped steps, bulk reads only: the stored reason text ("no reason given" /
+   * "not recorded" when none), read by the period comparison. Unmeasured
+   * review 10.4, every read: why it is unmeasured.
    */
   reason?: string;
 }
@@ -1139,8 +1143,10 @@ const REVIEW_DISPATCH_STEP = "7";
 const REVIEW_RECORD_STEP = "11b";
 /** PR event method of POST /prs/:id/complete, step 11b's write. */
 const PR_COMPLETE_METHOD = "complete";
-/** Review step proven by a stored scan status on any recorded pass. */
+/** Review step proven by the stored scan statuses of the PR's passes. */
 const REVIEW_PRIVATE_SCAN_STEP = "10.4";
+/** Stored scan status of a pass that has no check result. */
+const SCAN_NOT_RECORDED = "not_recorded";
 const REVIEW_MEASURED_STEPS = new Set([
   REVIEW_DISPATCH_STEP,
   REVIEW_RECORD_STEP,
@@ -1398,8 +1404,9 @@ function statesStepRan(
 /**
  * Applies stored proof over a run's dispatch/enrichment results: a selfReported
  * step reads ran when the run stated it, else unmeasured; review step 10.4
- * reads ran when any pass stored a scan status, else unmeasured. Neither can
- * read skipped, so neither can make a run non-adherent.
+ * reads ran when a pass stored a scan status and none stored `not_recorded`,
+ * else unmeasured with a reason. Neither can read skipped, so neither can make
+ * a run non-adherent.
  */
 function applyStoredProof(
   steps: RequiredStep[],
@@ -1419,13 +1426,14 @@ function applyStoredProof(
       };
     }
     if (command === "review" && r.stepNumber === REVIEW_PRIVATE_SCAN_STEP) {
-      const stamped = (stored?.privateScanStatuses ?? []).some(
-        (v) => typeof v === "string" && v !== "",
-      );
-      return {
-        ...r,
-        status: stamped ? ("ran" as const) : ("unmeasured" as const),
-      };
+      const statuses = (stored?.privateScanStatuses ?? []).filter((v) => !!v);
+      return statuses.length > 0 && !statuses.includes(SCAN_NOT_RECORDED)
+        ? { ...r, status: "ran" as const }
+        : {
+            ...r,
+            status: "unmeasured" as const,
+            reason: REASON_NO_SCAN_STATUS,
+          };
     }
     return r;
   });
@@ -2794,7 +2802,7 @@ export class AdherenceService {
    * status is read from every pass of the PR record, for review runs only; bulk
    * mode takes it from the facts instead (`bulkScanStatuses`, defined only
    * there) and makes no per-run read. It is not dispatch-proven, so it can only
-   * read ran or unmeasured with no reason, and never makes a skipped-step row.
+   * read ran, or unmeasured with a reason (which gives it a skipped-step row).
    */
   private async storedProof(
     command: AdherenceCommand,
@@ -3140,7 +3148,10 @@ export class AdherenceService {
               },
             ];
             let reason: ReturnType<typeof reasonFields> | undefined;
-            if (s.status === "skipped") {
+            if (s.status === "unmeasured" && r.reason) {
+              // Set by the scoring itself (review 10.4).
+              reason = reasonFields({ reason: r.reason });
+            } else if (s.status === "skipped") {
               reason = reasonFields(skippedStepReason(...reasonCtx()));
             } else if (s.status === "unmeasured" && dispatchProven) {
               if (runs[i].lostRecord) {

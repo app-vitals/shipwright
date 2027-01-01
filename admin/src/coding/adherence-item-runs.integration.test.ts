@@ -7,7 +7,16 @@
 
 import { describe, expect, it } from "bun:test";
 import { ALL_ACCOUNTS, accountScope } from "./account-scope.ts";
-import { AdherenceService, REQUIRED_STEPS } from "./adherence.ts";
+import {
+  skippedStepCsvCells,
+  skippedStepRows,
+} from "./adherence-skipped-rows.ts";
+import {
+  AdherenceService,
+  adherenceSkippedSteps,
+  buildAdherenceSummary,
+  REQUIRED_STEPS,
+} from "./adherence.ts";
 
 interface Row {
   id: string;
@@ -1166,6 +1175,119 @@ describe("per-item run rows: stored proof (one-shot-evidence 5.1)", () => {
     expect(
       stored.runs[0]?.steps.find((s) => s.stepNumber === "10.4")?.status,
     ).toBe("ran");
+  });
+});
+
+describe("review 10.4: a missing scan status is shown (report-mode-skip-reasons 9.1)", () => {
+  const REASON = "no scan status stored";
+  /** One review run on o/r#7 whose PR record holds these passes' statuses. */
+  const service = (statuses: (string | null)[]) =>
+    makeService([row("r1", "o/r#7", 1, { phase: "review" })], {
+      getPrByNumber: async () => ({ id: "pr-rec-7", commitsCiFix: null }),
+      getPrEvents: async () => [],
+      getReviewPasses: async () =>
+        statuses.map((privateScanStatus) => ({
+          privateScanStatus,
+          verdict: "COMMENT",
+          outcomes: [],
+          findings: [],
+        })),
+      // The facts carry the distinct non-empty statuses.
+      getAdherenceFacts: async () => ({
+        tasks: [],
+        prs: [{ repo: "o/r", prNumber: 7 }],
+        checks: [],
+        prRunFacts: [
+          {
+            repo: "o/r",
+            prNumber: 7,
+            privateScanStatuses: [...new Set(statuses.filter((v) => !!v))],
+          },
+        ],
+      }),
+    });
+  const read = async (statuses: (string | null)[], bulk: boolean) => {
+    const report = await service(statuses).report(
+      undefined,
+      undefined,
+      undefined,
+      "review",
+      { scope: ALL_ACCOUNTS, bulk, allItemRuns: true },
+    );
+    const of = <T extends { stepNumber: string }>(steps: T[] = []) =>
+      steps.find((s) => s.stepNumber === "10.4");
+    return {
+      report,
+      run: of(report.runs[0]?.steps),
+      item: of(report.itemRuns?.[0]?.steps),
+      rows: skippedStepRows(report.itemRuns ?? []).filter(
+        (r) => r.stepNumber === "10.4",
+      ),
+    };
+  };
+
+  const missing: [string, (string | null)[]][] = [
+    ["not_recorded alone", ["not_recorded"]],
+    ["not_recorded before a status", ["not_recorded", "clean"]],
+    ["not_recorded after a status", ["clean", "not_recorded"]],
+    ["no passes", []],
+    ["only blank passes", [null, ""]],
+  ];
+
+  for (const bulk of [false, true]) {
+    const mode = bulk ? "bulk" : "per-run";
+    it.each(missing)(
+      `${mode}: %s reads unmeasured with the reason`,
+      async (_name, statuses) => {
+        const got = await read(statuses, bulk);
+        for (const step of [got.run, got.item]) {
+          expect(step).toMatchObject({
+            status: "unmeasured",
+            reason: REASON,
+          });
+          expect(step).not.toHaveProperty("reasonSource");
+        }
+        expect(got.rows).toMatchObject([
+          { status: "unmeasured", reason: REASON, reasonSource: null },
+        ]);
+        expect(skippedStepCsvCells(got.rows[0]).slice(-2)).toEqual([
+          REASON,
+          "",
+        ]);
+      },
+    );
+
+    it(`${mode}: a blank pass beside a status reads ran, with no reason`, async () => {
+      const got = await read([null, "clean"], bulk);
+      for (const step of [got.run, got.item]) {
+        expect(step?.status).toBe("ran");
+        expect(step).not.toHaveProperty("reason");
+      }
+      expect(got.rows).toEqual([]);
+    });
+  }
+
+  it("the skipped-steps list has the row; summary counts no skip", async () => {
+    const svc = service(["not_recorded"]);
+    const page = await adherenceSkippedSteps(svc, {
+      scope: ALL_ACCOUNTS,
+      command: "review",
+    });
+    expect(page.rows.filter((r) => r.stepNumber === "10.4")).toMatchObject([
+      { status: "unmeasured", reason: REASON, reasonSource: null },
+    ]);
+    const { report } = await read(["not_recorded"], true);
+    expect(
+      buildAdherenceSummary("review", report).steps.find(
+        (s) => s.stepNumber === "10.4",
+      ),
+    ).toMatchObject({
+      followed: 0,
+      skipped: 0,
+      unmeasured: 1,
+      skippedWithReason: 0,
+      skippedNoReason: 0,
+    });
   });
 });
 

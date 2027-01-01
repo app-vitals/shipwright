@@ -123,9 +123,17 @@ describe("skipped steps of a run with a skip-reason tag", () => {
         expect([s.reason, s.reasonSource]).toEqual([tag, "run-skip"]);
       }
       const page = await adherenceSkippedSteps(service, { command, scope });
-      expect(
-        page.rows.map((r) => [r.stepNumber, r.reason, r.reasonSource]),
-      ).toEqual(skipped.map((s) => [s.stepNumber, tag, "run-skip"]));
+      const rows = (status: string) =>
+        page.rows
+          .filter((r) => r.status === status)
+          .map((r) => [r.stepNumber, r.reason, r.reasonSource]);
+      expect(rows("skipped")).toEqual(
+        skipped.map((s) => [s.stepNumber, tag, "run-skip"]),
+      );
+      // Unmeasured review 10.4 keeps its own reason, not the run's tag.
+      expect(rows("unmeasured")).toEqual(
+        command === "review" ? [["10.4", "no scan status stored", null]] : [],
+      );
     });
 
     it(`${command}: summary, trend and comparison count it as a run-skip reason`, async () => {

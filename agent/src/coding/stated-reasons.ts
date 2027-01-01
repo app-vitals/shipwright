@@ -35,11 +35,13 @@ interface Segment {
 }
 
 /**
- * A marker: `[<kind>:<step-id>]` followed by whitespace or the line end. step-id
- * is non-empty with no whitespace or `]` (e.g. `6.5`, `shipwright:code-reviewer`).
- * Group 1 = kind, group 2 = step.
+ * A marker: `[<kind>:<step-id>]` followed by whitespace or the line end, with an
+ * optional backtick before it and/or after it (a marker wrapped on its own).
+ * step-id is non-empty with no whitespace or `]` (e.g. `6.5`,
+ * `shipwright:code-reviewer`). Group 1 = opening tick, group 2 = kind,
+ * group 3 = step, group 4 = closing tick.
  */
-const MARKER_RE = /\[(missed-step|step-ran):([^\s\]]+)\](?=[ \t]|$)/g;
+const MARKER_RE = /(`?)\[(missed-step|step-ran):([^\s\]]+)\](`?)(?=[ \t]|$)/g;
 const LEADING_WS_RE = /^[ \t]*/;
 /** Whitespace and the separators a run may leave before the next marker. */
 const BOUNDARY_CHAR_RE = /[\s·|,;]/;
@@ -51,25 +53,50 @@ function trimBoundary(text: string): string {
 }
 
 /**
+ * Drops the trailing backtick that closes a wrap. Inline code pairs its ticks,
+ * so only an odd count leaves one that belongs to the wrap.
+ */
+function dropClosingTick(text: string): string {
+  const trimmed = text.trimEnd();
+  const unpaired = trimmed.split("`").length % 2 === 0;
+  return unpaired && trimmed.endsWith("`") ? trimmed.slice(0, -1) : text;
+}
+
+/**
  * Splits one line into entries. Only a line that starts with a marker (leading
- * whitespace allowed) is read. No step-ran counts after a `[missed-step:` on the
- * line: it stays part of the reason, so a reason never credits a step.
+ * whitespace and an opening backtick allowed) is read. A wrap may cover the
+ * whole line, one entry, or the marker alone; its ticks are left out of the
+ * text. No step-ran counts after a `[missed-step:` on the line: it stays part of
+ * the reason, so a reason never credits a step.
  */
 function parseLine(line: string): Segment[] {
   const lead = LEADING_WS_RE.exec(line)?.[0].length ?? 0;
-  const all = [...line.matchAll(MARKER_RE)];
-  if (all[0]?.index !== lead) return [];
+  const end = line.trimEnd().length;
+  const wrappedLine = line.charAt(lead) === "`";
+  // A closing tick with no opening one is a marker only where it ends a
+  // wrapped line; elsewhere it is left as text.
+  const all = [...line.matchAll(MARKER_RE)].filter(
+    (m) =>
+      m[1] === "`" ||
+      m[4] === "" ||
+      (wrappedLine && m.index + m[0].length === end),
+  );
+  const first = all[0];
+  if (first?.index !== lead) return [];
+  const wholeLine = first[1] === "`" && first[4] === "";
   const missedAt = line.indexOf("[missed-step:");
   const counted = all.filter(
-    (m) => m[1] !== "step-ran" || missedAt === -1 || m.index < missedAt,
+    (m) => m[2] !== "step-ran" || missedAt === -1 || m.index < missedAt,
   );
   return counted.map((m, i) => {
     const next = counted[i + 1];
     const raw = line.slice(m.index + m[0].length, next?.index);
+    const text = next ? trimBoundary(raw) : raw;
+    const wrapped = (m[1] === "`" && m[4] === "") || (wholeLine && !next);
     return {
-      kind: m[1] as MarkerKind,
-      step: m[2] ?? "",
-      text: next ? trimBoundary(raw) : raw,
+      kind: m[2] as MarkerKind,
+      step: m[3] ?? "",
+      text: wrapped ? dropClosingTick(text) : text,
     };
   });
 }

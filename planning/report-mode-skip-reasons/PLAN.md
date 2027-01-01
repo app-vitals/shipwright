@@ -214,3 +214,60 @@ Not carried: the "not in" scope line is held by the statement at the top of this
 ### Breaking Change Safety
 
 Every change is additive. Admin and task store deploy separately; admin reads absent fields as unmeasured, never skipped. Safe to deploy standalone: yes, for all four tasks.
+
+## Pass 4 — 2027-01-01 — specs 4
+
+Reporting only. No task changes gate mode or reactions, rates, mandatory flags or what an agent has to do.
+
+### Design
+
+**Scan status.** Three causes of a blank status: the review skill does not call the check on a private repo; the reference says to omit a skipped result; or the check never ran. The scripts fill the status in, with no new agent step. The check saves its result where the pass writer can find it by head commit. The writer uses the passed result, else the saved one, else `skipped` / `not_public` when the PR repo is not public, else `not_recorded`.
+
+**Showing it.** 10.4 reads ran only when a pass has a status and no pass is `not_recorded`. Otherwise it stays unmeasured with the reason "no scan status stored". Blank passes written before this change are not `not_recorded`, so one stored status still counts for them. Admin ships first, so `not_recorded` is never read as ran.
+
+**Run reason.** A run's gate record already holds `skip-reason:...` when it stopped early with a tag. A skipped step with no reason of its own takes it (source `run-skip`). `silent` is not a reason.
+
+**Unmeasured steps.** Only stated (self-reported) reasons attach. Status, rates and skipped counts do not change.
+
+**Backticks.** A marker line wrapped in backticks, whole or marker only, is read. A marker after ordinary text is still ignored. No backfill.
+
+No web search was needed: each choice follows an existing repo pattern or is confirmed at plan review.
+
+### Known limits
+
+Staged reviews mostly write no pass, and a failed pass write stores nothing; both show as missing. Private-repo passes read ran because the check is not required there.
+
+### Tasks
+
+All `medium` priority. No human-only steps. Ids are prefixed `report-mode-skip-reasons-`.
+
+| Task | Title | Depends on | Model | Hours |
+|------|-------|------------|-------|-------|
+| 9.1 | fix: show a missing private-detail scan status on step 10.4 | — | sonnet | 2 |
+| 9.2 | feat: store a scan status on every review pass | 9.1@deployed | sonnet | 4 |
+| 9.3 | fix: use the run's skip reason for skipped steps with none | — | sonnet | 3 |
+| 9.4 | fix: show stated reasons on unmeasured steps | 9.3 | sonnet | 3 |
+| 9.5 | fix: read step markers wrapped in backticks | — | haiku | 2 |
+
+### Dependency Map
+
+```
+[START]
+  ├─ 9.1 ─ 9.2 (after 9.1 is deployed)
+  ├─ 9.3 ─ 9.4
+  └─ 9.5
+```
+
+| Task | Depends on | Blocks | HITL |
+|------|------------|--------|------|
+| 9.1 | — | 9.2 | |
+| 9.2 | 9.1@deployed | — | |
+| 9.3 | — | 9.4 | |
+| 9.4 | 9.3 | — | |
+| 9.5 | — | — | |
+
+Not carried: the "not in" scope line is held by the statement at the top of this pass.
+
+### Breaking Change Safety
+
+Every change is additive. `not_recorded` is a new value of a free-text field; 9.1 deploys before 9.2 writes it. Safe to deploy standalone: yes, for all five tasks.
