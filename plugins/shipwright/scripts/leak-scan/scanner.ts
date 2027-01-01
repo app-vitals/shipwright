@@ -8,7 +8,7 @@
 import { createReadStream, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
-import { classify, maskValue } from "./classify.ts";
+import { classify, maskValue, pieceSource } from "./classify.ts";
 import {
   collectToolNames,
   lineSource,
@@ -182,7 +182,15 @@ function assignmentPattern(names: string[]): RegExp {
 }
 
 type Prepared = {
-  secrets: { envVar: string; value: string; forms: string[]; piece: FindPiece }[];
+  secrets: {
+    envVar: string;
+    value: string;
+    forms: string[];
+    /** Finds a piece of the secret part; unset when that cannot be isolated. */
+    piece?: FindPiece;
+    /** Finds a piece of any part of the value. */
+    anyPiece: FindPiece;
+  }[];
   names: Set<string>;
   assignment?: RegExp;
   onNameValue?: (value: string) => void;
@@ -195,7 +203,16 @@ function prepare(
   return {
     secrets: Object.entries(secrets)
       .filter(([, v]) => isScannableSecret(v))
-      .map(([envVar, value]) => ({ envVar, value, forms: buildForms(value), piece: pieceFinder(value) })),
+      .map(([envVar, value]) => {
+        const source = pieceSource(value);
+        return {
+          envVar,
+          value,
+          forms: buildForms(value),
+          piece: source === undefined ? undefined : pieceFinder(source),
+          anyPiece: pieceFinder(value),
+        };
+      }),
     names: new Set(names),
     assignment: names.length > 0 ? assignmentPattern(names) : undefined,
     onNameValue,
@@ -235,7 +252,7 @@ function namedValues(
       (s) =>
         s.value.includes(value) ||
         s.forms.some((f) => value.includes(f)) ||
-        s.piece(value) !== undefined,
+        s.anyPiece(value) !== undefined,
     );
     if (!current) out.set(`${name}\0${value}`, [name, value]);
   }
@@ -312,7 +329,7 @@ function fileScanner(file: string, prepared: Prepared, since?: string) {
       // and names are looked for in those alone.
       const texts = parsed === undefined ? haystacks : haystacks.slice(1);
       for (const secret of prepared.secrets) {
-        if (complete.includes(secret)) continue;
+        if (!secret.piece || complete.includes(secret)) continue;
         let piece = "";
         for (const h of texts) {
           const found = secret.piece(h);
@@ -320,11 +337,10 @@ function fileScanner(file: string, prepared: Prepared, since?: string) {
         }
         // Text shared with a value that is here in full belongs to that one.
         if (!piece || complete.some((s) => s.value.includes(piece))) continue;
-        const mask = maskValue(piece);
         add(secret.envVar, (strings) => strings.some((h) => h.includes(piece)), {
           missing: secret.value.length - piece.length,
-          // Nothing of a piece is shown unless the whole value could be too.
-          ...(maskValue(secret.value).last4 ? mask : {}),
+          // Safe to show: pieceSource gives nothing for a value that is not.
+          ...maskValue(piece),
         });
       }
       for (const [envVar, value] of namedValues(prepared, texts, pairs)) {

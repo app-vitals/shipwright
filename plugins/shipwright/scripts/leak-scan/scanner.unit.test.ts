@@ -168,12 +168,47 @@ describe("cut-off pieces of own values", () => {
   });
 
   it("finds a piece in escaped JSON", () => {
-    // The transcript line escapes the quote and backslash.
-    const value = `${generated(20)}"\\${generated(20)}`;
-    expect(scan(value, value.slice(0, 30)).map((x) => x.missing)).toEqual([12]);
+    // The transcript line escapes the line breaks of the key file.
+    const armor = (w: string) => `-----${w} PRIVATE KEY-----`;
+    const body = `${generated(64)}\n${generated(64)}\n${generated(20)}`;
+    const value = `${armor("BEGIN")}\n${body}\n${armor("END")}\n`;
+    expect(scan(value, body.slice(0, 100)).map((x) => x.missing)).toEqual([
+      value.length - 100,
+    ]);
+    expect(scan(value, `${armor("BEGIN")}\n${body.slice(0, 60)}`)).toEqual([]);
     const key = generated(40);
     const inner = JSON.stringify(JSON.stringify({ k: key.slice(0, 30) }));
     expect(scan(key, inner).map((x) => x.missing)).toEqual([10]);
+  });
+
+  it("looks only for the secret part of a compound value", () => {
+    const password = generated(24);
+    for (const [before, after] of [
+      ["postgres://app:", "@db.internal.example.org:5432/service_db?sslmode=require"],
+      ["administrator:", ""],
+      ["https://hooks.example.org/services/T0A1/B0C2/", ""],
+    ] as const) {
+      const value = `${before}${password}${after}`;
+      const masked = `${before}****${after}`;
+      expect([value, scan(value, masked)]).toEqual([value, []]);
+      const f = scan(value, `${before}${password.slice(0, 16)}`);
+      expect(f.map((x) => x.missing)).toEqual([value.length - 16]);
+      expect(f[0]?.last4).toBe(password.slice(12, 16));
+    }
+  });
+
+  it("reports no piece of a value whose secret cannot be isolated", () => {
+    const password = generated(40);
+    const user = "administrator-of-the-service-database";
+    for (const value of [
+      `Server=db.internal.example.org;User=app;Password=${password}`,
+      `postgres://${user}:pw7Qz9x@db.internal.example.org/app`,
+      Buffer.from(`${user}:${password}`).toString("base64"),
+    ]) {
+      expect(scan(value, value)).toHaveLength(1);
+      expect([value, scan(value, value.slice(0, -4))]).toEqual([value, []]);
+      expect([value, scan(value, value.slice(4))]).toEqual([value, []]);
+    }
   });
 
   it("does not report what two values share when one of them is complete", () => {
@@ -195,7 +230,8 @@ describe("values next to a known credential name", () => {
       file: "f.jsonl",
     });
   const found = (text: string) => scan({ c: text }).map((x) => [x.envVar, x.byName]);
-  const value = generated(32);
+  // 12 distinct characters first, so that every cut of it looks random.
+  const value = `k7mQ2xR9vT4z${randomBytes(10).toString("hex")}`;
   const hit: [string, true | undefined][] = [["FAKE_TOKEN", true]];
 
   it("reads assignments, JSON pairs and escaped JSON", () => {
@@ -270,6 +306,11 @@ describe("values next to a known credential name", () => {
     expect(of(current.slice(0, 80))).toEqual([[20, undefined]]);
     expect(of(current.slice(0, 30))).toEqual([]);
     expect(of(Buffer.from(current).toString("base64"))).toEqual([[undefined, undefined]]);
+    // Nor is a piece of a value that has no reportable pieces an older key.
+    const compound = `Server=db7.q4.example.org;Password=${current}`;
+    expect(
+      scan({ c: `FAKE_TOKEN=x${current.slice(0, 80)}` }, { FAKE_TOKEN: compound }),
+    ).toEqual([]);
     // A different value is an older key.
     expect(of(value)).toEqual([[undefined, true]]);
     // Another variable's value is reported under its owner only.

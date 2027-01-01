@@ -25,12 +25,13 @@ Output that is cut (`cut -c1-80`, a truncated table) does not hold the complete 
 
 | Case | Reported when |
 |---|---|
-| Cut-off piece | A contiguous piece of a searched value is at least half the value **and** at least 16 characters. Only the raw form is matched (after JSON decoding of the line), not pieces of its base64 or URL encoding. A line that holds the complete value is reported as complete only |
+| Cut-off piece | A contiguous piece of a searched value is at least half the value **and** at least 16 characters. Only the raw form is matched (after JSON decoding of the line), not pieces of its base64 or URL encoding. A line that holds the complete value is reported as complete only. For a compound value only its secret part is searched for and measured; see **Compound values** |
 | Value next to a name | `NAME=value` or `"NAME": "value"` with a configured credential name, and a random-looking value of 20 or more characters |
 
+- **Compound values:** in a URL or `user:password`, only the password (or the last path segment of a webhook URL) is searched for, so a host or database name beside a masked password is not reported. When the secret cannot be told apart (connection strings with `;`, query strings, JSON, several words, a password with characters such as `#` or `"`) or has under 16 characters, no pieces are reported, only the complete value.
 - **Names:** those in `secretKeys` and `exposedSecretKeys`, and credential-named variables, leaving out locator endings such as `_ID` and `_URL`. A name counts even when its variable now holds the broker placeholder, so nothing can be compared.
 - **Random-looking:** key characters only, with letters and digits and at least 10 distinct ones. Paths, URLs, `$VAR` references, word-like identifiers (`my_token_v2`) and the [dropped values](#dropped-matches) (placeholders, examples, fixtures, masked) are not reported, nor is a value with no fingerprint. The current value, and any piece of it, is left to the value match, so a piece below the limits is not reported by its name either.
-- **Task:** it records `missing` (characters the longest piece is short of) or `byName: true`, until a complete match is found. The description shows the last 4 characters of what was found, not of the current value; for a piece, only when the complete value could show them too.
+- **Task:** it records `missing` (characters the longest piece is short of) or `byName: true`, until a complete match is found. A complete match counts for later updates only while its fingerprint is that of the current value. The description shows the last 4 characters of what was found, not of the current value.
 - **Judged:** a piece is of the current value, so a closed task does not suppress it. The task remembers the fingerprints of the value and the piece. A value found only by its name whose fingerprint a closed task holds is not filed again.
 
 ## Earlier tasks and judged keys

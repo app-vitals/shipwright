@@ -162,6 +162,7 @@ const LONG_KEY_LENGTH = 40;
 /** `user:password`, or a URL or `user:password@host` with one `@`. */
 const PAIR = /^[^\s:;,@&=?#|"'/\\]*:([^:@]+)$/;
 const USERINFO = /^(?:[a-z][a-z\d+.-]*:\/\/)?[^\s:;,@&=?#|"'/\\]*:([^:@/?#]+)@[^@]+$/i;
+const PEM = /^-----BEGIN [^-]*-----([^-]*)-----END [^-]*-----$/;
 /** A URL with no userinfo, port or query, such as a webhook. */
 const PLAIN_URL = /^https?:\/\/([^:@?#]+)$/i;
 
@@ -195,7 +196,7 @@ function maskableSecret(value: string): string | undefined {
     .replace(/\\+\//g, "/")
     .replace(/\\+[nrt"']/g, " ")
     .trim();
-  if (/^-----BEGIN [^-]*-----[^-]*-----END [^-]*-----$/.test(text)) {
+  if (PEM.test(text)) {
     const body = normalizeValue(text);
     return body.length >= MIN_MASKABLE_LENGTH ? body : undefined;
   }
@@ -210,6 +211,25 @@ function maskableSecret(value: string): string | undefined {
   )
     return undefined;
   return maskableToken(password);
+}
+
+/**
+ * The part of a value whose cut-off pieces are worth finding: its secret as
+ * written, without the host, user or path around it. Undefined when that cannot
+ * be told apart, which covers every value maskValue shows nothing of.
+ */
+export function pieceSource(value: string): string | undefined {
+  const secret = maskableSecret(value);
+  if (secret === undefined) return undefined;
+  // As written: the line breaks of a key file are in the transcript too.
+  const pem = PEM.exec(value.trim())?.[1];
+  if (pem !== undefined) return pem.trim();
+  // Encoded `user:password`: a piece could hold the user only.
+  const decoded = decodedText(secret);
+  if (decoded !== undefined && maskableSecret(decoded) !== decoded)
+    return undefined;
+  const isLongKey = secret.length >= LONG_KEY_LENGTH && BASE64.test(secret);
+  return isLongKey ? secret : secret.slice(secret.lastIndexOf("/") + 1);
 }
 
 /**

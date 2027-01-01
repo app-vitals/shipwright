@@ -472,20 +472,27 @@ interface KeyEvidence {
   byName?: boolean;
 }
 
-/** `storedComplete`: the open task already records a complete match. */
+/** `open`: the task to update, which may already record a complete match. */
 function keyEvidence(
   findings: Finding[],
   value: string | undefined,
-  storedComplete = false,
+  open?: StoreTask,
 ): KeyEvidence {
   const pieces = findings
     .filter((f) => f.missing !== undefined)
     .sort((a, b) => (a.missing as number) - (b.missing as number));
   const named = findings.filter((f) => f.byName);
   const mask = value === undefined ? {} : maskValue(value);
+  const stored = open?.metadata?.leakPatrol;
+  // A complete match of a value since replaced says nothing of this one.
+  const storedComplete =
+    !!open &&
+    stored?.missing === undefined &&
+    !stored?.byName &&
+    !!mask.fingerprint &&
+    storedFingerprints(open).includes(mask.fingerprint);
   const complete =
-    findings.length > pieces.length + named.length ||
-    (storedComplete && value !== undefined);
+    findings.length > pieces.length + named.length || storedComplete;
   const part = pieces[0] ?? named[0];
   return {
     ...(complete || pieces.length > 0
@@ -815,7 +822,7 @@ function buildEnvTaskUpdate(
   const added = group.sessions.filter((s) => !counted.has(s));
   const sessionCount = m.sessionCount ?? sessions.length;
   const partialPlaces = m.partialPlaces || m.locationCount === undefined;
-  return envTaskContent(
+  const { description, metadata } = envTaskContent(
     {
       agentId: opts.agentId,
       envVar: group.envVar,
@@ -843,6 +850,9 @@ function buildEnvTaskUpdate(
     task.id as string,
     opts,
   );
+  // The store merges metadata, so only a null removes what no longer applies.
+  const leakPatrol = { missing: null, byName: null, ...metadata.leakPatrol };
+  return { description, metadata: { leakPatrol } };
 }
 
 export function isActiveRuleTask(
@@ -1521,14 +1531,12 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const rules = new Set(unjudged.kept.map((f) => f.rule)).size;
   const { kept: findings, judged } = dropJudgedNamed(scanned, memory);
   const groups = groupFindings(findings, now);
-  const evidence = (name: string, open?: StoreTask) => {
-    const m = open?.metadata?.leakPatrol;
-    return keyEvidence(
+  const evidence = (name: string, open?: StoreTask) =>
+    keyEvidence(
       findings.filter((f) => f.envVar === name),
       secrets[name],
-      !!m && m.missing === undefined && !m.byName,
+      open,
     );
-  };
   // What an open task must hold. Another length of a piece is not a new key.
   const prints = new Map(
     groups.map((g) => [

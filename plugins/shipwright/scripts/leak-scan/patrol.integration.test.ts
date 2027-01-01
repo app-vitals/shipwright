@@ -9,6 +9,7 @@ import {
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { mergePatch } from "../../../../task-store/src/merge-patch.ts";
 import type { RunCmd } from "./gitleaks.ts";
 import { maskValue } from "./classify.ts";
 import { formatSummary, type LeakMetadata, runPatrol } from "./patrol.ts";
@@ -1910,10 +1911,56 @@ describe("runPatrol cut-off and name-matched keys", () => {
       },
     ]);
     expect(patched).toHaveLength(1);
-    expect("missing" in meta(patched[0]?.body)).toBe(false);
+    expect(meta(patched[0]?.body).missing).toBeNull();
     expect(patched[0]?.body.description).toContain(
       `ends in \`${own.slice(-4)}\``,
     );
+  });
+
+  it("removes the cut-off and by-name marks once a complete match is found", async () => {
+    write(own);
+    const stored = {
+      agentId: "agent-1",
+      envVar: "OWN_TOKEN",
+      lastSeen: "2026-01-01T00:00:00Z",
+      fingerprints: [printOf(own)],
+      missing: 30,
+      byName: true,
+    };
+    const { patched } = await patrol([
+      { id: "t1", status: "pending", metadata: { leakPatrol: stored } },
+    ]);
+    // As the store applies it: an omitted key stays.
+    const merged = mergePatch(
+      { leakPatrol: stored },
+      patched[0]?.body.metadata,
+    ) as { leakPatrol: LeakMetadata };
+    expect("missing" in merged.leakPatrol).toBe(false);
+    expect("byName" in merged.leakPatrol).toBe(false);
+  });
+
+  it("does not take a complete match of a replaced value for the current one", async () => {
+    write(`OWN_TOKEN=${old}`);
+    const { patched } = await patrol([
+      {
+        id: "t1",
+        status: "pending",
+        metadata: {
+          leakPatrol: {
+            agentId: "agent-1",
+            envVar: "OWN_TOKEN",
+            lastSeen: "2026-01-01T00:00:00Z",
+            fingerprints: [printOf(old)],
+          },
+        },
+      },
+    ]);
+    expect(patched).toHaveLength(1);
+    expect(meta(patched[0]?.body).fingerprints).toEqual([printOf(old)]);
+    expect(meta(patched[0]?.body).byName).toBe(true);
+    const text = patched[0]?.body.description;
+    expect(text).toContain(`ends in \`${old.slice(-4)}\``);
+    expect(text).not.toContain(own.slice(-4));
   });
 
   it("files the env-var task of each name", async () => {
