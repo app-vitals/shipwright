@@ -34,7 +34,7 @@ import { isAgentToken } from "./account-id.ts";
 export const DEFAULT_CAP = 3;
 
 /** The unfinished task statuses. */
-const OPEN_STATUSES = new Set([
+export const OPEN_STATUSES = new Set([
   "pending",
   "in_progress",
   "pr_open",
@@ -216,7 +216,7 @@ export function selectPatrolTasks(
 // ─── Store reads ──────────────────────────────────────────────────────────────
 
 /** An error whose message is safe to print (no request or header detail). */
-class StoreError extends Error {}
+export class StoreError extends Error {}
 
 async function getJson(
   deps: CapDeps,
@@ -244,7 +244,7 @@ async function getJson(
   }
 }
 
-async function readRepoTasks(
+export async function readRepoTasks(
   deps: CapDeps,
   repo: string,
 ): Promise<StoreTask[]> {

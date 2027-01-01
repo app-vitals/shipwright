@@ -153,6 +153,8 @@ Not every cron meets all five. "None" means the part does not exist today.
 | `agent-readiness`: score the repo (a scorer, not a patrol) | `agent-readiness` | None | None | None of its own; it evaluates the others' |
 | `leak-patrol` ([agent cron](./leak-patrol.md)): no agent secret left in transcripts | `leak-scan` | Files human rotation tasks | None | None |
 
+`test-readiness` also files a task itself, outside its fix skill, when the documented test command fails in a clean checkout.
+
 The seven patrols above `agent-readiness` also own a `<cron>-self-maintaining` check (for example `entropy-patrol-self-maintaining`).
 
 Several crons record counts in their run metrics. No readiness check compares them with earlier runs, and none reads `patternBaselineTotal`. Checks such as `coverage-at-gate-target` compare with a fixed target, not with the last run.
