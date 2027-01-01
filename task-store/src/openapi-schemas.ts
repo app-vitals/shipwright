@@ -21,6 +21,7 @@ import {
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
+import { REASON_CATEGORY_NAMES } from "./reason-code.ts";
 import { REVIEW_FINDING_OUTCOMES } from "./review-finding-outcome.ts";
 import {
   MAX_FINDING_CATEGORY_LENGTH,
@@ -1394,7 +1395,8 @@ export const TaskTokenSchema = z
       .openapi({ example: "agent-id-123" }),
     readOnly: z.boolean().optional().openapi({
       example: false,
-      description: "true = read-only token (GET only; writes and /tokens routes return 403)",
+      description:
+        "true = read-only token (GET only; writes and /tokens routes return 403)",
     }),
     createdAt: z
       .string()
@@ -4785,6 +4787,17 @@ const blockEpisodeWindowQuery = {
 };
 
 /** Query params for GET /block-episodes */
+const blockCategoryParam = z
+  .string()
+  .optional()
+  .openapi({
+    example: "plan",
+    description: `Only this reason category: ${REASON_CATEGORY_NAMES.join(", ")}.`,
+  });
+const blockCategoryField = z
+  .enum(REASON_CATEGORY_NAMES as [string, ...string[]])
+  .openapi({ example: "plan" });
+
 export const BlockEpisodeListQuerySchema = z
   .object({
     ...blockEpisodeWindowQuery,
@@ -4793,6 +4806,7 @@ export const BlockEpisodeListQuerySchema = z
       example: "human",
       description: "human | automation | either | unknown",
     }),
+    category: blockCategoryParam,
     subjectKind: z.string().optional().openapi({
       example: "task",
       description: "`task` or `pull_request`; only that subject kind.",
@@ -4817,6 +4831,7 @@ export const BlockEpisodeListQuerySchema = z
 export const BlockEpisodeSummaryQuerySchema = z
   .object({
     ...blockEpisodeWindowQuery,
+    category: blockCategoryParam,
     repo: z
       .union([z.string(), z.array(z.string())])
       .optional()
@@ -4839,6 +4854,7 @@ export const BlockEpisodeSchema = z
     reasonText: z.string().nullable(),
     checkName: z.string().nullable(),
     resolver: z.string().openapi({ example: "either" }),
+    category: blockCategoryField,
     hitl: z.boolean(),
     groupKey: z.string().nullable(),
     startTime: z.string().openapi({ example: "2026-12-01T00:00:00.000Z" }),
@@ -4877,9 +4893,13 @@ export const BlockSummaryGroupSchema = z
   })
   .openapi("BlockSummaryGroup");
 
+export const BlockReasonSummaryGroupSchema = BlockSummaryGroupSchema.extend({
+  category: blockCategoryField,
+}).openapi("BlockReasonSummaryGroup");
+
 export const BlockSummaryResponseSchema = z
   .object({
-    byReasonCode: z.array(BlockSummaryGroupSchema),
+    byReasonCode: z.array(BlockReasonSummaryGroupSchema),
     byResolver: z.array(BlockSummaryGroupSchema).openapi({
       description: "`either` and `unknown` are their own buckets.",
     }),
@@ -5433,6 +5453,10 @@ export const BlockedSummaryGroupSchema = z
   })
   .openapi("BlockedSummaryGroup");
 
+export const BlockedReasonGroupSchema = BlockedSummaryGroupSchema.extend({
+  category: blockCategoryField,
+}).openapi("BlockedReasonGroup");
+
 export const BlockedSummaryItemSchema = z
   .object({
     kind: z.enum(["task", "pr"]),
@@ -5444,6 +5468,8 @@ export const BlockedSummaryItemSchema = z
     title: z.string().nullable(),
     blockedReason: z.string().nullable(),
     blockedReasonCode: z.string().nullable(),
+    resolver: z.string().openapi({ example: "either" }),
+    category: blockCategoryField,
     blockedAt: z.string().nullable(),
     blockedVia: z.enum(["pr", "task"]).nullable().openapi({
       description: "PRs only: blocked on its own, or through a linked task.",
@@ -5455,7 +5481,7 @@ export const BlockedSummaryItemSchema = z
 export const BlockedSummaryResponseSchema = z
   .object({
     totals: z.object({ tasks: z.number().int(), prs: z.number().int() }),
-    byReasonCode: z.array(BlockedSummaryGroupSchema),
+    byReasonCode: z.array(BlockedReasonGroupSchema),
     bySession: z.array(BlockedSummaryGroupSchema),
     byRepo: z.array(BlockedSummaryGroupSchema),
     items: z.array(BlockedSummaryItemSchema),

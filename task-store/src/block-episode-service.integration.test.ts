@@ -341,6 +341,7 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     // durations: 10, 20, 30 min and open 100 min elapsed (injected clock)
     expect(gate).toEqual({
       key: "gate",
+      category: "adherence",
       episodes: 4,
       groupKeys: 0,
       open: 1,
@@ -351,6 +352,7 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     const mr = s.byReasonCode.find((g) => g.key === "main_red");
     expect(mr).toEqual({
       key: "main_red",
+      category: "ci",
       episodes: 3,
       groupKeys: 2,
       open: 0,
@@ -508,5 +510,185 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     expect(seen.length).toBe(10);
     expect(new Set(seen).size).toBe(10);
     await expect(svc.list({ cursor: "not-a-cursor" }, scope)).rejects.toThrow();
+  });
+});
+
+// ─── Reads re-read unclassified rows (block-reasons 1.2) ─────────────────────
+
+describeOrSkip("BlockEpisodeService re-read and filters (integration)", () => {
+  let prisma: PrismaClient;
+  let svc: BlockEpisodeService;
+  const scope = { agentId: null, accountId: DEFAULT_ACCOUNT_ID, repos: null };
+
+  /**
+   * Insert a row as stored, bypassing `open`, so the stored code and resolver
+   * can be what an older writer left behind.
+   */
+  function insert(
+    id: string,
+    startMin: number,
+    reasonCode: string,
+    reasonText: string | null,
+    resolver = "unknown",
+  ) {
+    return prisma.blockEpisode.create({
+      data: {
+        id,
+        accountId: DEFAULT_ACCOUNT_ID,
+        subjectKind: "task",
+        subjectId: id,
+        repo: "org/r",
+        reasonCode,
+        reasonText,
+        resolver,
+        hitl: false,
+        startTime: new Date(T0.getTime() + startMin * MIN),
+      },
+    });
+  }
+
+  const ids = async (q: Parameters<BlockEpisodeService["list"]>[0]) =>
+    (await svc.list(q, scope)).episodes.map((e) => e.id);
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    svc = new BlockEpisodeService(prisma);
+    await prisma.blockEpisode.deleteMany();
+    // Stored unclassified, text now matches `requirements_not_met` (plan, human).
+    await insert(
+      "re-plan",
+      1,
+      "unclassified",
+      "step failed: requirements_not_met",
+    );
+    // Stored unclassified, text still matches nothing.
+    await insert("still-un", 2, "unclassified", "something odd happened");
+    // Stored plan code whose stored resolver column is stale.
+    await insert("stored-plan", 3, "invalid_task", "missing_branch", "unknown");
+    await insert("ci", 4, "ci_flaky", "ci_flaky: e2e", "automation");
+    await insert("custom", 5, "weird_code", "x", "human");
+    await insert("blank", 6, "none", null);
+    // A second re-read plan row, so paging crosses stored and re-read rows.
+    await insert(
+      "re-plan-2",
+      7,
+      "unclassified",
+      "plan_source_not_found: planning/widgets is on no branch",
+    );
+  });
+  afterEach(async () => {
+    await prisma.blockEpisode.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  it("list returns the re-read code, resolver and category and leaves the row unchanged", async () => {
+    const { episodes } = await svc.list({}, scope);
+    const by = Object.fromEntries(
+      episodes.map((e) => [e.id, [e.reasonCode, e.resolver, e.category]]),
+    );
+    expect(by).toEqual({
+      "re-plan": ["requirements_not_met", "human", "plan"],
+      "still-un": ["unclassified", "unknown", "unnamed"],
+      "stored-plan": ["invalid_task", "either", "plan"],
+      ci: ["ci_flaky", "automation", "ci"],
+      custom: ["weird_code", "unknown", "unnamed"],
+      blank: ["none", "unknown", "unnamed"],
+      "re-plan-2": ["precondition_missing", "either", "plan"],
+    });
+    const row = await prisma.blockEpisode.findUniqueOrThrow({
+      where: { id: "re-plan" },
+    });
+    expect([row.reasonCode, row.resolver]).toEqual(["unclassified", "unknown"]);
+  });
+
+  it("filters by category, reasonCode and resolver on the re-read values", async () => {
+    expect(await ids({ category: "plan" })).toEqual([
+      "re-plan-2",
+      "stored-plan",
+      "re-plan",
+    ]);
+    expect((await svc.list({ category: "plan" }, scope)).total).toBe(3);
+    expect(await ids({ category: "unnamed" })).toEqual([
+      "blank",
+      "custom",
+      "still-un",
+    ]);
+    expect(await ids({ reasonCode: "requirements_not_met" })).toEqual([
+      "re-plan",
+    ]);
+    expect(await ids({ reasonCode: "unclassified" })).toEqual(["still-un"]);
+    expect(await ids({ resolver: "human" })).toEqual(["re-plan"]);
+    expect(await ids({ resolver: "either" })).toEqual([
+      "re-plan-2",
+      "stored-plan",
+    ]);
+    expect(await ids({ resolver: "unknown" })).toEqual([
+      "blank",
+      "custom",
+      "still-un",
+    ]);
+  });
+
+  it("combines filters, and an empty match is an empty page", async () => {
+    expect(await ids({ category: "plan", resolver: "either" })).toEqual([
+      "re-plan-2",
+      "stored-plan",
+    ]);
+    expect(await ids({ category: "plan", state: "closed" })).toEqual([]);
+    expect(await svc.list({ category: "merge" }, scope)).toEqual({
+      episodes: [],
+      total: 0,
+      nextCursor: null,
+    });
+    expect(await ids({ resolver: "nobody" })).toEqual([]);
+  });
+
+  it("pages a filtered list with a stable total", async () => {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await svc.list(
+        { category: "plan", limit: 1, cursor },
+        scope,
+      );
+      expect(page.total).toBe(3);
+      expect(page.episodes.length).toBe(1);
+      seen.push(...page.episodes.map((e) => e.id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor && seen.length < 10);
+    expect(seen).toEqual(["re-plan-2", "stored-plan", "re-plan"]);
+  });
+
+  it("summary groups by the re-read values and carries category per reason code", async () => {
+    const s = await svc.summary({}, scope);
+    expect(
+      Object.fromEntries(
+        s.byReasonCode.map((g) => [g.key, [g.episodes, g.category]]),
+      ),
+    ).toEqual({
+      requirements_not_met: [1, "plan"],
+      precondition_missing: [1, "plan"],
+      invalid_task: [1, "plan"],
+      unclassified: [1, "unnamed"],
+      ci_flaky: [1, "ci"],
+      weird_code: [1, "unnamed"],
+      none: [1, "unnamed"],
+    });
+    expect(
+      Object.fromEntries(s.byResolver.map((g) => [g.key, g.episodes])),
+    ).toEqual({ human: 1, either: 2, automation: 1, unknown: 3 });
+    expect(s.byResolver[0]).not.toHaveProperty("category");
+  });
+
+  it("summary filters by category", async () => {
+    const s = await svc.summary({ category: "plan" }, scope);
+    expect(s.byReasonCode.map((g) => g.key).sort()).toEqual([
+      "invalid_task",
+      "precondition_missing",
+      "requirements_not_met",
+    ]);
+    expect(
+      Object.fromEntries(s.byResolver.map((g) => [g.key, g.episodes])),
+    ).toEqual({ human: 1, either: 2 });
   });
 });

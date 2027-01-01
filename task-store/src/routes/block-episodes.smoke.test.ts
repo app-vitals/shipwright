@@ -70,7 +70,12 @@ function ep(o: Partial<Row> & { id: string }): Row {
 
 function matches(r: Row, where: Record<string, unknown>): boolean {
   for (const [k, v] of Object.entries(where)) {
-    if (k === "repo" && v && typeof v === "object") {
+    if (k === "OR") {
+      if (!(v as Record<string, unknown>[]).some((w) => matches(r, w)))
+        return false;
+    } else if ((k === "id" || k === "reasonCode") && typeof v === "object") {
+      if (!(v as { in: unknown[] }).in.includes(r[k])) return false;
+    } else if (k === "repo" && v && typeof v === "object") {
       if (!(v as { in: string[] }).in.includes(r.repo)) return false;
     } else if (k === "startTime") {
       const { gte, lte } = v as { gte?: Date; lte?: Date };
@@ -98,6 +103,12 @@ function makeApp(rows: Row[], scopeResolver?: ScopeResolver) {
           .filter((r) => matches(r, where))
           .sort((a, b) => b.startTime.getTime() - a.startTime.getTime());
         return take ? found.slice(0, take) : found;
+      },
+      async groupBy({ where }: { where: Record<string, unknown> }) {
+        const codes = new Set(
+          rows.filter((r) => matches(r, where)).map((r) => r.reasonCode),
+        );
+        return [...codes].map((reasonCode) => ({ reasonCode }));
       },
       async count({ where }: { where: Record<string, unknown> }) {
         return rows.filter((r) => matches(r, where)).length;
@@ -225,6 +236,7 @@ describe("GET /block-episodes/summary", () => {
     ]);
     expect(body.byReasonCode.find((g) => g.key === "main_red")).toEqual({
       key: "main_red",
+      category: "ci",
       episodes: 1,
       groupKeys: 1,
       open: 1,
@@ -277,5 +289,61 @@ describe("GET /block-episodes/summary", () => {
       headers: admin,
     });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("category", () => {
+  const rows = () => [
+    ep({ id: "a" }),
+    ep({
+      id: "b",
+      reasonCode: "unclassified",
+      reasonText: "step failed: requirements_not_met",
+      resolver: "unknown",
+    }),
+  ];
+  const get = (path: string) =>
+    makeApp(rows()).request(path, { headers: admin });
+
+  it("GET /block-episodes?category=plan returns only that category", async () => {
+    const res = await get("/block-episodes?accountId=acct-1&category=plan");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      episodes: Record<string, unknown>[];
+      total: number;
+    };
+    expect(body.total).toBe(1);
+    expect(body.episodes).toEqual([
+      expect.objectContaining({
+        id: "b",
+        reasonCode: "requirements_not_met",
+        resolver: "human",
+        category: "plan",
+      }),
+    ]);
+  });
+
+  it("GET /block-episodes/summary?category=plan narrows the groups", async () => {
+    const res = await get(
+      "/block-episodes/summary?accountId=acct-1&category=plan",
+    );
+    const body = (await res.json()) as {
+      byReasonCode: Record<string, unknown>[];
+    };
+    expect(body.byReasonCode).toEqual([
+      expect.objectContaining({
+        key: "requirements_not_met",
+        category: "plan",
+      }),
+    ]);
+  });
+
+  it("400s on an unknown category", async () => {
+    for (const path of [
+      "/block-episodes?category=nope",
+      "/block-episodes/summary?category=nope",
+    ]) {
+      expect((await get(path)).status).toBe(400);
+    }
   });
 });

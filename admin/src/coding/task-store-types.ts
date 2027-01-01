@@ -4284,7 +4284,7 @@ export interface paths {
     };
     /**
      * List block episodes, newest first
-     * @description Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `subjectKind` (`task` or `pull_request`), `subjectId`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, `subjectKind`, or `limit`.
+     * @description Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Each episode carries `reasonCode`, `resolver` and `category`, read from the stored code and text (a stored `unclassified` is classified again; the row is not changed). Filters: `repo`, `reasonCode`, `resolver`, `category` (all three match the values as read), `subjectKind` (`task` or `pull_request`), `subjectId`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `category`, `state`, `subjectKind`, or `limit`.
      */
     get: {
       parameters: {
@@ -4300,6 +4300,8 @@ export interface paths {
           reasonCode?: string;
           /** @description human | automation | either | unknown */
           resolver?: string;
+          /** @description Only this reason category: ci, post_merge, review, merge, plan, decision, no_progress, adherence, tooling, housekeeping, dependency, unnamed. */
+          category?: string;
           /** @description `task` or `pull_request`; only that subject kind. */
           subjectKind?: string;
           /** @description Only episodes for this subject id. */
@@ -4354,7 +4356,7 @@ export interface paths {
     };
     /**
      * Summarise block episodes by reason code and by resolver
-     * @description Over episodes started in the `from`/`to` window (optionally narrowed to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.
+     * @description Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, and to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver }`. Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.
      */
     get: {
       parameters: {
@@ -4367,6 +4369,8 @@ export interface paths {
           to?: string;
           /** @description Admin tokens only: narrow to one account. */
           accountId?: string;
+          /** @description Only this reason category: ci, post_merge, review, merge, plan, decision, no_progress, adherence, tooling, housekeeping, dependency, unnamed. */
+          category?: string;
         };
         header?: never;
         path?: never;
@@ -9289,6 +9293,23 @@ export interface components {
       checkName: string | null;
       /** @example either */
       resolver: string;
+      /**
+       * @example plan
+       * @enum {string}
+       */
+      category:
+        | "ci"
+        | "post_merge"
+        | "review"
+        | "merge"
+        | "plan"
+        | "decision"
+        | "no_progress"
+        | "adherence"
+        | "tooling"
+        | "housekeeping"
+        | "dependency"
+        | "unnamed";
       hitl: boolean;
       groupKey: string | null;
       /** @example 2026-12-01T00:00:00.000Z */
@@ -9300,9 +9321,28 @@ export interface components {
       durationMs: number;
     };
     BlockSummaryResponse: {
-      byReasonCode: components["schemas"]["BlockSummaryGroup"][];
+      byReasonCode: components["schemas"]["BlockReasonSummaryGroup"][];
       /** @description `either` and `unknown` are their own buckets. */
       byResolver: components["schemas"]["BlockSummaryGroup"][];
+    };
+    BlockReasonSummaryGroup: components["schemas"]["BlockSummaryGroup"] & {
+      /**
+       * @example plan
+       * @enum {string}
+       */
+      category:
+        | "ci"
+        | "post_merge"
+        | "review"
+        | "merge"
+        | "plan"
+        | "decision"
+        | "no_progress"
+        | "adherence"
+        | "tooling"
+        | "housekeeping"
+        | "dependency"
+        | "unnamed";
     };
     BlockSummaryGroup: {
       /** @example main_red */
@@ -10014,7 +10054,7 @@ export interface components {
         tasks: number;
         prs: number;
       };
-      byReasonCode: components["schemas"]["BlockedSummaryGroup"][];
+      byReasonCode: components["schemas"]["BlockedReasonGroup"][];
       bySession: components["schemas"]["BlockedSummaryGroup"][];
       byRepo: components["schemas"]["BlockedSummaryGroup"][];
       items: components["schemas"]["BlockedSummaryItem"][];
@@ -10031,6 +10071,25 @@ export interface components {
        * @enum {string}
        */
       ownerLookup?: "ok" | "unavailable";
+    };
+    BlockedReasonGroup: components["schemas"]["BlockedSummaryGroup"] & {
+      /**
+       * @example plan
+       * @enum {string}
+       */
+      category:
+        | "ci"
+        | "post_merge"
+        | "review"
+        | "merge"
+        | "plan"
+        | "decision"
+        | "no_progress"
+        | "adherence"
+        | "tooling"
+        | "housekeeping"
+        | "dependency"
+        | "unnamed";
     };
     BlockedSummaryGroup: {
       key: string;
@@ -10050,6 +10109,25 @@ export interface components {
       title: string | null;
       blockedReason: string | null;
       blockedReasonCode: string | null;
+      /** @example either */
+      resolver: string;
+      /**
+       * @example plan
+       * @enum {string}
+       */
+      category:
+        | "ci"
+        | "post_merge"
+        | "review"
+        | "merge"
+        | "plan"
+        | "decision"
+        | "no_progress"
+        | "adherence"
+        | "tooling"
+        | "housekeeping"
+        | "dependency"
+        | "unnamed";
       blockedAt: string | null;
       /**
        * @description PRs only: blocked on its own, or through a linked task.
