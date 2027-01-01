@@ -12,7 +12,14 @@
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */
 
-import { afterAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import { type Principal, SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import {
   type BlockedSummaryResult,
@@ -45,8 +52,13 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
   const keyed = (r: BlockedSummaryResult) =>
     Object.fromEntries(r.byReasonCode.map((g) => [g.key, g.count]));
 
-  beforeEach(async () => {
+  // One client for the file: a client per test would leave its pool open until
+  // the run ends and exhaust the server's connection limit.
+  beforeAll(() => {
     prisma = createPrismaClient(TEST_DB as string);
+  });
+
+  beforeEach(async () => {
     await prisma.blockEpisode.deleteMany();
     await prisma.pullRequestEvent.deleteMany();
     await prisma.prFinding.deleteMany();
