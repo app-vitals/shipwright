@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { trackedPathProblem } from "./untracked-path.ts";
+import { trackedContentProblem, trackedPathProblem } from "./untracked-path.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "benchmark-path-")));
 const repo = join(scratch, "repo");
@@ -71,6 +71,20 @@ describe("trackedPathProblem", () => {
 
   test("refuses when git cannot say", async () => {
     const problem = await trackedPathProblem(
+      join(repo, "ignored/x"),
+      async () => ({ exitCode: 128, stdout: new Uint8Array(), stderr: "no" }),
+    );
+    expect(problem).toContain("could not ask git");
+  });
+});
+
+describe("trackedContentProblem", () => {
+  test("allows an ignored folder that holds no tracked file", async () => {
+    expect(await trackedContentProblem(join(repo, "ignored/x"))).toBeNull();
+  });
+
+  test("refuses when git cannot say", async () => {
+    const problem = await trackedContentProblem(
       join(repo, "ignored/x"),
       async () => ({ exitCode: 128, stdout: new Uint8Array(), stderr: "no" }),
     );

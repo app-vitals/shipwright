@@ -1,5 +1,11 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { fileCache, judgeKey } from "./judge-cache.ts";
 import { tempDir } from "./test-plugin.ts";
@@ -40,6 +46,23 @@ describe("fileCache", () => {
   it("refuses a folder that git does not ignore", async () => {
     const dir = resolve(import.meta.dir, "judge-cache-here");
     await expect(fileCache(dir)).rejects.toThrow("git");
+  });
+
+  it("refuses an ignored folder that holds a tracked file", async () => {
+    const repo = join(scratch, "repo");
+    const dir = join(repo, "ignored");
+    mkdirSync(dir, { recursive: true });
+    const git = (...args: string[]) =>
+      expect(
+        Bun.spawnSync(["git", "-C", repo, ...args], {
+          env: { ...process.env },
+        }).exitCode,
+      ).toBe(0);
+    git("init", "--quiet", "--template=");
+    writeFileSync(join(repo, ".gitignore"), "ignored/\n");
+    writeFileSync(join(dir, "entry.json"), "{}\n");
+    git("add", "--force", "ignored/entry.json");
+    await expect(fileCache(dir)).rejects.toThrow("git tracks");
   });
 });
 

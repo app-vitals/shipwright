@@ -5,8 +5,9 @@
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { prepareCheckout } from "./checkout.ts";
+import { findClient } from "./client-command.ts";
 import { readCredential } from "./credential.ts";
 import { buildFixture, FIXTURE_REPO_URL } from "./fixture.ts";
 import { createJudge } from "./judge.ts";
@@ -36,13 +37,7 @@ export async function judgeCheckCommand(
   let passed = false;
   try {
     const credential = readCredential(env);
-    const searchPath = (env.PATH ?? "")
-      .split(delimiter)
-      .filter((entry) => isAbsolute(entry))
-      .join(delimiter);
-    const claudePath =
-      deps.claudePath ?? Bun.which("claude", { PATH: searchPath });
-    if (!claudePath) throw new Error("claude was not found on PATH");
+    const { claudePath, searchPath } = findClient(env, deps.claudePath);
 
     const loaded = loadSet("fixture");
     const testCase = loaded.ok && loaded.cases.find((c) => c.id === "case-001");

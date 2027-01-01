@@ -4,9 +4,14 @@
  * the units it lacks. Nothing is posted anywhere.
  */
 import { randomBytes } from "node:crypto";
-import { delimiter, isAbsolute, join } from "node:path";
-import { readClientVersion, spawnClient } from "./client-command.ts";
+import { join } from "node:path";
+import {
+  findClient,
+  readClientVersion,
+  spawnClient,
+} from "./client-command.ts";
 import { readCredential } from "./credential.ts";
+import type { Case } from "./format.ts";
 import { checkResume, createRun, type Manifest } from "./manifest.ts";
 import { buildUnits, type Unit, unitLimitProblem } from "./matrix.ts";
 import {
@@ -17,7 +22,6 @@ import {
   type MatrixOptions,
   parseMatrixOptions,
 } from "./matrix-options.ts";
-import type { Case } from "./format.ts";
 import { promptVersion } from "./prompt-version.ts";
 import { RecordExistsError, type UnitRecord } from "./record.ts";
 import type { Reviewer } from "./reviewers.ts";
@@ -122,13 +126,7 @@ export async function runMatrix(
   if (options.resume) checkResume(runDir, manifest);
 
   const credential = readCredential(env);
-  const searchPath = (env.PATH ?? "")
-    .split(delimiter)
-    .filter((entry) => isAbsolute(entry))
-    .join(delimiter);
-  const client = claudePath ?? Bun.which("claude", { PATH: searchPath });
-  if (!client)
-    throw new Error("the model client, claude, was not found on PATH");
+  const { claudePath: client, searchPath } = findClient(env, claudePath);
   const clientVersion = await readClientVersion(
     { claudePath: client, searchPath },
     runClient,

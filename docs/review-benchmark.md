@@ -86,7 +86,49 @@ A unit is one case, reviewer, model and repetition. `plan` and `run` take the sa
 | `--resume RUN-ID` | | Run the units a run lacks. The set, matrix and reviewer definitions must be unchanged. |
 | `--prompt-label TEXT` | | Your own name for the reviewers' version. |
 
-Each run has its own folder, `{results-dir}/{run-id}/`, with `manifest.json` and one JSON record per unit: raw answer, status, tokens, the client's cost estimate and time. A unit whose answer was not valid is recorded as `failed` and is not run again by `--resume`. `run` exits 1 when a unit could not be run. No command scores the records yet.
+Each run has its own folder, `{results-dir}/{run-id}/`, with `manifest.json` and one JSON record per unit: raw answer, status, tokens, the client's cost estimate and time. A unit whose answer was not valid is recorded as `failed` and is not run again by `--resume`. `run` exits 1 when a unit could not be run.
+
+## Score a run
+
+```bash
+task benchmark:score -- {run-id} [--sets-dir DIR] [--results-dir DIR] [--group NAME=A,B]
+```
+
+**The judge is a model, so this can call one and cost money.** No reviewer is run. Give the `--sets-dir` and `--results-dir` the run used. Each case with a finding to judge is checked out again, so the case repositories must be reachable.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--sets-dir DIR` | `benchmark/sets` | Where the run's set is read. |
+| `--results-dir DIR` | `benchmark/results` | Where the run is. |
+| `--group NAME=A,B` | none | Add a combined row for these reviewers of the run; may be repeated. |
+
+Every unit of the run must have a record; finish an incomplete run with `--resume` first. Judge decisions are cached by finding and label in `{results-dir}/judge-cache/`, so scoring unchanged records again makes no judge call and needs no credential. After a label fix, score the run again: the scores then carry both the set hash used (`set.hash`) and the one the run had (`set.runHash`).
+
+A new judge call uses the same credential as a run (`SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN`, else `ANTHROPIC_API_KEY`).
+
+The command writes the two files below and the judge cache, and only where git does not track them. A tracked target, or a cache folder holding any tracked file, makes it exit non-zero and write nothing.
+
+- `{run-id}/scores.json`, replaced on each scoring and checked against `benchmark/schemas/scores.schema.json`.
+- `{run-id}/judge-check.json`, a sample of up to 20 judge decisions. Set each `verdict` to `agree` or `disagree` and score again to record the agreement rate. The file is never overwritten; move it away to draw a new sample.
+
+### What is scored
+
+A finding matches a label when it names the same file and its line is within 3 lines of the label's range (or it has no line). It is a catch when the judge also confirms the defect. A failed unit catches nothing.
+
+`views` holds the view `all` and, when a reviewer is publishable, the view `publishable`, which is scored from the publishable reviewers' records alone. Each view lists its failed units and has one row per reviewer or group, model, cut line (`all` findings, or `confidence-floor`, at or above 75) and slice (`all`, each label `category`, each `area`, and `claimed-areas` `inside` and `outside` for a reviewer that claims areas).
+
+| Row field | Meaning |
+|---|---|
+| `catchRate` | Share of defect cases caught: mean, lowest and highest repetition. |
+| `pointedRate` | The same for location alone, catches included. |
+| `consistency` | Per defect case, in how many repetitions it was caught. |
+| `catchesAlone` | Defect cases caught and caught by no other reviewer of the view, at the same model and repetition. |
+| `unmatchedFindings` | Findings on defect cases that caught no label, counted and not judged. |
+| `clean` | Findings per clean case (over the case repetitions that gave an answer) and the share the judge rates as not a real problem. Only in the `all` slice. |
+| `spend` | Tokens, the client's cost estimate and time per run of a case. `complete` is `false` when they are a lower bound. |
+| `costPerCatch` | The slice's whole cost divided by its catches, over all repetitions. |
+
+A group's row is the plain union of its members: a case is caught when any of them caught it, its findings and spend are summed, and duplicate findings are not merged. Areas and `publishable` are read from the reviewers files as they are when scoring.
 
 ### The fixture set
 
