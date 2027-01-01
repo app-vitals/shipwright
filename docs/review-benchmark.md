@@ -127,6 +127,7 @@ A finding matches a label when it names the same file and its line is within 3 l
 | `clean` | Findings per clean case (over the case repetitions that gave an answer) and the share the judge rates as not a real problem. Only in the `all` slice. |
 | `spend` | Tokens, the client's cost estimate and time per run of a case. `complete` is `false` when they are a lower bound. |
 | `costPerCatch` | The slice's whole cost divided by its catches, over all repetitions. |
+| `perRepetition` | Cost per case and false-alarm share of each repetition, which `compare` judges noise by. |
 
 A group's row is the plain union of its members: a case is caught when any of them caught it, its findings and spend are summed, and duplicate findings are not merged. Areas and `publishable` are read from the reviewers files as they are when scoring.
 
@@ -163,6 +164,23 @@ task benchmark:plan -- poc-java --sets-dir benchmark/local/sets
 | `--sets-dir DIR` | `benchmark/local/sets` | Where sets are read and written. |
 | `--exclude-set SET` | | Leave out every bug this set uses; may be repeated. |
 | `--source-commit SHA` | pinned in the importer | Commit of the research set to read. |
+
+## Compare runs
+
+Change a reviewer's instructions, run the same set again, score both runs, and read what changed. Neither command below calls a model or writes a file.
+
+```bash
+task benchmark:runs -- [--results-dir DIR]
+task benchmark:compare -- {run-id} {run-id} [--private] [--results-dir DIR]
+```
+
+`runs` lists every run in the results folder with its id, date, set, models and each reviewer's prompt version. It is your own list, so reviewers that are not publishable are in it.
+
+`compare` takes the earlier run first and reads both runs' `scores.json`. For each reviewer and model it shows both prompt versions, the change in catch rate, false-alarm share and cost per case (all returned findings), and the defect cases gained and lost: those caught in more, or fewer, repetitions than before. A change smaller than the spread between one run's own repetitions (highest less lowest, the wider of the two runs) is marked as within run-to-run noise; with one repetition, noise is not judged.
+
+By default only publishable reviewers are shown, from the scores' `publishable` view, and only those publishable in both runs. With none, it exits 1. `--private` shows every reviewer and marks the output "private, not for publication"; do not put that output in a tracked file.
+
+Two runs are compared only when they have the same set at the same hash (as run and as scored), the same cases, the same models by alias and as reported, the same repetition count and the same judge. Otherwise it exits 1 and names what differs.
 
 ## Check the judge
 
