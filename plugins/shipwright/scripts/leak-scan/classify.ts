@@ -4,13 +4,18 @@
  * When unsure, a value is kept.
  */
 import { createHash } from "node:crypto";
+import { crc32 } from "node:zlib";
 
 export type DropReason =
   | "example"
   | "placeholder"
   | "masked"
   | "fixture"
-  | "feature_name";
+  | "feature_name"
+  | "bad_checksum"
+  | "bad_private_key"
+  | "bad_jwt"
+  | "git_object";
 
 /** The reason counted when the fields of one value have different ones. */
 const REASON_ORDER: DropReason[] = [
@@ -56,8 +61,7 @@ const MASK = /\*{3,}|•{3,}|…|\.{3,}|[xX]{8,}|redacted/gi;
 const MAX_UNMASKED = 12;
 const FIXTURE_WORD = /(^|[^a-z])(fake|dummy|fixture|synthetic|mock)($|[^a-z])/i;
 /** Digits only in short version-like segments (`1m`, `v2`), unlike a key's. */
-const FEATURE_NAME =
-  /^[a-z]+(-([a-z]+|v?\d{1,3}[a-z]?))*-\d{4}-?\d{2}-?\d{2}$/;
+const FEATURE_NAME = /^[a-z]+(-([a-z]+|v?\d{1,3}[a-z]?))*-\d{4}-?\d{2}-?\d{2}$/;
 const SEQUENCE_LENGTH = 10;
 
 export function isBrokerPlaceholder(value: string): boolean {
@@ -161,7 +165,8 @@ const BASE64 = /^[\w+/-]+={0,2}$/;
 const LONG_KEY_LENGTH = 40;
 /** `user:password`, or a URL or `user:password@host` with one `@`. */
 const PAIR = /^[^\s:;,@&=?#|"'/\\]*:([^:@]+)$/;
-const USERINFO = /^(?:[a-z][a-z\d+.-]*:\/\/)?[^\s:;,@&=?#|"'/\\]*:([^:@/?#]+)@[^@]+$/i;
+const USERINFO =
+  /^(?:[a-z][a-z\d+.-]*:\/\/)?[^\s:;,@&=?#|"'/\\]*:([^:@/?#]+)@[^@]+$/i;
 const PEM = /^-----BEGIN [^-]*-----([^-]*)-----END [^-]*-----$/;
 /** A URL with no userinfo, port or query, such as a webhook. */
 const PLAIN_URL = /^https?:\/\/([^:@?#]+)$/i;
@@ -248,6 +253,196 @@ export function maskValue(value: string): {
       .update(normalizeValue(value))
       .digest("hex"),
   };
+}
+
+// ─── Formats that prove a value fake ─────────────────────────────────────────
+
+export interface FormatContext {
+  /** The gitleaks rule that matched. */
+  rule?: string;
+  /**
+   * The text after each place the value stands in its transcript line. Empty
+   * when it was not found there as written; unset when there is no line.
+   */
+  followers?: string[];
+  isGitObject?: (hex: string) => boolean;
+}
+
+/**
+ * Prefixes with GitHub's documented layout: 30 random characters and their
+ * CRC32 as 6 base62 digits. `ghr_` and `github_pat_` are not confirmed to have
+ * it, and neither is any other length.
+ */
+const GITHUB_TOKEN = /^gh[pous]_([0-9A-Za-z]{30})([0-9A-Za-z]{6})$/;
+const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/** The match may be only the start of a longer token. */
+const TOKEN_GOES_ON = /^(?:\w|[.-]\w)/;
+
+function base62Checksum(text: string): string {
+  let n = crc32(text);
+  let out = "";
+  for (let i = 0; i < 6; i++) {
+    out = BASE62.charAt(n % 62) + out;
+    n = Math.floor(n / 62);
+  }
+  return out;
+}
+
+function badChecksum(value: string, { followers }: FormatContext): boolean {
+  const [, body, checksum] = GITHUB_TOKEN.exec(value) ?? [];
+  if (!body || base62Checksum(body) === checksum) return false;
+  return !followers?.some((f) => TOKEN_GOES_ON.test(f));
+}
+
+/** A whole armored key: a match may also stop at a later BEGIN marker. */
+const ARMORED_KEY =
+  /^-----BEGIN([ A-Z0-9_-]{0,100})PRIVATE KEY(?: BLOCK)?-----([\s\S]*)-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----$/i;
+/**
+ * Fewest base64 characters of a key of a type, well below the smallest real
+ * one (a P-256 `EC` key has about 68, an Ed25519 `PRIVATE KEY` 64).
+ */
+const MIN_KEY_DATA: Record<string, number> = {
+  RSA: 300,
+  DSA: 300,
+  EC: 44,
+  OPENSSH: 200,
+};
+const MIN_OTHER_KEY_DATA = 48;
+/** Key files are wrapped at 64 or more; words and identifiers are shorter. */
+const KEY_DATA_RUN = /[A-Za-z0-9+/=]{16,}/g;
+/** Terminal colour codes, raw or as JSON escapes them. */
+const ANSI = new RegExp(
+  `(?:${String.fromCharCode(27)}|\\\\+u001b)\\[[0-9;]*[A-Za-z]`,
+  "gi",
+);
+
+function badPrivateKey(value: string): boolean {
+  const [, type, body] = ARMORED_KEY.exec(value) ?? [];
+  if (type === undefined || body === undefined) return false;
+  const text = body
+    .replace(ANSI, "\n")
+    .replace(/\\+u([0-9a-f]{4})/gi, (_, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    )
+    .replace(/\\+\//g, "/")
+    .replace(/\\+[nrt]/g, "\n");
+  // Counts anything that could be key data, so line numbers and headers only
+  // make a key look longer.
+  const length = (text.match(KEY_DATA_RUN) ?? []).join("").length;
+  const name = type.trim().toUpperCase();
+  return length < (MIN_KEY_DATA[name] ?? MIN_OTHER_KEY_DATA);
+}
+
+/** Fewest signature bytes per JWS algorithm (RSA: a 512-bit key). */
+const SIGNATURE_BYTES: Record<string, number> = {
+  HS256: 32,
+  HS384: 48,
+  HS512: 64,
+  RS256: 64,
+  RS384: 64,
+  RS512: 64,
+  PS256: 64,
+  PS384: 64,
+  PS512: 64,
+  ES256: 64,
+  ES256K: 64,
+  ES384: 96,
+  ES512: 132,
+  EdDSA: 64,
+  Ed25519: 64,
+};
+const THREE_PARTS = /^ey[\w+/-]*\.[\w+/-]*\.[\w+/-]*={0,2}$/;
+/** An escaped line break or tab, with the line number that may follow it. */
+const ESCAPED_BREAK = /(?:\\+[nrt](?:\d+\\+t)?)+/;
+/** The next line of a wrapped token, after an optional line number. */
+const NEXT_LINE =
+  /^(?:(?:\\+[nr]|\r?\n)(?:[ \t]|\\+t)*(?:\d+(?:\\+t|\u2192|:|\t)[ \t]*)?)+([\w+/=-]+)/;
+
+/** The JSON object a part encodes, else undefined. */
+function jsonPart(part: string): Record<string, unknown> | undefined {
+  try {
+    const value = JSON.parse(Buffer.from(part, "base64").toString("utf8"));
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Characters of the token on the lines after it, if it was wrapped. */
+function wrappedLength(follower: string): number {
+  let rest = follower;
+  let length = 0;
+  for (let m = NEXT_LINE.exec(rest); m; m = NEXT_LINE.exec(rest)) {
+    length += (m[1] as string).length;
+    rest = rest.slice(m[0].length);
+  }
+  return length;
+}
+
+/** Whether one reading of a token may be a working one. */
+function mayBeJwt(token: string, wrapped: number): boolean {
+  const [head, payload, signature] = token.split(".") as [
+    string,
+    string,
+    string,
+  ];
+  const header = jsonPart(head);
+  if (!header) return false;
+  // A compressed, nested or detached payload is not JSON.
+  if (["zip", "cty", "enc", "b64"].some((k) => k in header)) return true;
+  const alg = header.alg;
+  if (typeof alg === "string" && alg.toLowerCase() === "none") return true;
+  if (!jsonPart(payload)) return false;
+  if (typeof alg !== "string" || !Object.hasOwn(SIGNATURE_BYTES, alg))
+    return true;
+  // A longer signature is kept: text can be glued to the end of a real one.
+  const length = signature.replace(/=+$/, "").length + wrapped;
+  return Math.floor((length * 3) / 4) >= (SIGNATURE_BYTES[alg] as number);
+}
+
+function badJwt(value: string, { followers = [] }: FormatContext): boolean {
+  const segments = value.replace(/\\+\//g, "/").split(ESCAPED_BREAK);
+  // The value as a wrapped token, and cut at each line break as a token with
+  // other text after it.
+  const readings = segments.map((_, i) => segments.slice(0, i + 1).join(""));
+  const whole = readings.at(-1) as string;
+  // Not this format: an encrypted token has five parts.
+  if (!THREE_PARTS.test(whole)) return false;
+  const wrapped = Math.max(0, ...followers.map(wrappedLength));
+  return !readings.some(
+    (r) => THREE_PARTS.test(r) && mayBeJwt(r, r === whole ? wrapped : 0),
+  );
+}
+
+const HEX_OBJECT = /^[0-9a-f]{40}$/i;
+
+/**
+ * Why a matched value's own format proves it cannot be a working key, or null
+ * to keep it. A value that only looks fake is kept, as is any doubt.
+ */
+export function disproven(
+  value: string,
+  context: FormatContext = {},
+): DropReason | null {
+  const { rule, followers, isGitObject } = context;
+  // Decoded by gitleaks, or the line is gone: its surroundings are unknown.
+  if (followers?.length === 0) return null;
+  try {
+    if (badChecksum(value, context)) return "bad_checksum";
+    if (badPrivateKey(value)) return "bad_private_key";
+    if (badJwt(value, context)) return "bad_jwt";
+    if (
+      rule === "sourcegraph-access-token" &&
+      HEX_OBJECT.test(value) &&
+      isGitObject?.(value)
+    )
+      return "git_object";
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 const KIND_LABELS: Record<string, string> = {

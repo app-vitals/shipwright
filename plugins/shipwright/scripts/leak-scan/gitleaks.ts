@@ -27,6 +27,11 @@ export interface GitleaksFinding {
   value?: string;
   /** `type` of the transcript line; set by filterSince. */
   lineType?: string;
+  /**
+   * The text after each place the value stands in its line, none when it is not
+   * there as written; set by filterSince. In memory only, like `value`.
+   */
+  followers?: string[];
   source?: Source;
 }
 
@@ -78,8 +83,7 @@ export function gitleaksUnusable(run: RunCmd = defaultRun): string | undefined {
   if (!m) return `gitleaks version is unreadable (${need} or newer is needed)`;
   const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const [a, b, c] = MIN_VERSION;
-  const older =
-    major !== a ? major < a : minor !== b ? minor < b : patch < c;
+  const older = major !== a ? major < a : minor !== b ? minor < b : patch < c;
   return older
     ? `gitleaks ${major}.${minor}.${patch} is older than ${need}`
     : undefined;
@@ -242,6 +246,18 @@ function toolNames(lines: string[]): ToolNames {
   return names;
 }
 
+/** Enough to see whether a value goes on or wraps onto the next lines. */
+const FOLLOWER_LENGTH = 2048;
+
+function followersOf(line: string, value: string): string[] {
+  const out: string[] = [];
+  for (let i = line.indexOf(value); i >= 0; i = line.indexOf(value, i + 1)) {
+    const end = i + value.length;
+    out.push(line.slice(end, end + FOLLOWER_LENGTH));
+  }
+  return out;
+}
+
 /**
  * Stamp each finding with its line's timestamp, type and source, and drop those
  * not strictly newer than `since`, matching the env-var scanner's window.
@@ -278,6 +294,9 @@ export function filterSince(
     out.push({
       ...f,
       timestamp,
+      ...(value
+        ? { followers: followersOf(lines[f.line - 1] ?? "", value) }
+        : {}),
       ...(typeof obj?.type === "string" ? { lineType: obj.type } : {}),
       source: lineSource(
         obj,

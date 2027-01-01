@@ -55,7 +55,9 @@ Each task remembers its keys as `fingerprints[]`: a SHA-256 of the value, never 
 
 ## Dropped matches
 
-A gitleaks match is not filed when its value is one of these; when unsure it is kept. The run summary counts them by reason, for example `3 dropped (example 1, masked 1, placeholder 1)`. Env var values are not classified this way.
+A gitleaks match is not filed when its value is one of these, or when its [format proves it fake](#formats-that-prove-a-value-fake); when unsure it is kept. The run summary counts them by reason, for example `3 dropped (example 1, masked 1, placeholder 1)`. Env var values are not classified this way.
+
+A match that holds one of the agent's own credential values (complete, encoded, or a reportable piece as under [Cut-off and named keys](#cut-off-and-named-keys)) is never dropped, whatever the reason.
 
 A value is split into fields at whitespace and characters such as `:`, `,`, `@` and `=`, and is dropped only when every field is one of these or a neutral word such as `admin` or `token`. So `changeme:<real password>`, `fake:<real password>` and `${USER}:<real password>` are filed.
 
@@ -66,6 +68,17 @@ A value is split into fields at whitespace and characters such as `:`, `,`, `@` 
 | `placeholder` | The broker placeholder, `<...>`, `${VAR}` or `{{...}}`, `your-...-here`, `changeme` or `replace_me` with nothing but neutral words around it, or one to three characters repeated |
 | `fixture` | The word `fake`, `dummy`, `fixture`, `synthetic` or `mock`, or a run like `abcdefghij`, anywhere in the field (`ghp_fake_...`). `test` is kept: test-mode keys are real |
 | `feature_name` | A dated API feature name (`oauth-2025-04-20`, `context-1m-2025-08-07`) on an `api-request` line |
+
+### Formats that prove a value fake
+
+These checks apply to the whole matched value. A value that only looks fake (`preview-key`, a token of repeated words with a correct checksum) is still filed, as is a match that cannot be found as written in its transcript line (gitleaks decoded it).
+
+| Reason | Dropped | Kept |
+|---|---|---|
+| `bad_checksum` | A 40-character `ghp_`, `gho_`, `ghu_` or `ghs_` token whose last 6 characters are not the base62 CRC32 of the 30 before them ([GitHub's format](https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/)) | `ghr_`, `github_pat_` and stateless `ghs_APPID_JWT` tokens, whose layout is not confirmed to be this one; any other length; a match followed by more token characters |
+| `bad_private_key` | Text between the BEGIN and END markers with less base64 than any key of that type (300 characters for `RSA` and `DSA`, 200 for `OPENSSH`, 44 for `EC`, otherwise 48). Only runs of 16 or more count, so prose, code and `...` do not | Encrypted, wrapped, indented, line-numbered, coloured and JSON-escaped keys; a match that does not end with an END marker |
+| `bad_jwt` | A header or payload that is not a JSON object, or a signature shorter than its `alg` can produce (RSA: a 512-bit key), counting any following lines of a wrapped token | `alg: none`, an unknown or absent `alg`, five-part tokens, headers with `zip`, `cty`, `enc` or `b64`, and longer signatures (text may be glued on) |
+| `git_object` | Under `sourcegraph-access-token`, a bare 40-character hex value that is a git object in one of the agent's checked-out repos (`$WORKSPACE_PATH/repos`, else `$AGENT_HOME/workspace/repos`). The value goes to `git cat-file` on stdin | Any value when git or the repos are unavailable, including an object a shallow or partial clone does not hold (nothing is fetched) |
 
 ## Gitleaks rule tasks
 

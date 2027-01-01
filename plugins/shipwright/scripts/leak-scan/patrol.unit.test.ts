@@ -1,21 +1,23 @@
 import { describe, expect, it } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { maskValue } from "./classify.ts";
+import { githubToken } from "./github-token.fixture.ts";
 import {
   type GitleaksFinding,
   type GitleaksGroup,
   groupByRule,
 } from "./gitleaks.ts";
 import {
+  assignOneRule,
   buildRuleTaskPayload,
   buildRuleTaskUpdate,
-  assignOneRule,
   buildSecretMap,
   buildTaskPayload,
   dedup,
   dedupRuleFindings,
   dropFalseMatches,
-  dropJudged,
   dropIgnoredRules,
+  dropJudged,
   fetchLeakTasks,
   formatSummary,
   groupFindings,
@@ -29,7 +31,6 @@ import {
   pickSince,
   secretNames,
 } from "./patrol.ts";
-import { maskValue } from "./classify.ts";
 
 const A = "synthetic-alpha-Value-9876543210";
 
@@ -536,6 +537,12 @@ const printOf = (value: string) => maskValue(value).fingerprint as string;
 const metaOf = (p: Record<string, unknown>) =>
   (p.metadata as { leakPatrol: LeakMetadata }).leakPatrol;
 
+/** A token with a wrong checksum. */
+const damaged = (() => {
+  const v = githubToken("Lp8Xd3Kf6Ny1Tq9Wm4Bz7Rc2Vh5Sg0");
+  return v.slice(0, -1) + (v.endsWith("a") ? "b" : "a");
+})();
+
 describe("dropIgnoredRules", () => {
   it("drops generic-api-key matches, counts them and keeps specific rules", () => {
     const r = dropIgnoredRules([
@@ -560,6 +567,50 @@ describe("dropFalseMatches", () => {
     ]);
     expect(r.dropped).toEqual({ example: 1, placeholder: 1, masked: 1 });
     expect(r.kept.map((f) => f.line)).toEqual([4]);
+  });
+
+  it("drops values whose format proves them fake", () => {
+    const at = (line: number, value: string, rule = "github-pat") =>
+      finding(rule, "s1.jsonl", line, null, value);
+    const r = dropFalseMatches(
+      [
+        at(1, githubToken("Zk4Qm9Tn2Vx7Rb5Wc8Ld3Pf6Hs1Jg0")),
+        at(2, damaged),
+        at(3, "9f3c1a7e5b2d8c4f6a0e".repeat(2), "sourcegraph-access-token"),
+      ],
+      { isGitObject: () => true },
+    );
+    expect(r.dropped).toEqual({ bad_checksum: 1, git_object: 1 });
+    expect(r.kept.map((f) => f.line)).toEqual([1]);
+  });
+
+  describe("with the agent's own values", () => {
+    const own = githubToken("Zk4Qm9Tn2Vx7Rb5Wc8Ld3Pf6Hs1Jg0");
+    const armor = (w: string) => ["-----", w, " PRIVATE KEY-----"].join("");
+    const body = "Q7w2E9r4T1y6U3i8O5p0A2s4D6f8G1h3J5k7L9z0X2c4V6b8N1m3";
+    const ownKey = `${armor("BEGIN")}\n${body.slice(0, 26)}\n${body.slice(26)}\n${armor("END")}`;
+    const drop = (value: string, secrets: string[]) =>
+      dropFalseMatches([finding("github-pat", "s1.jsonl", 1, null, value)], {
+        secrets,
+      });
+
+    it("keeps a damaged value that holds a piece of one", () => {
+      const broken = own.slice(0, -1) + (own.endsWith("a") ? "b" : "a");
+      expect(drop(broken, []).dropped).toEqual({ bad_checksum: 1 });
+      expect(drop(broken, [own]).kept).toHaveLength(1);
+      // A key cut short, as JSON escapes it in a transcript.
+      const cut = `${armor("BEGIN")}\\n${body.slice(0, 26)}\\n${body.slice(26, 40)}\\n${armor("END")}`;
+      expect(drop(cut, []).dropped).toEqual({ bad_private_key: 1 });
+      expect(drop(cut, [ownKey]).kept).toHaveLength(1);
+    });
+
+    it("keeps such a value whatever else would drop it", () => {
+      expect(drop(`${own}EXAMPLE`, [own]).kept).toHaveLength(1);
+    });
+
+    it("drops a damaged value of another key", () => {
+      expect(drop(damaged, [own, ownKey]).dropped).toEqual({ bad_checksum: 1 });
+    });
   });
 });
 
@@ -1191,7 +1242,9 @@ describe("cut-off and name-matched env-var tasks", () => {
   });
 
   it("adds no new field to a complete match", () => {
-    const meta = metaOf(buildTaskPayload(group, { ...OPTS, fingerprint: print }));
+    const meta = metaOf(
+      buildTaskPayload(group, { ...OPTS, fingerprint: print }),
+    );
     expect("missing" in meta || "byName" in meta).toBe(false);
   });
 });
