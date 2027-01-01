@@ -121,7 +121,7 @@ CI is the gate to rely on. See [Known gaps](#known-gaps).
 ## Scan and fix flow
 
 1. [`entropy-scan`](../plugins/shipwright/skills/entropy-scan/SKILL.md) runs the patterns. A principle named by an applicable pattern's `principle` field is not also scanned from its `detection` text.
-2. [`entropy-fix`](../plugins/shipwright/skills/entropy-fix/SKILL.md) queues one task per pattern, routed by `route` (`auto`, `review`, or `hitl` for a planning task). Its acceptance criteria require the baseline to shrink.
+2. [`entropy-fix`](../plugins/shipwright/skills/entropy-fix/SKILL.md) queues one task per pattern, routed by `route` as a minimum (`auto`, `review`, or `hitl` for a planning task). The agent's judgment can raise the route, never lower it. Its acceptance criteria require the baseline to shrink.
 3. [`duplication-scan`](../plugins/shipwright/skills/duplication-scan/SKILL.md) finds rules implemented more than once and drafts a `proposed_pattern` for each one it promotes.
 4. [`duplication-fix`](../plugins/shipwright/skills/duplication-fix/SKILL.md) queues one task for a small fix, or a migration chain for a large one. A pattern is optional: when the proposal is exact, the final PR adds it with an empty baseline. See [duplication](./duplication.md).
 
