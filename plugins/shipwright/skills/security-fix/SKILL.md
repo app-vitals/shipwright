@@ -290,7 +290,7 @@ Decide the route per group using the Step 2 table:
   intent is unclear (public vs authenticated), there is no precedent, or you are unsure. State the
   specific question and your recommendation in `blockedReason`
   (`needs-review: <question> Recommendation: <what> because <why>.`).
-- **plan** → `posture-codeowners-missing` always, or the fix is bigger than one task: it would cross repo or service boundaries or
+- **plan** → `posture-codeowners-missing` always, and any group whose fix is bigger than one task: it would cross repo or service boundaries or
   needs a design decision first. `kind: prd`, `hitl: true`, description = draft problem
   statement plus the findings.
 
