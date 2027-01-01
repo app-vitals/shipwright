@@ -4,7 +4,7 @@
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import type { Launch } from "./launch-args.ts";
 
 export interface ClientCommand extends Launch {
@@ -21,6 +21,21 @@ export interface ClientResult {
 }
 
 export type ClientRunner = (command: ClientCommand) => Promise<ClientResult>;
+
+/**
+ * The client and the search path it runs with. Relative PATH entries are
+ * dropped, so that nothing in a working folder can stand in for the client.
+ */
+export function findClient(env: NodeJS.ProcessEnv, claudePath?: string) {
+  const searchPath = (env.PATH ?? "")
+    .split(delimiter)
+    .filter((entry) => isAbsolute(entry))
+    .join(delimiter);
+  const client = claudePath ?? Bun.which("claude", { PATH: searchPath });
+  if (!client)
+    throw new Error("the model client, claude, was not found on PATH");
+  return { claudePath: client, searchPath };
+}
 
 /** How long the output may stay open after the client itself has ended. */
 const DRAIN_MS = 2_000;

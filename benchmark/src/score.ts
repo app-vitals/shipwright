@@ -8,7 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   assertSupportedSchema,
@@ -18,6 +18,7 @@ import {
 import schema from "../schemas/scores.schema.json" with { type: "json" };
 import { readCheckFile, writeCheckFile } from "./check-file.ts";
 import { prepareCheckout } from "./checkout.ts";
+import { findClient } from "./client-command.ts";
 import { readCredential } from "./credential.ts";
 import { createJudge, type Judge, judgeIdentity } from "./judge.ts";
 import { fileCache } from "./judge-cache.ts";
@@ -107,6 +108,10 @@ function parseOptions(args: string[]): Options | undefined {
   };
 }
 
+const violationText = (
+  violations: { file: string; field: string; message: string }[],
+) => violations.map((v) => `${v.file}: ${v.field}: ${v.message}`).join("\n");
+
 /** One record for every unit of the run: a gap would read as a miss. */
 function readRecords(resultsDir: string, manifest: Manifest): UnitRecord[] {
   const paths = buildUnits({
@@ -132,12 +137,7 @@ function scoredReviewers(
   files: ReviewerFiles | undefined,
 ): ScoredReviewer[] {
   const registry = loadReviewers(files);
-  if (!registry.ok)
-    throw new Error(
-      registry.violations
-        .map((v) => `${v.file}: ${v.field}: ${v.message}`)
-        .join("\n"),
-    );
+  if (!registry.ok) throw new Error(violationText(registry.violations));
   return manifest.reviewers.map((run) => {
     const found = registry.reviewers.find(
       (r) => r.id === run.id && r.type === run.type,
@@ -172,17 +172,9 @@ function lazyJudge(
 ): Judge {
   let judge: Judge | undefined;
   const make = () => {
-    const searchPath = (env.PATH ?? "")
-      .split(delimiter)
-      .filter((entry) => isAbsolute(entry))
-      .join(delimiter);
-    const client = claudePath ?? Bun.which("claude", { PATH: searchPath });
-    if (!client)
-      throw new Error("the model client, claude, was not found on PATH");
     return createJudge({
+      ...findClient(env, claudePath),
       credential: readCredential(env),
-      claudePath: client,
-      searchPath,
       runClient,
       parentDir,
     });
@@ -235,12 +227,7 @@ async function score(options: Options, deps: CommandDeps) {
   );
   const records = readRecords(resultsDir, manifest);
   const loaded = loadSet(manifest.set.id, setsDir);
-  if (!loaded.ok)
-    throw new Error(
-      loaded.violations
-        .map((v) => `${v.file}: ${v.field}: ${v.message}`)
-        .join("\n"),
-    );
+  if (!loaded.ok) throw new Error(violationText(loaded.violations));
   const cases = manifest.cases.map((id) => {
     const found = loaded.cases.find((c) => c.id === id);
     if (!found) throw new Error(`the set no longer holds the run's case ${id}`);
