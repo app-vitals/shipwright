@@ -21,19 +21,10 @@ function untilRenewed(renewed: Promise<void>, what: string): Promise<void> {
   return Promise.race([renewed, limit]).finally(() => clearTimeout(timer));
 }
 
-/** A promise the test resolves from inside the heartbeat callback on a given renewal. */
-function secondRenewal() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
 describe("startClaimHeartbeat", () => {
   test("renews the task on every interval until stopped", async () => {
     const calls: string[] = [];
-    const second = secondRenewal();
+    const second = Promise.withResolvers<void>();
     const stop = startClaimHeartbeat(
       async (id) => {
         calls.push(id);
@@ -56,7 +47,7 @@ describe("startClaimHeartbeat", () => {
 
   test("a failed renewal is logged and does not stop later renewals", async () => {
     let calls = 0;
-    const second = secondRenewal();
+    const second = Promise.withResolvers<void>();
     const warnings: string[] = [];
     const orig = console.warn;
     console.warn = (m: string) => warnings.push(String(m));
