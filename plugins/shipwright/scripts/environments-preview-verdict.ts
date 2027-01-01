@@ -6,7 +6,8 @@
  * and its evidence; this script decides what the task looks like:
  *
  *   gap     today's task, saying what is missing
- *   met     a pending dev task that adds a `met` entry to the suppressions file
+ *   met     a dev task that adds a `met` entry to the suppressions file, blocked
+ *           for a person: the patrol task standard never auto-files a false alarm
  *   unsure  today's task, blocked with a question and a recommendation
  *
  * The id never changes, so dedup, the open-task cap and patrol-close work as
@@ -47,7 +48,12 @@ export type PreviewVerdict =
       /** What the job tests. */
       tests: string;
     }
-  | { verdict: "unsure"; question: string; recommendation: string };
+  | {
+      verdict: "unsure";
+      question: string;
+      recommendation: string;
+      why: string;
+    };
 
 export interface VerdictContext {
   repo: string;
@@ -59,10 +65,11 @@ export interface VerdictContext {
 const FIELDS = {
   gap: ["missing"],
   met: ["reason", "starts", "tests"],
-  unsure: ["question", "recommendation"],
+  unsure: ["question", "recommendation", "why"],
 } as const;
 
 const MAX_TEXT = 500;
+const noStop = (s: string) => s.replace(/\.+$/, "");
 
 /** Validates a verdict; every text is cut to one bounded line. */
 export function parseVerdict(raw: unknown): PreviewVerdict {
@@ -97,18 +104,30 @@ export async function applyPreviewVerdict(
   const at = task.description.indexOf("**Goal:**");
   if (at === -1) throw new Error(`${task.id} has no guidance section`);
   const finding = task.description.slice(0, at);
-  if (verdict.verdict === "gap")
+  if (verdict.verdict === "gap") {
+    const guidance = task.description
+      .slice(at)
+      .replace(
+        /^Evidence: .*$/m,
+        (line) =>
+          `${line} /environments-fix read the CI workflows: ${verdict.missing}`,
+      );
     return {
       ...task,
-      description: `${finding}**What is missing:** ${verdict.missing}\n\n${task.description.slice(at)}`,
+      description: `${finding}**What is missing:** ${verdict.missing}\n\n${guidance}`,
     };
-  if (verdict.verdict === "unsure")
+  }
+  if (verdict.verdict === "unsure") {
+    const recommendation = `${noStop(verdict.recommendation)} because ${noStop(verdict.why)}.`;
+    // The blocked task's recommendation replaces the planned one.
+    const planned = task.description.replace(/^Recommendation: .*\n/m, "");
     return {
       ...task,
       status: "blocked",
-      blockedReason: `needs-review: ${verdict.question} Recommendation: ${verdict.recommendation}`,
-      description: `${task.description}\n\n**Question:** ${verdict.question}\n\n**Recommendation:** ${verdict.recommendation}`,
+      blockedReason: `needs-review: ${verdict.question} Recommendation: ${recommendation}`,
+      description: `${planned}\n\n**Question:** ${verdict.question}\n\n**Recommendation:** ${recommendation}`,
     };
+  }
 
   const text = yaml.dump(
     {
@@ -144,8 +163,16 @@ export async function applyPreviewVerdict(
     ...task,
     title: "Environments fix: record how CI meets the preview goal",
     kind: "dev",
-    status: "pending",
+    status: "blocked",
     hitl: false,
+    blockedReason: `needs-review: Does job ${proof.job} in ${proof.workflow} meet the preview goal? If so, unblock to propose it as a met entry. Recommendation: unblock because it runs on pull requests, its latest run passed, and the patrol read that it starts ${noStop(verdict.starts)} and tests ${noStop(verdict.tests)}.`,
+    acceptanceCriteria: [
+      `${SUPPRESSIONS_PATH} gains exactly the entry in the description and nothing else changes`,
+      "The file passes the shipwright plugin's suppressions.ts check",
+      "Test decision: no test changes, only a config entry; no test is retired",
+    ],
+    complexity: 1,
+    model: "haiku",
     branch: `fix/${task.id.toLowerCase()}`,
     description: [
       `${finding}CI already meets this goal in a way the check does not recognise. Record that; do not build a preview environment.`,
@@ -153,7 +180,12 @@ export async function applyPreviewVerdict(
       `**Evidence:** job \`${proof.job}\` in \`${proof.workflow}\` runs on pull requests and its latest run passed.\n- Starts: ${verdict.starts}\n- Tests: ${verdict.tests}`,
       `**To do:** add this entry under \`suppressions:\` in ${SUPPRESSIONS_PATH} (create the file if absent; replace any \`met\` entry already there for this check) and change nothing else:\n\n\`\`\`yaml\n${text}\`\`\``,
       "First read the job and confirm it starts and tests what the evidence says. If it does not, block this task and say why. The entry takes effect only after its PR is reviewed and merged.",
-      `Check: ${CHECK} | Route: auto`,
+      [
+        "Verdict: false alarm",
+        `Evidence: job ${proof.job} in ${proof.workflow} was read, and its latest run passed.`,
+        "Risk: if the job does not really start and test the app, recording it hides a real gap; if left, the patrol asks for a second preview setup.",
+      ].join("\n"),
+      `Check: ${CHECK} | Route: review`,
     ].join("\n\n"),
   };
 }

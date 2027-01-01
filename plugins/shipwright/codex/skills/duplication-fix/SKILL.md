@@ -250,7 +250,7 @@ the fingerprint, so a chain's tasks start with `duplication-{fp8}-{repo-slug}-`.
 Do not drop candidates here: pass every surviving candidate to the builder with that file as
 `--existing` (Step 8), and it decides:
 
-- **Partly filed chain** (no Fix, Eliminate or Plan task yet, filed tasks not all cancelled):
+- **Partly filed chain** (no Fix, Eliminate, Plan or Exempt task yet, filed tasks not all cancelled):
   the open-task cap held the rest. It builds only the missing steps, from the plan recorded on
   the `Chain input:` line of the filed descriptions, not from your draft; it stays large even
   if you draft it as small. A chain that has a `pattern` step is continued as
@@ -305,6 +305,25 @@ For each candidate that survives Steps 3 and 5, draft what the builder (Step 8) 
      the migration is interruptible and revertable at every step. List only the
      non-canonical sites in `coexist`.
    - **Eliminate.** Remove the old implementation(s).
+
+---
+
+### Judged fields (patrol task standard)
+
+Every task follows `references/patrol-task-standard.md` (relative to the plugin root). The builder
+scores `complexity` and `model`, writes the acceptance criteria with their test decision and drafts
+default `Verdict:` / `Evidence:` / `Risk:` lines and recommendations. Pass what you read, so the
+defaults are not what gets filed:
+
+- `evidence`: what you read, with file:line, and what it showed, including the callers of every copy
+  to be removed, indirect ones included.
+- `risk`: what can go wrong if this is changed, and if it is left.
+- `recommendation`: for a review or plan candidate, `<what> because <why>`.
+- `patternRules`: the repo pattern rules that apply to the files, worded as the standard says.
+- `verdict`: `real debt` (default), `false alarm` or `rule weakness`. A `false alarm` or
+  `rule weakness` needs `evidence` and becomes one `exempt` task, blocked for a person and never
+  `auto`, that proposes the `rule: duplication` entry. For a weak rule, set `proposedChange` to the
+  change to make to the rule.
 
 ---
 
@@ -368,6 +387,11 @@ Do not hand-assemble task JSON. Write the routed candidates to
       "size": "small | large",
       "helper": "{small only: name and home of the shared helper}",
       "question": null,
+      "verdict": "real debt | false alarm | rule weakness",
+      "evidence": "{what was read, with file:line, what it showed, and the callers}",
+      "risk": "{what can go wrong if changed, and if left}",
+      "recommendation": "{review or plan only: what} because {why}",
+      "patternRules": ["{repo pattern rule that applies}"],
       "build": "{what the Build PR contains and where it lives}",
       "coexist": [["{file_path}:{line_range}"]],
       "firstSeen": "{firstSeen}",
@@ -392,6 +416,7 @@ It emits, per candidate:
 | small | one `fix` task |
 | large | `build -> coexist-1..N -> eliminate` |
 | large, plan route | one `plan` task |
+| `false alarm` or `rule weakness` | one `exempt` task |
 
 Each task's `dependencies` is the previous task's id, so a chain runs serially. Each
 has its own branch, because a dependency on the same branch is already satisfied at
@@ -424,7 +449,9 @@ Common fields on every task:
   "layer": "Shared",
   "priority": "low",
   "dependencies": ["<previous task id>"],
-  "acceptanceCriteria": ["..."],
+  "acceptanceCriteria": ["...", "Test decision: ..."],
+  "complexity": 3,
+  "model": "haiku | sonnet | opus",
   "description": "<step instructions + occurrence list + canonical shape + chain>"
 }
 ```

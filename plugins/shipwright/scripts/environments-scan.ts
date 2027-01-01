@@ -24,11 +24,12 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ghSettingsClient } from "./agent-readiness-scorer.ts";
+import { type Model, modelFor } from "./check-helpers.ts";
 import {
   isMaterialChange,
   renderPatrolDoc,
-  validatePatrolDoc,
   type Violation,
+  validatePatrolDoc,
 } from "./check-patrol-docs.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import type { EnvCheckId } from "./environments-checks.ts";
@@ -36,7 +37,11 @@ import {
   decideEnvironmentChecks,
   type EnvDecision,
 } from "./environments-decisions.ts";
-import { guidanceDetails, renderGuidance } from "./environments-guidance.ts";
+import {
+  ENV_GUIDANCE,
+  guidanceDetails,
+  renderGuidance,
+} from "./environments-guidance.ts";
 import type { GitHubActionsClient } from "./readiness-api-detectors.ts";
 import {
   detectDependenciesPinned,
@@ -60,6 +65,8 @@ export interface EnvFinding {
   paths: string[];
   /** Options a human picks from (review route). */
   choices?: string[];
+  /** A recorded `met` entry's CI job no longer holds; `why` names it. */
+  metFailed?: boolean;
 }
 
 export interface RepoIO {
@@ -275,6 +282,9 @@ export interface PlannedTask {
   layer: "Shared";
   branch?: string;
   blockedReason?: string;
+  acceptanceCriteria: string[];
+  complexity: number;
+  model: Model;
   description: string;
 }
 
@@ -297,6 +307,38 @@ const ACTIVE = new Set([
   "approved",
 ]);
 
+/** Replaces a check's guidance when its `met` entry no longer holds. */
+const MET_REPAIR = {
+  recommendation:
+    "repair that job or its `met` entry before changing the setup because the repo already records that it meets the goal that way",
+  risk: "if changed, a job or entry edited only to pass can hide a real gap; if left, nothing proves the goal is still met",
+  acceptance:
+    "The job named in the `met` entry runs on pull requests and passes again, or the entry names a job that does and that proves the same goal",
+  testDecision:
+    "the tests that job runs are repaired, not skipped or weakened; no new tests unless the repair adds logic; none retired",
+  complexity: 3,
+} as const;
+
+/** The fields references/patrol-task-standard.md asks of a planned task. */
+function standardFields(f: EnvFinding) {
+  const g = f.metFailed ? MET_REPAIR : ENV_GUIDANCE[f.id];
+  return {
+    recommendation: `Recommendation: ${g.recommendation}.`,
+    judgment: [
+      "Verdict: real debt",
+      `Evidence: environments-scan read ${f.paths.join(", ") || "the repo's file list"}: ${f.why}.`,
+      `Risk: ${g.risk}.`,
+    ].join("\n"),
+    acceptanceCriteria: [
+      `environments-scan no longer reports ${f.id}`,
+      g.acceptance,
+      `Test decision: ${g.testDecision}`,
+    ],
+    complexity: g.complexity,
+    model: modelFor(g.complexity),
+  };
+}
+
 /** One task per finding; skips findings that already have an active task. */
 export function planTasks(
   findings: EnvFinding[],
@@ -311,14 +353,21 @@ export function planTasks(
     const prefix = `environments-${f.id}-${slug}-`;
     if (active.some((a) => a.id.startsWith(prefix) && ACTIVE.has(a.status)))
       continue;
+    const { recommendation, judgment, ...fields } = standardFields(f);
+    // Repairing a `met` entry's job is not a choice between new setups.
+    const choices = f.metFailed ? undefined : f.choices;
+    // A blocked task carries its recommendation in blockedReason instead.
+    const lines =
+      f.route === "plan" ? `${judgment}\n${recommendation}` : judgment;
     const base = {
+      ...fields,
       id: `${prefix}${week}`,
       source: "environments-fix" as const,
       originKind: "cron" as const,
       originRef: "environments" as const,
       repo,
       layer: "Shared" as const,
-      description: `Environments patrol finding: ${f.title}\n\n${f.why}\n\nPaths: ${f.paths.join(", ")}${f.choices ? `\nOptions: ${f.choices.join(", ")}` : ""}\n\n${renderGuidance(f.id)}\n\nCheck: ${f.id} | Route: ${f.route}`,
+      description: `Environments patrol finding: ${f.title}\n\n${f.why}\n\nPaths: ${f.paths.join(", ")}${choices ? `\nOptions: ${choices.join(", ")}` : ""}\n\n${renderGuidance(f.id)}\n\n${lines}\n\nCheck: ${f.id} | Route: ${f.route}`,
     };
     if (f.route === "plan") {
       tasks.push({
@@ -339,7 +388,7 @@ export function planTasks(
               branch,
               status: "blocked",
               hitl: false,
-              blockedReason: `needs-review: ${f.choices ? `choose one of ${f.choices.join(", ")}` : f.why}`,
+              blockedReason: `needs-review: ${choices ? `choose one of ${choices.join(", ")}` : f.why}. ${recommendation}`,
             }
           : {
               ...base,
@@ -397,7 +446,9 @@ export async function runEnvironmentsScan(opts: {
   const findings = scanRepo(opts.io).flatMap((f) => {
     const d = decisions.get(f.id);
     if (!d) return [f];
-    return d.result === "fail" ? [{ ...f, why: d.reason }] : [];
+    return d.result === "fail"
+      ? [{ ...f, why: d.reason, metFailed: true }]
+      : [];
   });
   const doc = renderEnvironmentsDoc(findings, decided);
   const materiallyChanged = isMaterialChange(opts.currentDoc, doc);

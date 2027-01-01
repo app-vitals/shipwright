@@ -69,6 +69,14 @@ describe("environments-scan on fixture repos", () => {
       byId["environments-error-tracking-widgets"].blockedReason,
     ).toStartWith("needs-review:");
     expect(byId["environments-lockfile-widgets"].status).toBe("pending");
+    for (const t of r.tasks) {
+      expect(t.description).toContain("Verdict: real debt");
+      expect(t.description).toContain("Risk: ");
+      expect(t.acceptanceCriteria.at(-1)).toStartWith("Test decision: ");
+    }
+    expect(byId["environments-error-tracking-widgets"].blockedReason).toMatch(
+      /Recommendation: .+ because /,
+    );
     expect(r.materiallyChanged).toBe(true);
   });
 

@@ -109,6 +109,9 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
     const lock = get("lockfile");
     expect(lock?.status).toBe("pending");
     expect(lock?.hitl).toBe(false);
+    expect(lock?.complexity).toBe(2);
+    expect(lock?.model).toBe("haiku");
+    expect(lock?.acceptanceCriteria.length).toBeGreaterThan(1);
 
     expect(stored.length).toBe(first.length);
     expect(await queue()).toEqual([]);
@@ -159,7 +162,7 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
         starts: "the server",
         tests: "its routes",
       },
-      { kind: "dev", status: "pending", hitl: false },
+      { kind: "dev", status: "blocked", hitl: false, model: "haiku" },
     ],
     [
       { verdict: "gap", missing: "nothing starts the app" },
@@ -170,6 +173,7 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
         verdict: "unsure",
         question: "Is the script a real test?",
         recommendation: "treat it as a gap",
+        why: "the script only builds",
       },
       { kind: "prd", status: "blocked", hitl: true },
     ],

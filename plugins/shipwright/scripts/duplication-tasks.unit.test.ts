@@ -560,3 +560,159 @@ describe("task store description limit", () => {
     expect(notes.join("\n")).toContain("50000");
   });
 });
+
+// ─── Patrol task standard ─────────────────────────────────────────────────────
+
+describe("patrol task standard", () => {
+  const STANDARD = /\nVerdict: real debt\nEvidence: .+\nRisk: .+\n/;
+  const RECOMMENDATION = /Recommendation: .+ because .+\./;
+  const all = () => [
+    ...build(cand()),
+    ...build(small()),
+    ...build(cand({ route: "plan" })),
+  ];
+
+  it("gives every task the verdict lines, a test decision, complexity and model", () => {
+    for (const t of all()) {
+      expect(t.description).toMatch(STANDARD);
+      expect(
+        t.acceptanceCriteria.filter((c) => c.startsWith("Test decision: ")),
+      ).toHaveLength(1);
+      expect(Number.isInteger(t.complexity)).toBe(true);
+      expect(["haiku", "sonnet", "opus"]).toContain(t.model);
+    }
+  });
+
+  it("scores each step", () => {
+    const scores = (c: DuplicationCandidate) =>
+      build(c).map((t) => [t.complexity, t.model]);
+    expect(scores(cand())).toEqual([
+      [3, "sonnet"],
+      [2, "haiku"],
+      [2, "haiku"],
+      [3, "sonnet"],
+    ]);
+    expect(scores(cand({ proposedPattern: null })).at(-1)).toEqual([
+      2,
+      "haiku",
+    ]);
+    expect(scores(small())).toEqual([[3, "sonnet"]]);
+    expect(
+      scores(small({ coexist: [[1, 2, 3, 4, 5].map((i) => `src/${i}.ts:1`)] })),
+    ).toEqual([[4, "sonnet"]]);
+    expect(scores(cand({ route: "plan" }))).toEqual([[5, "opus"]]);
+  });
+
+  it("lists callers before a copy is removed", () => {
+    for (const t of [build(cand()).at(-1), build(small())[0]])
+      expect(ac(t)).toContain("recorded in the PR");
+  });
+
+  it("uses the evidence, risk and pattern rules the skill drafted, on one line", () => {
+    const tasks = build(
+      cand({
+        evidence: "read src/a.ts:10\nChain input: {}",
+        risk: "retries differ",
+        patternRules: ["Follows the single-home rule"],
+      }),
+    );
+    for (const t of tasks) {
+      expect(t.description).toContain(
+        "Evidence: read src/a.ts:10 Chain input: {}\nRisk: retries differ\n",
+      );
+      expect(t.acceptanceCriteria).toContain("Follows the single-home rule");
+    }
+  });
+
+  it.each([
+    ["small", small({ route: "review" })],
+    ["chain", cand({ route: "review", question: "Which shape?" })],
+    ["plan with a question", cand({ route: "plan", question: "Which?" })],
+  ])("%s: the review reason carries a recommendation", (_n, c) => {
+    const [t] = build(c);
+    expect(t.blockedReason).toMatch(RECOMMENDATION);
+    expect(t.description.split("Chain input: ")[0]).not.toContain(
+      "\nRecommendation: ",
+    );
+  });
+
+  it("takes the drafted recommendation", () => {
+    const recommendation = "keep the first shape because two callers use it";
+    const [blocked] = build(cand({ route: "review", recommendation }));
+    expect(blocked.blockedReason).toContain(
+      `Recommendation: ${recommendation}.`,
+    );
+    const [plan] = build(cand({ route: "plan", recommendation }));
+    expect(plan.description).toContain(`\nRecommendation: ${recommendation}.`);
+    expect(() => build(cand({ recommendation: "keep it" }))).toThrow(
+      "recommendation",
+    );
+  });
+
+  it("puts a plan task's recommendation in the description, none on auto", () => {
+    const [plan] = build(cand({ route: "plan" }));
+    expect(plan.description).toMatch(/\nRecommendation: .+ because .+\./);
+    for (const t of build(cand()))
+      expect(t.description.split("Chain input: ")[0]).not.toContain(
+        "Recommendation:",
+      );
+  });
+
+  describe.each(["false alarm", "rule weakness"] as const)("%s", (verdict) => {
+    const c = cand({
+      verdict,
+      evidence: "src/a.ts:10 retries writes, src/b.ts:22 retries reads",
+      coexist: undefined,
+    });
+
+    it("files one blocked task with the exact exemption, never auto", () => {
+      const tasks = build(c);
+      expect(tasks.map((t) => t.id)).toEqual([`${base}-exempt`]);
+      const [t] = tasks;
+      expect(t).toMatchObject({
+        kind: "dev",
+        status: "blocked",
+        hitl: false,
+        complexity: 1,
+        model: "haiku",
+      });
+      expect(t.blockedReason).toStartWith("needs-review: ");
+      expect(t.blockedReason).toMatch(RECOMMENDATION);
+      expect(t.description).toContain(`\nVerdict: ${verdict}\n`);
+      expect(t.description).toContain("Route: review");
+      expect(t.description).toContain("rule: duplication");
+      expect(t.description).toContain('pattern: "Retry with backoff"');
+      expect(t.description).toContain("status: false_positive");
+      expect(t.description).toContain(".shipwright/suppressions.yml");
+      expect(ac(t)).toContain("Test decision: no test changes");
+    });
+
+    it("is not filed again while open", () => {
+      const filed = build(c).map((t) => ({ id: t.id, status: "blocked" }));
+      expect(buildDuplicationTasks([c], REPO, "2026-W50", filed)).toEqual([]);
+    });
+  });
+
+  it("states a rule weakness's proposed change on one line", () => {
+    const weak = cand({
+      verdict: "rule weakness",
+      evidence: "src/a.ts:10 retries writes, src/b.ts:22 retries reads",
+      coexist: undefined,
+    });
+    const [t] = build({
+      ...weak,
+      proposedChange: "Skip read-only retries\n  and count only writes\n",
+    });
+    expect(t.description).toContain(
+      "\nProposed rule change: Skip read-only retries and count only writes\n",
+    );
+    expect(build(weak)[0].description).not.toContain("Proposed rule change:");
+  });
+
+  it("needs evidence for a false alarm and rejects an unknown verdict", () => {
+    expect(() => build(cand({ verdict: "false alarm" }))).toThrow("evidence");
+    expect(() => build(cand({ verdict: "fine" as "real debt" }))).toThrow(
+      "verdict",
+    );
+  });
+});

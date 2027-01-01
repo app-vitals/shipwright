@@ -17,6 +17,12 @@ import { viewerQuery } from "./login-identity.ts";
 
 // ─── Task types ───────────────────────────────────────────────────────────────
 
+export type Model = "haiku" | "sonnet" | "opus";
+
+/** plan-session's table: the complexity score fixes the model. */
+export const modelFor = (complexity: number): Model =>
+  complexity <= 2 ? "haiku" : complexity <= 4 ? "sonnet" : "opus";
+
 export type TaskStatus =
   | "pending"
   | "in_progress"
@@ -65,7 +71,7 @@ export interface Task {
   prUrl?: string;
   assignee?: string;
   issue?: string;
-  model?: "haiku" | "sonnet" | "opus";
+  model?: Model;
   complexity?: number;
   hitl?: boolean;
   hitlNotifiedAt?: string;
