@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,5 +58,28 @@ describe("scanTranscripts", () => {
   it("supports since timestamp", async () => {
     const f = await scanTranscripts(files(), secrets, { since: "2026-02-01T12:00:00Z" });
     expect(f.map((x) => x.sessionId)).toEqual(["sess-two"]);
+  });
+});
+
+describe("scanTranscripts with output cut at 80 characters", () => {
+  it("finds the cut-off value and the value left next to its name", async () => {
+    const own = `k7${randomBytes(70).toString("hex")}`.slice(0, 120);
+    const brokered = `q3${randomBytes(70).toString("hex")}`.slice(0, 120);
+    // What `env | cut -c1-80` prints.
+    const output = [`OWN_TOKEN=${own}`, `GONE_TOKEN=${brokered}`]
+      .map((l) => l.slice(0, 80))
+      .join("\n");
+    const file = join(dir, "proj", "sess-cut.jsonl");
+    writeFileSync(
+      file,
+      `${JSON.stringify({ sessionId: "sess-cut", timestamp: "2026-02-03T00:00:00Z", message: { content: [{ type: "tool_result", content: output }] } })}\n`,
+    );
+    const f = await scanTranscripts([file], { OWN_TOKEN: own }, { names: ["OWN_TOKEN", "GONE_TOKEN"] });
+    expect(f.map((x) => [x.envVar, x.missing, x.byName])).toEqual([
+      ["OWN_TOKEN", 50, undefined],
+      ["GONE_TOKEN", undefined, true],
+    ]);
+    const out = JSON.stringify(f);
+    for (const v of [own.slice(0, 60), brokered.slice(0, 16)]) expect(out).not.toContain(v);
   });
 });

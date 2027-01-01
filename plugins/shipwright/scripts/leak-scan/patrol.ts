@@ -5,7 +5,8 @@
  * Leak-patrol runner. Builds the secret map from process.env (the agent's
  * `secretKeys` and `exposedSecretKeys`, credential-named variables and model
  * sign-in values), scans
- * Claude Code transcripts since the last run, and
+ * Claude Code transcripts since the last run for those values, cut-off pieces of
+ * them and random-looking values assigned to credential names, and
  * files ONE HITL task per leaked env var, plus one per gitleaks rule; both are
  * updated while they stay open. A key whose task was closed is remembered by
  * fingerprint and not filed again, unless its value is still in the agent's
@@ -48,6 +49,7 @@ import {
   isScannableSecret,
   listTranscripts,
   MIN_SECRET_LENGTH,
+  pieceFinder,
   scanTranscripts,
 } from "./scanner.ts";
 
@@ -125,6 +127,10 @@ export interface LeakMetadata {
   notReplaced?: string[];
   /** Env-var tasks only: the value is a secrets-store secret. */
   exposed?: boolean;
+  /** Only a piece of the value was found: characters it is short of. */
+  missing?: number;
+  /** Only values next to the name were found, none of them the current one. */
+  byName?: boolean;
 }
 
 export interface LeakGroup {
@@ -240,6 +246,25 @@ export function buildSecretMap(
 }
 
 /**
+ * The credential names of the agent, whether or not there is a value to search
+ * for: a brokered variable holds a placeholder, but its key can still be in an
+ * old transcript.
+ */
+export function knownCredentialNames(
+  env: Record<string, string | undefined>,
+  secretKeys: string[],
+  envNames: Iterable<string>,
+): string[] {
+  const flagged = new Set(secretKeys);
+  return [...new Set([...secretKeys, ...Object.keys(env), ...envNames])]
+    .filter(
+      (n) =>
+        !LOCATOR_NAME.test(n) && (flagged.has(n) || isCredentialName(n)),
+    )
+    .sort();
+}
+
+/**
  * Collapse per-line findings into one group per env var, with its sessions
  * newest first.
  */
@@ -312,7 +337,8 @@ export function isActiveLeakTask(
 
 /**
  * Set aside vars with an active leak task. A closed task never blocks one: a
- * value found by the env-var scan is by definition still in the settings.
+ * value found by the env-var scan is by definition still in the settings, and
+ * judged values found only by their name are dropped before this.
  */
 export function dedup(
   groups: LeakGroup[],
@@ -416,6 +442,67 @@ export function dropJudged(
   return { kept, judged: judged.size };
 }
 
+/**
+ * Drop values found next to a name whose task was closed. Unlike a value
+ * match, such a value is not the current one, so a closed task settles it.
+ */
+function dropJudgedNamed(
+  findings: Finding[],
+  memory: LeakMemory,
+): { kept: Finding[]; judged: number } {
+  const judged = new Set<string>();
+  const kept = findings.filter((f) => {
+    if (!f.byName || !f.fingerprint || !memory.closed.has(f.fingerprint))
+      return true;
+    judged.add(f.fingerprint);
+    return false;
+  });
+  return { kept, judged: judged.size };
+}
+
+/** What one var's matches show of its key, beyond where they are. */
+interface KeyEvidence {
+  /** Of the current value, when it or a piece of it was found. */
+  fingerprint?: string;
+  /** Of the pieces and named values found. */
+  pieceFingerprints: string[];
+  /** Of the current value if found complete, else of `missing`'s or a name's. */
+  last4?: string;
+  missing?: number;
+  byName?: boolean;
+}
+
+/** `storedComplete`: the open task already records a complete match. */
+function keyEvidence(
+  findings: Finding[],
+  value: string | undefined,
+  storedComplete = false,
+): KeyEvidence {
+  const pieces = findings
+    .filter((f) => f.missing !== undefined)
+    .sort((a, b) => (a.missing as number) - (b.missing as number));
+  const named = findings.filter((f) => f.byName);
+  const mask = value === undefined ? {} : maskValue(value);
+  const complete =
+    findings.length > pieces.length + named.length ||
+    (storedComplete && value !== undefined);
+  const part = pieces[0] ?? named[0];
+  return {
+    ...(complete || pieces.length > 0
+      ? { fingerprint: mask.fingerprint }
+      : {}),
+    pieceFingerprints: boundPrints(
+      [...pieces, ...named].map((f) => f.fingerprint),
+    ),
+    last4: complete ? mask.last4 : part?.last4,
+    ...(complete
+      ? {}
+      : pieces[0]
+        ? { missing: pieces[0].missing }
+        : { byName: true }),
+  };
+}
+
 /** Ids of the closed tasks, stored or new, whose key is being filed again. */
 function notReplacedBy(
   stored: StoreTask | undefined,
@@ -460,7 +547,8 @@ function dedupEnvFindings(
   findings: Finding[],
   tasks: StoreTask[],
   agentId: string,
-  masks: Map<string, { fingerprint?: string }>,
+  /** Per var, the fingerprints an open task must hold. */
+  prints: Map<string, string[]>,
   now: string,
 ): { toUpdate: EnvUpdate[]; skipped: LeakGroup[] } {
   const toUpdate: EnvUpdate[] = [];
@@ -487,8 +575,8 @@ function dedupEnvFindings(
       ),
       now,
     );
-    const print = masks.get(g.envVar)?.fingerprint;
-    const unheld = !!print && !open.flatMap(storedFingerprints).includes(print);
+    const held = new Set(open.flatMap(storedFingerprints));
+    const unheld = !!prints.get(g.envVar)?.some((p) => !held.has(p));
     if (!fresh && !unheld) {
       skipped.push(g);
       continue;
@@ -555,6 +643,9 @@ interface EnvTaskOptions {
   inEnvSettings?: boolean;
   /** A secrets-store secret delivered into the env. Default false. */
   exposed?: boolean;
+  /** See KeyEvidence. */
+  missing?: number;
+  byName?: boolean;
 }
 
 /** How to replace the value, which depends on where it is held. */
@@ -610,6 +701,8 @@ function envTaskContent(
     clean = String,
     inEnvSettings = true,
     exposed = false,
+    missing,
+    byName,
   }: EnvTaskOptions,
 ): { description: string; metadata: { leakPatrol: LeakMetadata } } {
   const { agentId, envVar } = raw;
@@ -621,11 +714,23 @@ function envTaskContent(
     envVar,
     fingerprints,
     ...(exposed ? { exposed } : {}),
+    ...(missing === undefined ? {} : { missing }),
+    ...(byName ? { byName } : {}),
   };
   const { sessions, firstSeen, sources = [] } = leakPatrol;
   const atLeast = leakPatrol.partialPlaces ? "at least " : "";
+  const what = byName ? "A value assigned to" : "Env var";
+  let key = endsIn(last4);
+  if (missing !== undefined)
+    key = `only a cut-off piece was found, ${missing} characters short of the value; the piece ${
+      last4 ? endsIn(last4) : "shows no characters safely"
+    }`;
+  else if (byName)
+    key = `found next to its name and not the complete current value; ${
+      last4 ? `it ${endsIn(last4)}` : endsIn(last4)
+    }`;
   const description = [
-    `Env var \`${envVar}\` on agent ${agentText(agentId, agentName)} appeared in Claude Code session transcripts.`,
+    `${what} \`${envVar}\` on agent ${agentText(agentId, agentName)} appeared in Claude Code session transcripts.`,
     ...notReplacedLines(
       leakPatrol.notReplaced,
       inEnvSettings && !exposed ? undefined : "in use by the agent",
@@ -633,7 +738,7 @@ function envTaskContent(
     "",
     `Kind: env var \`${envVar}\``,
     `Source: ${sources.join(", ")}`,
-    `Key: ${endsIn(last4)}`,
+    `Key: ${key}`,
     `Places (file:line): ${atLeast}${leakPatrol.locationCount}`,
     `First seen: ${firstSeen}`,
     sessionLine(leakPatrol.sessionCount ?? sessions.length, sessions),
@@ -654,11 +759,13 @@ export function buildTaskPayload(
     cronId: string;
     now: string;
     fingerprint?: string;
+    pieceFingerprints?: string[];
     memory?: LeakMemory;
   },
 ): Record<string, unknown> {
   const stamp = opts.now.replace(/[^0-9]/g, "").slice(0, 14);
   const id = `leak-${slug(opts.agentId)}-${slug(group.envVar)}-${stamp}`;
+  const prints = [opts.fingerprint, ...(opts.pieceFingerprints ?? [])];
   return {
     id,
     title: `Rotate leaked key: ${group.envVar} (${agentTitle(opts.agentId, opts.agentName)})`,
@@ -682,8 +789,8 @@ export function buildTaskPayload(
         locationCount: group.places,
         locations: group.locations.slice(0, MAX_EXAMPLES),
         sources: group.sources,
-        fingerprints: boundPrints([opts.fingerprint]),
-        ...notReplacedBy(undefined, [opts.fingerprint], opts.memory),
+        fingerprints: boundPrints(prints),
+        ...notReplacedBy(undefined, prints, opts.memory),
       },
       id,
       opts,
@@ -699,10 +806,12 @@ function buildEnvTaskUpdate(
     agentId: string;
     now: string;
     fingerprint?: string;
+    pieceFingerprints?: string[];
     memory?: LeakMemory;
   },
 ): Record<string, unknown> {
   const m = task.metadata?.leakPatrol ?? {};
+  const prints = [opts.fingerprint, ...(opts.pieceFingerprints ?? [])];
   const sessions = Array.isArray(m.sessions) ? m.sessions : [];
   const counted = new Set(sessions);
   const added = group.sessions.filter((s) => !counted.has(s));
@@ -730,11 +839,8 @@ function buildEnvTaskUpdate(
         ),
       ].sort(),
       ...(partialPlaces ? { partialPlaces } : {}),
-      fingerprints: boundPrints([
-        opts.fingerprint,
-        ...storedFingerprints(task),
-      ]),
-      ...notReplacedBy(task, [opts.fingerprint], opts.memory),
+      fingerprints: boundPrints([...prints, ...storedFingerprints(task)]),
+      ...notReplacedBy(task, prints, opts.memory),
     },
     task.id as string,
     opts,
@@ -1343,10 +1449,11 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const secrets = buildSecretMap(env, flagged);
   const zero = { secrets_scanned: Object.keys(secrets).length };
   const hasSecrets = Object.keys(secrets).length > 0;
+  const credentialNames = knownCredentialNames(env, flagged, envNames);
   if (hasSecrets) {
     const names = Object.keys(secrets).sort();
     log(`env-var scan covers ${names.length} variable(s): ${names.join(", ")}`);
-  } else log("no scannable credential env vars; skipping env-var scan");
+  } else log("no scannable credential env vars; no values to search for");
 
   const since =
     deps.since ??
@@ -1355,10 +1462,13 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const files = listTranscripts(deps.projectsDir).filter(
     (f) => sinceMs === null || statSync(f).mtimeMs > sinceMs,
   );
-  const findings = hasSecrets
-    ? await scanTranscripts(files, secrets, { since })
-    : [];
-  const groups = groupFindings(findings, now);
+  // Values found next to a name; like gitleaks matches, memory only.
+  const named = new Set<string>();
+  const scanned = await scanTranscripts(files, secrets, {
+    since,
+    names: credentialNames,
+    onNameValue: (v) => named.add(v),
+  });
 
   let ruleFindings: GitleaksFinding[] = [];
   let ignored = 0;
@@ -1382,7 +1492,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     drops[`dropped_${reason}`] = n;
     drops.dropped = (drops.dropped ?? 0) + n;
   }
-  if (groups.length === 0 && ruleFindings.length === 0) {
+  if (scanned.length === 0 && ruleFindings.length === 0) {
     return {
       outcome: "no_op",
       metrics: {
@@ -1411,8 +1521,27 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const memory = leakMemory(tasks, agentId);
   const unjudged = dropJudged(ruleFindings, memory, Object.values(secrets));
   const rules = new Set(unjudged.kept.map((f) => f.rule)).size;
-  const masks = new Map(
-    groups.map((g) => [g.envVar, maskValue(secrets[g.envVar] as string)]),
+  const { kept: findings, judged } = dropJudgedNamed(scanned, memory);
+  const groups = groupFindings(findings, now);
+  const evidence = (name: string, open?: StoreTask) => {
+    const m = open?.metadata?.leakPatrol;
+    return keyEvidence(
+      findings.filter((f) => f.envVar === name),
+      secrets[name],
+      !!m && m.missing === undefined && !m.byName,
+    );
+  };
+  // What an open task must hold. Another length of a piece is not a new key.
+  const prints = new Map(
+    groups.map((g) => [
+      g.envVar,
+      boundPrints([
+        evidence(g.envVar).fingerprint,
+        ...findings
+          .filter((f) => f.envVar === g.envVar && f.byName)
+          .map((f) => f.fingerprint),
+      ]),
+    ]),
   );
   const { toFile, skipped: held } = dedup(groups, tasks, agentId);
   const { toUpdate: envToUpdate, skipped } = dedupEnvFindings(
@@ -1420,7 +1549,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     findings,
     tasks,
     agentId,
-    masks,
+    prints,
     now,
   );
   const {
@@ -1433,7 +1562,9 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
       ? await fetchAgentName(deps.fetchFn, apiUrl, agentId, apiKey, log)
       : undefined;
   const matched = forbiddenForms(
-    ruleFindings.flatMap((f) => (f.value === undefined ? [] : [f.value])),
+    ruleFindings
+      .flatMap((f) => (f.value === undefined ? [] : [f.value]))
+      .concat([...named]),
     MIN_HIDDEN_LENGTH,
   );
   const clean = hideValues(matched);
@@ -1445,8 +1576,8 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     clean,
     memory,
   };
-  const envOptions = (name: string) => ({
-    ...masks.get(name),
+  const envOptions = (name: string, open?: StoreTask) => ({
+    ...evidence(name, open),
     inEnvSettings: envNames.has(name),
     exposed: exposed.has(name),
   });
@@ -1470,7 +1601,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
           (o) =>
             buildEnvTaskUpdate(open, group, {
               ...o,
-              ...envOptions(group.envVar),
+              ...envOptions(group.envVar, open),
             }),
           task,
           matched,
@@ -1494,14 +1625,24 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     Object.values(secrets).flatMap(buildForms),
     MIN_SECRET_LENGTH,
   );
-  for (const v of forbidden) {
-    if (body.includes(v) || updates.some((u) => u.body.includes(v)))
-      throw new Error("refusing to post: payload contains a secret value");
-  }
+  // Pieces too, raw and as JSON escapes them.
+  const pieces = Object.values(secrets)
+    .flatMap((v) => [v, JSON.stringify(v).slice(1, -1)])
+    .map(pieceFinder);
+  const bodies = [body, ...updates.map((u) => u.body)];
+  if (
+    bodies.some(
+      (b) =>
+        [...forbidden].some((v) => b.includes(v)) ||
+        pieces.some((find) => find(b) !== undefined),
+    )
+  )
+    throw new Error("refusing to post: payload contains a secret value");
   // The matched values are not needed past this point.
   for (const f of ruleFindings) delete f.value;
   forbidden.clear();
   matched.clear();
+  named.clear();
   if (!deps.dryRun) {
     const write = async (method: string, path: string, json: string) => {
       const res = await deps.fetchFn(`${storeUrl}${path}`, {
@@ -1533,7 +1674,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
       ...zero,
       leaked: groups.length,
       rules,
-      already_judged: unjudged.judged,
+      already_judged: unjudged.judged + judged,
       ignored,
       ...drops,
       filed: payloads.length,

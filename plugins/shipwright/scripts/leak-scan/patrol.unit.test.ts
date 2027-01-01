@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
   type GitleaksFinding,
   type GitleaksGroup,
@@ -20,6 +21,7 @@ import {
   groupFindings,
   isActiveRuleTask,
   isCredentialName,
+  knownCredentialNames,
   type LeakGroup,
   type LeakMetadata,
   leakMemory,
@@ -1129,5 +1131,67 @@ describe("the not-replaced mark", () => {
 
   it("is absent for a value no closed task held", () => {
     expect(build("0".repeat(64)).description).not.toContain("not replaced");
+  });
+});
+
+describe("knownCredentialNames", () => {
+  it("lists flagged and credential-named variables, whatever they hold", () => {
+    expect(
+      knownCredentialNames(
+        {
+          GONE_TOKEN: "broker-managed",
+          LIVE_API_KEY: "x",
+          SERVICE_KEY_ID: "x",
+          PLAIN: "x",
+        },
+        ["GADGET", "HOOK_URL"],
+        ["CONFIGURED_SECRET", "OTHER"],
+      ),
+    ).toEqual(["CONFIGURED_SECRET", "GADGET", "GONE_TOKEN", "LIVE_API_KEY"]);
+  });
+});
+
+describe("cut-off and name-matched env-var tasks", () => {
+  const group: LeakGroup = {
+    envVar: "KEY_A",
+    firstSeen: "t",
+    sessions: ["s1"],
+    places: 1,
+    locations: [],
+    sources: ["command output"],
+  };
+  const print = "a".repeat(64);
+  const piecePrint = "b".repeat(64);
+
+  it("says how much is missing and remembers both fingerprints", () => {
+    const p = buildTaskPayload(group, {
+      ...OPTS,
+      fingerprint: print,
+      pieceFingerprints: [piecePrint],
+      last4: "9f3c",
+      missing: 20,
+    });
+    expect(p.description).toContain("20 characters short");
+    expect(p.description).toContain("ends in `9f3c`");
+    expect(metaOf(p).missing).toBe(20);
+    expect(metaOf(p).fingerprints).toEqual([print, piecePrint]);
+  });
+
+  it("says a name match is not the complete current value", () => {
+    const p = buildTaskPayload(group, {
+      ...OPTS,
+      pieceFingerprints: [piecePrint],
+      last4: "9f3c",
+      byName: true,
+    });
+    expect(p.description).toContain("A value assigned to `KEY_A`");
+    expect(p.description).toContain("ends in `9f3c`");
+    expect(metaOf(p).byName).toBe(true);
+    expect(metaOf(p).fingerprints).toEqual([piecePrint]);
+  });
+
+  it("adds no new field to a complete match", () => {
+    const meta = metaOf(buildTaskPayload(group, { ...OPTS, fingerprint: print }));
+    expect("missing" in meta || "byName" in meta).toBe(false);
   });
 });
