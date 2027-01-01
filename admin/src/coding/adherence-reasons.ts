@@ -189,6 +189,41 @@ export interface StepReasonInput {
   docsSkipReason?: string | null;
 }
 
+/** The types the gate recorded missing that belong to this step (lower case). */
+function missedStepTypes(
+  step: StepReasonInput,
+  ctx: StoredReasonContext,
+): string[] {
+  const types =
+    ctx.gate?.outcome === "miss" && step.dispatchTypes
+      ? step.dispatchTypes(ctx.gate.missing ?? [])
+      : [];
+  return types.map((t) => t.toLowerCase());
+}
+
+/**
+ * The line the run stated for this step, by step id or missed dispatch type:
+ * the gate record's first, then the closing message's. Self-reported; the only
+ * reason an unmeasured step takes from the run.
+ */
+export function statedStepReason(
+  step: StepReasonInput,
+  ctx: StoredReasonContext,
+): ReasonEntry | undefined {
+  const types = missedStepTypes(step, ctx);
+  const stated = [
+    ...(ctx.gate?.statedReasons ?? []),
+    ...(ctx.statedReasons ?? []),
+  ].find(
+    (r) =>
+      statedIdMatchesStep(r.step, step.stepNumber, step.aliases) ||
+      types.includes(r.step.trim().toLowerCase()),
+  );
+  return stated
+    ? { reason: stated.reason, source: "self-reported" }
+    : undefined;
+}
+
 /** Reason entry for one skipped step from stored fields, in priority order. */
 export function skippedStepReason(
   step: StepReasonInput,
@@ -214,20 +249,8 @@ export function skippedStepReason(
   if (docsSkip) return { reason: docsSkip, source: "docs-skip" };
   // Self-reported: labelled as such, never alters gate outcome or rates. A
   // stated line that names this step is used for any skipped step.
-  const types =
-    ctx.gate?.outcome === "miss" && step.dispatchTypes
-      ? step.dispatchTypes(ctx.gate.missing ?? [])
-      : [];
-  const lowerTypes = types.map((t) => t.toLowerCase());
-  const stated = [
-    ...(ctx.gate?.statedReasons ?? []),
-    ...(ctx.statedReasons ?? []),
-  ].find(
-    (r) =>
-      statedIdMatchesStep(r.step, step.stepNumber, step.aliases) ||
-      lowerTypes.includes(r.step.trim().toLowerCase()),
-  );
-  if (stated) return { reason: stated.reason, source: "self-reported" };
+  const stated = statedStepReason(step, ctx);
+  if (stated) return stated;
   // A run that stopped early stores its tag as the gate's reason; other gate
   // reasons (silent, blocked, failed) are not skip reasons.
   const runSkip = ctx.gate?.reason;
@@ -237,7 +260,9 @@ export function skippedStepReason(
   // A miss with no matching stated line reads "no reason given" (no source:
   // nothing was reported, so there is nothing to attribute). It ranks above a
   // task block, unlike the same answer for any other recorded run below.
-  if (types.length > 0) return { reason: REASON_NO_REASON_GIVEN };
+  if (missedStepTypes(step, ctx).length > 0) {
+    return { reason: REASON_NO_REASON_GIVEN };
+  }
   if (ctx.blockedReason) {
     const code = ctx.blockedReasonCode ? ` [${ctx.blockedReasonCode}]` : "";
     return {

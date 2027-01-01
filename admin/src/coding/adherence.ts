@@ -128,6 +128,11 @@
  * closing event matched the run) and "not recorded" (neither). A task store
  * that returns none of the events leaves those reasons absent.
  *
+ * Unmeasured steps (report-mode-skip-reasons 9.4): on per-item rows (and so the
+ * skipped-steps list) a line the run stated for the step is shown as
+ * self-reported, ahead of any reason the scoring gives it. No other stored
+ * reason attaches, and no status, rate or count changes.
+ *
  * Reported steps (`[step-ran:<id>]`) come from the same events in the same
  * order, in the per-run and the bulk reads alike.
  *
@@ -144,7 +149,7 @@
  * rates and reported as counts.notJudgedRuns; another mandatory step really
  * skipped keeps it non-adherent. Per-item rows show such steps unmeasured with
  * reason "run did not finish; no record"; for dev-task a later run of the same
- * task reads them unmeasured too (keeping a self-reported reason).
+ * task reads them unmeasured too.
  *
  * Cut-off runs: a row with completedAt null that does have skill usage (a
  * partial record). Its recorded dispatches count as ran. While the latest row
@@ -232,6 +237,7 @@ import {
   type StoredReasonContext,
   skippedStepReason,
   statedIdMatchesStep,
+  statedStepReason,
 } from "./adherence-reasons.ts";
 import {
   type SkippedStepRow,
@@ -3148,20 +3154,24 @@ export class AdherenceService {
               },
             ];
             let reason: ReturnType<typeof reasonFields> | undefined;
-            if (s.status === "unmeasured" && r.reason) {
+            // An unmeasured step takes the run's stated line over any reason
+            // the scoring gives it, and no other stored reason.
+            const stated =
+              s.status === "unmeasured"
+                ? statedStepReason(...reasonCtx())
+                : undefined;
+            if (s.status === "skipped") {
+              reason = reasonFields(skippedStepReason(...reasonCtx()));
+            } else if (stated) {
+              reason = reasonFields(stated);
+            } else if (s.status === "unmeasured" && r.reason) {
               // Set by the scoring itself (review 10.4).
               reason = reasonFields({ reason: r.reason });
-            } else if (s.status === "skipped") {
-              reason = reasonFields(skippedStepReason(...reasonCtx()));
             } else if (s.status === "unmeasured" && dispatchProven) {
               if (runs[i].lostRecord) {
                 reason = reasonFields({ reason: REASON_LOST_RECORD });
               } else if (command === "review") {
                 reason = reasonFields({ reason: REASON_REVIEWER_LIST_UNKNOWN });
-              } else if (afterCut) {
-                // Keep a reason the run itself stated; invent none.
-                const e = skippedStepReason(...reasonCtx());
-                if (e.source === "self-reported") reason = reasonFields(e);
               }
             }
             return {

@@ -73,7 +73,7 @@ Compare skill adherence for one command (default dev-task) over a period with th
 
 ## `adherence_run`
 
-Every dev-task, review and patch run on one task or PR (`itemId`, required), oldest first, each with its required steps as ran, skipped or unmeasured and the stored reason for a skip. Without a period it reads the item's whole history. Optionally narrow to one command.
+Every dev-task, review and patch run on one task or PR (`itemId`, required), oldest first, each with its required steps as ran, skipped or unmeasured and the stored reason for a skip (an unmeasured step shows the reason the run stated for it, if any). Without a period it reads the item's whole history. Optionally narrow to one command.
 
 - **Inputs:** 
   - `itemId` (string, required): Task id or PR record id, e.g. `T-1.2`.
