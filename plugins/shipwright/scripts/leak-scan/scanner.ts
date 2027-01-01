@@ -3,12 +3,21 @@
  * JSONL transcripts for known secret values in raw, base64 and URL-encoded
  * form, for cut-off pieces of their raw form, and for random-looking values
  * assigned to known credential names. Findings never contain a value, a piece
- * of one or an encoding of it.
+ * of one or an encoding of it, except that `seen.hosts` is line text: it stays
+ * in memory until destinationOf (facts.ts) has checked it.
  */
 import { createReadStream, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { classify, maskValue, pieceSource } from "./classify.ts";
+import {
+  type Commands,
+  collectCommands,
+  type Seen,
+  type Shape,
+  shapeOf,
+  sight,
+} from "./facts.ts";
 import {
   collectToolNames,
   lineSource,
@@ -41,6 +50,10 @@ export interface Finding {
   /** Of the piece or named value, never the complete one; see maskValue. */
   last4?: string;
   fingerprint?: string;
+  /** Of a named value only; the current value's is known to the caller. */
+  shape?: Shape;
+  /** What the line shows of the key. */
+  seen?: Seen;
 }
 
 export interface ScanOptions {
@@ -84,7 +97,7 @@ export function buildForms(value: string): string[] {
 }
 
 /** `pair` sees every object entry that holds a string. */
-function collectStrings(
+export function collectStrings(
   node: unknown,
   out: string[],
   pair?: (key: string, value: string) => void,
@@ -277,6 +290,7 @@ function namedValues(
 function fileScanner(file: string, prepared: Prepared, since?: string) {
   const sinceMs = since ? Date.parse(since) : Number.NaN;
   const names: ToolNames = new Map();
+  const commands: Commands = new Map();
   const findings: Finding[] = [];
   let pending: Finding[] = [];
   let previous: string | null = null;
@@ -297,6 +311,7 @@ function fileScanner(file: string, prepared: Prepared, since?: string) {
       }
       const obj = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
       collectToolNames(obj, names);
+      collectCommands(obj, commands);
       const own =
         typeof obj.timestamp === "string" && !Number.isNaN(Date.parse(obj.timestamp))
           ? obj.timestamp
@@ -309,14 +324,19 @@ function fileScanner(file: string, prepared: Prepared, since?: string) {
       if (skip || (own !== null && Date.parse(own) <= sinceMs)) return;
       const haystacks = [text];
       const pairs: [string, string][] = [];
+      /** Every entry, for the header names beside a match. */
+      const entries: [string, string][] = [];
       if (parsed !== undefined)
         collectStrings(parsed, haystacks, (k, v) => {
+          entries.push([k, v]);
           if (prepared.names.has(k)) pairs.push([k, v]);
         });
       const sessionId = typeof obj.sessionId === "string" && obj.sessionId ? obj.sessionId : sessionStem(file);
       const add = (
         envVar: string,
         holds: (strings: string[]) => boolean,
+        /** The value as the line holds it. */
+        needles: string[],
         extra: Partial<Finding> = {},
       ) => {
         const source = lineSource(
@@ -328,14 +348,23 @@ function fileScanner(file: string, prepared: Prepared, since?: string) {
           },
           names,
         );
-        const found: Finding = { envVar, sessionId, file, line: lineNo, timestamp: own, source, ...extra };
+        const seen = sight({
+          obj: parsed,
+          texts: parsed === undefined ? haystacks : haystacks.slice(1),
+          pairs: entries,
+          needles,
+          commands,
+          toolNames: names,
+          names: prepared.names,
+        });
+        const found: Finding = { envVar, sessionId, file, line: lineNo, timestamp: own, source, ...extra, ...(seen ? { seen } : {}) };
         if (own !== null) findings.push(found);
         else pending.push(found);
       };
       const has = (forms: string[], strings: string[]) =>
         forms.some((f) => strings.some((h) => h.includes(f)));
       const complete = prepared.secrets.filter((s) => has(s.forms, haystacks));
-      for (const { envVar, forms } of complete) add(envVar, (strings) => has(forms, strings));
+      for (const { envVar, forms } of complete) add(envVar, (strings) => has(forms, strings), forms);
       // The raw line only repeats the parsed strings, still escaped, so pieces
       // and names are looked for in those alone.
       const texts = parsed === undefined ? haystacks : haystacks.slice(1);
@@ -348,7 +377,7 @@ function fileScanner(file: string, prepared: Prepared, since?: string) {
         }
         // Text shared with a value that is here in full belongs to that one.
         if (!piece || complete.some((s) => s.value.includes(piece))) continue;
-        add(secret.envVar, (strings) => strings.some((h) => h.includes(piece)), {
+        add(secret.envVar, (strings) => strings.some((h) => h.includes(piece)), [piece], {
           missing: secret.value.length - piece.length,
           // Safe to show: pieceSource gives nothing for a value that is not.
           ...maskValue(piece),
@@ -359,7 +388,7 @@ function fileScanner(file: string, prepared: Prepared, since?: string) {
         // Without a fingerprint a judged value could not be told from a new one.
         if (!mask.fingerprint) continue;
         prepared.onNameValue?.(value);
-        add(envVar, (strings) => strings.some((h) => h.includes(value)), { byName: true, ...mask });
+        add(envVar, (strings) => strings.some((h) => h.includes(value)), [value], { byName: true, shape: shapeOf(value), ...mask });
       }
     },
     end(): Finding[] {

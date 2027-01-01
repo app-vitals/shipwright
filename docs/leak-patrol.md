@@ -19,6 +19,28 @@ The `leak-patrol` agent cron (`0 2 * * *`, seeded disabled by the coding special
 
 Run `/shipwright:leak-scan --dry-run` to scan and print without filing.
 
+## Evidence and verdict
+
+Every task filed or updated carries the lines of the [patrol task standard](../plugins/shipwright/references/patrol-task-standard.md) (`Verdict:`, `Evidence:`, `Risk:`, `Recommendation:`) with `acceptanceCriteria`, `complexity` and `model`, so it can be decided without searching transcripts. No transcript text is copied: each fact is picked from a fixed list, is a name the scan already knows or is a number. The only text taken from a line is a host name. A rule task states the facts per key; an env-var task states them for its variable. They are also stored as `facts` in `metadata.leakPatrol` (env-var task) or on each of `keys[]` (rule task): `{ programs[], names[], destinations[], length?, look?, missing?, inUse }`. Each list holds at most 3 entries.
+
+| Fact | Values |
+|---|---|
+| Program that held or printed it | `curl`, `wget`, `git`, `gh`, `kubectl`, `docker`, `psql`, `env or printenv`, `file read`, `other` |
+| Name | A credential name the scan knows, or one of the headers `Authorization`, `Proxy-Authorization`, `X-API-Key`, `X-Auth-Token`, `PRIVATE-TOKEN`, `api-key`, `apikey`, `Cookie`, written as listed |
+| Destination | `this machine`, `inside the cluster` (private addresses, single-label names, `.local`, `.internal`, `.svc`, `.lan`), a public host name, `public host`, or `none seen` |
+| Shape | Length, `plain words` or `random-looking` when it is one of them, and the characters missing from a cut-off piece |
+| Still in use | `yes`, `no` or `not known` |
+
+- **Host names** come from URLs in the command behind the line, or on the value's own line, without user info, port, path or query. `public host` replaces one that holds any 8 characters of a matched value (all of a shorter one), as written or encoded, in any case, with dots and hyphens or without. It also replaces addresses, names over 80 characters and names with a label that looks like a token.
+- **Still in use:** `yes` when the agent's settings hold the value. `no` when its variable holds something else. `not known` when that variable holds the broker placeholder or cannot be read, and, for a value seen beside no variable, when any credential does. It is as of the last run that found the key.
+- **Verdict:** `real debt` for a match with one of the agent's own values; `false alarm` for any other value that is plain words; otherwise `real debt` with an `Open question:` line. A rule task is a false alarm only when every key it has held is one.
+- **Held elsewhere:** when the value found beside a variable is not that variable's current value but other settings hold it, the recommendation and the Human steps name those settings. `rotate-leaked-key` does not apply to such a task, because it would replace the variable that did not leak.
+- **Held nowhere:** when its variable holds another value and no setting holds the found one, the title, recommendation, Human steps and criteria ask only to check and revoke the found value. The variable is not replaced and `rotate-leaked-key` does not apply.
+- **Cannot tell:** when the broker holds the variable or its value cannot be read, they ask to revoke the found value, check that the variable still works and replace it only if it stopped working. `rotate-leaked-key` does not apply, because it could write over the broker placeholder.
+- **False alarm:** the title says `Check possible leak`, and the steps ask to check one place and cancel the task, or to revoke the value if it is a credential after all.
+- **Partial keys:** the recommendation says whether guessing the rest is practical, which it is for 4 missing characters or fewer. For a compound value it counts only the secret part, and says so when that part was found complete; `missing` still counts the whole value.
+- **Older tasks** get the lines and criteria at their next update. Keys on them that are not found again read `facts not recorded`.
+
 ## Cut-off and named keys
 
 Output that is cut (`cut -c1-80`, a truncated table) does not hold the complete value. Both cases below go to the same env-var task as a complete match.
@@ -107,7 +129,7 @@ Each task's description has a **Human steps** section. Run the task through `/sh
 rotate-leaked-key <task-id>
 ```
 
-This applies when the name is an env var on the agent; the helper refuses any other name, and any task marked `exposed`, before prompting. It also refuses names the platform manages outside env vars, such as `GH_TOKEN`, the Slack and voice tokens and the model sign-in values (the admin API rejects env writes of them, see [platform 18.0.0](./migration.md)), and says where to set them; the task's steps name the same place. For an exposed secret, set the new value on the secret in the secrets store (Connections tab, or Settings > Secrets for an account secret) and set no env var of that name, which would override it. Otherwise the task's steps name where to change it: the agent's **Model sign-in** card or secrets (Connections tab), an account secret (Settings > Secrets), or the deployment's own environment.
+Do not run it when the task's steps say that it does not apply. This applies when the name is an env var on the agent; the helper refuses any other name, and any task marked `exposed`, before prompting. It also refuses names the platform manages outside env vars, such as `GH_TOKEN`, the Slack and voice tokens and the model sign-in values (the admin API rejects env writes of them, see [platform 18.0.0](./migration.md)), and says where to set them; the task's steps name the same place. For an exposed secret, set the new value on the secret in the secrets store (Connections tab, or Settings > Secrets for an account secret) and set no env var of that name, which would override it. Otherwise the task's steps name where to change it: the agent's **Model sign-in** card or secrets (Connections tab), an account secret (Settings > Secrets), or the deployment's own environment.
 
 The helper reads `agentId` and `envVar` from the task, prompts for the new value with echo disabled (it is never accepted as an argument, so it stays out of shell history and transcripts), updates only that key with `PATCH /agents/{id}/envs`, and releases the task. It needs `SHIPWRIGHT_TASK_STORE_URL`, `SHIPWRIGHT_TASK_STORE_TOKEN`, `SHIPWRIGHT_API_URL` and `SHIPWRIGHT_ADMIN_API_KEY` in the local environment.
 
