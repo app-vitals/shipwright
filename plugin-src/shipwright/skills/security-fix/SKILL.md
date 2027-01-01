@@ -443,7 +443,7 @@ For each rule group:
     "<specific, testable outcome>",
     "Test decision: <layers affected; tests added; tests retired and why, or why none change>"
   ],
-  "complexity": "<integer 1-5>",
+  "complexity": 3,
   "model": "haiku | sonnet | opus",
   "description": "<see 6.3 / 6.4>"
 }
@@ -543,19 +543,21 @@ Rule: {rule} | Severity: {severity} | Tier: {tier} | HITL: true | requires-crede
 1. Write the task array to a temp file outside the repo (`TASKS="$(mktemp -d)/security-tasks.json"`).
 2. **Apply the open-task cap.** The cron has a max-open-tasks number per repo; the shared script
    writes to `$SELECTED` the most severe tasks that fit the free slots. Critical and high findings
-   are filed even when the cap is reached (the script reads `source` and `capSeverity`):
+   are filed even when the cap is reached (the script reads `source` and `capSeverity`). No
+   severity files a task that lacks a field of the standard:
    ```bash
    SELECTED="${TASKS%.json}-selected.json"
    bun "{% plugin_root %}/scripts/patrol-task-cap.ts" --cron "$CRON_ID" --repo "$REPO" \
      --tasks "$TASKS" --out "$SELECTED"
    ```
-   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
-   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
-   `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
+   The report on stdout has `filed`, `held`, `incomplete`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output.
+   `incomplete` lists tasks not filed because they lack a field of the standard, named in `missing`.
+   If `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
 3. `POST $SHIPWRIGHT_TASK_STORE_URL/tasks/bulk` with `--data-binary @"$SELECTED"` (bearer auth,
    `Content-Type: application/json`); delete both temp files afterwards.
 4. Set `taskId` back on a finding only for ids in `filed` (the batch keeps `detail`; status stays
-   `open`). A finding whose task was held keeps no `taskId`, so a later run files it:
+   `open`). A finding whose task was held or `incomplete` keeps no `taskId`, so a later run files it:
    ```bash
    curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
      "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings/batch" \
@@ -567,8 +569,9 @@ Rule: {rule} | Severity: {severity} | Tier: {tier} | HITL: true | requires-crede
    bun "{% plugin_root %}/scripts/cron-run-recorder.ts" record --cron "$CRON_ID" --repo "$REPO" \
      --commit "$(git rev-parse HEAD)" --result "$RESULT"
    ```
-   `$RESULT` = `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"credential":N,"skipped":N,"capped":N}}`
-   (`capped` is `heldCount`; `"no_op"` when nothing was routed). Do not pass a legacy-import flag; the import belongs to
+   `$RESULT` = `{"outcome":"ok","metrics":{"auto":N,"review":N,"plan":N,"credential":N,"skipped":N,"capped":N,"incomplete":N}}`
+   (`capped` is `heldCount`; `incomplete` counts that list; `"no_op"` when nothing was routed, held
+   or incomplete). Do not pass a legacy-import flag; the import belongs to
    `/security-scan`.
 
 ### 6.6 Print Summary

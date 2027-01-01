@@ -140,7 +140,8 @@ export function buildEntropyTask(spec: TaskSpec): PlannedTask {
 
   const criteria = [
     ...(realDebt ? spec.criteria : EXEMPTION_CRITERIA),
-    ...(judged.acceptanceCriteria ?? []),
+    // A blank bullet would be a blank criterion, which the cap does not file.
+    ...(judged.acceptanceCriteria ?? []).filter((c) => c.trim()),
   ];
   const complexity = realDebt ? spec.complexity : 1;
 

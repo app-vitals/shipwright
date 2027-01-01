@@ -178,9 +178,10 @@ curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Con
   "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" --data-binary @"$SELECTED"
 ```
 
-The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
-`summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
-`filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop. A held
+The report on stdout has `filed`, `held`, `incomplete`, `existing` (ids already in the store), `heldCount`,
+`summary` and, when the cap could not be read, `error`. Print `summary` in this run's output.
+`incomplete` lists tasks not filed because they lack a field of the standard, named in `missing`. If
+`filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop. A held or `incomplete`
 check is not stored anywhere: the next scan plans it again and a later run files it. Delete the
 temp files and count the accepted tasks per route (`met`, unsure, false alarm and weak rule tasks
 count as `review`).
@@ -205,16 +206,16 @@ carry on; it never fails the run.
 
 ## Step 4: Record the run
 
-Skip under `--dry-run`. `outcome` is `ok` when anything was queued or closed or the docs changed,
-`no_op` otherwise, `failed` on error (`"error": 1`).
+Skip under `--dry-run`. `outcome` is `ok` when anything was queued, closed, held or incomplete, or the
+docs changed, `no_op` otherwise, `failed` on error (`"error": 1`).
 
 ```bash
-echo '{"outcome":"ok","metrics":{"findings":7,"auto":1,"review":1,"plan":1,"capped":4,"closed":1}}' > /tmp/environments-result.json
+echo '{"outcome":"ok","metrics":{"findings":7,"auto":1,"review":1,"plan":1,"capped":4,"incomplete":0,"closed":1}}' > /tmp/environments-result.json
 bun run "${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts" record --cron environments \
   --repo {org}/{repo} --commit {handoff.commitSha} --result /tmp/environments-result.json
 ```
 
-`capped` is the cap script's `heldCount`. Add `--task {SC-... id}` when dispatched from a
+`capped` is the cap script's `heldCount` and `incomplete` the length of its `incomplete` list. Add `--task {SC-... id}` when dispatched from a
 system-cron task. Print a 3-5 line summary that includes the cap script's `summary` line (how many
 tasks were held back).
 

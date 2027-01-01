@@ -31,6 +31,10 @@ the question; any other has it in `description`.
 
 Never quote a secret value in any of these.
 
+The open-task cap script (`scripts/patrol-task-cap.ts`, relative to the plugin root) does not file a task
+that lacks `acceptanceCriteria`, `complexity`, `model` or a person-bound task's `Recommendation:`.
+It reports the task in `incomplete`, files the others, and a later run files the finding.
+
 ## Before filing
 
 1. **Confirm the problem still exists** in the current code, following

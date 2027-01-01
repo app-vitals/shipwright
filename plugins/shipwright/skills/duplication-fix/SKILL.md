@@ -481,8 +481,10 @@ Plus the route fields:
      --tasks /tmp/duplication-tasks-{unix-timestamp}.json \
      --out /tmp/duplication-selected-{unix-timestamp}.json
    ```
-   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
-   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
+   The report on stdout has `filed`, `held`, `incomplete`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output.
+   `incomplete` lists tasks not filed because they lack a field of the standard, named in `missing`;
+   a later run builds them again. If
    `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
    A chain may be filed only in part; a later run continues it (Step 5).
 2. Append the selected tasks:
@@ -501,8 +503,8 @@ Plus the route fields:
 ## Step 10: Record the Run and Print Summary
 
 Record exactly one run with the recorder (not under `--dry-run`). Write a result file
-`{ "outcome": "ok" | "no_op", "metrics": { "auto": N, "review": N, "plan": N, "skipped": N, "suppressed": N, "capped": N } }`
-(`no_op` when nothing was queued) and post it:
+`{ "outcome": "ok" | "no_op", "metrics": { "auto": N, "review": N, "plan": N, "skipped": N, "suppressed": N, "capped": N, "incomplete": N } }`
+(`no_op` when nothing was queued, held or incomplete) and post it:
 
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts record \
@@ -512,7 +514,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts record \
 
 The `auto`, `review` and `plan` metrics count the three routes separately; they, like
 `skipped` and `suppressed`, count patterns, not tasks (a pattern counts when a task of it was
-filed). `capped` is the cap script's `heldCount`, in tasks. A candidate's route is the
+filed). `capped` is the cap script's `heldCount`, in tasks,
+and `incomplete` the length of its `incomplete` list. A candidate's route is the
 `Route:` line of its task descriptions. Then print:
 
 ```

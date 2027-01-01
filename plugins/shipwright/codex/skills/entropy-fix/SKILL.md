@@ -548,10 +548,11 @@ Give every task object, built by hand or by a planner script, a `"capSeverity"` 
      --tasks /tmp/entropy-tasks-{unix-timestamp}.json \
      --out /tmp/entropy-selected-{unix-timestamp}.json
    ```
-   The report on stdout has `filed`, `held`, `existing` (ids already in the store), `heldCount`,
-   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output. If
-   `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
-   A held group is not stored anywhere: the next scan finds it again and a later run files it.
+   The report on stdout has `filed`, `held`, `incomplete`, `existing` (ids already in the store), `heldCount`,
+   `summary` and, when the cap could not be read, `error`. Print `summary` in this run's output.
+   `incomplete` lists tasks not filed because they lack a field of the standard, named in `missing`.
+   If `filed` is empty, skip the POST. On a non-zero exit, print stderr, file nothing and stop.
+   A held or `incomplete` group is not stored anywhere: the next scan finds it again and a later run files it.
 3. Run:
    ```bash
    curl -sf -X POST \
@@ -610,7 +611,7 @@ result file from the handoff and the routing outcome:
   "outcome": "ok",
   "metrics": {
     "findings": 12, "suppressed": 2, "high": 1, "medium": 6, "low": 5,
-    "auto": 3, "review": 1, "plan": 1, "skipped": 0, "deferred": 0, "capped": 0, "closed": 0
+    "auto": 3, "review": 1, "plan": 1, "skipped": 0, "deferred": 0, "capped": 0, "incomplete": 0, "closed": 0
   }
 }
 ```
@@ -618,7 +619,8 @@ result file from the handoff and the routing outcome:
 `outcome` is `ok` when anything was queued or closed or the scan found open items, `no_op` when the scan
 found nothing and nothing was queued, and `failed` when the run errored (include `"error": 1`
 in metrics). `auto`, `review` and `plan` are separate counts of tasks queued per route, and
-`capped` is the cap script's `heldCount`.
+`capped` is the cap script's `heldCount`
+and `incomplete` the length of its `incomplete` list.
 When the handoff has `patternMetrics`, copy every key into `metrics` unchanged (each
 `patternBaseline.{id}` baseline size and `patternBaselineTotal`, all plain numbers) so the run
 history keeps their trend. Never nest an object in `metrics`: the run-record API rejects non-numbers.

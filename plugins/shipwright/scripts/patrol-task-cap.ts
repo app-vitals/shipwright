@@ -14,12 +14,24 @@
  *   capSeverity  critical | high | medium | low (most severe is filed first)
  *   capGroup     tasks sharing it are filed together or held together, unless
  *                the group alone is bigger than the cap
- * stdout is the report (filed, held, existing, heldCount, summary, error).
+ * stdout is the report (filed, held, incomplete, existing, heldCount, summary,
+ * error).
+ *
+ * A task is not selected, whatever the cap says, when it lacks what
+ * references/patrol-task-standard.md asks: acceptanceCriteria (non-blank
+ * bullets), complexity (1-5), model (haiku|sonnet|opus) and, for a person-bound
+ * task, `Recommendation:` (in blockedReason when blocked, else in description
+ * when hitl). It is listed in `incomplete` with the field names, takes no slot,
+ * and the rest of its capGroup is held with reason `group`. The other tasks are
+ * still filed. source "test-fix" is not checked: those are test-readiness
+ * roadmap rows rather than findings, and carry no complexity or model.
+ * Candidates already in the store are not checked either.
  *
  * Counted as open: every unfinished task this cron filed for the repo, not the
  * cron's scan tasks. A candidate whose id already exists takes no slot. A task
  * is never selected unless each dependency exists or is selected with it.
  * Critical and high security-fix findings are selected whatever the cap says.
+ * heldCount counts the tasks held by the cap or a dependency.
  *
  * Fail-safe: when the cap or the open tasks cannot be read there are no free
  * slots (only the urgent findings are selected) and the report carries `error`.
@@ -45,6 +57,9 @@ export const OPEN_STATUSES = new Set([
 const SCAN_SOURCE = "system-cron";
 const SEVERITIES = ["critical", "high", "medium", "low"];
 const URGENT_SOURCE = "security-fix";
+/** `source` of roadmap rows, which the task standard does not cover. */
+const UNCHECKED_SOURCE = "test-fix";
+const MODELS = new Set(["haiku", "sonnet", "opus"]);
 const URGENT_RANK = SEVERITIES.indexOf("high");
 
 export type CandidateTask = Record<string, unknown> & {
@@ -66,13 +81,23 @@ export interface StoreTask {
 
 export interface Held {
   id: string;
-  /** `cap`: no free slot. `dependency`: a dependency is not filed. */
-  reason: "cap" | "dependency";
+  /**
+   * `cap`: no free slot. `dependency`: a dependency is not filed. `group`: a
+   * task of its capGroup is incomplete.
+   */
+  reason: "cap" | "dependency" | "group";
+}
+
+export interface Incomplete {
+  id: string;
+  /** Field names only, never task text. */
+  missing: string[];
 }
 
 export interface Selection {
   file: CandidateTask[];
   held: Held[];
+  incomplete: Incomplete[];
   /** Candidate ids already in the store. */
   existing: string[];
   /** Free slots left after this selection. */
@@ -112,6 +137,32 @@ export function countOpenCronTasks(tasks: StoreTask[], cronId: string): number {
 function severityRank(t: CandidateTask): number {
   const i = SEVERITIES.indexOf(String(t.capSeverity ?? "").toLowerCase());
   return i === -1 ? SEVERITIES.length : i;
+}
+
+const filledText = (v: unknown) => typeof v === "string" && v.trim() !== "";
+
+/** The fields of the patrol task standard the task does not carry. */
+function missingFields(t: CandidateTask): string[] {
+  if (t.source === UNCHECKED_SOURCE) return [];
+  const missing: string[] = [];
+  const criteria = t.acceptanceCriteria;
+  if (
+    !Array.isArray(criteria) ||
+    criteria.length === 0 ||
+    !criteria.every(filledText)
+  )
+    missing.push("acceptanceCriteria");
+  const score = t.complexity as number;
+  if (!Number.isInteger(score) || score < 1 || score > 5)
+    missing.push("complexity");
+  if (!MODELS.has(t.model as string)) missing.push("model");
+  const blocked = t.status === "blocked";
+  if (blocked || t.hitl === true) {
+    const field = blocked ? "blockedReason" : "description";
+    if (!/Recommendation:[ \t]*\S/.test(String(t[field] ?? "")))
+      missing.push(`${field} Recommendation:`);
+  }
+  return missing;
 }
 
 interface Unit {
@@ -175,8 +226,24 @@ export function selectPatrolTasks(
   const existing = candidates
     .filter((t) => state.existingIds.has(t.id))
     .map((t) => t.id);
+  const fresh = candidates.filter((t) => !state.existingIds.has(t.id));
+  const incomplete = fresh.flatMap((t): Incomplete[] => {
+    const missing = missingFields(t);
+    return missing.length ? [{ id: t.id, missing }] : [];
+  });
+  const unfit = new Set(incomplete.map((i) => i.id));
+  const unfitGroups = new Set(
+    fresh.flatMap((t) =>
+      unfit.has(t.id) && t.capGroup != null ? [t.capGroup] : [],
+    ),
+  );
+  const inUnfitGroup = (t: CandidateTask) =>
+    t.capGroup != null && unfitGroups.has(t.capGroup);
+  const withheld = fresh
+    .filter((t) => !unfit.has(t.id) && inUnfitGroup(t))
+    .map((t): Held => ({ id: t.id, reason: "group" }));
   const pending = buildUnits(
-    candidates.filter((t) => !state.existingIds.has(t.id)),
+    fresh.filter((t) => !unfit.has(t.id) && !inUnfitGroup(t)),
     state.cap,
   );
   const filed = new Set(state.existingIds);
@@ -210,7 +277,13 @@ export function selectPatrolTasks(
     const reason = depsMet(unit, filed) ? "cap" : "dependency";
     return unit.tasks.map((t) => ({ id: t.id, reason }));
   });
-  return { file, held, existing, free };
+  return {
+    file,
+    held: [...withheld, ...held],
+    incomplete,
+    existing,
+    free,
+  };
 }
 
 // ─── Store reads ──────────────────────────────────────────────────────────────
@@ -295,7 +368,17 @@ function summarize(
   repo: string,
   r: Omit<CapReport, "summary">,
 ): string {
-  const result = `filing ${r.file.length}, held back ${r.heldCount}`;
+  const lacking = r.incomplete
+    .map((i) => `${i.id} (${i.missing.join(", ")})`)
+    .join("; ");
+  const grouped = r.held.filter((h) => h.reason === "group").map((h) => h.id);
+  const result = [
+    `filing ${r.file.length}, held back ${r.heldCount}`,
+    ...(lacking ? [`not filed, missing fields: ${lacking}`] : []),
+    ...(grouped.length
+      ? [`not filed, grouped with those: ${grouped.join(", ")}`]
+      : []),
+  ].join("; ");
   if (r.cap === null)
     return `Open-task cap for ${cronId} on ${repo} could not be read (${r.error}): no free slots, only critical and high security findings are filed; ${result}.`;
   const source = r.capSource === "default" ? " (default)" : "";
@@ -331,7 +414,7 @@ export async function applyTaskCap(
     cap,
     capSource: readable ? setting.capSource : null,
     open,
-    heldCount: selection.held.length,
+    heldCount: selection.held.filter((h) => h.reason !== "group").length,
     ...selection,
     ...(errors.length ? { error: errors.join("; ") } : {}),
   };
