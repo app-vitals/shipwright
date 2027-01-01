@@ -1,7 +1,7 @@
 /**
  * Scoring over recorded answers with a judge double. Two made-up reviewers, one
- * model, three repetitions, two defect cases and one clean case, small enough to
- * count by hand.
+ * model unless a test adds a second, three repetitions, two defect cases and one
+ * clean case, small enough to count by hand.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -310,6 +310,103 @@ describe("measures", () => {
       },
     ]);
   });
+
+  test("a failed clean repetition is not counted as a quiet one", async () => {
+    const cleanWith = async (failed: number[]) => {
+      const records = RECORDS.map((r) =>
+        r.reviewerId === "alpha" &&
+        r.caseId === "case-c" &&
+        failed.includes(r.repetition)
+          ? record("alpha", "case-c", r.repetition, "failed")
+          : r,
+      );
+      const { scores: out } = await scoreRun(input({ records }));
+      return row(out.views[0] as View, "alpha").clean;
+    };
+    expect(await cleanWith([2])).toMatchObject({
+      answeredUnits: 2,
+      findings: 2,
+      findingsPerCase: 1,
+    });
+    expect(await cleanWith([1, 2, 3])).toMatchObject({
+      answeredUnits: 0,
+      findings: 0,
+      findingsPerCase: null,
+    });
+  });
+
+  test("each model is scored from its own records alone", async () => {
+    const on = (model: string, costUsd: number, records: UnitRecord[]) =>
+      records.map((r) => ({ ...r, model, costUsd }));
+    const { scores: out } = await scoreRun(
+      input({
+        cases: CASES.filter((c) => c.kind === "defect"),
+        models: ["model-a", "model-b"],
+        repetitions: 2,
+        records: [
+          ...on("model-a", 0.1, [
+            record("alpha", "case-a", 1, [HIT_A]),
+            record("alpha", "case-a", 2, [HIT_A]),
+            record("alpha", "case-b", 1, []),
+            record("alpha", "case-b", 2, [HIT_B]),
+          ]),
+          ...on("model-a", 0.2, [
+            record("beta", "case-a", 1, []),
+            record("beta", "case-a", 2, [HIT_A]),
+            record("beta", "case-b", 1, [HIT_B]),
+            record("beta", "case-b", 2, []),
+          ]),
+          ...on("model-b", 0.3, [
+            record("alpha", "case-a", 1, []),
+            record("alpha", "case-a", 2, []),
+            record("alpha", "case-b", 1, [HIT_B]),
+            record("alpha", "case-b", 2, []),
+          ]),
+          ...on("model-b", 0.4, [
+            record("beta", "case-a", 1, "failed"),
+            record("beta", "case-a", 2, []),
+            record("beta", "case-b", 1, []),
+            record("beta", "case-b", 2, [HIT_B]),
+          ]),
+        ],
+      }),
+    );
+    const view = out.views[0] as View;
+    const measures = (reviewer: string, model: string) => {
+      const rows = view.rows.filter((r) => r.model === model);
+      const found = row({ ...view, rows }, reviewer);
+      return {
+        catchRate: found.catchRate?.byRepetition,
+        alone: alone(found),
+        costUsdPerCase: found.spend.costUsdPerCase,
+        failedUnits: found.failedUnits,
+      };
+    };
+    expect(measures("alpha", "model-a")).toEqual({
+      catchRate: [0.5, 1],
+      alone: [["case-a"], ["case-b"]],
+      costUsdPerCase: 0.1,
+      failedUnits: 0,
+    });
+    expect(measures("beta", "model-a")).toEqual({
+      catchRate: [0.5, 0.5],
+      alone: [["case-b"], []],
+      costUsdPerCase: 0.2,
+      failedUnits: 0,
+    });
+    expect(measures("alpha", "model-b")).toEqual({
+      catchRate: [0.5, 0],
+      alone: [["case-b"], []],
+      costUsdPerCase: 0.3,
+      failedUnits: 0,
+    });
+    expect(measures("beta", "model-b")).toEqual({
+      catchRate: [0, 0.5],
+      alone: [[], ["case-b"]],
+      costUsdPerCase: 0.4,
+      failedUnits: 1,
+    });
+  });
 });
 
 describe("cut lines", () => {
@@ -335,6 +432,40 @@ describe("breakdowns", () => {
     expect(
       row(all, "alpha", "all", "area", "logic").catchRate?.byRepetition,
     ).toEqual([1, 1, 0]);
+  });
+
+  test("a catch counts only in the slice of the label it caught", async () => {
+    const bug = defect("case-ab", "src/a.ts", 10, 12, "bug", ["logic"]);
+    const security = defect("case-ab", "src/a.ts", 200, 202, "security", [
+      "security",
+    ]);
+    const { scores: out } = await scoreRun(
+      input({
+        cases: [
+          {
+            ...bug,
+            labels: [...(bug.labels ?? []), ...(security.labels ?? [])],
+          },
+        ],
+        repetitions: 1,
+        records: [
+          record("alpha", "case-ab", 1, [HIT_A]),
+          record("beta", "case-ab", 1, []),
+        ],
+      }),
+    );
+    const rates = (category: string) => {
+      const found = row(
+        out.views[0] as View,
+        "alpha",
+        "all",
+        "category",
+        category,
+      );
+      return [found.catchRate?.mean, found.pointedRate?.mean];
+    };
+    expect(rates("bug")).toEqual([1, 1]);
+    expect(rates("security")).toEqual([0, 0]);
   });
 
   test("inside and outside the areas a reviewer claims", () => {
