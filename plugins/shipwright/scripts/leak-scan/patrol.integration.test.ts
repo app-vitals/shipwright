@@ -6,8 +6,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { mergePatch } from "../../../../task-store/src/merge-patch.ts";
 import type { RunCmd } from "./gitleaks.ts";
 import { maskValue } from "./classify.ts";
 import { formatSummary, type LeakMetadata, runPatrol } from "./patrol.ts";
@@ -1857,5 +1859,299 @@ describe("runPatrol credential coverage", () => {
     );
     for (const v of [SIGN_IN, SECRET_A, SECRET_B])
       expect(logs.join("\n")).not.toContain(v);
+  });
+});
+
+describe("runPatrol cut-off and name-matched keys", () => {
+  const generated = (prefix: string) =>
+    `${prefix}${randomBytes(60).toString("hex")}`.slice(0, 100);
+  const own = generated("k7");
+  const old = generated("q3");
+  const env = { ...ENV, OWN_TOKEN: own, GONE_TOKEN: "broker-managed" };
+  const keys = ["OWN_TOKEN", "GONE_TOKEN"];
+  const write = (...messages: string[]) => {
+    rmSync(join(dir, "proj"), { recursive: true, force: true });
+    mkdirSync(join(dir, "proj"));
+    writeFileSync(
+      join(dir, "proj", "c.jsonl"),
+      messages
+        .map((message) =>
+          j({ sessionId: "c", timestamp: "2026-02-01T00:00:00Z", message }),
+        )
+        .join("\n"),
+    );
+  };
+  const patrol = async (tasks: unknown[] = []) => {
+    const s = fakeServer(tasks, [], keys);
+    const logs: string[] = [];
+    const r = await run(s.fetchFn, { env, log: (m: string) => logs.push(m) });
+    const blob = JSON.stringify([s.posted, s.patched, r, logs]);
+    for (const value of [own, old])
+      for (let at = 0; at + 16 <= value.length; at++)
+        expect(blob).not.toContain(value.slice(at, at + 16));
+    return { ...s, r };
+  };
+  const meta = (p: Record<string, unknown> | undefined) =>
+    (p as { metadata: { leakPatrol: LeakMetadata } }).metadata.leakPatrol;
+
+  it("keeps the complete match's last 4 when a later match is cut off", async () => {
+    write(own.slice(0, 70));
+    const { patched } = await patrol([
+      {
+        id: "t1",
+        status: "pending",
+        metadata: {
+          leakPatrol: {
+            agentId: "agent-1",
+            envVar: "OWN_TOKEN",
+            lastSeen: "2026-01-01T00:00:00Z",
+            fingerprints: [printOf(own)],
+          },
+        },
+      },
+    ]);
+    expect(patched).toHaveLength(1);
+    expect(meta(patched[0]?.body).missing).toBeNull();
+    expect(patched[0]?.body.description).toContain(
+      `ends in \`${own.slice(-4)}\``,
+    );
+  });
+
+  /** An open task recording `stored` of the current value. */
+  const openTask = (stored: Partial<LeakMetadata>) => ({
+    id: "t1",
+    status: "pending",
+    metadata: {
+      leakPatrol: {
+        agentId: "agent-1",
+        envVar: "OWN_TOKEN",
+        lastSeen: "2026-01-01T00:00:00Z",
+        fingerprints: [printOf(own)],
+        ...stored,
+      },
+    },
+  });
+
+  it("does not take a recorded piece or name match for a complete one", async () => {
+    write(own.slice(0, 70));
+    for (const stored of [
+      { missing: 40, last4: own.slice(56, 60) },
+      { byName: true },
+    ]) {
+      const { patched } = await patrol([openTask(stored)]);
+      expect(patched).toHaveLength(1);
+      expect(meta(patched[0]?.body).missing).toBe(30);
+      expect(meta(patched[0]?.body).last4).toBe(own.slice(66, 70));
+      expect(meta(patched[0]?.body).byName).toBeNull();
+      const text = patched[0]?.body.description;
+      expect(text).toContain(`ends in \`${own.slice(66, 70)}\``);
+      expect(text).not.toContain(own.slice(-4));
+    }
+  });
+
+  it("keeps the longest piece when a later run finds less of the key", async () => {
+    write(own.slice(0, 70));
+    const first = await patrol();
+    const filed = meta(first.posted[0]);
+    for (const later of [`OWN_TOKEN=${old}`, own.slice(0, 60)]) {
+      write(later);
+      const { patched } = await patrol([
+        openTask({ ...filed, lastSeen: "2026-01-01T00:00:00Z", locations: [] }),
+      ]);
+      expect(patched).toHaveLength(1);
+      expect(meta(patched[0]?.body).missing).toBe(30);
+      expect(meta(patched[0]?.body).last4).toBe(own.slice(66, 70));
+      expect(meta(patched[0]?.body).byName).toBeNull();
+      const text = patched[0]?.body.description;
+      expect(text).toContain("30 characters short");
+      expect(text).toContain(`ends in \`${own.slice(66, 70)}\``);
+    }
+  });
+
+  it("drops a recorded piece of a value that was since replaced", async () => {
+    write(own.slice(0, 60));
+    const { patched } = await patrol([
+      openTask({
+        fingerprints: [printOf(old)],
+        missing: 30,
+        last4: old.slice(66, 70),
+      }),
+    ]);
+    expect(meta(patched[0]?.body).missing).toBe(40);
+    expect(meta(patched[0]?.body).last4).toBe(own.slice(56, 60));
+  });
+
+  it("files one complete task when a piece and the whole value are found", async () => {
+    write(own.slice(0, 70), own);
+    const { posted } = await patrol();
+    expect(posted).toHaveLength(1);
+    expect("missing" in meta(posted[0]) || "byName" in meta(posted[0])).toBe(
+      false,
+    );
+    expect(posted[0]?.description).toContain(`ends in \`${own.slice(-4)}\``);
+  });
+
+  it("removes the cut-off and by-name marks once a complete match is found", async () => {
+    write(own);
+    const stored = {
+      agentId: "agent-1",
+      envVar: "OWN_TOKEN",
+      lastSeen: "2026-01-01T00:00:00Z",
+      fingerprints: [printOf(own)],
+      missing: 30,
+      last4: own.slice(66, 70),
+      byName: true,
+    };
+    const { patched } = await patrol([
+      { id: "t1", status: "pending", metadata: { leakPatrol: stored } },
+    ]);
+    // As the store applies it: an omitted key stays.
+    const merged = mergePatch(
+      { leakPatrol: stored },
+      patched[0]?.body.metadata,
+    ) as { leakPatrol: LeakMetadata };
+    expect("missing" in merged.leakPatrol).toBe(false);
+    expect("last4" in merged.leakPatrol).toBe(false);
+    expect("byName" in merged.leakPatrol).toBe(false);
+  });
+
+  it("does not take a complete match of a replaced value for the current one", async () => {
+    write(`OWN_TOKEN=${old}`);
+    const { patched } = await patrol([
+      {
+        id: "t1",
+        status: "pending",
+        metadata: {
+          leakPatrol: {
+            agentId: "agent-1",
+            envVar: "OWN_TOKEN",
+            lastSeen: "2026-01-01T00:00:00Z",
+            fingerprints: [printOf(old)],
+          },
+        },
+      },
+    ]);
+    expect(patched).toHaveLength(1);
+    expect(meta(patched[0]?.body).fingerprints).toEqual([printOf(old)]);
+    expect(meta(patched[0]?.body).byName).toBe(true);
+    const text = patched[0]?.body.description;
+    expect(text).toContain(`ends in \`${old.slice(-4)}\``);
+    expect(text).not.toContain(own.slice(-4));
+  });
+
+  it("files the env-var task of each name", async () => {
+    write(`OWN_TOKEN=${own}`.slice(0, 80), `"GONE_TOKEN": "${old}"`);
+    const { posted } = await patrol();
+    expect(posted.map((p) => meta(p).envVar)).toEqual([
+      "GONE_TOKEN",
+      "OWN_TOKEN",
+    ]);
+    const [gone, cut] = posted;
+    expect(meta(gone).byName).toBe(true);
+    expect(meta(gone).fingerprints).toEqual([printOf(old)]);
+    expect(gone?.description).toContain(`ends in \`${old.slice(-4)}\``);
+    expect(meta(cut).missing).toBe(30);
+    expect(meta(cut).fingerprints).toEqual([
+      printOf(own),
+      printOf(own.slice(0, 70)),
+    ]);
+    expect(cut?.description).toContain(`ends in \`${own.slice(66, 70)}\``);
+    expect(cut?.description).not.toContain(own.slice(-4));
+  });
+
+  it("finds a value next to its name when every credential is brokered", async () => {
+    write(`GONE_TOKEN=${old}`);
+    const { fetchFn, posted } = fakeServer([], [], ["GONE_TOKEN"]);
+    const r = await run(fetchFn, {
+      env: { ...ENV, GONE_TOKEN: "broker-managed" },
+    });
+    expect(r.metrics.secrets_scanned).toBe(0);
+    expect(posted).toHaveLength(1);
+    expect(meta(posted[0]).envVar).toBe("GONE_TOKEN");
+    expect(meta(posted[0]).byName).toBe(true);
+    expect(JSON.stringify([posted, r])).not.toContain(old);
+  });
+
+  it("does not file a judged value found next to its name", async () => {
+    write(`GONE_TOKEN=${old}`);
+    for (const status of ["done", "cancelled"]) {
+      const { posted, patched, r } = await patrol([
+        {
+          id: "t1",
+          status,
+          metadata: {
+            leakPatrol: {
+              agentId: "agent-1",
+              envVar: "GONE_TOKEN",
+              fingerprints: [printOf(old)],
+            },
+          },
+        },
+      ]);
+      expect([posted, patched]).toEqual([[], []]);
+      expect(r.metrics.already_judged).toBe(1);
+      expect(r.metrics.leaked).toBe(0);
+    }
+  });
+
+  it("files a cut-off piece of a live key again after its task was closed", async () => {
+    const piece = own.slice(0, 70);
+    write(piece);
+    for (const status of ["done", "cancelled"]) {
+      const { posted, patched, r } = await patrol([
+        {
+          ...openTask({ fingerprints: [printOf(own), printOf(piece)] }),
+          status,
+        },
+      ]);
+      expect(patched).toEqual([]);
+      expect(posted).toHaveLength(1);
+      expect(meta(posted[0]).missing).toBe(30);
+      expect(r.metrics.already_judged).toBe(0);
+    }
+  });
+
+  it("updates an open task once with a value found next to its name", async () => {
+    write(`GONE_TOKEN=${old}`);
+    const task = (fingerprints: string[]) => ({
+      id: "t1",
+      status: "pending",
+      metadata: {
+        leakPatrol: {
+          agentId: "agent-1",
+          envVar: "GONE_TOKEN",
+          lastSeen: "2026-02-28T00:00:00Z",
+          fingerprints,
+        },
+      },
+    });
+    const first = await patrol([task([])]);
+    expect(first.patched).toHaveLength(1);
+    expect(meta(first.patched[0]?.body).fingerprints).toEqual([printOf(old)]);
+    const again = await patrol([task([printOf(old)])]);
+    expect(again.patched).toEqual([]);
+    expect(again.r.skipped).toEqual(["GONE_TOKEN"]);
+  });
+
+  it("keeps a found value out of text a task quotes", async () => {
+    rmSync(join(dir, "proj"), { recursive: true, force: true });
+    mkdirSync(join(dir, "proj"));
+    writeFileSync(
+      join(dir, "proj", "c.jsonl"),
+      j({ sessionId: old, message: `GONE_TOKEN=${old}` }),
+    );
+    const { posted } = await patrol();
+    expect(posted).toHaveLength(1);
+  });
+
+  it("refuses to post a body that holds a piece of a value", async () => {
+    write("x");
+    writeFileSync(
+      join(dir, "proj", "c.jsonl"),
+      j({ sessionId: own.slice(20, 80), message: "x" }),
+    );
+    await expect(
+      run(fakeServer([], [], keys).fetchFn, { env }),
+    ).rejects.toThrow("refusing to post: payload contains a secret value");
   });
 });
