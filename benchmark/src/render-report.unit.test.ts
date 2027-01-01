@@ -389,6 +389,12 @@ describe("the numbers of hand-written rows", () => {
         "Cost per catch (USD)": "0.83",
       },
     ]);
+    expect(
+      table(
+        markdown,
+        `Summary at confidence ${both.confidenceFloor} and above`,
+      ).map((c) => c.slice(0, 3)),
+    ).toEqual([["alpha", "model-a", "0.21 (0.11 to 0.35)"]]);
   });
 
   test("a category row", () => {
@@ -405,15 +411,6 @@ describe("the numbers of hand-written rows", () => {
         "Catch rate at the floor": "0.22 (0.12 to 0.36)",
       },
     ]);
-  });
-
-  test("a case row", () => {
-    expect(namedCells(markdown, "By case")[0]).toEqual({
-      Case: "case-001",
-      Model: "model-a",
-      "Caught by": "alpha 2 of 3",
-      "Caught at the floor by": "alpha 1 of 3",
-    });
   });
 
   test("a token row", () => {
@@ -467,5 +464,342 @@ describe("the numbers of hand-written rows", () => {
     const markdown = renderMarkdown(report);
     expect(markdown).toContain("- zulu claims zulu-area: 4 defect cases there");
     expect(markdown).not.toContain("- alpha claims");
+  });
+
+  test("the floor rate of a category row is its own reviewer's, model's and slice's", () => {
+    const keys = ["alpha", "zulu"].flatMap((reviewer) =>
+      ["model-a", "model-b"].flatMap((model) =>
+        (
+          [
+            ["category", "logic"],
+            ["category", "shared"],
+            ["area", "shared"],
+          ] as const
+        ).map(([by, value]) => ({ reviewer, model, slice: { by, value } })),
+      ),
+    );
+    const rows = keys.map((key): Row => ({ ...ROW, ...key }));
+    const floors = keys.map(
+      (key, i): Row => ({
+        ...floor,
+        ...key,
+        catchRate: rate((i + 1) / 100, 0, 1),
+      }),
+    );
+    expect(
+      namedCells(
+        renderMarkdown(reportOf(...rows, ...floors)),
+        "By category and area",
+      ).map((c) => [
+        c.Reviewer,
+        c.Model,
+        c.By,
+        c.Value,
+        c["Catch rate at the floor"],
+      ]),
+    ).toEqual([
+      ["alpha", "model-a", "category", "logic", "0.01 (0 to 1)"],
+      ["alpha", "model-a", "category", "shared", "0.02 (0 to 1)"],
+      ["alpha", "model-a", "area", "shared", "0.03 (0 to 1)"],
+      ["alpha", "model-b", "category", "logic", "0.04 (0 to 1)"],
+      ["alpha", "model-b", "category", "shared", "0.05 (0 to 1)"],
+      ["alpha", "model-b", "area", "shared", "0.06 (0 to 1)"],
+      ["zulu", "model-a", "category", "logic", "0.07 (0 to 1)"],
+      ["zulu", "model-a", "category", "shared", "0.08 (0 to 1)"],
+      ["zulu", "model-a", "area", "shared", "0.09 (0 to 1)"],
+      ["zulu", "model-b", "category", "logic", "0.1 (0 to 1)"],
+      ["zulu", "model-b", "category", "shared", "0.11 (0 to 1)"],
+      ["zulu", "model-b", "area", "shared", "0.12 (0 to 1)"],
+    ]);
+  });
+
+  test("the case table, by case, model and cut, of single reviewers only", () => {
+    const caught = (
+      reviewer: string,
+      model: string,
+      cut: Row["cut"],
+      [first, second]: [number, number],
+    ): Row => ({
+      ...ROW,
+      reviewer,
+      members: [reviewer],
+      model,
+      cut,
+      consistency: [
+        { caseId: "case-001", caughtIn: first, of: 9 },
+        { caseId: "case-002", caughtIn: second, of: 9 },
+      ],
+    });
+    const scores = structuredClone(both);
+    for (const view of scores.views) {
+      view.cases = [
+        { id: "case-001", kind: "defect" },
+        { id: "case-002", kind: "defect" },
+        { id: "case-003", kind: "clean" },
+      ];
+      view.rows = [
+        caught("alpha", "model-a", "all", [5, 6]),
+        caught("alpha", "model-a", "confidence-floor", [1, 2]),
+        caught("alpha", "model-b", "all", [7, 8]),
+        caught("alpha", "model-b", "confidence-floor", [3, 0]),
+        caught("zulu", "model-a", "all", [4, 0]),
+        {
+          ...caught("both", "model-a", "all", [9, 9]),
+          members: ["alpha", "zulu"],
+          combined: true,
+        },
+        {
+          ...caught("alpha", "model-a", "all", [9, 9]),
+          slice: { by: "category", value: "logic" },
+        },
+      ];
+    }
+    expect(
+      wholeTable(renderMarkdown(built(scores, "private")), "By case"),
+    ).toEqual([
+      ["Case", "Model", "Caught by", "Caught at the floor by"],
+      ["case-001", "model-a", "alpha 5 of 9, zulu 4 of 9", "alpha 1 of 9"],
+      ["case-001", "model-b", "alpha 7 of 9", "alpha 3 of 9"],
+      ["case-002", "model-a", "alpha 6 of 9", "alpha 2 of 9"],
+      ["case-002", "model-b", "alpha 8 of 9", "none"],
+    ]);
+  });
+
+  test("a combined row is named with its members in every table", () => {
+    const combined: Row = {
+      ...ROW,
+      reviewer: "both",
+      members: ["alpha", "zulu"],
+      combined: true,
+    };
+    const markdown = renderMarkdown(
+      reportOf(combined, {
+        ...combined,
+        slice: { by: "area", value: "security" },
+      }),
+    );
+    for (const heading of [
+      "Summary",
+      "By category and area",
+      "Tokens, time and findings",
+    ])
+      expect(table(markdown, heading).map((c) => c[0])).toEqual([
+        "both (combined: alpha, zulu)",
+      ]);
+  });
+
+  test("a number that is not known is n/a, and clean counts without clean cases are 0", () => {
+    const unknown: Row = {
+      ...ROW,
+      catchRate: null,
+      pointedRate: null,
+      catchesAlone: null,
+      clean: null,
+      spend: {
+        tokensPerCase: null,
+        costUsdPerCase: null,
+        wallTimeMsPerCase: null,
+        complete: false,
+      },
+      costPerCatch: null,
+    };
+    const markdown = renderMarkdown(
+      reportOf(unknown, {
+        ...unknown,
+        slice: { by: "category", value: "logic" },
+      }),
+    );
+    const na = (count: number) => Array<string>(count).fill("n/a");
+    expect(table(markdown, "Summary")).toEqual([
+      ["alpha", "model-a", ...na(6)],
+    ]);
+    expect(table(markdown, "By category and area")).toEqual([
+      ["alpha", "model-a", "category", "logic", "11", ...na(4)],
+    ]);
+    expect(table(markdown, "Tokens, time and findings")).toEqual([
+      ["alpha", "model-a", ...na(5), "12", "0", "0", "19"],
+    ]);
+  });
+});
+
+describe("what was run, hand-written", () => {
+  /** No two of its values are the same, so that no two can change places. */
+  function handWritten() {
+    const scores = structuredClone(both);
+    scores.runId = "run-1";
+    scores.runDate = "2027-01-02";
+    scores.set = {
+      id: "set-1",
+      version: "set-version",
+      purpose: "evidence",
+      hash: "sha256:set",
+      runHash: "sha256:set",
+    };
+    scores.judge = {
+      version: "judge-version",
+      model: "judge-model",
+      promptHash: "sha256:judge",
+      reportedModels: ["of-every-view"],
+    };
+    scores.confidenceFloor = 65;
+    scores.lineWindow = 8;
+    for (const view of scores.views) {
+      view.judgeCheck = { checked: true, sample: 4, agreed: 3, rate: 0.75 };
+      view.judgeReportedModels = ["judge-x", "judge-y"];
+      view.repetitions = 6;
+      view.cases = [
+        { id: "case-001", kind: "defect" },
+        { id: "case-002", kind: "clean" },
+        { id: "case-003", kind: "defect" },
+      ];
+      view.reviewers = [
+        {
+          id: "alpha",
+          type: "alpha-type",
+          promptVersion: "alpha-version",
+          areas: ["security", "tests"],
+          publishable: true,
+          promptLabels: ["label-1", "label-2"],
+        },
+        {
+          id: "zulu",
+          type: "zulu-type",
+          promptVersion: "zulu-version",
+          areas: [],
+          publishable: false,
+          promptLabels: [],
+        },
+      ];
+      view.models = [
+        { alias: "model-a", reported: ["exact-a1", "exact-a2"] },
+        { alias: "model-b", reported: [] },
+      ];
+      view.toolVersions = {
+        harness: ["harness-1"],
+        plugin: ["plugin-1", "plugin-2"],
+        client: [],
+      };
+      view.failedUnits = [
+        {
+          caseId: "case-003",
+          reviewerId: "zulu",
+          model: "model-b",
+          repetition: 5,
+        },
+      ];
+      view.rows = [
+        // Neither of the first two has a say in whether alpha had enough cases.
+        {
+          ...ROW,
+          slice: { by: "claimed-areas", value: "outside" },
+          defectCases: 2,
+        },
+        { ...ROW, defectCases: 3 },
+        {
+          ...ROW,
+          slice: { by: "claimed-areas", value: "inside" },
+          defectCases: 1,
+        },
+      ];
+    }
+    return scores;
+  }
+
+  test("every line down to the summary", () => {
+    const markdown = renderMarkdown(built(handWritten(), "private"));
+    expect(markdown.split("\n## Summary\n")[0]?.split("\n")).toEqual([
+      "private, not for publication",
+      "",
+      "# Review benchmark report",
+      "",
+      "Costs are the model client's estimates, not a bill. A cost marked `at least` is a lower bound.",
+      "",
+      "## What was run",
+      "",
+      "- Run: run-1, date 2027-01-02",
+      "- Set: set-1, version set-version, purpose evidence",
+      "- Set hash: sha256:set",
+      "- Cases: 2 defect cases, 1 clean case",
+      "- Repetitions: 6",
+      "- Judge: judge-model, version judge-version, prompt sha256:judge, reported as judge-x, judge-y",
+      "- Judge check: a person agreed with 3 of 4 sampled decisions (0.75)",
+      "- Matching: same file, within 8 lines of a label",
+      "- Harness versions: harness-1",
+      "- Plugin versions: plugin-1, plugin-2",
+      "- Client versions: none",
+      "",
+      "| Reviewer | Type | Claimed areas | Prompt version | Prompt labels |",
+      "|---|---|---|---|---|",
+      "| alpha | alpha-type | security, tests | alpha-version | label-1, label-2 |",
+      "| zulu | zulu-type | none | zulu-version | none |",
+      "",
+      "| Model | Reported as |",
+      "|---|---|",
+      "| model-a | exact-a1, exact-a2 |",
+      "| model-b | none |",
+      "",
+      "## Failed units",
+      "",
+      "| Case | Reviewer | Model | Repetition |",
+      "|---|---|---|---|",
+      "| case-003 | zulu | model-b | 5 |",
+      "",
+      "## Claimed areas",
+      "",
+      "- alpha claims security, tests: 1 defect case there, fewer than 5, too few to judge it on them.",
+      "",
+    ]);
+    expect(markdown).toContain("\n## Summary at confidence 65 and above\n");
+  });
+
+  test("the same values in the JSON", () => {
+    const scores = handWritten();
+    const view = scores.views.find((v) => v.name === "all");
+    if (!view) throw new Error("no view");
+    const { summary, costNote, ...rest } = built(scores, "private");
+    expect(summary.length).toBe(1);
+    expect(costNote).toContain("estimates");
+    expect(rest).toEqual({
+      schemaVersion: 1,
+      form: "private",
+      notice: PRIVATE_LINE,
+      caution: null,
+      runId: "run-1",
+      runDate: "2027-01-02",
+      set: scores.set,
+      judge: {
+        version: "judge-version",
+        model: "judge-model",
+        promptHash: "sha256:judge",
+        reportedModels: ["judge-x", "judge-y"],
+      },
+      judgeCheck: { checked: true, sample: 4, agreed: 3, rate: 0.75 },
+      confidenceFloor: 65,
+      lineWindow: 8,
+      repetitions: 6,
+      cases: view.cases,
+      reviewers: view.reviewers,
+      models: view.models,
+      toolVersions: view.toolVersions,
+      failedUnits: view.failedUnits,
+      tooFewCases: [
+        { reviewer: "alpha", areas: ["security", "tests"], defectCases: 1 },
+      ],
+      rows: view.rows,
+    });
+  });
+
+  test("an unknown date, an unchecked judge, no failed unit and enough cases", () => {
+    const scores = handWritten();
+    scores.runDate = null;
+    for (const view of scores.views) {
+      view.judgeCheck = { checked: false };
+      view.failedUnits = [];
+      view.rows = [ROW];
+    }
+    const markdown = renderMarkdown(built(scores, "private"));
+    expect(markdown).toContain("\n- Run: run-1, date unknown\n");
+    expect(markdown).toContain("\n- Judge check: the judge is unchecked\n");
+    expect(markdown).toContain("\n## Failed units\n\nNone.\n\n## Summary\n");
   });
 });
