@@ -1099,3 +1099,42 @@ describe("SKILL.md — scan report reads use default-branch runs only", () => {
     }
   });
 });
+
+describe("SKILL.md — image-cve results carry their severity", () => {
+  const section = (from: string, to: string) =>
+    content
+      .slice(content.indexOf(from), content.indexOf(to))
+      .replace(/\s+/g, " ");
+
+  it("records per-entry severity in Step 3.6 and Step 6", () => {
+    expect(section("### 3.6 ", "### 3.7 ")).toContain(
+      "{file: <image>, line: 0, severity: <critical|high>, description:",
+    );
+    expect(section("## Step 6:", "## Step 7:")).toContain(
+      "`image-cve` entries also carry their own `severity`",
+    );
+  });
+});
+
+describe("SKILL.md — missing CODEOWNERS posture rule", () => {
+  const section = (from: string, to: string) =>
+    content
+      .slice(content.indexOf(from), content.indexOf(to))
+      .replace(/\s+/g, " ");
+
+  it("records a low finding when none of the three locations has one", () => {
+    const step5 = section("## Step 5:", "## Step 5.5:");
+    expect(step5).toContain("posture-codeowners-missing");
+    expect(step5).toContain(
+      "at the repo root, in `.github` or in the `docs` directory",
+    );
+    expect(step5).toContain("severity `low`");
+    expect(step5).toContain('`file: ".github/CODEOWNERS"`');
+  });
+
+  it("lists the rule in the Step 6 enum", () => {
+    expect(section("## Step 6:", "## Step 7:")).toContain(
+      "posture-codeowners-missing",
+    );
+  });
+});

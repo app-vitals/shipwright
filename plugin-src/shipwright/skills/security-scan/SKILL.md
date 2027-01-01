@@ -26,7 +26,7 @@ The three tiers are:
 - **Tier 2 — LLM-driven checks.** The security questions in `references/principles.yml`, the same
   list `review` asks of a PR, answered by reading the code. No binaries.
 - **Tier 3 — posture checks.** Presence checks for `SECURITY.md`, an SBOM artifact (from
-  Tier 1's syft output), branch-protection status, and image-scan posture (workflow present,
+  Tier 1's syft output), branch-protection status, CODEOWNERS, and image-scan posture (workflow present,
   fresh, and on the current Grype pin — only for repos that publish images).
 
 > **Trivy is deliberately excluded.** Trivy is a very common container/SBOM scanner, so its
@@ -330,13 +330,14 @@ by the workflow's pinned Grype).
    `vulnerability.severity` is `High` or `Critical` **and** `vulnerability.fix.state` is
    `"fixed"` (a fix exists). Unfixed/`not-fixed`/`wont-fix`/`unknown` matches and lower
    severities are not recorded — nothing actionable. Each match becomes one entry
-   `{file: <image>, line: 0, description: "<CVE id> (<alias>, ...) <package>@<version> (fixed in <fix.versions>)"}`
+   `{file: <image>, line: 0, severity: <critical|high>, description: "<CVE id> (<alias>, ...) <package>@<version> (fixed in <fix.versions>)"}`
    (the parenthesised alias list is the match's related ids, e.g. GHSA ids from grype's
    `relatedVulnerabilities[]`; omit it when there are none), deduped by CVE, package and image: only true repeats (the same CVE in the same package of
    the same image, e.g. across layers) collapse to one entry. The same CVE in two packages of
    one image (e.g. `libssl` and `libcrypto`) is two entries, and the same CVE in two images is
    two entries, so every entry carries a real package for Step 5.5's `cve` + `package`
-   suppression match. Severity is the highest of the deduped entries.
+   suppression match. Each entry's `severity` is the highest among the matches it collapses, and the
+   record's severity is the highest of its entries. `/security-fix` files only the Critical entries.
 4. **Record** them as rule `image-cve` (tier 1) via Step 6 (`$RUN_ID` is the `databaseId` of the
    run from step 1). Diff/resolve is Step 7 and works per rule record like every other rule: when
    later reports no longer contain any qualifying CVE the `image-cve` record is absent and resolves;
@@ -655,6 +656,11 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      note instead of a confirmed finding.
    `posture-security-md-missing` (item 1) is unchanged and independent of these rules.
 
+8. **CODEOWNERS present.** Check the tracked files for a `CODEOWNERS` file at the repo root, in
+   `.github` or in the `docs` directory (the three locations the readiness `codeowners-present`
+   check accepts). When none exists, record `posture-codeowners-missing` (severity `low`) with one entry,
+   `file: ".github/CODEOWNERS"`, `line: 0`, which is the `path` a suppression matches.
+
 ---
 
 ## Step 5.5: Apply Suppressions
@@ -726,7 +732,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   "fingerprint": "security-{rule}-{repo-slug}-{YYYY-Www}",
   "status": "open",
   "detail": {
-    "rule": "<gitleaks-secret | osv-cve | image-cve | zizmor-lint | authz-missing-check | access-control-undeclared-route | access-control-sweep-missing | access-control-custom-rule | hardcoded-credential | secret-weak-compare | secret-in-log | authorization-gap | credential-outside-client | over-broad-grant | webhook-unverified | injection-risk | untrusted-text-in-prompt | workflow-job-timeout | question-<entry> | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | ...>",
+    "rule": "<gitleaks-secret | osv-cve | image-cve | zizmor-lint | authz-missing-check | access-control-undeclared-route | access-control-sweep-missing | access-control-custom-rule | hardcoded-credential | secret-weak-compare | secret-in-log | authorization-gap | credential-outside-client | over-broad-grant | webhook-unverified | injection-risk | untrusted-text-in-prompt | workflow-job-timeout | question-<entry> | posture-security-md-missing | posture-security-contract-missing | posture-security-contract-incomplete | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | sast-finding | posture-sast-scan-missing | posture-sast-scan-stale | posture-codeowners-missing | ...>",
     "tier": "1 | 2 | 3",
     "severity": "critical | high | medium | low",
     "count": 0,
@@ -740,6 +746,9 @@ For CVE rules (`osv-cve`, `image-cve`) the description is
 `CVE-2026-139877 (GHSA-f763-mv98-7rv9) mysql2@3.24.4 (fixed in 3.25.0)`. The task store keeps
 the ids only here, and `/security-fix` Step 3.5 parses the parenthesised aliases back out. Omit
 the parentheses when the advisory has no aliases.
+
+`image-cve` entries also carry their own `severity` (`critical` or `high`), which `/security-fix`
+reads to pick the Critical ones; it stays out of the description.
 
 The `fingerprint` is **repo-namespaced** (`security-{rule}-{repo-slug}-{YYYY-Www}`) exactly as
 described in Step 2 — it is the collision-safe finding identifier and `/security-fix` reuses
