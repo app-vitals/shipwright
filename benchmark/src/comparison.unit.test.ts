@@ -4,7 +4,7 @@
  * made-up reviewers, two defect cases, one clean case, three repetitions.
  */
 import { describe, expect, test } from "bun:test";
-import { compareScores, formatComparison } from "./comparison.ts";
+import { compareScores, type Entry, formatComparison } from "./comparison.ts";
 import type { Case } from "./format.ts";
 import type { Judge } from "./judge.ts";
 import { memoryCache } from "./judge-cache.ts";
@@ -49,6 +49,10 @@ interface Plan {
   costUsd?: number | number[];
   /** What the clean case's finding says, by repetition. */
   clean?: string[];
+  /** What differs for a model other than the plan's own. */
+  byModel?: Record<string, Partial<Plan>>;
+  /** What differs in the record of case-a's first repetition. */
+  firstUnit?: Partial<UnitRecord>;
 }
 
 interface RunPlan {
@@ -69,7 +73,14 @@ async function scored(
   over: Partial<ScoreInput> = {},
 ): Promise<Scores> {
   const records: UnitRecord[] = [];
-  for (const [reviewerId, plan] of Object.entries(reviewers))
+  const units = Object.entries(reviewers).flatMap(([reviewerId, plan]) =>
+    (over.models ?? ["alias"]).map((model) => ({
+      reviewerId,
+      model,
+      plan: { ...plan, ...plan.byModel?.[model] },
+    })),
+  );
+  for (const { reviewerId, model, plan } of units)
     for (const { id: caseId } of over.cases ?? CASES)
       for (let rep = 1; rep <= repetitions; rep++) {
         const description =
@@ -85,7 +96,7 @@ async function scored(
           runId,
           caseId,
           reviewerId,
-          model: "alias",
+          model,
           repetition: rep,
           setId: "made-up",
           setHash: "sha256:s",
@@ -119,6 +130,7 @@ async function scored(
           costUsd,
           wallTimeMs: 10,
           error: null,
+          ...(caseId === "case-a" && rep === 1 ? plan.firstUnit : {}),
         });
       }
   const { scores } = await scoreRun({
@@ -255,6 +267,58 @@ describe("compareScores", () => {
     expect(entry.catchRate.noise).toBe("unknown");
   });
 
+  test("gives each model its own changes", async () => {
+    const models = { models: ["alias", "other"] };
+    const one = await scored(
+      "run-1",
+      {
+        reviewers: {
+          alpha: {
+            hits: { "case-a": ALL },
+            costUsd: 0.1,
+            byModel: {
+              other: { hits: { "case-a": ALL, "case-b": ALL }, costUsd: 0.5 },
+            },
+          },
+        },
+      },
+      models,
+    );
+    const two = await scored(
+      "run-2",
+      {
+        reviewers: {
+          alpha: {
+            hits: { "case-a": ALL, "case-b": ALL },
+            costUsd: 0.2,
+            byModel: { other: { hits: {}, costUsd: 0.9 } },
+          },
+        },
+      },
+      models,
+    );
+    const { entries } = compareScores(one, two, privately);
+    expect(entries.map((e) => e.model)).toEqual(["alias", "other"]);
+    const [alias, other] = entries as [Entry, Entry];
+
+    expect(alias.catchRate).toMatchObject({ before: 0.5, after: 1 });
+    expect(alias.costUsdPerCase.before).toBeCloseTo(0.1);
+    expect(alias.costUsdPerCase.after).toBeCloseTo(0.2);
+    expect(alias.gained).toEqual([
+      { caseId: "case-b", before: 0, after: 3, of: 3 },
+    ]);
+    expect(alias.lost).toEqual([]);
+
+    expect(other.catchRate).toMatchObject({ before: 1, after: 0 });
+    expect(other.costUsdPerCase.before).toBeCloseTo(0.5);
+    expect(other.costUsdPerCase.after).toBeCloseTo(0.9);
+    expect(other.gained).toEqual([]);
+    expect(other.lost).toEqual([
+      { caseId: "case-a", before: 3, after: 0, of: 3 },
+      { caseId: "case-b", before: 3, after: 0, of: 3 },
+    ]);
+  });
+
   test("names the reviewers only one run has", async () => {
     const one = await scored("run-1", { reviewers: { alpha, steady } });
     const two = await scored("run-2", { reviewers: { alpha } });
@@ -328,6 +392,41 @@ describe("formatComparison", () => {
     expect(text).toContain("cases lost: case-a (3 -> 0 of 3)");
     expect(text).toContain("false-alarm share: n/a -> n/a");
     expect(text).toContain("cost per case: $0.1000 -> $0.1000 (+$0.0000)");
+  });
+
+  const textOf = async (first: Plan, second: Plan) =>
+    formatComparison(
+      compareScores(
+        await scored("run-1", { reviewers: { alpha: first } }),
+        await scored("run-2", { reviewers: { alpha: second } }),
+        privately,
+      ),
+    );
+
+  test("says when a run had failed units or unreported spend", async () => {
+    const broken: Plan = {
+      ...alpha,
+      firstUnit: {
+        status: "failed",
+        rawResponse: null,
+        error: "not valid",
+        costUsd: null,
+        usage: null,
+        spendComplete: false,
+      },
+    };
+    const worse = await textOf(alpha, broken);
+    expect(worse).toMatch(/cost per case: .*a lower bound/);
+    expect(worse).toContain("failed units: 0 -> 1");
+    const better = await textOf(broken, alpha);
+    expect(better).toMatch(/cost per case: .*a lower bound/);
+    expect(better).toContain("failed units: 1 -> 0");
+  });
+
+  test("gives no such caveat for two complete runs", async () => {
+    const text = await textOf(alpha, alpha);
+    expect(text).not.toContain("a lower bound");
+    expect(text).not.toContain("failed units");
   });
 });
 
