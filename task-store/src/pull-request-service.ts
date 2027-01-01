@@ -34,6 +34,11 @@ import {
 } from "./access-policy.ts";
 import { isAccountScoped, resolveWriteAccount } from "./account-scope.ts";
 import {
+  type BlockWrite,
+  blockWrite,
+  NO_BLOCK_WRITE,
+} from "./block-episode.ts";
+import {
   fireTransition,
   type TransitionCallback,
 } from "./block-episode-recorder.ts";
@@ -650,6 +655,7 @@ export interface PrOriginStamper {
     after: PullRequest,
     method: string,
     actor: string | null,
+    write: BlockWrite,
   ): Promise<void>;
 }
 
@@ -1092,6 +1098,7 @@ type QueuedTransition = [
   PullRequest,
   string,
   string | null,
+  BlockWrite,
 ];
 
 export class PullRequestService implements PullRequestServiceLike {
@@ -1718,6 +1725,7 @@ export class PullRequestService implements PullRequestServiceLike {
           after,
           "update",
           before.claimedBy ?? "system",
+          blockWrite(data),
         );
       }
       return after;
@@ -2109,7 +2117,14 @@ export class PullRequestService implements PullRequestServiceLike {
           // Audit the claim transition against the pre-update snapshot, inside
           // the same tx (the CRF-1.1 WHERE-guard/conflict-detection logic above
           // is untouched — recordTransition only runs once the update succeeds).
-          await this.recordTransition(tx, existing, record, "claim", claimedBy);
+          await this.recordTransition(
+            tx,
+            existing,
+            record,
+            "claim",
+            claimedBy,
+            NO_BLOCK_WRITE,
+          );
           const stamped = await this.stampClaimOrigin(
             tx,
             accountId,
@@ -2268,6 +2283,7 @@ export class PullRequestService implements PullRequestServiceLike {
           record,
           "complete",
           before?.claimedBy ?? null,
+          NO_BLOCK_WRITE,
         );
         return record;
       });
@@ -2390,6 +2406,7 @@ export class PullRequestService implements PullRequestServiceLike {
         record,
         "patch",
         existing.claimedBy ?? null,
+        blockWrite(updateData),
       );
       return record;
     });
@@ -2519,7 +2536,14 @@ export class PullRequestService implements PullRequestServiceLike {
 
       // Audit the claim transition against the pre-claim snapshot (`target`),
       // inside the same tx as the update above. Actor is the claiming agent.
-      await this.recordTransition(tx, target, pr, "claimNext", agentId);
+      await this.recordTransition(
+        tx,
+        target,
+        pr,
+        "claimNext",
+        agentId,
+        NO_BLOCK_WRITE,
+      );
 
       return { pr, phase };
     });
@@ -2584,6 +2608,7 @@ export class PullRequestService implements PullRequestServiceLike {
           record,
           "release",
           existing.claimedBy ?? null,
+          NO_BLOCK_WRITE,
         );
         return record;
       });
@@ -2669,6 +2694,7 @@ export class PullRequestService implements PullRequestServiceLike {
             lastSkipReason: reason ?? null,
           },
         });
+        let blockData: { blockedReason?: string } = {};
         if (updated.skipCount >= SKIP_BLOCK_THRESHOLD) {
           const latestReview = await tx.prFinding.findFirst({
             where: { prRecordId: id, source: "review" },
@@ -2678,6 +2704,7 @@ export class PullRequestService implements PullRequestServiceLike {
           const blockedReason = reason
             ? `Auto-blocked after ${updated.skipCount} consecutive skips: ${reason}`
             : `Auto-blocked after ${updated.skipCount} consecutive skips (dispatched but found nothing to do)`;
+          blockData = { blockedReason };
           updated = await tx.pullRequest.update({
             where: { id },
             data: {
@@ -2700,6 +2727,7 @@ export class PullRequestService implements PullRequestServiceLike {
           updated,
           "recordSkip",
           before?.claimedBy ?? "system",
+          blockWrite(blockData),
         );
         return updated;
       });
@@ -2765,6 +2793,7 @@ export class PullRequestService implements PullRequestServiceLike {
           record,
           "resetSkip",
           existing.claimedBy ?? "system",
+          blockWrite(updateData),
         );
         return record;
       });
@@ -2841,8 +2870,8 @@ export class PullRequestService implements PullRequestServiceLike {
     return {
       pr,
       afterCommit: async () => {
-        for (const [b, a, method, actor] of queue) {
-          await fireTransition(this.onTransition, b, a, method, actor);
+        for (const transition of queue) {
+          await fireTransition(this.onTransition, ...transition);
         }
       },
     };
@@ -2854,8 +2883,16 @@ export class PullRequestService implements PullRequestServiceLike {
     after: PullRequest,
     method: string,
     actor: string | null,
+    write: BlockWrite,
   ): Promise<void> {
-    await fireTransition(this.onTransition, before, after, method, actor);
+    await fireTransition(
+      this.onTransition,
+      before,
+      after,
+      method,
+      actor,
+      write,
+    );
   }
 
   /** unblock()'s PR write: reset the block columns, record the transition. Null when it lost a race. */
@@ -2896,6 +2933,7 @@ export class PullRequestService implements PullRequestServiceLike {
       after,
       "unblock",
       before.claimedBy ?? "system",
+      NO_BLOCK_WRITE,
     );
     return after;
   }
@@ -3006,7 +3044,14 @@ export class PullRequestService implements PullRequestServiceLike {
           null;
       }
       const after = await tx.pullRequest.update({ where: { id }, data });
-      this.queueTransition(tx, pr, after, "recordGate", actor);
+      this.queueTransition(
+        tx,
+        pr,
+        after,
+        "recordGate",
+        actor,
+        blockWrite(data),
+      );
       for (const change of gateFieldChanges(pr, after, GATE_PR_FIELDS)) {
         await tx.pullRequestEvent.create({
           data: {
@@ -3403,8 +3448,9 @@ export class PullRequestService implements PullRequestServiceLike {
     after: PullRequest,
     method: string,
     actor: string | null,
+    write: BlockWrite,
   ): Promise<void> {
-    this.queueTransition(tx, before, after, method, actor);
+    this.queueTransition(tx, before, after, method, actor, write);
     const changes = computePrTransitionDiff(before, after);
     if (changes.length === 0) return;
     const at = this.clock.now().toISOString();
@@ -3438,8 +3484,8 @@ export class PullRequestService implements PullRequestServiceLike {
       this.queues.set(tx, queue);
       return fn(tx);
     }, opts);
-    for (const [before, after, method, actor] of queue) {
-      await fireTransition(this.onTransition, before, after, method, actor);
+    for (const transition of queue) {
+      await fireTransition(this.onTransition, ...transition);
     }
     return result;
   }
@@ -3451,9 +3497,10 @@ export class PullRequestService implements PullRequestServiceLike {
     after: PullRequest,
     method: string,
     actor: string | null,
+    write: BlockWrite,
   ): void {
     if (!this.onTransition) return;
-    this.queues.get(tx)?.push([before, after, method, actor]);
+    this.queues.get(tx)?.push([before, after, method, actor, write]);
   }
 
   /** Map Prisma's P2025 (record not found) to a NotFoundError; re-throw the rest. */

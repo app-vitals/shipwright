@@ -115,6 +115,11 @@ import {
 export type { TaskColumn };
 
 import {
+  type BlockWrite,
+  blockWrite,
+  NO_BLOCK_WRITE,
+} from "./block-episode.ts";
+import {
   fireTransition,
   type TransitionCallback,
 } from "./block-episode-recorder.ts";
@@ -1049,7 +1054,7 @@ export interface TaskServiceLike {
 const GATE_TASK_FIELDS = ["status", "blockedReason", "blockedAt"] as const;
 
 /** A transition waiting for its transaction to commit: before, after, method, actor. */
-type QueuedTransition = [Task | null, Task, string, string | null];
+type QueuedTransition = [Task | null, Task, string, string | null, BlockWrite];
 
 /**
  * Prisma rejects a bare JSON `null` for a nullable Json column; it wants
@@ -2204,7 +2209,14 @@ export class TaskService implements TaskServiceLike {
         after = { ...after, ...skipUpdated };
 
         await writeTaskEvents(tx, before, after, "reap", null, at);
-        this.queueTransition(tx, before, after, "reap", null);
+        this.queueTransition(
+          tx,
+          before,
+          after,
+          "reap",
+          null,
+          blockWrite(skipData),
+        );
       }
 
       return reapedTasks.length;
@@ -2265,6 +2277,7 @@ export class TaskService implements TaskServiceLike {
         after,
         "closeUnstarted",
         principal.agentId ?? "system",
+        NO_BLOCK_WRITE,
       );
       await this.webhookDispatcher("task.write", [after]);
       return after;
@@ -2324,7 +2337,11 @@ export class TaskService implements TaskServiceLike {
   ): Promise<Task> {
     const { id } = await this.loadAccessible(principal, requestedId);
     // The PR-side block writes, reported to the PR's callback after commit.
-    const prWrites: [before: PullRequest, after: PullRequest][] = [];
+    const prWrites: [
+      before: PullRequest,
+      after: PullRequest,
+      write: BlockWrite,
+    ][] = [];
     const task = await this.transact(async (tx) => {
       const enforce = input.mode === "enforce";
       if (enforce) {
@@ -2382,11 +2399,20 @@ export class TaskService implements TaskServiceLike {
         t.action === "block" &&
         !(CLOSED_STATUSES as readonly string[]).includes(found.status)
       ) {
-        after = await tx.task.update({
-          where: { id },
-          data: { status: "blocked", blockedReason: t.reason, blockedAt: at },
-        });
-        this.queueTransition(tx, found, after, "recordGate", actor);
+        const blockData = {
+          status: "blocked" as const,
+          blockedReason: t.reason,
+          blockedAt: at,
+        };
+        after = await tx.task.update({ where: { id }, data: blockData });
+        this.queueTransition(
+          tx,
+          found,
+          after,
+          "recordGate",
+          actor,
+          blockWrite(blockData),
+        );
         for (const change of gateFieldChanges(found, after, GATE_TASK_FIELDS)) {
           await tx.taskEvent.create({
             data: {
@@ -2419,7 +2445,7 @@ export class TaskService implements TaskServiceLike {
               where: { id: pr.id },
               data,
             });
-            prWrites.push([pr, prAfter]);
+            prWrites.push([pr, prAfter, blockWrite(data)]);
             for (const change of gateFieldChanges(
               pr,
               prAfter,
@@ -2440,12 +2466,13 @@ export class TaskService implements TaskServiceLike {
       }
       return { ...after, gateMissCount };
     }, WEBHOOK_TX_OPTIONS);
-    for (const [before, after] of prWrites) {
+    for (const [before, after, write] of prWrites) {
       await this.pullRequestService.fireBlockTransition?.(
         before,
         after,
         "recordGate",
         actor,
+        write,
       );
     }
     return withSessionOwner(this.prisma, task);
@@ -2505,6 +2532,8 @@ export class TaskService implements TaskServiceLike {
         row,
         "create",
         row.claimedBy ?? "system",
+        // A new row holds only what this create wrote.
+        blockWrite(row),
       );
     }
   }
@@ -2821,6 +2850,7 @@ export class TaskService implements TaskServiceLike {
             after,
             "patch-by-pr",
             before.claimedBy ?? "system",
+            NO_BLOCK_WRITE,
           );
           result.updated.push(before.id);
           rows.push(after);
@@ -2988,6 +3018,7 @@ export class TaskService implements TaskServiceLike {
           record,
           "update",
           existing?.claimedBy ?? "system",
+          blockWrite(patch),
         );
         // Same rollback-on-throw contract as create() above: a
         // WebhookDeliveryError here propagates uncaught and Prisma rolls
@@ -3096,7 +3127,14 @@ export class TaskService implements TaskServiceLike {
         const after = await tx.task.findUnique({ where: { id } });
         if (!after) throw new NotFoundError("task not found");
 
-        await this.recordTaskTransition(tx, before, after, "claim", claimedBy);
+        await this.recordTaskTransition(
+          tx,
+          before,
+          after,
+          "claim",
+          claimedBy,
+          NO_BLOCK_WRITE,
+        );
 
         // Same rollback-on-throw contract as create()/update() above.
         await this.webhookDispatcher("task.write", [after]);
@@ -3173,6 +3211,7 @@ export class TaskService implements TaskServiceLike {
           record,
           "complete",
           before?.claimedBy ?? "system",
+          NO_BLOCK_WRITE,
         );
         // Same rollback-on-throw contract as create()/update()/claim() above.
         await this.webhookDispatcher("task.write", [record]);
@@ -3193,21 +3232,20 @@ export class TaskService implements TaskServiceLike {
     try {
       return await this.transact(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
-        const record = await tx.task.update({
-          where: { id },
-          data: {
-            status: "blocked",
-            blockedAt: now,
-            ...(reason ? { blockedReason: reason } : {}),
-            ...(reasonCode ? { blockedReasonCode: reasonCode } : {}),
-          },
-        });
+        const failData = {
+          status: "blocked" as const,
+          blockedAt: now,
+          ...(reason ? { blockedReason: reason } : {}),
+          ...(reasonCode ? { blockedReasonCode: reasonCode } : {}),
+        };
+        const record = await tx.task.update({ where: { id }, data: failData });
         await this.recordTaskTransition(
           tx,
           before,
           record,
           "fail",
           before?.claimedBy ?? "system",
+          blockWrite(failData),
         );
         // Same rollback-on-throw contract as create()/update()/claim() above.
         await this.webhookDispatcher("task.write", [record]);
@@ -3246,6 +3284,7 @@ export class TaskService implements TaskServiceLike {
           record,
           "release",
           before?.claimedBy ?? "system",
+          NO_BLOCK_WRITE,
         );
         // Same rollback-on-throw contract as create()/update()/claim() above.
         await this.webhookDispatcher("task.write", [record]);
@@ -3313,6 +3352,7 @@ export class TaskService implements TaskServiceLike {
           updated,
           "recordSkip",
           before?.claimedBy ?? "system",
+          blockWrite(data),
         );
         // Same rollback-on-throw contract as create()/update()/claim() above.
         await this.webhookDispatcher("task.write", [updated]);
@@ -3338,6 +3378,7 @@ export class TaskService implements TaskServiceLike {
           record,
           "resetSkip",
           before?.claimedBy ?? "system",
+          NO_BLOCK_WRITE,
         );
         // Same rollback-on-throw contract as create()/update()/claim() above.
         await this.webhookDispatcher("task.write", [record]);
@@ -3433,8 +3474,8 @@ export class TaskService implements TaskServiceLike {
     return {
       tasks,
       afterCommit: async () => {
-        for (const [before, after, method, actor] of queue) {
-          await fireTransition(this.onTransition, before, after, method, actor);
+        for (const transition of queue) {
+          await fireTransition(this.onTransition, ...transition);
         }
       },
     };
@@ -3525,6 +3566,7 @@ export class TaskService implements TaskServiceLike {
       after,
       "unblock",
       before.claimedBy ?? "system",
+      NO_BLOCK_WRITE,
     );
 
     // Same rollback-on-throw contract as create()/update()/claim() above.
@@ -3598,10 +3640,11 @@ export class TaskService implements TaskServiceLike {
     after: Task,
     method: string,
     actor: string | null,
+    write: BlockWrite,
   ): Promise<void> {
     const at = this.clock.now().toISOString();
     await writeTaskEvents(tx, before, after, method, actor, at);
-    this.queueTransition(tx, before, after, method, actor);
+    this.queueTransition(tx, before, after, method, actor, write);
   }
 
   /**
@@ -3629,6 +3672,7 @@ export class TaskService implements TaskServiceLike {
           notice.after,
           "replace",
           "system",
+          NO_BLOCK_WRITE,
         );
       }
       await this.webhookDispatcher(
@@ -3656,8 +3700,8 @@ export class TaskService implements TaskServiceLike {
       await this.replaceScanNotices(tx, queue);
       return value;
     }, opts);
-    for (const [before, after, method, actor] of queue) {
-      await fireTransition(this.onTransition, before, after, method, actor);
+    for (const transition of queue) {
+      await fireTransition(this.onTransition, ...transition);
     }
     return result;
   }
@@ -3669,8 +3713,9 @@ export class TaskService implements TaskServiceLike {
     after: Task,
     method: string,
     actor: string | null,
+    write: BlockWrite,
   ): void {
-    this.queues.get(tx)?.push([before, after, method, actor]);
+    this.queues.get(tx)?.push([before, after, method, actor, write]);
   }
 
   /** Map Prisma's P2025 (record not found) to a NotFoundError; re-throw the rest. */

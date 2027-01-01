@@ -57,7 +57,7 @@ const summaryRoute = createRoute({
   tags: ["Block Episodes"],
   summary: "Summarise block episodes by reason code and by resolver",
   description:
-    "Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, and to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver }`. Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
+    "Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, and to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver, byEndedBy }` (`byEndedBy` keys are the `endedBy` values, plus `open` for episodes not yet ended). Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
   request: { query: BlockEpisodeSummaryQuerySchema },
   responses: {
     200: {

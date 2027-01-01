@@ -104,8 +104,8 @@ import { createSystemCronsRoutes } from "./routes/system-crons.ts";
 import { createTaskSummariesRoutes } from "./routes/task-summaries.ts";
 import { createTasksRoutes } from "./routes/tasks.ts";
 import { createTokensRoutes } from "./routes/tokens.ts";
-import { createWhoamiRoutes } from "./routes/whoami.ts";
 import { createVerificationChecksRoutes } from "./routes/verification-checks.ts";
+import { createWhoamiRoutes } from "./routes/whoami.ts";
 import type { SessionPlanServiceLike } from "./session-plan-service.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import type { SystemCronServiceLike } from "./system-cron-service.ts";
@@ -253,7 +253,7 @@ const noopBlockEpisodeService: BlockEpisodeReadServiceLike = {
     return { episodes: [], total: 0, nextCursor: null };
   },
   async summary() {
-    return { byReasonCode: [], byResolver: [] };
+    return { byReasonCode: [], byResolver: [], byEndedBy: [] };
   },
 };
 

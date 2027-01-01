@@ -98,6 +98,30 @@ describeOrSkip("block episodes through the services (integration)", () => {
   const prEpisodes = (id: string) =>
     episodes.listForSubject(DEFAULT_ACCOUNT_ID, "pull_request", id);
 
+  describe("PRs blocked after merge", () => {
+    it("stays open through later writes that do not touch blocked", async () => {
+      const row = await seedPr(71, {
+        state: "merged",
+        mergedAt: "2026-01-01T00:00:00.000Z",
+      });
+      await prs.update(SYSTEM_PRINCIPAL, row.id, {
+        blocked: true,
+        blockedReason: "post-merge problem",
+      });
+      await prs.update(SYSTEM_PRINCIPAL, row.id, { staged: true });
+      await prs.complete(SYSTEM_PRINCIPAL, row.id);
+      const [e] = await prEpisodes(row.id);
+      expect([e?.endTime, e?.endedBy]).toEqual([null, null]);
+
+      await prs.unblock(SYSTEM_PRINCIPAL, row.id);
+      const [closed] = await prEpisodes(row.id);
+      expect([closed?.endedBy, closed?.endedMethod]).toEqual([
+        "human",
+        "unblock",
+      ]);
+    });
+  });
+
   describe("tasks", () => {
     it("block then unblock leaves one closed episode ended by a human", async () => {
       await seedTask("T-1", { hitl: true });
@@ -146,6 +170,62 @@ describeOrSkip("block episodes through the services (integration)", () => {
       const all = await taskEpisodes("T-3");
       expect(all).toHaveLength(1);
       expect(all[0]?.endedBy).toBe("merged");
+    });
+
+    it("unblocking a task blocked after merge ends it as human by unblock", async () => {
+      await seedPr(70, { state: "merged" });
+      await seedTask("T-20", {
+        status: "merged",
+        pr: 70,
+        mergedAt: "2026-01-01T00:00:00.000Z",
+      });
+      await tasks.update(SYSTEM_PRINCIPAL, "T-20", {
+        status: "blocked",
+        blockedReason: "x",
+      });
+      const unblocked = await tasks.unblock(SYSTEM_PRINCIPAL, "T-20");
+      expect(unblocked.status).toBe("merged");
+      const [e] = await taskEpisodes("T-20");
+      expect([e?.endedBy, e?.endedMethod, e?.endedActor]).toEqual([
+        "human",
+        "unblock",
+        "system",
+      ]);
+    });
+
+    it("a re-block with no reason records none and null text, not the leftover", async () => {
+      await seedTask("T-21");
+      await tasks.update(SYSTEM_PRINCIPAL, "T-21", {
+        status: "blocked",
+        blockedReason: GATE_TEXT,
+        blockedReasonCode: "needs_decision",
+      });
+      await tasks.update(SYSTEM_PRINCIPAL, "T-21", { status: "pending" });
+      // The record keeps the earlier text.
+      expect(
+        (await prisma.task.findUnique({ where: { id: "T-21" } }))
+          ?.blockedReason,
+      ).toBe(GATE_TEXT);
+      await tasks.fail(SYSTEM_PRINCIPAL, "T-21");
+      const [first, second] = await taskEpisodes("T-21");
+      expect([first?.endedMethod, first?.endedBy]).toEqual(["update", "auto"]);
+      expect([
+        second?.reasonCode,
+        second?.reasonText,
+        second?.checkName,
+      ]).toEqual(["none", null, null]);
+    });
+
+    it("a re-block with identical text keeps the text", async () => {
+      await seedTask("T-22");
+      for (let i = 0; i < 2; i++) {
+        await tasks.fail(SYSTEM_PRINCIPAL, "T-22", "same text");
+        await tasks.update(SYSTEM_PRINCIPAL, "T-22", { status: "pending" });
+      }
+      expect((await taskEpisodes("T-22")).map((e) => e.reasonText)).toEqual([
+        "same text",
+        "same text",
+      ]);
     });
 
     it("cancelling a blocked task closes the episode as cancelled", async () => {
@@ -322,13 +402,27 @@ describeOrSkip("block episodes through the services (integration)", () => {
       expect(task?.status).toBe("blocked");
       const open = await taskEpisodes("T-12");
       expect(open).toHaveLength(1);
-      expect(open[0]).toMatchObject({ hitl: false, endTime: null });
+      expect(open[0]).toMatchObject({
+        reasonCode: "skip_spin",
+        hitl: false,
+        endTime: null,
+      });
       await tasks.unblock(SYSTEM_PRINCIPAL, "T-12");
       expect((await taskEpisodes("T-12"))[0]?.endedBy).toBe("human");
     });
   });
 
   describe("pull requests", () => {
+    it("the CI-failure streak auto-block keeps its reason", async () => {
+      const row = await seedPr(72);
+      for (let i = 0; i < 3; i++) {
+        await prs.patch(SYSTEM_PRINCIPAL, row.id, undefined, "build:abc");
+      }
+      const [e] = await prEpisodes(row.id);
+      expect(e?.reasonCode).toBe("ci_streak");
+      expect(e?.reasonText).toContain("build:abc");
+    });
+
     it("block then unblock leaves one closed episode ended by a human", async () => {
       const pr = await seedPr(1);
       await prs.update(SYSTEM_PRINCIPAL, pr.id, {

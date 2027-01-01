@@ -1200,6 +1200,9 @@ model BlockEpisode {
   endTime   DateTime? // null while open
   endedBy   BlockEpisodeEndedBy? // null while open
 
+  endedMethod String? // method of the closing write; null while open
+  endedActor  String? // actor of the closing write; may be null when closed
+
   createdAt DateTime @default(now())
 
   @@index([accountId, subjectKind, subjectId, endTime])

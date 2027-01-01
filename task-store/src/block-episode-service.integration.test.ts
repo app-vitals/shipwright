@@ -20,6 +20,12 @@ import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
 
+const byPatch = {
+  endedBy: "auto",
+  method: "patch",
+  actor: "agent-1",
+} as const;
+
 const SQL = readFileSync(
   join(
     import.meta.dir,
@@ -106,12 +112,16 @@ describeOrSkip("BlockEpisodeService (integration)", () => {
       base.accountId,
       "task",
       "T-1",
-      "human",
+      { endedBy: "human", method: "unblock", actor: "dev@example.com" },
       new Date(t0.getTime() + 60_000),
     );
     expect(n).toBe(1);
     const [e] = await svc.listForSubject(base.accountId, "task", "T-1");
     expect(e?.endedBy).toBe("human");
+    expect([e?.endedMethod, e?.endedActor]).toEqual([
+      "unblock",
+      "dev@example.com",
+    ]);
     expect(episodeDurationMs(e as never)).toBe(60_000);
   });
 
@@ -122,7 +132,7 @@ describeOrSkip("BlockEpisodeService (integration)", () => {
       subjectId: "p1",
       reasonText: "x",
     });
-    await svc.close(base.accountId, "pull_request", "p1", "auto");
+    await svc.close(base.accountId, "pull_request", "p1", byPatch);
     await svc.open({
       ...base,
       subjectKind: "pull_request",
@@ -182,7 +192,7 @@ describeOrSkip("BlockEpisodeService (integration)", () => {
 
   it("closing a record that was blocked before the migration (no episode) is a no-op", async () => {
     await expect(
-      svc.close(base.accountId, "task", "T-old", "auto"),
+      svc.close(base.accountId, "task", "T-old", byPatch),
     ).resolves.toBe(0);
     expect(await prisma.blockEpisode.count()).toBe(0);
   });
@@ -197,7 +207,11 @@ describeOrSkip("BlockEpisodeService (integration)", () => {
     expect(act).toEqual({ action: "close", endedBy: "human" });
     if (act.action !== "close") throw new Error("expected close");
     await expect(
-      svc.close(base.accountId, "task", "T-pre", act.endedBy),
+      svc.close(base.accountId, "task", "T-pre", {
+        endedBy: act.endedBy,
+        method: "unblock",
+        actor: null,
+      }),
     ).resolves.toBe(0);
     const e = await svc.open({
       ...base,
@@ -221,7 +235,7 @@ describeOrSkip("BlockEpisodeService (integration)", () => {
       subjectId: "T-9",
       reasonText: "x",
     });
-    expect(await svc.close("other-account", "task", "T-9", "auto")).toBe(0);
+    expect(await svc.close("other-account", "task", "T-9", byPatch)).toBe(0);
     expect(await svc.findOpen(base.accountId, "task", "T-9")).not.toBeNull();
   });
 
@@ -277,7 +291,7 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
         accountId,
         "task",
         o.subjectId,
-        "auto",
+        byPatch,
         new Date(at.getTime() + o.mins * MIN),
       );
     }
@@ -402,6 +416,22 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     expect(by.either?.episodes).toBe(3);
     expect(by.unknown?.episodes).toBe(1);
     expect(by.unknown?.totalDurationMs).toBe(2 * MIN);
+  });
+
+  it("summary by endedBy reports counts and durations, with open ones apart", async () => {
+    const s = await svc.summary({ repo: "org/r" }, scope);
+    const by = Object.fromEntries(s.byEndedBy.map((g) => [g.key, g]));
+    expect(Object.keys(by).sort()).toEqual(["auto", "open"]);
+    expect([
+      by.auto?.episodes,
+      by.auto?.totalDurationMs,
+      by.auto?.open,
+    ]).toEqual([8, 115 * MIN, 0]);
+    expect([
+      by.open?.episodes,
+      by.open?.totalDurationMs,
+      by.open?.open,
+    ]).toEqual([1, 100 * MIN, 1]);
   });
 
   it("open episodes use the injected clock", async () => {
