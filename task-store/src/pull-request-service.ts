@@ -640,6 +640,17 @@ export interface PrOriginStamper {
     tx: Prisma.TransactionClient,
     key: PrKey,
   ): Promise<{ pr: PullRequest; afterCommit: () => Promise<void> } | null>;
+  /**
+   * Optional: report a PR block column write the caller made itself
+   * (TaskService.recordGate) to the PR's onTransition. Call only after commit.
+   * Never throws.
+   */
+  fireBlockTransition?(
+    before: PullRequest,
+    after: PullRequest,
+    method: string,
+    actor: string | null,
+  ): Promise<void>;
 }
 
 /** (accountId, repo, prNumber) identity of a PR record, shared by both services. */
@@ -1803,6 +1814,18 @@ export class PullRequestService implements PullRequestServiceLike {
       // Quality recording 1.1: a commit count is written only when actually
       // supplied. null/undefined means "not fetched" — never overwrite a
       // stored count with it (and never coerce it to 0).
+      // A PATCH that moves the PR into `blocked` stamps blockedAt. A
+      // caller-supplied value wins; a PR already blocked keeps its own.
+      if (data.blocked === true && data.blockedAt === undefined) {
+        const existing = await db.pullRequest.findUnique({
+          where: { id },
+          select: { blocked: true },
+        });
+        if (existing && !existing.blocked) {
+          updateData.blockedAt = this.clock.now().toISOString();
+        }
+      }
+
       if (updateData.commitsAtOpen == null) delete updateData.commitsAtOpen;
       if (updateData.commitsAtMerge == null) delete updateData.commitsAtMerge;
 
@@ -2823,6 +2846,16 @@ export class PullRequestService implements PullRequestServiceLike {
         }
       },
     };
+  }
+
+  /** See PrOriginStamper.fireBlockTransition. */
+  async fireBlockTransition(
+    before: PullRequest,
+    after: PullRequest,
+    method: string,
+    actor: string | null,
+  ): Promise<void> {
+    await fireTransition(this.onTransition, before, after, method, actor);
   }
 
   /** unblock()'s PR write: reset the block columns, record the transition. Null when it lost a race. */

@@ -23,7 +23,7 @@ Shipwright's own pipeline ends at `merged`, which is a closed status. `released`
 
 **Create-as-blocked.** `POST /tasks` and `POST /tasks/bulk` accept `status: blocked` with a `blockedReason`, so a task can land blocked in a single call and is never briefly ready (it is absent from `?ready=true`). The server stamps `blockedAt` on create when none is supplied; a supplied `blockedAt` wins. `POST /tasks/:id/unblock` returns it to `pending`, clears `blockedReason`/`blockedAt`, and it then appears in `?ready=true`.
 
-**Block time.** Every path that moves a task into `blocked` stamps `blockedAt`: create-as-blocked, `PATCH /tasks/:id` with `status: blocked` (a supplied `blockedAt` wins), `/fail`, the skip-streak auto-block from `/skip` and the stale-claim reaper, and the dispatch gate. A task that is already blocked keeps its `blockedAt`; one that left `blocked` and is blocked again gets a fresh time.
+**Block time.** Every path that moves a task into `blocked` stamps `blockedAt`: create-as-blocked, `PATCH /tasks/:id` with `status: blocked` (a supplied `blockedAt` wins), `/fail`, the skip-streak auto-block from `/skip` and the stale-claim reaper, and the dispatch gate. A task that is already blocked keeps its `blockedAt`; one that left `blocked` and is blocked again gets a fresh time. `PATCH /prs/:id` with `blocked: true` on a PR that is not blocked stamps the PR's `blockedAt` the same way.
 
 ## Task priority
 

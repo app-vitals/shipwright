@@ -14,9 +14,11 @@ import { BlockEpisodeService } from "./block-episode-service.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { DocumentService } from "./document-service.ts";
 import type { PullRequest, Task } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
+import { SessionPlanService } from "./session-plan-service.ts";
 import { StaleClaimReaper } from "./stale-claim-reaper.ts";
 import { TaskService } from "./task-service.ts";
 
@@ -37,6 +39,8 @@ describeOrSkip("block episodes through the services (integration)", () => {
     await prisma.task.deleteMany();
     await prisma.pullRequestEvent.deleteMany();
     await prisma.pullRequest.deleteMany();
+    await prisma.planDocument.deleteMany();
+    await prisma.session.deleteMany();
   }
 
   beforeEach(async () => {
@@ -465,6 +469,277 @@ describeOrSkip("block episodes through the services (integration)", () => {
       });
       await plain.unblock(SYSTEM_PRINCIPAL, pr.id);
       expect(await prEpisodes(pr.id)).toHaveLength(0);
+    });
+  });
+
+  // ─── block-reasons 2.1: an episode for every block ────────────────────────
+
+  const blockedInput = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    accountId: DEFAULT_ACCOUNT_ID,
+    title: id,
+    status: "blocked" as const,
+    blockedReason: GATE_TEXT,
+    blockedReasonCode: "needs_decision",
+    repo: "org/r",
+    branch: `feat/${id}`,
+    ...extra,
+  });
+  const account = { accountOverride: DEFAULT_ACCOUNT_ID };
+
+  const expectCreateEpisode = async (id: string) => {
+    const all = await taskEpisodes(id);
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({
+      reasonText: GATE_TEXT,
+      reasonCode: "needs_decision",
+      repo: "org/r",
+      endTime: null,
+    });
+  };
+
+  describe("creates", () => {
+    it("create() of a blocked task opens an episode; unblock closes it", async () => {
+      await tasks.create(SYSTEM_PRINCIPAL, blockedInput("C-1"), account);
+      await expectCreateEpisode("C-1");
+      await tasks.unblock(SYSTEM_PRINCIPAL, "C-1");
+      expect((await taskEpisodes("C-1"))[0]?.endedBy).toBe("human");
+    });
+
+    it("create() of a pending task opens none", async () => {
+      await tasks.create(
+        SYSTEM_PRINCIPAL,
+        blockedInput("C-2", {
+          status: "pending",
+          blockedReason: null,
+          blockedReasonCode: null,
+        }),
+        account,
+      );
+      expect(await taskEpisodes("C-2")).toHaveLength(0);
+    });
+
+    it("bulk() of three blocked tasks leaves three episodes", async () => {
+      const ids = ["B-1", "B-2", "B-3"];
+      await tasks.bulk(
+        SYSTEM_PRINCIPAL,
+        ids.map((id) => blockedInput(id)),
+        undefined,
+        account,
+      );
+      for (const id of ids) await expectCreateEpisode(id);
+    });
+
+    it("the plan write opens an episode for a blocked task", async () => {
+      const plan = new SessionPlanService(
+        prisma,
+        tasks,
+        new DocumentService(prisma),
+      );
+      await plan.plan(
+        {
+          session: "episode-plan",
+          accountId: DEFAULT_ACCOUNT_ID,
+          holder: "h",
+          plan: { repo: "org/r", path: "planning/x/PLAN.md" },
+          tasks: [blockedInput("P-1")],
+          specs: [],
+        },
+        SYSTEM_PRINCIPAL,
+      );
+      await expectCreateEpisode("P-1");
+    });
+
+    it("a rolled-back plan write leaves no episode", async () => {
+      const plan = new SessionPlanService(
+        prisma,
+        tasks,
+        new DocumentService(prisma),
+      );
+      await expect(
+        plan.plan(
+          {
+            session: "episode-plan",
+            accountId: DEFAULT_ACCOUNT_ID,
+            holder: "h",
+            plan: { repo: "org/r", path: "planning/x/PLAN.md" },
+            tasks: [blockedInput("P-2"), blockedInput("P-2")],
+            specs: [],
+          },
+          SYSTEM_PRINCIPAL,
+        ),
+      ).rejects.toThrow();
+      expect(await taskEpisodes("P-2")).toHaveLength(0);
+    });
+
+    it("a create rolled back by a webhook failure fires no callback", async () => {
+      const calls: string[] = [];
+      const svc = new TaskService(
+        prisma,
+        undefined,
+        async () => {
+          throw new Error("webhook down");
+        },
+        undefined,
+        undefined,
+        (_b, _a, method) => {
+          calls.push(method);
+        },
+      );
+      await expect(
+        svc.create(SYSTEM_PRINCIPAL, blockedInput("C-3"), account),
+      ).rejects.toThrow("webhook down");
+      await expect(
+        svc.bulk(SYSTEM_PRINCIPAL, [blockedInput("C-4")], undefined, account),
+      ).rejects.toThrow("webhook down");
+      expect(calls).toEqual([]);
+    });
+
+    it("a failed episode write logs a warning and keeps the created tasks", async () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const svc = new TaskService(
+          prisma,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          () => {
+            throw new Error("recorder down");
+          },
+        );
+        await svc.create(SYSTEM_PRINCIPAL, blockedInput("C-5"), account);
+        const res = await svc.bulk(
+          SYSTEM_PRINCIPAL,
+          [blockedInput("C-6")],
+          undefined,
+          account,
+        );
+        expect(res.inserted).toBe(1);
+        expect(await prisma.task.count()).toBe(2);
+        expect(warn).toHaveBeenCalledTimes(2);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
+  describe("gate", () => {
+    const miss = {
+      phase: "dev-task" as const,
+      outcome: "miss" as const,
+      missing: ["shipwright:spec-compliance-reviewer"],
+      mode: "enforce" as const,
+    };
+    const pass = { ...miss, outcome: "pass" as const, missing: [] };
+
+    function gated(prService: PullRequestService) {
+      return new TaskService(
+        prisma,
+        undefined,
+        undefined,
+        prService,
+        undefined,
+        createBlockEpisodeRecorder(prisma).task,
+      );
+    }
+
+    it("task route: a first miss opens a PR episode, a second opens the task's, a pass closes only the PR's", async () => {
+      await seedTask("G-1", { pr: 20, status: "pr_open" });
+      const pr = await seedPr(20);
+      const svc = gated(prs);
+
+      await svc.recordGate(SYSTEM_PRINCIPAL, "G-1", miss, "agent-a");
+      expect(await prEpisodes(pr.id)).toHaveLength(1);
+      expect((await prEpisodes(pr.id))[0]).toMatchObject({
+        reasonCode: "gate",
+        endTime: null,
+      });
+      expect(await taskEpisodes("G-1")).toHaveLength(0);
+
+      await svc.recordGate(SYSTEM_PRINCIPAL, "G-1", miss, "agent-a");
+      expect(await prEpisodes(pr.id)).toHaveLength(1);
+      const [open] = await taskEpisodes("G-1");
+      expect(open).toMatchObject({ reasonCode: "gate", endTime: null });
+
+      await svc.recordGate(SYSTEM_PRINCIPAL, "G-1", pass, "agent-a");
+      const [closed] = await prEpisodes(pr.id);
+      expect(closed?.endedBy).toBe("auto");
+      expect(closed?.endTime).not.toBeNull();
+      expect((await taskEpisodes("G-1"))[0]?.endTime).toBeNull();
+
+      await svc.unblock(SYSTEM_PRINCIPAL, "G-1");
+      expect((await taskEpisodes("G-1"))[0]?.endTime).not.toBeNull();
+    });
+
+    it("PR route: a miss opens a PR episode and a pass closes it", async () => {
+      const pr = await seedPr(21);
+      await prs.recordGate(SYSTEM_PRINCIPAL, pr.id, miss, "agent-a");
+      expect(await prEpisodes(pr.id)).toHaveLength(1);
+      await prs.recordGate(SYSTEM_PRINCIPAL, pr.id, pass, "agent-a");
+      expect((await prEpisodes(pr.id))[0]?.endTime).not.toBeNull();
+    });
+
+    it("task route: a failed PR episode write keeps the block", async () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const throwing = new PullRequestService(
+          prisma,
+          undefined,
+          undefined,
+          () => {
+            throw new Error("recorder down");
+          },
+        );
+        await seedTask("G-2", { pr: 22, status: "pr_open" });
+        const pr = await seedPr(22);
+        await gated(throwing).recordGate(
+          SYSTEM_PRINCIPAL,
+          "G-2",
+          miss,
+          "agent-a",
+        );
+        expect((await prs.get(SYSTEM_PRINCIPAL, pr.id))?.blocked).toBe(true);
+        expect(warn).toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
+  describe("PR PATCH blockedAt", () => {
+    const T1 = "2026-09-01T10:00:00.000Z";
+    const T2 = "2026-09-02T10:00:00.000Z";
+    const at = (iso: string) =>
+      new PullRequestService(prisma, FixedClock(new Date(iso)));
+
+    it("stamps on block, keeps it while blocked, and restamps a new block", async () => {
+      const pr = await seedPr(30);
+      const first = await at(T1).update(SYSTEM_PRINCIPAL, pr.id, {
+        blocked: true,
+        blockedReason: "x",
+      });
+      expect(first.blockedAt).toBe(T1);
+      const again = await at(T2).update(SYSTEM_PRINCIPAL, pr.id, {
+        blocked: true,
+        blockedReason: "y",
+      });
+      expect(again.blockedAt).toBe(T1);
+
+      await at(T2).update(SYSTEM_PRINCIPAL, pr.id, { blocked: false });
+      const reblocked = await at(T2).update(SYSTEM_PRINCIPAL, pr.id, {
+        blocked: true,
+      });
+      expect(reblocked.blockedAt).toBe(T2);
+    });
+
+    it("keeps a caller-supplied blockedAt", async () => {
+      const pr = await seedPr(31);
+      const updated = await at(T2).update(SYSTEM_PRINCIPAL, pr.id, {
+        blocked: true,
+        blockedAt: T1,
+      });
+      expect(updated.blockedAt).toBe(T1);
     });
   });
 });
