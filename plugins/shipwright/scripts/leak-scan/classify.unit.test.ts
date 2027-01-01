@@ -291,6 +291,18 @@ describe("disproven: GitHub token checksum", () => {
       expect(disproven(damage(githubToken(BODY, prefix)))).toBe("bad_checksum");
   });
 
+  // The fixture repeats the algorithm under test; this checksum is not ours.
+  // Published since January 2022 in the tests of the base62-token package, as
+  // one of its "actual, real-world GitHub tokens":
+  // https://github.com/therootcompany/base62-token.js/blob/17dfd0700742c6b352844bd6ba568cf22269e6b1/test.js
+  it("agrees with a published token this repo did not compute", () => {
+    const body = ["zQWBuTSOoR", "i4A9spHcVY", "5ncnsDkxkJ"];
+    const checksum = ["0mL", "q17"];
+    expect(disproven(j("ghp_", ...body, ...checksum))).toBeNull();
+    const changed = ["zQWBuTSOoR", "i4A9spHcVZ", "5ncnsDkxkJ"];
+    expect(disproven(j("ghp_", ...changed, ...checksum))).toBe("bad_checksum");
+  });
+
   it("keeps formats whose layout is not confirmed", () => {
     for (const v of [
       damage(githubToken(BODY, "ghr")),
@@ -486,6 +498,11 @@ describe("disproven: JWT", () => {
       jwtOf({ alg: "none" }, ""),
       jwtOf({ alg: "XX999" }, "abc"),
       jwtOf({ typ: "JWT" }, "abc"),
+      // Signed by another scheme: JSON, timestamp, signature.
+      [b64url(JSON.stringify({ user: 1 })), "aVJ3Qg", signatureOf(20)].join(
+        ".",
+      ),
+      [b64url(JSON.stringify({ alg: "XX999" })), "aVJ3Qg", "abc"].join("."),
       jwtOf({ alg: "HS256", zip: "DEF" }, signatureOf(32)),
       [hs256, "aaaa", "bbbb"].join("."),
     ])

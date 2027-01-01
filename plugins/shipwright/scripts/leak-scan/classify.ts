@@ -402,9 +402,10 @@ function mayBeJwt(token: string, wrapped: number): boolean {
   if (["zip", "cty", "enc", "b64"].some((k) => k in header)) return true;
   const alg = header.alg;
   if (typeof alg === "string" && alg.toLowerCase() === "none") return true;
-  if (!jsonPart(payload)) return false;
+  // Not known to be a JWT: other signed formats also start with a JSON part.
   if (typeof alg !== "string" || !Object.hasOwn(SIGNATURE_BYTES, alg))
     return true;
+  if (!jsonPart(payload)) return false;
   // A longer signature is kept: text can be glued to the end of a real one.
   const length = signature.replace(/=+$/, "").length + wrapped;
   return Math.floor((length * 3) / 4) >= (SIGNATURE_BYTES[alg] as number);
