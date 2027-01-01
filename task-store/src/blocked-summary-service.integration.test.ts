@@ -616,4 +616,76 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       }
     });
   });
+
+  it("re-reads a stored unclassified code from the text and leaves the rows unchanged", async () => {
+    await prisma.task.create({
+      data: {
+        id: "bs-re",
+        accountId: ACCT_A,
+        title: "bs-re",
+        status: "blocked",
+        repo: REPO_IN,
+        blockedReason: "step failed: requirements_not_met",
+        blockedReasonCode: "unclassified",
+        blockedAt: "2026-12-03T00:00:00.000Z",
+      } as never,
+    });
+    // A PR with no code or text of its own: both come from its open episode.
+    const pr = await prisma.pullRequest.create({
+      data: {
+        accountId: ACCT_A,
+        repo: REPO_IN,
+        prNumber: 21,
+        blocked: true,
+      } as never,
+    });
+    const episode = await prisma.blockEpisode.create({
+      data: {
+        accountId: ACCT_A,
+        subjectKind: "pull_request",
+        subjectId: pr.id,
+        repo: REPO_IN,
+        reasonCode: "unclassified",
+        reasonText: "Squash merge failed: conflict",
+        resolver: "unknown",
+        hitl: false,
+        startTime: new Date("2026-12-04T00:00:00.000Z"),
+      },
+    });
+
+    const r = await service.summary(
+      { ...SYSTEM_PRINCIPAL, accountId: ACCT_A },
+      {},
+    );
+    expect(r.items.find((i) => i.id === "bs-re")).toMatchObject({
+      blockedReasonCode: "requirements_not_met",
+      resolver: "human",
+      category: "plan",
+    });
+    expect(r.items.find((i) => i.id === pr.id)).toMatchObject({
+      blockedReasonCode: "squash_merge_failed",
+      resolver: "either",
+      category: "merge",
+    });
+    const groups = Object.fromEntries(
+      r.byReasonCode.map((g) => [g.key, [g.count, g.category]]),
+    );
+    expect(groups.requirements_not_met).toEqual([1, "plan"]);
+    expect(groups.squash_merge_failed).toEqual([1, "merge"]);
+    expect(groups.main_red).toEqual([1, "ci"]);
+    // PR 9's own text ("x") still matches nothing.
+    expect(groups.unclassified).toEqual([1, "unnamed"]);
+
+    const task = await prisma.task.findUniqueOrThrow({
+      where: { id: "bs-re" },
+    });
+    expect(task.blockedReasonCode).toBe("unclassified");
+    const stored = await prisma.blockEpisode.findUniqueOrThrow({
+      where: { id: episode.id },
+    });
+    expect([stored.reasonCode, stored.resolver]).toEqual([
+      "unclassified",
+      "unknown",
+    ]);
+  });
 });

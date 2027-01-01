@@ -5288,7 +5288,7 @@
           "Block Episodes"
         ],
         "summary": "List block episodes, newest first",
-        "description": "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `subjectKind` (`task` or `pull_request`), `subjectId`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, `subjectKind`, or `limit`.",
+        "description": "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Each episode carries `reasonCode`, `resolver` and `category`, read from the stored code and text (a stored `unclassified` is classified again; the row is not changed). Filters: `repo`, `reasonCode`, `resolver`, `category` (all three match the values as read), `subjectKind` (`task` or `pull_request`), `subjectId`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `category`, `state`, `subjectKind`, or `limit`.",
         "parameters": [
           {
             "schema": {
@@ -5352,6 +5352,17 @@
             "required": false,
             "description": "human | automation | either | unknown",
             "name": "resolver",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "plan",
+              "description": "Only this reason category: ci, post_merge, review, merge, plan, decision, no_progress, adherence, tooling, housekeeping, dependency, unnamed."
+            },
+            "required": false,
+            "description": "Only this reason category: ci, post_merge, review, merge, plan, decision, no_progress, adherence, tooling, housekeeping, dependency, unnamed.",
+            "name": "category",
             "in": "query"
           },
           {
@@ -5439,7 +5450,7 @@
           "Block Episodes"
         ],
         "summary": "Summarise block episodes by reason code and by resolver",
-        "description": "Over episodes started in the `from`/`to` window (optionally narrowed to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
+        "description": "Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, and to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver }`. Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
         "parameters": [
           {
             "schema": {
@@ -5493,6 +5504,17 @@
             "required": false,
             "description": "Admin tokens only: narrow to one account.",
             "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "plan",
+              "description": "Only this reason category: ci, post_merge, review, merge, plan, decision, no_progress, adherence, tooling, housekeeping, dependency, unnamed."
+            },
+            "required": false,
+            "description": "Only this reason category: ci, post_merge, review, merge, plan, decision, no_progress, adherence, tooling, housekeeping, dependency, unnamed.",
+            "name": "category",
             "in": "query"
           }
         ],
@@ -14362,6 +14384,24 @@
             "type": "string",
             "example": "either"
           },
+          "category": {
+            "type": "string",
+            "enum": [
+              "ci",
+              "post_merge",
+              "review",
+              "merge",
+              "plan",
+              "decision",
+              "no_progress",
+              "adherence",
+              "tooling",
+              "housekeeping",
+              "dependency",
+              "unnamed"
+            ],
+            "example": "plan"
+          },
           "hitl": {
             "type": "boolean"
           },
@@ -14409,6 +14449,7 @@
           "reasonText",
           "checkName",
           "resolver",
+          "category",
           "hitl",
           "groupKey",
           "startTime",
@@ -14423,7 +14464,7 @@
           "byReasonCode": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/BlockSummaryGroup"
+              "$ref": "#/components/schemas/BlockReasonSummaryGroup"
             }
           },
           "byResolver": {
@@ -14437,6 +14478,39 @@
         "required": [
           "byReasonCode",
           "byResolver"
+        ]
+      },
+      "BlockReasonSummaryGroup": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BlockSummaryGroup"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "ci",
+                  "post_merge",
+                  "review",
+                  "merge",
+                  "plan",
+                  "decision",
+                  "no_progress",
+                  "adherence",
+                  "tooling",
+                  "housekeeping",
+                  "dependency",
+                  "unnamed"
+                ],
+                "example": "plan"
+              }
+            },
+            "required": [
+              "category"
+            ]
+          }
         ]
       },
       "BlockSummaryGroup": {
@@ -16230,7 +16304,7 @@
           "byReasonCode": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/BlockedSummaryGroup"
+              "$ref": "#/components/schemas/BlockedReasonGroup"
             }
           },
           "bySession": {
@@ -16281,6 +16355,39 @@
           "items",
           "limit",
           "nextCursor"
+        ]
+      },
+      "BlockedReasonGroup": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BlockedSummaryGroup"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "ci",
+                  "post_merge",
+                  "review",
+                  "merge",
+                  "plan",
+                  "decision",
+                  "no_progress",
+                  "adherence",
+                  "tooling",
+                  "housekeeping",
+                  "dependency",
+                  "unnamed"
+                ],
+                "example": "plan"
+              }
+            },
+            "required": [
+              "category"
+            ]
+          }
         ]
       },
       "BlockedSummaryGroup": {
@@ -16365,6 +16472,28 @@
               "null"
             ]
           },
+          "resolver": {
+            "type": "string",
+            "example": "either"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "ci",
+              "post_merge",
+              "review",
+              "merge",
+              "plan",
+              "decision",
+              "no_progress",
+              "adherence",
+              "tooling",
+              "housekeeping",
+              "dependency",
+              "unnamed"
+            ],
+            "example": "plan"
+          },
           "blockedAt": {
             "type": [
               "string",
@@ -16400,6 +16529,8 @@
           "title",
           "blockedReason",
           "blockedReasonCode",
+          "resolver",
+          "category",
           "blockedAt",
           "blockedVia",
           "hitl"
