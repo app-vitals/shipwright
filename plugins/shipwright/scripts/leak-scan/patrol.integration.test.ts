@@ -2059,6 +2059,19 @@ describe("runPatrol cut-off and name-matched keys", () => {
     expect(cut?.description).not.toContain(own.slice(-4));
   });
 
+  it("finds a value next to its name when every credential is brokered", async () => {
+    write(`GONE_TOKEN=${old}`);
+    const { fetchFn, posted } = fakeServer([], [], ["GONE_TOKEN"]);
+    const r = await run(fetchFn, {
+      env: { ...ENV, GONE_TOKEN: "broker-managed" },
+    });
+    expect(r.metrics.secrets_scanned).toBe(0);
+    expect(posted).toHaveLength(1);
+    expect(meta(posted[0]).envVar).toBe("GONE_TOKEN");
+    expect(meta(posted[0]).byName).toBe(true);
+    expect(JSON.stringify([posted, r])).not.toContain(old);
+  });
+
   it("does not file a judged value found next to its name", async () => {
     write(`GONE_TOKEN=${old}`);
     for (const status of ["done", "cancelled"]) {
