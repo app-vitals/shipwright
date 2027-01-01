@@ -1,0 +1,6 @@
+{
+  "name": "benchmark-judge",
+  "version": "0.1.0",
+  "description": "The review benchmark's blind judge",
+  "license": "MIT"
+}
