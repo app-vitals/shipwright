@@ -166,6 +166,25 @@ describe("aggregateSiblingUsefulness", () => {
     expect(scan.durationMs).toEqual({ p50: 500, p95: 500 });
   });
 
+  test("not_recorded passes are counted by status but add no scan time", () => {
+    const rows: SiblingUsageInput[] = [
+      usage({
+        passKey: "commit:a",
+        privateScanStatus: "unchanged",
+        privateScanMs: 500,
+      }),
+      usage({ passKey: "commit:b", privateScanStatus: "not_recorded" }),
+      usage({
+        passKey: "commit:c",
+        privateScanStatus: "not_recorded",
+        privateScanMs: 9000,
+      }),
+    ];
+    const { scan } = aggregateSiblingUsefulness(rows, []).total;
+    expect(scan.statusCounts).toEqual({ unchanged: 1, not_recorded: 2 });
+    expect(scan.durationMs).toEqual({ p50: 500, p95: 500 });
+  });
+
   test("groups per repo, sorted by repo, and the total sums them", () => {
     const rows = [
       usage({ repo: "o/b", siblingsOffered: ["o/s"] }),

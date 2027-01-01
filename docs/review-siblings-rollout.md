@@ -19,7 +19,7 @@ A fork PR never gets a private sibling in any mode. The private-detail scan (Ste
 
 - **Every mode with siblings:** the review pass stores the mode, the siblings offered and the siblings each reviewer opened.
 - **`report`, `report-private`:** a finding that relies on a sibling is held. It is recorded with `advisory: true`, `posted: false` and `siblingsRelied`. The posted review carries only a generic count such as `2 findings held for review.` with no repo name, path or finding text. Patch never sees held findings.
-- **Every mode, public PR:** the check records its status, a reason and a duration on the pass (`privateScanStatus`, `privateScanReason`, `privateScanMs`). In `off` and `report` the status is `skipped` (reason `mode`); the usefulness view counts it but leaves its duration out of p50 and p95. They are empty on a private or internal PR.
+- **Every mode, every PR:** the review pass carries a scan status (`privateScanStatus`, with `privateScanReason` and `privateScanMs` when known). On a public PR it is the check's own result; in `off` and `report` that is `skipped` (reason `mode`). A private or internal PR is not scanned and reads `skipped` (reason `not_public`). A pass with no result to take reads `not_recorded` (the check did not run or save, or a lookup failed). The usefulness view counts `skipped` and `not_recorded` but leaves their durations out of p50 and p95.
 - **`enforce`:** the same findings are posted like any other finding. `siblingsRelied` is still recorded, without the advisory marker.
 
 ## Reading the data

@@ -8,6 +8,11 @@
 // review goes on to Step 11b. `--help` / `-h` prints the usage line and any
 // other unknown `--` flag prints a warning; neither reads input or POSTs.
 //
+// Every pass carries a scan status: the passed `scan`, else the result
+// check-review-disclosure.ts saved for this head commit under $WORKSPACE_ROOT,
+// else `skipped` (reason `not_public`) for a private or internal PR repo, else
+// `not_recorded`. Finding it never fails or blocks the write.
+//
 // CLI (JSON arg or stdin; same input as build-review-pass-payload.ts, plus an
 // optional `prRecordId`, else `--pr-record-id <id>`, else env PR_RECORD_ID):
 //   bun run plugins/shipwright/scripts/write-review-pass.ts '{"commitSha":"abc","verdict":"COMMENT","reviewers":["shipwright:code-reviewer"],"verifierRan":false,"findings":[],"postedComments":[]}'
@@ -18,14 +23,27 @@ import {
   type PassPayload,
   type PassPayloadInput,
 } from "./build-review-pass-payload";
+import { classifyPrRepo, ghLookup, type RepoLookup } from "./review-visibility";
+import { readScanResult, type ScanRecord } from "./scan-result";
 import { buildStamp } from "./stamp";
 
 export type WriteInput = PassPayloadInput & { prRecordId?: string };
 export type Env = Record<string, string | undefined>;
 export type FetchFn = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string },
-) => Promise<{ status: number; ok: boolean }>;
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+    signal?: AbortSignal;
+  },
+) => Promise<{ status: number; ok: boolean; json?: () => Promise<unknown> }>;
+
+export type VisibilityLookup = Pick<RepoLookup, "repoVisibility">;
+
+/** Limit on the PR record read, so it cannot hold up the pass write. */
+const RECORD_TIMEOUT_MS = 10_000;
+const NOT_RECORDED: ScanRecord = { status: "not_recorded" };
 
 export type StampFields = { pluginVersion?: string; stampModel?: string };
 
@@ -116,12 +134,53 @@ export function parseCliArgs(args: string[]): CliArgs {
   return { kind: "write", prRecordId, inputArg: rest[0] };
 }
 
+/** The scan to record when the caller passed none. Never throws. */
+async function findScan(opts: {
+  recordUrl: string;
+  token: string;
+  commitSha: string | undefined;
+  env: Env;
+  fetchFn: FetchFn;
+  lookup: VisibilityLookup;
+}): Promise<ScanRecord> {
+  try {
+    const res = await opts.fetchFn(opts.recordUrl, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${opts.token}` },
+      signal: AbortSignal.timeout(RECORD_TIMEOUT_MS),
+    });
+    if (!res.ok) return NOT_RECORDED;
+    const record = (await res.json?.()) as {
+      repo?: unknown;
+      prNumber?: unknown;
+    };
+    const { repo, prNumber } = record;
+    if (typeof repo !== "string" || typeof prNumber !== "number")
+      return NOT_RECORDED;
+    const saved = readScanResult((opts.env.WORKSPACE_ROOT ?? "").trim(), {
+      repo,
+      prNumber,
+      commitSha: opts.commitSha ?? "",
+    });
+    if (saved.kind === "found") return saved.scan;
+    if (saved.kind === "unreadable") return NOT_RECORDED;
+    // A failed lookup classifies as public, so it ends as not_recorded.
+    const visibility = await opts.lookup.repoVisibility(repo);
+    return classifyPrRepo(visibility) === "private"
+      ? { status: "skipped", reason: "not_public" }
+      : NOT_RECORDED;
+  } catch {
+    return NOT_RECORDED;
+  }
+}
+
 export async function writeReviewPass(opts: {
   input: WriteInput;
   prRecordId?: string;
   env: Env;
   fetchFn: FetchFn;
   pluginRoot?: string;
+  lookup?: VisibilityLookup;
 }): Promise<WriteResult> {
   const fail = (reason: string): WriteResult => ({
     ok: false,
@@ -148,19 +207,29 @@ export async function writeReviewPass(opts: {
   const token = (opts.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
   if (base === "") return fail("SHIPWRIGHT_TASK_STORE_URL is not set");
   if (token === "") return fail("SHIPWRIGHT_TASK_STORE_TOKEN is not set");
+  const recordUrl = `${base}/prs/${encodeURIComponent(id)}`;
+  if (!payload.privateScanStatus) {
+    const scan = await findScan({
+      recordUrl,
+      token,
+      commitSha: opts.input.commitSha,
+      env: opts.env,
+      fetchFn: opts.fetchFn,
+      lookup: opts.lookup ?? ghLookup,
+    });
+    // Replace all three, so a passed scan with no status leaves nothing behind.
+    payload = assemblePayload({ ...opts.input, scan });
+  }
   const body = mergeStamp(payload, stampFields(opts.env, opts.pluginRoot));
   try {
-    const res = await opts.fetchFn(
-      `${base}/prs/${encodeURIComponent(id)}/review-passes`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
+    const res = await opts.fetchFn(`${recordUrl}/review-passes`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
       },
-    );
+      body: JSON.stringify(body),
+    });
     if (res.status < 200 || res.status > 299)
       return fail(`POST /prs/${id}/review-passes returned HTTP ${res.status}`);
     return {

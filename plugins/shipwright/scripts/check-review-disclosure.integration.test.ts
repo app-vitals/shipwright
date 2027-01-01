@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -10,6 +12,11 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { FIXED_TEXT } from "./check-review-disclosure.ts";
 import { validatePrePost } from "./check-review-prepost.ts";
+import {
+  readScanResult,
+  saveScanResult,
+  scanResultPath,
+} from "./scan-result.ts";
 
 /**
  * Runs the check-review-disclosure.ts CLI against fixture clones under
@@ -267,4 +274,67 @@ describe("check-review-disclosure CLI", () => {
     });
     expect(r.exitCode).toBe(0);
   });
+});
+
+describe("check-review-disclosure CLI saved scan result", () => {
+  const ID = { repo: PR, prNumber: 12, commitSha: "abc" };
+  const saved = () => scanResultPath(root, ID) as string;
+  const LEAK = `Verdict: COMMENT — one issue\nThis drifts from internal/ledger.ts.\n${ROSTER}`;
+
+  it("saves status, reason and duration for the PR head, never the originals", () => {
+    const { out } = run(input(LEAK, { prNumber: ID.prNumber }));
+    expect(out.status).toBe("rewritten");
+    const text = readFileSync(saved(), "utf8");
+    expect(JSON.parse(text)).toEqual({
+      ...ID,
+      status: "rewritten",
+      reason: "hit",
+      durationMs: out.durationMs,
+    });
+    expect(text).not.toContain("ledger");
+  });
+
+  it("saves a skipped result", () => {
+    run(input("Verdict: APPROVE", { prNumber: ID.prNumber, mode: "report" }));
+    expect(readScanResult(root, ID)).toMatchObject({
+      kind: "found",
+      scan: { status: "skipped", reason: "mode" },
+    });
+  });
+
+  it.each([
+    ["no PR number", {}],
+    ["a non-number PR number", { prNumber: "12" }],
+  ])("saves nothing with %s", (_name, extra) => {
+    expect(run(input(LEAK, extra)).out.status).toBe("rewritten");
+    expect(existsSync(join(root, "state"))).toBe(false);
+  });
+
+  it("a failed save changes neither the exit code nor the output", () => {
+    writeFileSync(join(root, "state"), "a file, not a directory");
+    const { exitCode, out } = run(input(LEAK, { prNumber: ID.prNumber }));
+    expect(exitCode).toBe(0);
+    expect(out.status).toBe("rewritten");
+  });
+
+  it("a run killed mid-scan leaves no earlier result of this head behind", () => {
+    saveScanResult(root, ID, { status: "unchanged" });
+    writeFileSync(join(stubBin, "gh"), "#!/bin/sh\nexec sleep 10\n");
+    Bun.spawnSync(
+      [
+        "bun",
+        "run",
+        SCRIPT,
+        JSON.stringify(input(LEAK, { prNumber: ID.prNumber })),
+      ],
+      {
+        timeout: 3000,
+        env: {
+          ...process.env,
+          PATH: `${stubBin}${delimiter}${process.env.PATH ?? ""}`,
+        },
+      },
+    );
+    expect(existsSync(saved())).toBe(false);
+  }, 30_000);
 });

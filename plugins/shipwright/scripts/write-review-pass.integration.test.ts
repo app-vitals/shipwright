@@ -5,7 +5,9 @@
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST; skips otherwise.
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { join } from "node:path";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { SYSTEM_PRINCIPAL } from "../../../task-store/src/access-policy.ts";
 import { createTaskStoreApp } from "../../../task-store/src/app.ts";
 import { DEFAULT_ACCOUNT_ID } from "../../../task-store/src/default-account.ts";
@@ -18,6 +20,7 @@ import { ReviewPassService } from "../../../task-store/src/review-pass-service.t
 import { SessionService } from "../../../task-store/src/session-service.ts";
 import { TaskService } from "../../../task-store/src/task-service.ts";
 import { TaskTokenService } from "../../../task-store/src/token-service.ts";
+import { saveScanResult } from "./scan-result";
 import { readPluginVersion } from "./stamp";
 import { USAGE, writeReviewPass } from "./write-review-pass";
 
@@ -125,6 +128,86 @@ describe("write-review-pass CLI (subprocess)", () => {
   });
 });
 
+describe("scan status, check CLI to writer CLI (subprocess, fake store)", () => {
+  const CHECK = join(import.meta.dir, "check-review-disclosure.ts");
+  let root: string;
+  let server: ReturnType<typeof Bun.serve>;
+  let posted: Record<string, unknown>;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "wrp-chain-"));
+    posted = {};
+    server = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        if (req.method === "GET")
+          return Response.json({ repo: "org/r", prNumber: 7 });
+        posted = (await req.json()) as Record<string, unknown>;
+        return Response.json({}, { status: 201 });
+      },
+    });
+  });
+  afterEach(() => {
+    server.stop(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** Environment with a stub `gh` first on PATH that runs `body`. */
+  function env(gh: string): Record<string, string> {
+    writeFileSync(join(root, "gh"), `#!/bin/sh\n${gh}\n`);
+    chmodSync(join(root, "gh"), 0o755);
+    return {
+      ...cleanEnv(),
+      PATH: `${root}${delimiter}${process.env.PATH ?? ""}`,
+      WORKSPACE_ROOT: root,
+      SHIPWRIGHT_TASK_STORE_URL: `http://localhost:${server.port}`,
+      SHIPWRIGHT_TASK_STORE_TOKEN: "t",
+      PR_RECORD_ID: "rec-1",
+    };
+  }
+
+  // Async spawn: the fake store is served by this process.
+  async function run(script: string, input: object, e: Record<string, string>) {
+    const proc = Bun.spawn(["bun", "run", script, JSON.stringify(input)], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: e,
+    });
+    const out = await new Response(proc.stdout).text();
+    expect(await proc.exited).toBe(0);
+    return out.trim();
+  }
+
+  const status = () => [posted.privateScanStatus, posted.privateScanReason];
+
+  it("stores the result the check saved for this head", async () => {
+    const e = env("exit 1");
+    await run(
+      CHECK,
+      {
+        repo: "org/r",
+        prNumber: 7,
+        workspaceRoot: root,
+        mode: "report",
+        review: { commit_id: "sha-1", body: "Verdict: APPROVE" },
+      },
+      e,
+    );
+    await run(SCRIPT, MIN_INPUT, e);
+    expect(status()).toEqual(["skipped", "mode"]);
+  });
+
+  it("with no saved result, records not_public for a private repo", async () => {
+    await run(SCRIPT, MIN_INPUT, env("echo PRIVATE"));
+    expect(status()).toEqual(["skipped", "not_public"]);
+  });
+
+  it("with no saved result and a failing gh, records not_recorded", async () => {
+    await run(SCRIPT, MIN_INPUT, env("exit 1"));
+    expect(status()).toEqual(["not_recorded", undefined]);
+  });
+});
+
 describeOrSkip("write-review-pass (integration)", () => {
   let prisma: PrismaClient;
   let prId: string;
@@ -204,6 +287,46 @@ describeOrSkip("write-review-pass (integration)", () => {
     expect(row?.privateScanReason).toBe("none");
     expect(await prisma.reviewFinding.count()).toBe(1);
   });
+
+  it("with no passed scan, reads the PR record and stores the saved result", async () => {
+    const root = mkdtempSync(join(tmpdir(), "wrp-db-"));
+    saveScanResult(
+      root,
+      { repo: "org/r", prNumber: 7, commitSha: "sha-1" },
+      { status: "unchanged", reason: "none", durationMs: 9 },
+    );
+    const r = await writeReviewPass({
+      input: { ...input, scan: undefined },
+      env: { ...env(), WORKSPACE_ROOT: root },
+      fetchFn: (url, init) => fetch(url, init),
+    });
+    rmSync(root, { recursive: true, force: true });
+    expect(r.ok).toBe(true);
+    const row = await prisma.reviewerOutcome.findFirst();
+    expect(row?.privateScanStatus).toBe("unchanged");
+    expect(row?.privateScanReason).toBe("none");
+    expect(row?.privateScanMs).toBe(9);
+  });
+
+  it.each([
+    ["PRIVATE", "skipped", "not_public"],
+    ["PUBLIC", "not_recorded", null],
+  ])(
+    "with no scan at all and a %s repo, stores %s",
+    async (visibility, status, reason) => {
+      const r = await writeReviewPass({
+        input: { ...input, scan: undefined },
+        env: env(),
+        fetchFn: (url, init) => fetch(url, init),
+        lookup: { repoVisibility: async () => visibility },
+      });
+      expect(r.ok).toBe(true);
+      const row = await prisma.reviewerOutcome.findFirst();
+      expect(row?.privateScanStatus).toBe(status);
+      expect(row?.privateScanReason).toBe(reason);
+      expect(row?.privateScanMs).toBeNull();
+    },
+  );
 
   it("CLI: --pr-record-id with the payload on stdin stores the pass", async () => {
     const proc = Bun.spawn(["bun", "run", SCRIPT, "--pr-record-id", prId], {

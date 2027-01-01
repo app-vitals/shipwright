@@ -10,6 +10,9 @@
 // Result: {status: "unchanged"|"rewritten"|"fallback"|"held"|"error", reason: "none"|"hit"|"timeout"|"error", durationMs, review, rewritten: [{kind, path?, line?, original}]}
 // `rewritten[].original` is private: keep it in the local review file and the
 // review pass record only, never in the posted JSON.
+// With `prNumber` and `review.commit_id` in the input, status, reason and
+// duration (nothing else) are also saved under `workspaceRoot` for
+// write-review-pass.ts (scan-result.ts).
 //
 // Standalone: no @app-vitals/agent-lib import, so the plugin stays installable
 // from the plugin cache.
@@ -32,6 +35,7 @@ import {
   parseSiblingMode,
   type RepoLookup,
 } from "./review-visibility";
+import { clearScanResult, saveScanResult } from "./scan-result";
 
 /**
  * Replacement text for a rewritten finding. patch recognises it by this constant.
@@ -76,6 +80,8 @@ export type DisclosureInput = {
   /** "org/repo" of the pull request. */
   repo: string;
   workspaceRoot: string;
+  /** With `review.commit_id`, keys the saved scan result; omitted: none saved. */
+  prNumber?: number;
   /** Unified diff of the pull request; its text and added paths do not count as private. */
   diff?: string;
   /** Per-attempt limit in ms; defaults to 30 s. */
@@ -738,8 +744,16 @@ if (import.meta.main) {
   const raw = arg && arg.length > 0 ? arg : await Bun.stdin.text();
   let result: DisclosureResult;
   let parsed: DisclosureInput | undefined;
+  /** Identity of the saved result; an incomplete one saves nothing. */
+  const identity = () => ({
+    repo: parsed?.repo as string,
+    prNumber: parsed?.prNumber as number,
+    commitSha: parsed?.review?.commit_id as string,
+  });
   try {
     parsed = JSON.parse(raw) as DisclosureInput;
+    // A run killed part-way must not leave an earlier result of this head.
+    clearScanResult(parsed?.workspaceRoot, identity());
     if (typeof parsed?.review?.body !== "string") throw new Error("no body");
     const t = parsed.timeoutMs;
     result = await checkReviewDisclosure(
@@ -771,6 +785,7 @@ if (import.meta.main) {
             durationMs: 0,
           };
   }
+  if (parsed) saveScanResult(parsed.workspaceRoot, identity(), result);
   console.log(JSON.stringify(result));
   console.error(proofLine(result));
   process.exit(0);

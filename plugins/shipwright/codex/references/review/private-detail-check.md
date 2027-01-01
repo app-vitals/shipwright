@@ -26,7 +26,7 @@ alike. The diff goes in on stdin (it can exceed the argument limit):
 F="$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json"
 SIB_MODE=$(sed -n '1s/^# mode: //p' "$WORKSPACE_ROOT/state/reviews/pr_{pr}_siblings.txt" 2>/dev/null)  # empty: no mode line, so the script falls back to SHIPWRIGHT_REVIEW_SIBLINGS
 ELIGIBLE=null  # report-private: JSON [{path, line}] of the inline findings from reviewers whose siblingsOpened lists a private sibling
-CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" --arg mode "$SIB_MODE" --argjson eligible "$ELIGIBLE" '{review: $review[0], repo: $repo, workspaceRoot: $root, diff: ., eligible: $eligible} + (if $mode == "" then {} else {mode: $mode} end)' \
+CHECK=$(git diff "origin/$base"...HEAD | jq -Rs --slurpfile review "$F" --arg repo "{org}/{repo}" --arg root "$WORKSPACE_ROOT" --arg mode "$SIB_MODE" --argjson eligible "$ELIGIBLE" --argjson pr {pr} '{review: $review[0], repo: $repo, prNumber: $pr, workspaceRoot: $root, diff: ., eligible: $eligible} + (if $mode == "" then {} else {mode: $mode} end)' \
   | timeout 120 bun run "../../../scripts/check-review-disclosure.ts" 2> >(tee "$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.disclosure.err" >&2)) || CHECK=""
 STATUS=$(jq -r '.status // "error"' <<< "$CHECK" 2>/dev/null || echo error)
 REASON=$(jq -r '.reason // "error"' <<< "$CHECK" 2>/dev/null || echo error)
@@ -59,7 +59,8 @@ The local disclosure file keeps every original. The review pass gets them as `or
 same `file` and `line`, and a body original with a finding folded into the body. `originalText` appears only on rewritten
 finding rows.
 
-- Scan record: pass `{status, reason, durationMs}` from the check as `scan` to `write-review-pass.ts`; it is stored as `privateScanStatus`, `privateScanReason` and `privateScanDurationMs` on the pass (omitted when the scan was skipped). A `skipped` pass's duration is not a scan time, so the usefulness view leaves it out of the p50/p95.
+- Scan record: pass `{status, reason, durationMs}` from the check as `scan` to `write-review-pass.ts`; it is stored as `privateScanStatus`, `privateScanReason` and `privateScanDurationMs` on the pass. A `skipped` or `not_recorded` pass has no scan time, so the usefulness view leaves its duration out of the p50/p95.
+- Every pass has a status. The check also saves `{status, reason, durationMs}` (never review text or originals) to `state/reviews/scan_{org}__{repo}_{pr}_{headRefOid}.json`. When no `scan` is passed, `write-review-pass.ts` uses that saved result for this PR and head, else records `skipped` (reason `not_public`) for a private or internal PR repo, else `not_recorded`.
 - Posted review: Step 11a as usual.
 - Staged review: no pass is written today, so when the current head's disclosure file lists rewrites, write the pass at staging time
   (`POST /prs/${PR_RECORD_ID}/review-passes` through `write-review-pass.ts`, never a hand-built call in another Bash call; `commitSha` = `headRefOid`, `staged: true`, no `postedComments`) before the

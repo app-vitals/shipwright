@@ -100,7 +100,7 @@ function scriptInput(
         join(reviews, "pr_{pr}_siblings.txt"),
         `${siblingsFirstLine}\nother/repo\n`,
       );
-    const script = `${modeLine}\nprintf 'diff' | jq -c -Rs --slurpfile review "$WORKSPACE_ROOT/state/reviews/review.json" --arg repo o/r --arg root "$WORKSPACE_ROOT" --arg mode "$SIB_MODE" --argjson eligible null '${filter}'`;
+    const script = `${modeLine}\nprintf 'diff' | jq -c -Rs --slurpfile review "$WORKSPACE_ROOT/state/reviews/review.json" --arg repo o/r --arg root "$WORKSPACE_ROOT" --arg mode "$SIB_MODE" --argjson eligible null --argjson pr 12 '${filter}'`;
     const r = Bun.spawnSync(["bash", "-c", script], {
       env: { ...process.env, WORKSPACE_ROOT: root },
     });
@@ -113,6 +113,10 @@ function scriptInput(
 describe("private-detail-check.md — mode passed to the script, executed under bash", () => {
   it("passes the siblings file's mode when it has one", () => {
     expect(scriptInput("# mode: enforce").mode).toBe("enforce");
+  });
+
+  it("passes the PR number, which keys the saved scan result", () => {
+    expect(scriptInput(null).prNumber).toBe(12);
   });
 
   it("omits mode when the siblings file is missing", () => {
