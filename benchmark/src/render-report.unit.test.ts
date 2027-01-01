@@ -12,6 +12,7 @@ import {
   renderMarkdown,
   type SummaryRow,
 } from "./render-report.ts";
+import type { Rate, Row } from "./scoring.ts";
 import { fixtureScores, HIDDEN, OPEN, scoresOf } from "./test-scores.ts";
 
 const PRIVATE_LINE = "private, not for publication";
@@ -29,19 +30,30 @@ const built = (scores: typeof both, form: "public" | "private") => {
 const text = (report: Report) =>
   `${renderMarkdown(report)}\n${JSON.stringify(report, null, 2)}`;
 
-/** The body rows of the table under a heading, as cells. */
-function table(markdown: string, heading: string): string[][] {
+/** The table under a heading as cells, its head first. */
+function wholeTable(markdown: string, heading: string): string[][] {
   const [, after = ""] = markdown.split(`\n## ${heading}\n`);
   const lines = after.split("\n## ")[0]?.split("\n") ?? [];
   return lines
-    .filter((line) => line.startsWith("|"))
-    .slice(2)
+    .filter((line) => line.startsWith("|") && !line.startsWith("|---"))
     .map((line) =>
       line
         .slice(1, -1)
         .split(/(?<!\\)\|/)
         .map((cell) => cell.trim()),
     );
+}
+
+/** Its body rows. */
+const table = (markdown: string, heading: string) =>
+  wholeTable(markdown, heading).slice(1);
+
+/** Its body rows, each cell under the name of its column. */
+function namedCells(markdown: string, heading: string) {
+  const [head = [], ...body] = wholeTable(markdown, heading);
+  return body.map((cells) =>
+    Object.fromEntries(head.map((name, i) => [name, cells[i]])),
+  );
 }
 
 const numbers = (cell: string) =>
@@ -258,5 +270,189 @@ describe("what every report says", () => {
     expect(markdown).toContain("a\\|b c \\<img\\> \\`d\\`");
     const lines = markdown.split("\n").filter((l) => l.startsWith("|"));
     for (const line of lines) expect(line.endsWith("|")).toBeTrue();
+  });
+});
+
+const rate = (mean: number, min: number, max: number): Rate => ({
+  mean,
+  min,
+  max,
+  byRepetition: [min, max],
+});
+
+/** No two of its numbers are the same, so that no two can change places. */
+const ROW: Row = {
+  reviewer: "alpha",
+  members: ["alpha"],
+  combined: false,
+  model: "model-a",
+  cut: "all",
+  slice: { by: "all", value: null },
+  defectCases: 11,
+  catchRate: rate(0.41, 0.31, 0.51),
+  pointedRate: rate(0.62, 0.52, 0.72),
+  consistency: [
+    { caseId: "case-001", caughtIn: 2, of: 3 },
+    { caseId: "case-002", caughtIn: 0, of: 3 },
+  ],
+  catchesAlone: { mean: 1.5, min: 1, max: 2, byRepetition: [] },
+  unmatchedFindings: 12,
+  clean: {
+    cases: 13,
+    answeredUnits: 14,
+    findings: 15,
+    findingsPerCase: 1.234567,
+    falseAlarms: 16,
+    falseAlarmShare: 0.27,
+  },
+  spend: {
+    tokensPerCase: {
+      inputTokens: 101,
+      outputTokens: 102,
+      cacheCreationInputTokens: 103,
+      cacheReadInputTokens: 104,
+    },
+    costUsdPerCase: 0.17,
+    wallTimeMsPerCase: 18_500,
+    complete: true,
+  },
+  costPerCatch: 0.83,
+  failedUnits: 19,
+};
+
+/** The private report of these rows alone. */
+function reportOf(...rows: Row[]) {
+  const scores = structuredClone(both);
+  for (const view of scores.views) view.rows = rows;
+  return built(scores, "private");
+}
+
+describe("the numbers of hand-written rows", () => {
+  const floor: Row = {
+    ...ROW,
+    cut: "confidence-floor",
+    catchRate: rate(0.21, 0.11, 0.35),
+    consistency: [
+      { caseId: "case-001", caughtIn: 1, of: 3 },
+      { caseId: "case-002", caughtIn: 0, of: 3 },
+    ],
+  };
+  const slice: Row["slice"] = { by: "category", value: "logic" };
+  const markdown = renderMarkdown(
+    reportOf(
+      ROW,
+      floor,
+      { ...ROW, slice, clean: null },
+      { ...floor, slice, clean: null, catchRate: rate(0.22, 0.12, 0.36) },
+    ),
+  );
+
+  test("a summary row, in the JSON and the table", () => {
+    expect(reportOf(ROW).summary).toEqual([
+      {
+        reviewer: "alpha",
+        members: ["alpha"],
+        combined: false,
+        model: "model-a",
+        cut: "all",
+        catchRate: { mean: 0.41, min: 0.31, max: 0.51 },
+        catchesAlone: { mean: 1.5, min: 1, max: 2 },
+        findingsPerCleanCase: 1.235,
+        falseAlarmShare: 0.27,
+        costUsdPerCase: 0.17,
+        costPerCatch: 0.83,
+        spendComplete: true,
+      },
+    ]);
+    expect(namedCells(markdown, "Summary")).toEqual([
+      {
+        Reviewer: "alpha",
+        Model: "model-a",
+        "Catch rate": "0.41 (0.31 to 0.51)",
+        "Catches alone": "1.5 (1 to 2)",
+        "Findings per clean case": "1.235",
+        "False-alarm share": "0.27",
+        "Cost per case (USD)": "0.17",
+        "Cost per catch (USD)": "0.83",
+      },
+    ]);
+  });
+
+  test("a category row", () => {
+    expect(namedCells(markdown, "By category and area")).toEqual([
+      {
+        Reviewer: "alpha",
+        Model: "model-a",
+        By: "category",
+        Value: "logic",
+        "Defect cases": "11",
+        "Catch rate": "0.41 (0.31 to 0.51)",
+        "Pointed at the right place": "0.62 (0.52 to 0.72)",
+        "Catches alone": "1.5 (1 to 2)",
+        "Catch rate at the floor": "0.22 (0.12 to 0.36)",
+      },
+    ]);
+  });
+
+  test("a case row", () => {
+    expect(namedCells(markdown, "By case")[0]).toEqual({
+      Case: "case-001",
+      Model: "model-a",
+      "Caught by": "alpha 2 of 3",
+      "Caught at the floor by": "alpha 1 of 3",
+    });
+  });
+
+  test("a token row", () => {
+    expect(namedCells(markdown, "Tokens, time and findings")).toEqual([
+      {
+        Reviewer: "alpha",
+        Model: "model-a",
+        "Input tokens": "101",
+        "Output tokens": "102",
+        "Cache write tokens": "103",
+        "Cache read tokens": "104",
+        "Seconds per case": "18.5",
+        "Unmatched findings": "12",
+        "Findings on clean cases": "15",
+        "False alarms": "16",
+        "Failed units": "19",
+      },
+    ]);
+  });
+
+  test("only a cost that is not complete is marked as a lower bound", () => {
+    const incomplete: Row = {
+      ...ROW,
+      model: "model-b",
+      spend: { ...ROW.spend, complete: false },
+    };
+    const rows = namedCells(
+      renderMarkdown(reportOf(ROW, incomplete)),
+      "Summary",
+    );
+    expect(
+      rows.map((r) => [r["Cost per case (USD)"], r["Cost per catch (USD)"]]),
+    ).toEqual([
+      ["0.17", "0.83"],
+      ["0.17 (at least)", "0.83 (at least)"],
+    ]);
+  });
+
+  test("five defect cases in its areas are enough to judge, four are not", () => {
+    const inside = (reviewer: string, defectCases: number): Row => ({
+      ...ROW,
+      reviewer,
+      members: [reviewer],
+      slice: { by: "claimed-areas", value: "inside" },
+      defectCases,
+    });
+    const report = reportOf(inside("alpha", 5), inside("zulu", 4));
+    expect(report.tooFewCases).toEqual([
+      { reviewer: "zulu", areas: ["zulu-area"], defectCases: 4 },
+    ]);
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain("- zulu claims zulu-area: 4 defect cases there");
+    expect(markdown).not.toContain("- alpha claims");
   });
 });
