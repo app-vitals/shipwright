@@ -349,3 +349,26 @@ describe("markers wrapped in backticks", () => {
     expect(parseStepsRan("[step-ran:7]` ok")).toEqual([]);
   });
 });
+
+describe("backtick wraps with inline code and bare markers", () => {
+  test("keeps inline code ending an earlier entry of a wrapped line", () => {
+    expect(
+      parseStepsRan("`[step-ran:1a] ran `bun test` · [step-ran:1b] ok`"),
+    ).toEqual([
+      { step: "1a", result: "ran `bun test`" },
+      { step: "1b", result: "ok" },
+    ]);
+  });
+
+  test("keeps inline code when the opening tick is never closed", () => {
+    expect(parseStepsRan("`[step-ran:8] ran `bun test`")).toEqual([
+      { step: "8", result: "ran `bun test`" },
+    ]);
+  });
+
+  test("a final marker with no text still ends the entry on a wrapped line", () => {
+    expect(parseStepsRan("`[step-ran:1a] ok · [step-ran:1b]`")).toEqual([
+      { step: "1a", result: "ok" },
+    ]);
+  });
+});
