@@ -243,3 +243,109 @@ describe("several markers on one line", () => {
     ]);
   });
 });
+
+describe("markers wrapped in backticks", () => {
+  test("reads a whole line wrapped in backticks and drops the wrapping ticks", () => {
+    expect(parseStepsRan("`[step-ran:7] ok`")).toEqual([
+      { step: "7", result: "ok" },
+    ]);
+  });
+
+  test("reads a wrapped marker alone and drops its ticks", () => {
+    expect(parseStepsRan("`[step-ran:7]` plain text")).toEqual([
+      { step: "7", result: "plain text" },
+    ]);
+  });
+
+  test("keeps inline code inside a wrapped whole line", () => {
+    expect(parseStepsRan("`[step-ran:8] ran `bun test` fine`")).toEqual([
+      { step: "8", result: "ran `bun test` fine" },
+    ]);
+  });
+
+  test("keeps inline code at the end of an unwrapped line", () => {
+    expect(parseStepsRan("[step-ran:8] ran `bun test`")).toEqual([
+      { step: "8", result: "ran `bun test`" },
+    ]);
+  });
+
+  test("keeps inline code at the start of an unwrapped line", () => {
+    expect(parseStepsRan("[step-ran:8] `bun test` passed")).toEqual([
+      { step: "8", result: "`bun test` passed" },
+    ]);
+  });
+
+  test("keeps inline code at the end of a wrapped marker's text", () => {
+    expect(parseStepsRan("`[step-ran:8]` ran `bun test`")).toEqual([
+      { step: "8", result: "ran `bun test`" },
+    ]);
+  });
+
+  test("keeps inline code at the start of a wrapped marker's text", () => {
+    expect(parseStepsRan("`[step-ran:8]` `bun test` ok")).toEqual([
+      { step: "8", result: "`bun test` ok" },
+    ]);
+  });
+
+  test("keeps the inner tick when a wrapped line ends in inline code", () => {
+    expect(parseStepsRan("`[step-ran:8] ran `bun test``")).toEqual([
+      { step: "8", result: "ran `bun test`" },
+    ]);
+  });
+
+  test("reads several markers on a wrapped line, whole-line wrapped", () => {
+    expect(
+      parseStepsRan("`[step-ran:1a] own PR · [step-ran:1b] no siblings`"),
+    ).toEqual([
+      { step: "1a", result: "own PR" },
+      { step: "1b", result: "no siblings" },
+    ]);
+  });
+
+  test("reads several segments that are each wrapped", () => {
+    expect(
+      parseStepsRan(
+        "`[step-ran:1a] own PR` · `[step-ran:1b] no siblings` · `[step-ran:2a] approved`",
+      ),
+    ).toEqual([
+      { step: "1a", result: "own PR" },
+      { step: "1b", result: "no siblings" },
+      { step: "2a", result: "approved" },
+    ]);
+  });
+
+  test("reads several markers that are each wrapped alone", () => {
+    expect(
+      parseStepsRan("`[step-ran:1a]` own PR · `[step-ran:1b]` no siblings"),
+    ).toEqual([
+      { step: "1a", result: "own PR" },
+      { step: "1b", result: "no siblings" },
+    ]);
+  });
+
+  test("applies the missed-step rule to wrapped markers", () => {
+    const msg =
+      "`[step-ran:1a]` x `[missed-step:2b]` why · `[step-ran:9.5]` ok";
+    expect(parseStepsRan(msg)).toEqual([{ step: "1a", result: "x" }]);
+    expect(parseStatedReasons(msg)).toEqual([
+      { step: "2b", reason: "why · `[step-ran:9.5]` ok" },
+    ]);
+    expect(
+      parseStatedReasons(
+        "`[missed-step:6.5] skipped, see `[step-ran:9.5]` earlier`",
+      ),
+    ).toEqual([
+      { step: "6.5", reason: "skipped, see `[step-ran:9.5]` earlier" },
+    ]);
+  });
+
+  test("ignores a backticked marker that follows ordinary text", () => {
+    expect(parseStepsRan("text `[step-ran:7]` ok")).toEqual([]);
+    expect(parseStatedReasons("see `[missed-step:6.5]` why")).toEqual([]);
+    expect(parseStepsRan("`code` [step-ran:7] ok")).toEqual([]);
+  });
+
+  test("ignores a marker with a closing tick but no opening tick", () => {
+    expect(parseStepsRan("[step-ran:7]` ok")).toEqual([]);
+  });
+});
