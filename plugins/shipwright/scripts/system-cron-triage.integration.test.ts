@@ -296,6 +296,86 @@ describeOrSkip("system-cron-triage (integration)", () => {
     expect(r.body.items.map((i: { id: string }) => i.id)).toEqual(["built-in"]);
   });
 
+  it("list: a 404 from the custom-cron route still lists the built-in items", async () => {
+    await seed("built-in");
+    await seed("custom", { originRef: "custom-cron" });
+    intercept = (u) =>
+      u.pathname === "/system-crons"
+        ? new Response("not found", { status: 404 })
+        : undefined;
+    const r = await json(["list"]);
+    expect(r.code).toBe(0);
+    expect(r.body.incomplete).toBeNull();
+    expect(r.body.warnings).toEqual([
+      expect.stringContaining("custom crons were not checked"),
+    ]);
+    expect(r.body.items.map((i: { id: string }) => i.id)).toEqual(["built-in"]);
+    const text = await cli(["list"]);
+    expect(text.out).toContain("warning: custom crons were not checked");
+
+    // A custom name is refused, and the refusal says why.
+    const refused = await cli(["list", "--patrol", "custom-cron"]);
+    expect(refused.code).toBe(2);
+    expect(refused.err).toContain("custom crons could not be checked");
+    // A built-in name is accepted without the route.
+    const builtIn = await json(["list", "--patrol", "entropy-patrol"]);
+    expect(builtIn.code).toBe(0);
+    expect(builtIn.body.counts).toEqual({ "entropy-patrol": 1 });
+  });
+
+  it("missed: a built-in name is accepted when the custom-cron route is a 404", async () => {
+    await seed("t1");
+    intercept = (u) =>
+      u.pathname === "/system-crons"
+        ? new Response("not found", { status: 404 })
+        : undefined;
+    const before = requests.length;
+    const ok = await cli([
+      "missed",
+      "t1",
+      "--patrol",
+      "security-patrol",
+      "--text",
+      "open redirect",
+    ]);
+    expect(ok.code).toBe(0);
+    expect(
+      requests.slice(before).some((u) => u.pathname === "/system-crons"),
+    ).toBe(false);
+    const refused = await cli([
+      "missed",
+      "t1",
+      "--patrol",
+      "custom-cron",
+      "--text",
+      "x",
+    ]);
+    expect(refused.code).toBe(2);
+    expect(refused.err).toContain("custom crons could not be checked");
+    expect((await metadataOf("t1")).systemCronTriage.improvements).toHaveLength(
+      1,
+    );
+  });
+
+  it("improvements: works with the custom-cron route unreachable", async () => {
+    await seed("t1", {
+      metadata: {
+        systemCronTriage: {
+          improvements: [
+            { id: "x1", area: "skill", text: "t", at: "2026-01-01T00:00:00Z" },
+          ],
+        },
+      },
+    });
+    intercept = (u) =>
+      u.pathname === "/system-crons"
+        ? new Response("not found", { status: 404 })
+        : undefined;
+    const r = await json(["improvements"]);
+    expect(r.code).toBe(0);
+    expect(r.body.items).toHaveLength(1);
+  });
+
   it("show: the patrol, text, metadata and related finding", async () => {
     await seed("t1", {
       description: "the task text",
