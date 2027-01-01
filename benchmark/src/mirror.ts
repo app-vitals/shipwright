@@ -86,7 +86,14 @@ export async function buildMirrors(
   mkdirSync(join(root, "home"), { recursive: true });
   const git = gitIn(root, run);
   const plan = [...mirrorPlan(cases)];
-  const sources = plan.map(([repo]) => fetchLocation(repo, overrides));
+  const sources = plan.map(([repo]) => {
+    const location = fetchLocation(repo, overrides);
+    // The written map is still set on a rerun: a mirror cannot refresh itself,
+    // so it is fetched from the repository URL.
+    return resolve(location) === join(root, mirrorName(repo))
+      ? fetchLocation(repo, "")
+      : location;
+  });
   const map: Record<string, string> = {};
 
   let next = 0;

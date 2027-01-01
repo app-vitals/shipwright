@@ -171,7 +171,15 @@ export SHIPWRIGHT_BENCHMARK_REPO_OVERRIDES="$(cat benchmark/local/mirrors/{set-i
 | `--sets-dir DIR` | `benchmark/sets` | Where the set is read. |
 | `--mirrors-dir DIR` | `benchmark/local/mirrors/{set-id}` | Where the mirrors and `overrides.json` are written. Inside a repository, git must ignore it. |
 
-The command prints the `export` line with the real path. Keep the variable set for `benchmark:score` too, which checks cases out again. Mirrors hold other projects' code: keep them out of git.
+The command prints the `export` line with the real path. Keep the variable set for `benchmark:score` too, which checks cases out again. A refresh of the same mirrors may run with it set: each mirror is then fetched from its repository URL.
+
+**Unset the variable before `benchmark:import`, and before mirroring another set.** Both read it, and a mirror holds only the commits of its own set. An import then skips bugs as "not in the public repository" and writes a different set, and a mirror of another set can fail to fetch.
+
+```bash
+unset SHIPWRIGHT_BENCHMARK_REPO_OVERRIDES
+```
+
+Mirrors hold other projects' code: keep them out of git.
 
 **Start one run per reviewer, side by side.** Each is a run of its own, in its own shell:
 
