@@ -117,6 +117,8 @@ export interface Row {
 export interface View {
   name: "all" | "publishable";
   judgeCheck: Agreement;
+  /** The exact models the judge reported for this view's decisions. */
+  judgeReportedModels: string[];
   repetitions: number;
   cases: { id: string; kind: Case["kind"] }[];
   reviewers: (ScoredReviewer & { promptLabels: string[] })[];
@@ -397,6 +399,7 @@ async function scoreView(
   const view: View = {
     name,
     judgeCheck: agreement(input.checkFile, judged.decisions),
+    judgeReportedModels: judged.reportedModels,
     repetitions: input.repetitions,
     cases: input.cases.map(({ id, kind }) => ({ id, kind })),
     reviewers: reviewers.map((r) => ({

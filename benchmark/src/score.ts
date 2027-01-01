@@ -39,7 +39,7 @@ import { trackedFileProblem, trackedPathProblem } from "./untracked-path.ts";
 
 assertSupportedSchema(schema, "scores.schema.json");
 
-const SCORES_FILE = "scores.json";
+export const SCORES_FILE = "scores.json";
 const CHECK_FILE = "judge-check.json";
 /** Beside the runs, so that runs of one set share their decisions. */
 const CACHE_DIR = "judge-cache";
