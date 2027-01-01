@@ -335,7 +335,8 @@ const stubReviewFindingSummaryService: ReviewFindingSummaryServiceLike = {
 const stubBlockedSummaryService: BlockedSummaryServiceLike = {
   async summary() {
     return {
-      totals: { tasks: 0, prs: 0 },
+      totals: { tasks: 0, prs: 0, waiting: 0, mergedStillFlagged: 0 },
+      waiting: { byState: [], bySession: [], byRepo: [] },
       byReasonCode: [],
       bySession: [],
       byRepo: [],

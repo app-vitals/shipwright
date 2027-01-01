@@ -104,6 +104,8 @@ import { SessionService } from "./session-service.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
 import { assertTaskSize } from "./task-size.ts";
 import {
+  type BlockState,
+  classifyBlockState,
   classifyTaskState,
   isUnstartedTask,
   type TaskState,
@@ -650,27 +652,41 @@ function isUniqueViolation(err: unknown): boolean {
 
 /**
  * A Task augmented with its computed blockedBy array and the derived `state`
- * (classifyTaskState) — the single source the admin UI renders from.
+ * (classifyTaskState) — the single source the admin UI renders from — and
+ * `blockState` (classifyBlockState).
  */
 export type TaskWithBlockedBy = Task & {
   blockedBy: BlockedByEntry[];
   /** Always set by TaskService; optional so hand-built test doubles still type. */
   state?: TaskState;
+  blockState?: BlockState | null;
 };
 
-/** A Task carrying the derived `state` (classifyTaskState). */
-export type TaskWithState = Task & { state?: TaskState };
+/** A Task carrying the derived `state` and `blockState`. */
+export type TaskWithState = Task & {
+  state?: TaskState;
+  blockState?: BlockState | null;
+};
 
-/** Attach `blockedBy` and the `state` derived from it. */
+/** The two derived fields of a task with its `blockedBy` resolved. */
+function derivedStates(task: Task, blockedBy: BlockedByEntry[]) {
+  const resolved = { ...task, blockedBy };
+  return {
+    state: classifyTaskState(resolved),
+    blockState: classifyBlockState(resolved),
+  };
+}
+
+/** Attach `blockedBy` and the states derived from it. */
 function withBlockedByAndState<T extends Task>(
   task: T,
   blockedBy: BlockedByEntry[],
-): T & { blockedBy: BlockedByEntry[]; state: TaskState } {
-  return {
-    ...task,
-    blockedBy,
-    state: classifyTaskState({ ...task, blockedBy }),
-  };
+): T & {
+  blockedBy: BlockedByEntry[];
+  state: TaskState;
+  blockState: BlockState | null;
+} {
+  return { ...task, blockedBy, ...derivedStates(task, blockedBy) };
 }
 
 /**
@@ -1218,7 +1234,7 @@ export class TaskService implements TaskServiceLike {
         cursor,
       });
       return {
-        // Ready rows carry `state` but no blockedBy (they are unblocked by
+        // Ready rows carry the states but no blockedBy (they are unblocked by
         // definition) — the response shape predates TaskListResult.
         tasks: page.rows.map((t) => ({
           ...t,
@@ -1514,7 +1530,9 @@ export class TaskService implements TaskServiceLike {
       ) {
         rows = await withSessionOwners(this.prisma, rows);
       }
-      if (fields.derived.has("blockedBy") || fields.derived.has("state")) {
+      if (
+        ["blockedBy", "state", "blockState"].some((f) => fields.derived.has(f))
+      ) {
         const projDepIds = [
           ...new Set(rows.flatMap((t) => dependencyIds(t.dependencies))),
         ];
@@ -1698,7 +1716,7 @@ export class TaskService implements TaskServiceLike {
     // satisfy another tenant's dependencies or same-branch exclusivity check.
     const tasks = await this.findOpenTasks(accountId, "asc");
     const dependencies = await this.findDependencies(tasks, accountId);
-    const readyState = new Map<string, TaskState>();
+    const readyState = new Map<string, ReturnType<typeof derivedStates>>();
     const pool = [...tasks, ...dependencies];
     for (const accountTasks of groupByAccount(pool).values()) {
       const blockedByOf = blockedByResolver(accountTasks);
@@ -1708,18 +1726,15 @@ export class TaskService implements TaskServiceLike {
         () => this.clock.now(),
       );
       for (const t of accountReady) {
-        // Same classifier as every other task read, so `state` here can
+        // Same classifiers as every other task read, so the states here can
         // never disagree with GET /tasks or GET /tasks/:id.
-        readyState.set(
-          t.id,
-          classifyTaskState({ ...t, blockedBy: blockedByOf(t) }),
-        );
+        readyState.set(t.id, derivedStates(t as Task, blockedByOf(t)));
       }
     }
     // Re-derive from `tasks` to keep the global ascending createdAt order.
     const ready: TaskWithState[] = tasks.flatMap((t) => {
-      const state = readyState.get(t.id);
-      return state ? [{ ...t, state }] : [];
+      const states = readyState.get(t.id);
+      return states ? [{ ...t, ...states }] : [];
     });
     const scoped = agentId
       ? ready.filter(

@@ -7,7 +7,11 @@
  * Blocked tasks come from TaskService.listBlocked (status `blocked`, or open
  * with a non-empty `blockedBy`) and blocked PRs from PullRequestService.list
  * (`blocked`), both under the caller's Principal, so scope is applied by the
- * same code as every other read. PRs are normalised as the tool did:
+ * same code as every other read. Each item carries a `state` (classifyBlockState;
+ * a PR item is always `blocked`). Waiting tasks (an unmet dependency or a
+ * human step) are not blocked: they are counted and grouped apart, and no
+ * block episode records them. A merged PR still flagged blocked is counted
+ * only in `totals.mergedStillFlagged`. PRs are normalised as the tool did:
  *  - a PR blocked on its own takes its block time from its open
  *    `pull_request` block episode (`PullRequest.blockedAt` is only written by
  *    the skip auto-block and never cleared);
@@ -17,7 +21,7 @@
  *  - a PR's session is its linked task's session.
  *
  * Links and episodes are read in batched queries, never per PR. Nothing is
- * capped: `totals` and the three groupings cover every blocked item. The
+ * capped: `totals` and the groupings cover every item. The
  * `items` list is paged by an explicit keyset cursor over
  * (blockedAt, kind, id), oldest block first, rows with no `blockedAt` last.
  */
@@ -37,6 +41,7 @@ import {
 } from "./reason-code.ts";
 import { loadSessionOwners, ownerForRow } from "./session-owner.ts";
 import type { TaskServiceLike } from "./task-service.ts";
+import { type BlockState, classifyBlockState } from "./task-state.ts";
 
 export const DEFAULT_BLOCKED_SUMMARY_LIMIT = 100;
 export const MAX_BLOCKED_SUMMARY_LIMIT = 1000;
@@ -57,6 +62,7 @@ export const BLOCKED_SUMMARY_PR_COLUMNS = [
   "blockedReason",
   "blockedReasonCode",
   "blockedAt",
+  "state",
 ] as const;
 /**
  * Columns the blocked-task read needs: those the summary items carry, plus
@@ -124,6 +130,9 @@ export interface BlockedSummaryFilter {
 
 export interface BlockedSummaryItem {
   kind: "task" | "pr";
+  state: BlockState;
+  /** The unmet dependencies of a `waiting_on_dependency` item, else empty. */
+  waitingOn: { id: string; status: string }[];
   id: string;
   repo: string | null;
   session: string;
@@ -158,10 +167,22 @@ export type BlockedReasonGroup = BlockedSummaryGroup & {
 };
 
 export interface BlockedSummaryResult {
-  totals: { tasks: number; prs: number };
+  /** `tasks` and `prs` count blocked only. */
+  totals: {
+    tasks: number;
+    prs: number;
+    waiting: number;
+    mergedStillFlagged: number;
+  };
+  /** Blocked items only, as are `bySession` and `byRepo`. */
   byReasonCode: BlockedReasonGroup[];
   bySession: BlockedSummaryGroup[];
   byRepo: BlockedSummaryGroup[];
+  waiting: {
+    byState: BlockedSummaryGroup[];
+    bySession: BlockedSummaryGroup[];
+    byRepo: BlockedSummaryGroup[];
+  };
   items: BlockedSummaryItem[];
   limit: number;
   nextCursor: string | null;
@@ -323,9 +344,21 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
     if (ownerId !== undefined) prs = await this.ownedPrs(prs, links, ownerId);
     const episodes = await this.openEpisodes(prs);
 
-    const items: BlockedSummaryItem[] = tasks.map((t) => ({
-      kind: "task",
-      id: t.id,
+    const items: BlockedSummaryItem[] = tasks.map((t) => {
+      // listBlocked returns only held tasks, so the state is never null.
+      const state = classifyBlockState(t) ?? "blocked";
+      return {
+        kind: "task",
+        state,
+        waitingOn:
+          state === "waiting_on_dependency"
+            ? t.blockedBy.flatMap((b) =>
+                b.type === "dependency"
+                  ? [{ id: b.id, status: b.status }]
+                  : [],
+              )
+            : [],
+        id: t.id,
       repo: t.repo ?? null,
       session: t.session ?? NO_SESSION,
       taskId: t.id,
@@ -335,13 +368,21 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
       ...reasonFields(t.blockedReasonCode ?? null, t.blockedReason ?? null),
       blockedAt: toIso(t.blockedAt),
       blockedVia: null,
-      hitl: t.hitl ?? null,
-    }));
+        hitl: t.hitl ?? null,
+      };
+    });
+    let mergedStillFlagged = 0;
     for (const p of prs) {
+      if (p.blocked === true && p.state === "merged") {
+        mergedStillFlagged++;
+        continue;
+      }
       const link = links.get(`${p.accountId}|${p.repo}#${p.prNumber}`) ?? null;
       const session = filter.session ?? str(link?.session) ?? NO_SESSION;
       const base = {
         kind: "pr" as const,
+        state: "blocked" as const,
+        waitingOn: [],
         id: p.id,
         repo: p.repo,
         session,
@@ -381,17 +422,27 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
     const page = items.slice(from, from + limit);
     const more = from + limit < items.length;
     const last = page[page.length - 1];
+    const blocked = items.filter((i) => i.state === "blocked");
+    const waiting = items.filter((i) => i.state !== "blocked");
+    const repoKey = (i: BlockedSummaryItem) => i.repo ?? NO_REPO;
     return {
       totals: {
-        tasks: items.filter((i) => i.kind === "task").length,
-        prs: items.filter((i) => i.kind === "pr").length,
+        tasks: blocked.filter((i) => i.kind === "task").length,
+        prs: blocked.filter((i) => i.kind === "pr").length,
+        waiting: waiting.length,
+        mergedStillFlagged,
       },
-      byReasonCode: group(items, reasonKey).map((g) => ({
+      byReasonCode: group(blocked, reasonKey).map((g) => ({
         ...g,
         category: categoryFor(g.key),
       })),
-      bySession: group(items, (i) => i.session),
-      byRepo: group(items, (i) => i.repo ?? NO_REPO),
+      bySession: group(blocked, (i) => i.session),
+      byRepo: group(blocked, repoKey),
+      waiting: {
+        byState: group(waiting, (i) => i.state),
+        bySession: group(waiting, (i) => i.session),
+        byRepo: group(waiting, repoKey),
+      },
       items: page,
       limit,
       nextCursor: more && last ? encode(last) : null,

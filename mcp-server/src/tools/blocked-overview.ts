@@ -61,7 +61,7 @@ const inputSchema = z.object({
 export const blockedOverview = defineTool({
   name: "blocked_overview",
   description:
-    'What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store\'s blocked summary: totals and groupings cover everything, the item lists are the oldest 100. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.',
+    'What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, and apart from them the tasks that are only waiting (on a dependency or a person) — waiting is not blocked. Each item has a `state` (blocked, waiting_on_dependency or waiting_on_person); totals count blocked tasks and PRs, waiting tasks and merged PRs still flagged separately. Also the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store\'s blocked summary: totals and groupings cover everything, the item lists are the oldest 100. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.',
   inputSchema,
   readOnlyHint: true,
   exampleInput: { repo: ["org/r"] },
@@ -98,7 +98,7 @@ export const blockedOverview = defineTool({
     if (str(summary.nextCursor) !== null) {
       truncated = true;
       notes.push(
-        `Listed the ${MAX_ITEMS} oldest blocked items; more exist. The totals and groupings cover all of them. Narrow with repo or session for the rest.`,
+        `Listed the ${MAX_ITEMS} oldest blocked and waiting items; more exist. The totals and groupings cover all of them. Narrow with repo or session for the rest.`,
       );
     }
     // Split the one item list by kind for the tasks/prs output keys.
@@ -106,7 +106,18 @@ export const blockedOverview = defineTool({
     const prs: Row[] = [];
     for (const i of items) (i.kind === "task" ? tasks : prs).push(i);
     const t = isRow(summary.totals) ? summary.totals : {};
-    const totals = { tasks: num(t.tasks), prs: num(t.prs) };
+    const totals = {
+      tasks: num(t.tasks),
+      prs: num(t.prs),
+      waiting: num(t.waiting),
+      mergedStillFlagged: num(t.mergedStillFlagged),
+    };
+    const w = isRow(summary.waiting) ? summary.waiting : {};
+    const waiting = {
+      byState: asRows(w.byState),
+      bySession: asRows(w.bySession),
+      byRepo: asRows(w.byRepo),
+    };
 
     // Episode summary: one call; the route merges the repos into one set of groups.
     const episodeBody = await ctx.taskStore.get("/block-episodes/summary", {
@@ -126,6 +137,7 @@ export const blockedOverview = defineTool({
         byReasonCode: asRows(summary.byReasonCode),
         bySession: asRows(summary.bySession),
         byRepo: asRows(summary.byRepo),
+        waiting,
         tasks,
         prs,
         episodeSummary,

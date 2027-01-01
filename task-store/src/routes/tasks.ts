@@ -453,7 +453,7 @@ export function validateBulkTasks(
 
 /**
  * `?fields=` catalogue for GET /tasks: every Task column plus the derived
- * `blockedBy` and session-owner fields. Cursor sort fields (createdAt, id) are
+ * `blockedBy`, `state`, `blockState` and session-owner fields. Cursor sort fields (createdAt, id) are
  * always selected so keyset pagination works whether or not they are requested.
  */
 export const TASK_FIELDS_SPEC: FieldsSpec = {
@@ -468,6 +468,14 @@ export const TASK_FIELDS_SPEC: FieldsSpec = {
       "branch",
     ],
     state: [
+      "accountId",
+      "status",
+      "hitl",
+      "blockedReason",
+      "dependencies",
+      "branch",
+    ],
+    blockState: [
       "accountId",
       "status",
       "hitl",
