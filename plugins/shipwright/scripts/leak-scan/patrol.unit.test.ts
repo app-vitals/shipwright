@@ -1748,9 +1748,13 @@ describe("task evidence lines and criteria", () => {
       }
   });
 
-  describe("title, recommendation, steps and criteria agree", () => {
+  const STILL_USED = "is this a key the agent still uses";
+  const STILL_ACCEPTED = "does the provider still accept this value?";
+
+  describe("title, question, recommendation, steps and criteria agree", () => {
     const ROTATE = {
       title: "Rotate leaked key: KEY_A (agent-1)",
+      question: undefined,
       recommendation: "replace `KEY_A` now",
       steps: ["1. Mint a replacement for `KEY_A`", "Run `rotate-leaked-key"],
       criterion:
@@ -1759,6 +1763,7 @@ describe("task evidence lines and criteria", () => {
     };
     const HELD_ELSEWHERE = {
       title: "Rotate leaked key: value found beside KEY_A (agent-1)",
+      question: undefined,
       recommendation: "replace the found value now in `OTHER_ONE`",
       steps: ["1. Mint a replacement for the value held in `OTHER_ONE`"],
       criterion: "The agent works with the new value in `OTHER_ONE`.",
@@ -1766,6 +1771,7 @@ describe("task evidence lines and criteria", () => {
     };
     const REVOKE = {
       title: "Revoke leaked key: value found beside KEY_A (agent-1)",
+      question: STILL_ACCEPTED,
       recommendation: "check at the provider that the found value is revoked",
       steps: ["2. Revoke the found value", "Do not replace `KEY_A`"],
       criterion:
@@ -1779,6 +1785,7 @@ describe("task evidence lines and criteria", () => {
     };
     const UNCERTAIN = {
       title: "Revoke leaked key: value found beside KEY_A (agent-1)",
+      question: STILL_USED,
       recommendation: "replace `KEY_A` only if it stopped working",
       steps: [
         "revoke the found value at the provider if it is not revoked yet",
@@ -1798,6 +1805,7 @@ describe("task evidence lines and criteria", () => {
     };
     const falseAlarm = (replace: string) => ({
       title: "Check possible leak: value found beside KEY_A (agent-1)",
+      question: undefined,
       recommendation: "cancel this task after checking one listed place",
       steps: ["2. If so, cancel this task.", replace],
       criterion:
@@ -1873,6 +1881,9 @@ describe("task evidence lines and criteria", () => {
           const p = build();
           carries(p);
           expect(p.title).toBe(want.title);
+          if (want.question)
+            expect(line(p, "Open question")).toContain(want.question);
+          else expect(line(p, "Open question")).toBeUndefined();
           expect(line(p, "Recommendation")).toContain(want.recommendation);
           const steps = text(p).split("## Human steps")[1];
           for (const step of want.steps) expect(steps).toContain(step);
@@ -1898,16 +1909,115 @@ describe("task evidence lines and criteria", () => {
     });
   });
 
+  it("merges the stored places of an env-var task and takes the new state", () => {
+    const open = {
+      id: "t1",
+      status: "pending",
+      metadata: {
+        leakPatrol: {
+          agentId: "agent-1",
+          envVar: "KEY_A",
+          facts: {
+            ...FACTS,
+            programs: ["git" as const],
+            names: ["OLD_NAME"],
+            destinations: ["old.example.com"],
+          },
+        },
+      },
+    };
+    const p = buildEnvTaskUpdate(open, group, {
+      ...OPTS,
+      byName: true,
+      facts: { ...FACTS, inUse: "no" },
+    });
+    expect(metaOf(p).facts).toMatchObject({
+      programs: ["curl", "git"],
+      names: ["Authorization", "OLD_NAME"],
+      destinations: ["api.example.com", "old.example.com"],
+      inUse: "no",
+    });
+    expect(line(p, "Evidence")).toContain("program: curl, git");
+  });
+
+  it("states the risk by whether the agent still uses the key", () => {
+    const of = (inUse: KeyFacts["inUse"]) =>
+      line(
+        buildTaskPayload(group, {
+          ...OPTS,
+          byName: inUse !== "yes",
+          facts: { ...FACTS, inUse },
+        }),
+        "Risk",
+      );
+    expect(of("yes")).toContain("replacing it breaks whatever holds the old");
+    expect(of("no")).toContain("breaks anything outside the agent that still");
+    expect(of("not known")).toContain("which may be the agent");
+  });
+
   it("puts them on a rule task, per key", () => {
+    for (const [inUse, question] of [
+      ["not known", STILL_USED],
+      ["no", STILL_ACCEPTED],
+    ] as const) {
+      const [grouped] = groupByRule(
+        [finding("github-pat", "s1.jsonl", 1)],
+        () => ({ ...FACTS, inUse }),
+      );
+      const p = buildRuleTaskPayload(grouped as GitleaksGroup, OPTS);
+      carries(p);
+      expect(line(p, "Verdict")).toBe("Verdict: real debt");
+      expect(line(p, "Open question")).toContain(question);
+      expect(text(p)).toContain(`still in use: ${inUse}`);
+      expect(metaOf(p).keys?.[0]?.facts?.inUse).toBe(inUse);
+    }
+  });
+
+  it("merges the stored places of a key found again and takes its new state", () => {
     const [grouped] = groupByRule(
-      [finding("github-pat", "s1.jsonl", 1)],
-      () => ({ ...FACTS, inUse: "not known" }),
+      [finding("github-pat", "s2.jsonl", 1)],
+      () => ({
+        ...FACTS,
+        names: ["NEW_NAME"],
+        destinations: ["new.example.com"],
+        inUse: "no",
+      }),
     );
-    const p = buildRuleTaskPayload(grouped as GitleaksGroup, OPTS);
-    carries(p);
-    expect(line(p, "Verdict")).toBe("Verdict: real debt");
-    expect(text(p)).toContain("still in use: not known");
-    expect(metaOf(p).keys?.[0]?.facts?.inUse).toBe("not known");
+    const stored = {
+      kind: "GitHub personal access token",
+      source: "message",
+      count: 2,
+      example: "s0.jsonl:1",
+      fingerprint: printOf(tokenFor("Lm2Pz")),
+      facts: {
+        ...FACTS,
+        programs: ["git" as const],
+        names: ["OLD_NAME"],
+        destinations: ["old.example.com"],
+        length: 12,
+      },
+    };
+    const patch = buildRuleTaskUpdate(
+      ruleTask({ keys: [stored] }),
+      grouped as GitleaksGroup,
+      OPTS,
+    );
+    expect(metaOf(patch).keys).toHaveLength(1);
+    expect(metaOf(patch).keys?.[0]).toMatchObject({
+      count: 3,
+      facts: {
+        programs: ["curl", "git"],
+        names: ["NEW_NAME", "OLD_NAME"],
+        destinations: ["new.example.com", "old.example.com"],
+        length: 40,
+        inUse: "no",
+      },
+    });
+    expect(text(patch)).toContain("still in use: no");
+    expect(text(patch)).not.toContain("still in use: yes");
+    // No longer in use, so the question and advice change with it.
+    expect(line(patch, "Open question")).toContain(STILL_ACCEPTED);
+    expect(line(patch, "Recommendation")).not.toContain("still in use first");
   });
 
   it("puts the key still in use first on a rule task", () => {
