@@ -142,7 +142,12 @@ describe("a path git would track", () => {
     const git = (...a: string[]) =>
       expect(
         Bun.spawnSync(["git", "-C", dir, ...a], {
-          env: { ...process.env },
+          // Only what git needs: no credential of the caller's reaches it.
+          env: {
+            PATH: process.env.PATH ?? "",
+            GIT_CONFIG_GLOBAL: "/dev/null",
+            GIT_CONFIG_NOSYSTEM: "1",
+          },
         }).exitCode,
       ).toBe(0);
     git("init", "--quiet", "--template=");
