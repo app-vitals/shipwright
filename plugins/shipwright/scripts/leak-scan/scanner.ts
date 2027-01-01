@@ -19,9 +19,9 @@ import {
 export const MIN_SECRET_LENGTH = 8;
 export const MIN_DISTINCT_CHARS = 4;
 /** A piece is reported at half its value, and never below this. */
-export const MIN_PIECE_LENGTH = 16;
+const MIN_PIECE_LENGTH = 16;
 /** Shortest value taken as a key on the strength of the name beside it. */
-export const MIN_NAMED_LENGTH = 20;
+const MIN_NAMED_LENGTH = 20;
 const MIN_NAMED_DISTINCT = 10;
 /** Length of the substrings a piece is first looked for by. */
 const SEED_LENGTH = 8;
@@ -105,7 +105,7 @@ function sessionStem(file: string): string {
 }
 
 /** Shortest piece of a value of `length` characters that is reported. */
-export function minPieceLength(length: number): number {
+function minPieceLength(length: number): number {
   return Math.max(MIN_PIECE_LENGTH, Math.ceil(length / 2));
 }
 

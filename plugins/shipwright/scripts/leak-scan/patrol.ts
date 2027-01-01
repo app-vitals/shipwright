@@ -722,13 +722,11 @@ function envTaskContent(
   const what = byName ? "A value assigned to" : "Env var";
   let key = endsIn(last4);
   if (missing !== undefined)
-    key = `only a cut-off piece was found, ${missing} characters short of the value; the piece ${
-      last4 ? endsIn(last4) : "shows no characters safely"
+    key = `only a cut-off piece was found, ${missing} characters short of the value; ${
+      last4 ? `the piece ${key}` : key
     }`;
   else if (byName)
-    key = `found next to its name and not the complete current value; ${
-      last4 ? `it ${endsIn(last4)}` : endsIn(last4)
-    }`;
+    key = `found next to its name and not the complete current value; ${key}`;
   const description = [
     `${what} \`${envVar}\` on agent ${agentText(agentId, agentName)} appeared in Claude Code session transcripts.`,
     ...notReplacedLines(
