@@ -693,6 +693,22 @@ describe("patrol task standard", () => {
     });
   });
 
+  it("states a rule weakness's proposed change on one line", () => {
+    const weak = cand({
+      verdict: "rule weakness",
+      evidence: "src/a.ts:10 retries writes, src/b.ts:22 retries reads",
+      coexist: undefined,
+    });
+    const [t] = build({
+      ...weak,
+      proposedChange: "Skip read-only retries\n  and count only writes\n",
+    });
+    expect(t.description).toContain(
+      "\nProposed rule change: Skip read-only retries and count only writes\n",
+    );
+    expect(build(weak)[0].description).not.toContain("Proposed rule change:");
+  });
+
   it("needs evidence for a false alarm and rejects an unknown verdict", () => {
     expect(() => build(cand({ verdict: "false alarm" }))).toThrow("evidence");
     expect(() => build(cand({ verdict: "fine" as "real debt" }))).toThrow(

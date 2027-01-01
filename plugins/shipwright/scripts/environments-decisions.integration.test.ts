@@ -184,9 +184,19 @@ describe("a met entry, scored and scanned", () => {
       expect(r.scored?.reason).toContain(`job e2e in ${WORKFLOW}`);
       expect(r.finding?.why).toBe(r.scored?.reason as string);
       expect(r.task?.description).toContain(`job e2e in ${WORKFLOW}`);
+      expect(r.task?.description).toMatch(/Recommendation: repair that job/);
       expect(r.scan.doc).not.toContain("## Met another way");
     });
   }
+
+  it("names the job in a blocked task's question when the latest run failed", async () => {
+    put(FILE, MET.replace("preview-environment", "error-tracking"));
+    const r = await both(replies(jobsFailed), "error-tracking");
+    expect(r.scored?.result).toBe("fail");
+    expect(r.task?.status).toBe("blocked");
+    expect(r.task?.blockedReason).toContain(`job e2e in ${WORKFLOW}`);
+    expect(r.task?.blockedReason).toMatch(/Recommendation: repair that job/);
+  });
 
   for (const [name, reply] of [
     ["a forbidden", { status: 403, body: { message: "rate limited" } }],

@@ -307,14 +307,23 @@ const ACTIVE = new Set([
   "approved",
 ]);
 
+/** Replaces a check's guidance when its `met` entry no longer holds. */
+const MET_REPAIR = {
+  recommendation:
+    "repair that job or its `met` entry before changing the setup because the repo already records that it meets the goal that way",
+  risk: "if changed, a job or entry edited only to pass can hide a real gap; if left, nothing proves the goal is still met",
+  acceptance:
+    "The job named in the `met` entry runs on pull requests and passes again, or the entry names a job that does and that proves the same goal",
+  testDecision:
+    "the tests that job runs are repaired, not skipped or weakened; no new tests unless the repair adds logic; none retired",
+  complexity: 3,
+} as const;
+
 /** The fields references/patrol-task-standard.md asks of a planned task. */
 function standardFields(f: EnvFinding) {
-  const g = ENV_GUIDANCE[f.id];
-  const recommendation = f.metFailed
-    ? "repair that job or its `met` entry before changing the setup because the repo already records that it meets the goal that way"
-    : g.recommendation;
+  const g = f.metFailed ? MET_REPAIR : ENV_GUIDANCE[f.id];
   return {
-    recommendation: `Recommendation: ${recommendation}.`,
+    recommendation: `Recommendation: ${g.recommendation}.`,
     judgment: [
       "Verdict: real debt",
       `Evidence: environments-scan read ${f.paths.join(", ") || "the repo's file list"}: ${f.why}.`,
@@ -345,6 +354,8 @@ export function planTasks(
     if (active.some((a) => a.id.startsWith(prefix) && ACTIVE.has(a.status)))
       continue;
     const { recommendation, judgment, ...fields } = standardFields(f);
+    // Repairing a `met` entry's job is not a choice between new setups.
+    const choices = f.metFailed ? undefined : f.choices;
     // A blocked task carries its recommendation in blockedReason instead.
     const lines =
       f.route === "plan" ? `${judgment}\n${recommendation}` : judgment;
@@ -356,7 +367,7 @@ export function planTasks(
       originRef: "environments" as const,
       repo,
       layer: "Shared" as const,
-      description: `Environments patrol finding: ${f.title}\n\n${f.why}\n\nPaths: ${f.paths.join(", ")}${f.choices ? `\nOptions: ${f.choices.join(", ")}` : ""}\n\n${renderGuidance(f.id)}\n\n${lines}\n\nCheck: ${f.id} | Route: ${f.route}`,
+      description: `Environments patrol finding: ${f.title}\n\n${f.why}\n\nPaths: ${f.paths.join(", ")}${choices ? `\nOptions: ${choices.join(", ")}` : ""}\n\n${renderGuidance(f.id)}\n\n${lines}\n\nCheck: ${f.id} | Route: ${f.route}`,
     };
     if (f.route === "plan") {
       tasks.push({
@@ -377,7 +388,7 @@ export function planTasks(
               branch,
               status: "blocked",
               hitl: false,
-              blockedReason: `needs-review: ${f.metFailed ? `${f.why}. ` : ""}${f.choices ? `choose one of ${f.choices.join(", ")}` : f.why}. ${recommendation}`,
+              blockedReason: `needs-review: ${choices ? `choose one of ${choices.join(", ")}` : f.why}. ${recommendation}`,
             }
           : {
               ...base,

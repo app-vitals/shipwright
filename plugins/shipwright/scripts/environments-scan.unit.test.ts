@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { validatePatrolDoc } from "./check-patrol-docs.ts";
 import { activeEntries } from "./environments-decisions.ts";
+import { ENV_GUIDANCE } from "./environments-guidance.ts";
 import {
   type EnvFinding,
   isoWeekSuffix,
@@ -163,6 +164,38 @@ describe("planTasks follows the patrol task standard", () => {
       { now: () => new Date("2026-11-28T00:00:00Z") },
     );
     expect(t.description).toMatch(/Recommendation: repair .+ because /);
+  });
+
+  it("asks for the repair, not the standard setup, when a met entry no longer holds", () => {
+    for (const id of ["preview-environment", "error-tracking"] as const) {
+      const g = ENV_GUIDANCE[id];
+      const [t] = planTasks(
+        [
+          {
+            ...finding(1),
+            id,
+            route: "review",
+            choices: ["Sentry", "Rollbar"],
+            metFailed: true,
+          },
+        ],
+        "acme/widgets",
+        [],
+        { now: () => new Date("2026-11-28T00:00:00Z") },
+      );
+      expect(t.acceptanceCriteria).toEqual([
+        `environments-scan no longer reports ${id}`,
+        expect.stringMatching(
+          /job named in the `met` entry .*passes again, or the entry names a job that does/,
+        ),
+        expect.stringMatching(/^Test decision: the tests that job runs/),
+      ]);
+      expect(t.description).not.toContain(`Risk: ${g.risk}`);
+      expect(t.description).toContain("Risk: if changed, a job or entry");
+      expect(t).toMatchObject({ complexity: 3, model: "sonnet" });
+      expect(t.blockedReason).not.toContain("choose one of");
+      expect(t.description).not.toContain("Options:");
+    }
   });
 });
 
