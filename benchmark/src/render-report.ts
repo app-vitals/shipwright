@@ -10,7 +10,7 @@ import type { Rate, Row, Scores, View } from "./scoring.ts";
 
 export type Form = "public" | "private";
 
-export const PRIVATE_NOTICE = "private, not for publication";
+const PRIVATE_NOTICE = "private, not for publication";
 const CAUTION =
   "Caution: this set is a proof of concept and is probably in the models' training data, so a catch may be recall and not review skill.";
 const COST_NOTE =
@@ -35,7 +35,6 @@ export interface SummaryRow
 export interface Report
   extends Pick<
     View,
-    | "judgeCheck"
     | "repetitions"
     | "cases"
     | "reviewers"
@@ -54,6 +53,8 @@ export interface Report
   runDate: string | null;
   set: Scores["set"];
   judge: Scores["judge"];
+  /** The counts are of the private form only. */
+  judgeCheck: View["judgeCheck"] | { checked: boolean };
   confidenceFloor: number;
   lineWindow: number;
   tooFewCases: { reviewer: string; areas: string[]; defectCases: number }[];
@@ -121,7 +122,12 @@ export function buildReport(scores: Scores, form: Form): Report | null {
       promptHash,
       reportedModels: view.judgeReportedModels,
     },
-    judgeCheck: view.judgeCheck,
+    // The sample was drawn over every reviewer's decisions, so how much of it
+    // is this view's own depends on who else ran.
+    judgeCheck:
+      form === "public"
+        ? { checked: view.judgeCheck.checked }
+        : view.judgeCheck,
     confidenceFloor: scores.confidenceFloor,
     lineWindow: scores.lineWindow,
     repetitions: view.repetitions,
@@ -185,6 +191,13 @@ const nameOf = (row: Pick<Row, "reviewer" | "members" | "combined">) =>
 const plural = (count: number, noun: string) =>
   `${count} ${noun}${count === 1 ? "" : "s"}`;
 
+function judgeCheckLine(check: Report["judgeCheck"]): string {
+  if (!check.checked) return "- Judge check: the judge is unchecked";
+  return "agreed" in check
+    ? `- Judge check: a person agreed with ${check.agreed} of ${check.sample} sampled decisions (${number(check.rate)})`
+    : "- Judge check: a person checked a sample of its decisions";
+}
+
 function whatWasRun(report: Report): string[] {
   const { set, judge, judgeCheck, toolVersions } = report;
   const defects = report.cases.filter((c) => c.kind === "defect").length;
@@ -202,9 +215,7 @@ function whatWasRun(report: Report): string[] {
     `- Cases: ${plural(defects, "defect case")}, ${plural(report.cases.length - defects, "clean case")}`,
     `- Repetitions: ${report.repetitions}`,
     `- Judge: ${text(judge.model)}, version ${text(judge.version)}, prompt ${text(judge.promptHash)}, reported as ${list(judge.reportedModels)}`,
-    judgeCheck.checked
-      ? `- Judge check: a person agreed with ${judgeCheck.agreed} of ${judgeCheck.sample} sampled decisions (${number(judgeCheck.rate)})`
-      : "- Judge check: the judge is unchecked",
+    judgeCheckLine(judgeCheck),
     `- Matching: same file, within ${report.lineWindow} lines of a label`,
     `- Harness versions: ${list(toolVersions.harness)}`,
     `- Plugin versions: ${list(toolVersions.plugin)}`,

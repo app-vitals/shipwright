@@ -144,8 +144,15 @@ describe("the public report", () => {
       await scoresOf({ reviewers: [OPEN], groups: [], checkFile }),
       "public",
     );
-    expect(renderMarkdown(withOther)).toBe(renderMarkdown(without));
-    expect(renderMarkdown(withOther)).toMatch(/agreed with \d+ of \d+/);
+    expect(text(withOther)).toBe(text(without));
+    // The sample is drawn over every reviewer's decisions, so its size is not
+    // the publishable reviewers' own: only that it was checked is said.
+    expect(withOther.judgeCheck).toEqual({ checked: true });
+    expect(renderMarkdown(withOther)).toContain("a person checked");
+    expect(renderMarkdown(withOther)).not.toMatch(/agreed with/);
+    expect(
+      renderMarkdown(built(await scoresOf({ checkFile }), "private")),
+    ).toMatch(/agreed with \d+ of \d+/);
   });
 
   test("is not built when no reviewer is publishable", async () => {

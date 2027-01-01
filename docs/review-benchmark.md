@@ -209,7 +209,7 @@ It reads `{run-id}/scores.json` and writes a Markdown and a JSON file. No model 
 
 When no reviewer is publishable, the default form writes nothing and exits 1, naming `--private`. Neither form is for committing: a file git would track is refused, as is a link in place of a report file, and then neither file is written. Exit code 2 means wrong arguments.
 
-A report says what was run, that costs are client estimates, and, for a `proof-of-concept` set, that the models have probably seen the bugs. A reviewer with fewer than 5 defect cases inside its claimed areas is named as having too few to judge. The summary tables hold the numbers of the JSON's `summary`, rounded to four significant digits; its `rows` are the scores' rows.
+The public form says only whether the judge was checked; the private form also gives the agreement counts. A report says what was run, that costs are client estimates, and, for a `proof-of-concept` set, that the models have probably seen the bugs. A reviewer with fewer than 5 defect cases inside its claimed areas is named as having too few to judge. The summary tables hold the numbers of the JSON's `summary`, rounded to four significant digits; its `rows` are the scores' rows.
 
 ## Check the judge
 
