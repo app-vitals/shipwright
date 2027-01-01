@@ -50,6 +50,11 @@ describe("hitl.md — findings suppression close-out step (FPS-2.1)", () => {
     );
   });
 
+  it("maps image-cve to a grype suppression", () => {
+    const s = extractFindingsSuppressionSubStep(content);
+    expect(s).toContain("| `image-cve` | `grype` | `cve` + `package` |");
+  });
+
   it("limits contract suppressions to accepted_risk with expires", () => {
     const s = extractFindingsSuppressionSubStep(content);
     expect(s).toContain(

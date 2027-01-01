@@ -74,6 +74,7 @@ exception.
 | `hardcoded-credential` | true | always | credential | true | Same reasoning as gitleaks-secret — a live credential value found in code (Tier 2 LLM check) needs rotation, not just removal. |
 | `osv-cve` | true | never | auto | false | Mechanical dependency-lockfile bump to the patched version. If no patched version exists, route review instead. |
 | `grype-cve` | true | never | auto | false | Mechanical base-image/dependency bump to the patched version. |
+| `image-cve` | true | per-finding | auto, review or plan | false | A published image ships a package with a fixed CVE; only Critical results are filed (Step 3). Fix: take the fixed version in the Dockerfile or lockfile that builds the image, and republish it. `auto` only when the upgrade changes no behavior (Step 4). |
 | `zizmor-lint` | true | never | auto | false | Mostly mechanical — SHA-pin unpinned GitHub Actions; for other zizmor findings in the group that aren't simple pinning fixes, fix if straightforward, else note as a follow-up in the PR body. |
 | `secret-weak-compare` | true | never | auto | false | Mechanical — swap a non-constant-time comparison for `crypto.timingSafeEqual` or equivalent. |
 | `secret-in-log` | true | per-finding | review or plan | false | A secret reaches a log call. Fix: log an id, a length or a redacted form. Ask in `blockedReason` whether the logged value has to be rotated: logs may already hold it. |
@@ -99,6 +100,7 @@ exception.
 | `posture-cve-scan-stale` | false | n/a | none | false | Not filed — a stale scan means an existing workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
 | `posture-sbom-missing` | false | n/a | none | false | Not filed — SBOM generation is a CI/tooling decision, not a single mechanical code fix. Left for manual triage. |
 | `posture-branch-protection-missing` | false | n/a | none | false | Not filed — a GitHub repo settings change, not a code PR. Left for manual triage. |
+| `posture-codeowners-missing` | true | always | plan | false | No CODEOWNERS file. Choosing owners is a design choice that changes who approves what, so a person decides; never `auto`. Fix: add `.github/CODEOWNERS`. Propose owners from who has been committing to and reviewing each area (read recent history and merged PRs), and write `Recommendation: <paths and owner handles or teams> because <what the history shows>.` as a proposal the person confirms. Say that it is only enforced when branch protection is set to require code owner review. Never put an email address in the task. |
 
 `PR-worthy: false` rules are **never** queued — Step 3 filters them out.
 
@@ -127,6 +129,23 @@ duplicate copy of this table elsewhere.
    by a literal check routes `review`, never `auto` (Item 3); Item 4 (id/branch collisions) is
    covered by Step 6.1 dedup.
 
+### `image-cve` results: Critical only, checked against the Dockerfile
+
+Apply this to an `image-cve` group before the Step 3 item 6 verification.
+
+- **Critical only.** Keep the entries with `severity: critical`. Leave the others out of the task's
+  findings list and `{count}`. A group with no Critical result files no task and is not marked
+  resolved: it stays `open` with no `taskId`, counts towards `skipped`, and prints
+  `Skipping image-cve — no Critical result`.
+- **Older records.** When the entries carry no per-result `severity`, do not guess which are
+  Critical. If `detail.severity` is `critical`, file the group with every entry and route `review`,
+  never `auto`, asking which results are Critical; otherwise skip it as above.
+- **Verification.** The `file` is an image name, not a repo path, so never drop a result because no
+  such file exists. Run item 6 against the Dockerfile that builds that image (find it through the
+  publish workflow) and the lockfiles it installs from. Drop a result only when those already pin
+  the fixed version or later. When you cannot identify the Dockerfile, keep the result and route
+  `review`.
+
 ---
 
 ## Step 3.5: Re-check Suppressions (defense in depth)
@@ -136,7 +155,7 @@ suppression landed can still list them. Before dedup, re-check every surviving
 finding against `.shipwright/suppressions.yml` in the **repo being fixed** (schema:
 `references/suppressions-schema.md`) so a stale finding cannot refile it.
 
-1. **Build candidates** for `osv-cve`, `grype-cve`, `posture-*`, `access-control-*`, `sast-finding` and security-question findings (`secret-weak-compare` to `workflow-job-timeout` and `question-*` in the Step 2 table) only, parsing the
+1. **Build candidates** for `osv-cve`, `grype-cve`, `image-cve` (`image-cve` uses `rule: grype`), `posture-*`, `access-control-*`, `sast-finding` and security-question findings (`secret-weak-compare` to `workflow-job-timeout` and `question-*` in the Step 2 table) only, parsing the
    match key from the finding description (never a line number): `{rule: "osv"|"grype", cve,
    package, aliases}` (description shape `<id> (<alias>, ...) <package>@<version> (fixed in ...)`:
    the first id is `cve`, the parenthesised ids are `aliases`; a description without the
@@ -168,7 +187,7 @@ finding against `.shipwright/suppressions.yml` in the **repo being fixed** (sche
 
 A result is one entry in a finding's `detail.findings` list. For every rule, judge each result
 that points at a file in test code (tests, fixtures, end-to-end suites) before it counts towards
-a task. Read the code and use judgment, not a fixed path list. Results outside test code are
+a task (for `image-cve`, whose `file` is an image name, judge the Dockerfile that builds it). Read the code and use judgment, not a fixed path list. Results outside test code are
 handled as before.
 
 File a test-code result only when there is a real risk, for example:
@@ -257,6 +276,11 @@ Decide the route per group using the Step 2 table:
   **single, obvious, canonical fix shape** and existing precedent in the same repo (unless the
   minimum below raises it because the fix changes who can reach a route), or a
   `sast-finding` whose class has only `auto` fix options in the catalog.
+- **`image-cve`** → `auto` only when reading the Dockerfile and lockfiles confirms the upgrade
+  changes no behavior: a rebuild, or a patch-level or base-image digest bump to the fixed version
+  with no API, config or runtime change. `review` when that cannot be confirmed. `plan` when
+  behavior changes, such as a major or minor runtime or base-image move. One task covers the group,
+  so its most human route wins.
 - **review** → `posture-security-contract-missing`, `posture-security-contract-incomplete` and
   `posture-sast-scan-missing` always (their Route is `review` even though HITL was `never`); a
   `sast-finding` whose class has any non-auto fix option or no catalog options; and
@@ -266,7 +290,7 @@ Decide the route per group using the Step 2 table:
   intent is unclear (public vs authenticated), there is no precedent, or you are unsure. State the
   specific question and your recommendation in `blockedReason`
   (`needs-review: <question> Recommendation: <what> because <why>.`).
-- **plan** → the fix is bigger than one task: it would cross repo or service boundaries or
+- **plan** → `posture-codeowners-missing` always, and any group whose fix is bigger than one task: it would cross repo or service boundaries or
   needs a design decision first. `kind: prd`, `hitl: true`, description = draft problem
   statement plus the findings.
 
