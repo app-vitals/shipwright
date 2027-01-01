@@ -63,6 +63,19 @@ describe("review.json — measurable steps", () => {
   });
 });
 
+describe("review.json — step 10.4 proof text", () => {
+  it("names the ran rule, not_recorded and the reason", () => {
+    const step = byNumber("10.4") as RequiredStep;
+    for (const text of [
+      "not_recorded",
+      "no scan status stored",
+      "never skipped",
+    ]) {
+      expect(step.proofOfRunning).toContain(text);
+    }
+  });
+});
+
 describe("review.json — self-reported steps (one-shot-evidence 5.2)", () => {
   it("steps 5, 6.1, 10.5, 10.6 are measurable and self-reported", () => {
     for (const n of ["5", "6.1", "10.5", "10.6"]) {

@@ -148,7 +148,7 @@ A patch run is scored by the path it took. The **review** path is a stated `5a.6
 Two review steps are proven by data stored on the PR record, in the summary, trend, comparison and per-run reads alike. Neither ever reads skipped.
 
 - **11b (mark posted)** reads ran when a `complete` write (`POST /prs/:id/complete`) falls between a run's start and end, else unmeasured: staged and already-reviewed runs do not call `complete`. The record's current `reviewState` is not read, so a later patch that resets it to `pending` changes nothing. A write that also falls inside another run of the same PR counts for neither per-run row.
-- **10.4 (private-detail check)** reads ran when any review pass of the PR has a stored scan status, else unmeasured.
+- **10.4 (private-detail check)** reads ran when at least one review pass of the PR has a stored scan status and no pass is `not_recorded`, else unmeasured. Blank passes (written before the status was stored) do not count as `not_recorded`. An unmeasured 10.4 carries the reason `no scan status stored` (no source) in the per-run lookup and the skipped-steps list and CSV.
 
 ## Testing
 

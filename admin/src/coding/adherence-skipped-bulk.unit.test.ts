@@ -151,8 +151,18 @@ function perRunService(runs: Run[], facts: AdherenceFactRows) {
         ...closings.filter(mine).map(closingRow),
       ];
     },
-    getReviewPasses: async () =>
-      [{ privateScanStatus: "unchanged", outcomes: [], findings: [] }] as never,
+    // The same statuses the facts carry for the PR.
+    getReviewPasses: async (prId) => {
+      const pr = prs.find((p) => p.id === prId);
+      const mine = (facts.prRunFacts ?? []).find(
+        (f) => f.repo === pr?.repo && f.prNumber === pr?.prNumber,
+      );
+      return ((mine?.privateScanStatuses ?? []) as string[]).map((s) => ({
+        privateScanStatus: s,
+        outcomes: [],
+        findings: [],
+      })) as never;
+    },
   });
 }
 
@@ -326,6 +336,8 @@ const FACTS: AdherenceFactRows = {
       { method: "patch", at: iso(Number(min)), commitChanged: true },
     ],
     resolvedFindings: [{ at: iso(Number(min)) }],
+    // r1's PR has a scan status; r2's and r3's have none.
+    privateScanStatuses: repo === "o/a" ? ["unchanged"] : [],
   })),
   checks: [
     {
@@ -413,6 +425,8 @@ describe("adherenceSkippedSteps over the bulk facts", () => {
       "r1 | 7 | skipped | tiny diff | self-reported | o/a | 11",
       "r3 | 7 | unmeasured | reviewer list at the time is not known |  | o/c | 33",
       "p1 | 5b | skipped | no findings to fix | self-reported | o/a | 11",
+      "r2 | 10.4 | unmeasured | no scan status stored |  | o/b | 22",
+      "r3 | 10.4 | unmeasured | no scan status stored |  | o/c | 33",
     ]) {
       expect(keys).toContain(row);
     }
@@ -420,6 +434,8 @@ describe("adherenceSkippedSteps over the bulk facts", () => {
     // Merged session and did-nothing run: no row of their own.
     expect(expected.some((r) => r.runId === "d2c")).toBe(false);
     expect(expected.some((r) => r.runId === "d1-idle")).toBe(false);
+    // A stored scan status: no 10.4 row.
+    expect(keys.some((k) => k.startsWith("r1 | 10.4"))).toBe(false);
   });
 
   it("filters by repo and pages the same rows", async () => {

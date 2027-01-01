@@ -13,6 +13,9 @@ export const REASON_LOST_RECORD = "run did not finish; no record";
 export const REASON_REVIEWER_LIST_UNKNOWN =
   "reviewer list at the time is not known";
 
+/** Review step 10.4 with no scan status to prove it: unmeasured, with this. */
+export const REASON_NO_SCAN_STATUS = "no scan status stored";
+
 /** Where a reason came from. */
 export type ReasonSource =
   | "verification-check"

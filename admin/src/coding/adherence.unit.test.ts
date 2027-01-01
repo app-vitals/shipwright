@@ -2367,17 +2367,32 @@ describe("review adherence: stored proof (one-shot-evidence 5.1)", () => {
     );
   });
 
-  it("10.4 reads unmeasured, never skipped, with no stored status", () => {
+  const scan = (r: ReturnType<typeof review>) =>
+    r.steps.find((s) => s.stepNumber === "10.4");
+
+  it("10.4 reads unmeasured with a reason, never skipped, with no stored status", () => {
     for (const stored of [
       undefined,
       {},
       { privateScanStatuses: [] },
       { privateScanStatuses: [null, ""] },
+      { privateScanStatuses: ["not_recorded"] },
+      { privateScanStatuses: ["not_recorded", "clean"] },
+      { privateScanStatuses: ["clean", "not_recorded"] },
     ]) {
       const r = review(stored);
-      expect(status(r, "10.4")).toBe("unmeasured");
+      expect(scan(r)).toEqual({
+        stepNumber: "10.4",
+        status: "unmeasured",
+        reason: "no scan status stored",
+      });
       expect(r.missingSteps).not.toContain("10.4");
     }
+  });
+
+  it("10.4 that ran carries no reason; blank passes are not not_recorded", () => {
+    const r = review({ privateScanStatuses: [null, "", "clean"] });
+    expect(scan(r)).toEqual({ stepNumber: "10.4", status: "ran" });
   });
 
   it("9.5 reads ran for a [step-ran:9.5] line, unmeasured without one", () => {
