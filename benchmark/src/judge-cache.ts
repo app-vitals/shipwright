@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { JudgeAnswer, JudgeIdentity } from "./judge.ts";
-import { trackedPathProblem } from "./untracked-path.ts";
+import { trackedContentProblem, trackedPathProblem } from "./untracked-path.ts";
 
 export interface JudgeCache {
   get: (key: string) => JudgeAnswer | null;
@@ -32,10 +32,11 @@ export function memoryCache(): JudgeCache {
   };
 }
 
-/** One file per decision. Throws when git would track the folder. */
+/** One file per decision. Throws when git would track one. */
 export async function fileCache(dir: string): Promise<JudgeCache> {
   const root = resolve(dir);
-  const problem = await trackedPathProblem(root);
+  const problem =
+    (await trackedPathProblem(root)) ?? (await trackedContentProblem(root));
   if (problem) throw new Error(problem);
   const path = (key: string) => join(root, `${key}.json`);
   return {

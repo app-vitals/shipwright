@@ -104,7 +104,9 @@ task benchmark:score -- {run-id} [--sets-dir DIR] [--results-dir DIR] [--group N
 
 Every unit of the run must have a record; finish an incomplete run with `--resume` first. Judge decisions are cached by finding and label in `{results-dir}/judge-cache/`, so scoring unchanged records again makes no judge call and needs no credential. After a label fix, score the run again: the scores then carry both the set hash used (`set.hash`) and the one the run had (`set.runHash`).
 
-The command writes, and only where git does not track the file (else it exits non-zero and writes nothing):
+A new judge call uses the same credential as a run (`SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN`, else `ANTHROPIC_API_KEY`).
+
+The command writes the two files below and the judge cache, and only where git does not track them. A tracked target, or a cache folder holding any tracked file, makes it exit non-zero and write nothing.
 
 - `{run-id}/scores.json`, replaced on each scoring and checked against `benchmark/schemas/scores.schema.json`.
 - `{run-id}/judge-check.json`, a sample of up to 20 judge decisions. Set each `verdict` to `agree` or `disagree` and score again to record the agreement rate. The file is never overwritten; move it away to draw a new sample.

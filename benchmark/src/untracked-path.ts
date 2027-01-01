@@ -92,3 +92,24 @@ export function trackedFileProblem(
   // The empty probe asks about the file itself.
   return problemAt(file, [""], run);
 }
+
+/**
+ * Null when git tracks no file under `dir`: an ignored folder may still hold
+ * force-added files, which a write by any name there could replace.
+ */
+export async function trackedContentProblem(
+  dir: string,
+  run: GitRunner = spawnGit,
+): Promise<string | null> {
+  const target = landsAt(resolve(dir));
+  const root = repositoryOf(target);
+  if (root === null) return null;
+  const command = gitCommand(
+    ["ls-files", "-z", "--", `./${relative(root, target)}`],
+    { cwd: root, home: tmpdir(), path: process.env.PATH ?? "" },
+  );
+  const { exitCode, stdout } = await run(command);
+  if (exitCode !== 0)
+    return `${dir}: could not ask git what it tracks here, so it is refused`;
+  return stdout.length > 0 ? `${dir}: holds files that git tracks` : null;
+}

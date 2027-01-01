@@ -26,6 +26,7 @@ import type { ClientRunner } from "./client-command.ts";
 import { buildFixture, FIXTURE_REPO_URL } from "./fixture.ts";
 import { createRun, type Manifest } from "./manifest.ts";
 import { type UnitRecord, writeRecord } from "./record.ts";
+import type { ReviewerFiles } from "./reviewers.ts";
 import { scoreCommand } from "./score.ts";
 import { loadSet } from "./set-loader.ts";
 import { tempDir, writeFiles } from "./test-plugin.ts";
@@ -141,12 +142,13 @@ async function score(
     PATH,
     SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN: SECRET,
   },
+  files: ReviewerFiles = reviewerFiles,
 ) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await scoreCommand(args, {
     env,
-    reviewerFiles,
+    reviewerFiles: files,
     claudePath: "/opt/tools/claude",
     runClient,
     overrides,
@@ -205,6 +207,44 @@ describe("benchmark:score", () => {
     expect(result.code).toBe(0);
     expect(second.calls).toEqual([]);
     expect(readScores()).toEqual(before);
+  });
+
+  test("takes publishability from the reviewers file", async () => {
+    writeRun(resultsDir);
+    const file = join(scratch, "publishable-reviewers.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        reviewers: [
+          {
+            id: "baseline",
+            type: "benchmark-baseline:reviewer",
+            plugin: { path: join(import.meta.dir, "../baseline") },
+            publishable: true,
+          },
+        ],
+      }),
+    );
+    const result = await score(args(), undefined, undefined, { file });
+    expect(result.err).toBe("");
+    const [all, publishable] = readScores().views;
+    expect(publishable.name).toBe("publishable");
+    expect(publishable.rows).toEqual(all.rows);
+  });
+
+  test("scores against the set as it is now, and says both hashes", async () => {
+    const runHash = "sha256:as-it-was-run";
+    createRun(join(resultsDir, RUN), {
+      ...manifest,
+      set: { id: "fixture", hash: runHash },
+    });
+    for (const id of manifest.cases) writeRecord(resultsDir, record(id));
+    const result = await score(args());
+    expect(result.out).toContain("the set changed since the run");
+    expect(readScores().set).toMatchObject({
+      hash: manifest.set.hash,
+      runHash,
+    });
   });
 
   test("reads the marks of the check file and keeps the file", async () => {
@@ -291,6 +331,16 @@ describe("a path git would track", () => {
       git("add", "--force", `results/${RUN}/${file}`);
       await refuses(dir);
     });
+
+  test("is refused for a judge cache with a tracked file, even deleted", async () => {
+    const { dir, git } = repository("results/\n");
+    writeRun(join(dir, "results"));
+    const entry = join(dir, "results/judge-cache/entry.json");
+    writeFiles(dir, { "results/judge-cache/entry.json": "{}\n" });
+    git("add", "--force", "results/judge-cache/entry.json");
+    rmSync(entry);
+    await refuses(dir);
+  });
 
   test("is refused for a judge cache that leads into the repository", async () => {
     const { dir } = repository("results/\n");
