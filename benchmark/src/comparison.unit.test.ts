@@ -203,6 +203,22 @@ describe("compareScores", () => {
     expect(of(comparison, "steady").lost).toEqual([]);
   });
 
+  test("counts a case caught in more or fewer repetitions than before", async () => {
+    const one = await scored("run-1", {
+      reviewers: { alpha: { hits: { "case-a": [1, 2], "case-b": [1] } } },
+    });
+    const two = await scored("run-2", {
+      reviewers: { alpha: { hits: { "case-a": [1], "case-b": [1, 2] } } },
+    });
+    const entry = of(compareScores(one, two, privately), "alpha");
+    expect(entry.gained).toEqual([
+      { caseId: "case-b", before: 1, after: 2, of: 3 },
+    ]);
+    expect(entry.lost).toEqual([
+      { caseId: "case-a", before: 2, after: 1, of: 3 },
+    ]);
+  });
+
   test("counts findings below the confidence floor", async () => {
     const one = await scored("run-1", { reviewers: { alpha } });
     const two = await scored("run-2", {
@@ -268,6 +284,51 @@ describe("compareScores", () => {
     );
   });
 
+  test("judges noise by either run's spread when the other is constant", async () => {
+    const constant = await scored("run-1", {
+      reviewers: {
+        alpha: { ...alpha, clean: ["noise", "noise", "noise"], costUsd: 0.25 },
+      },
+    });
+    // Catch rate by repetition: 1, 0.5, 0.5.
+    const varied = await scored("run-2", {
+      reviewers: {
+        alpha: {
+          hits: { "case-a": ALL, "case-b": [1] },
+          clean: ["noise", "real", "noise"],
+          costUsd: [0.1, 0.5, 0.1],
+        },
+      },
+    });
+    for (const [one, two] of [
+      [constant, varied],
+      [varied, constant],
+    ] as const) {
+      const entry = of(compareScores(one, two, privately), "alpha");
+      expect(entry.catchRate.noise).toBe("within");
+      expect(entry.falseAlarmShare.noise).toBe("within");
+      expect(entry.costUsdPerCase.noise).toBe("within");
+    }
+  });
+
+  test("judges noise only by repetitions that have a value", async () => {
+    // A repetition that raised nothing on the clean case has no share.
+    const withClean = (runId: string, clean: string[]) =>
+      scored(runId, { reviewers: { alpha: { ...alpha, clean } } });
+    const one = await withClean("run-1", ["noise"]);
+    const share = (two: Scores) =>
+      of(compareScores(one, two, privately), "alpha").falseAlarmShare;
+    expect(share(await withClean("run-2", ["real"]))).toEqual({
+      before: 1,
+      after: 0,
+      delta: -1,
+      noise: "unknown",
+    });
+    // One run with two such repetitions is enough.
+    const varied = await withClean("run-2", ["noise", "real", "noise"]);
+    expect(share(varied).noise).toBe("within");
+  });
+
   test("marks a difference wider than either run's own spread as real", async () => {
     // Both runs vary, and each change is larger than the wider spread but
     // smaller than the two added up. Catch rate: 0, 0.5, 0, then 1, 0.5, 1.
@@ -289,6 +350,10 @@ describe("compareScores", () => {
     expect(entry.catchRate.noise).toBe("outside");
     expect(entry.costUsdPerCase.delta).toBeCloseTo(0.15);
     expect(entry.costUsdPerCase.noise).toBe("outside");
+    // Such a change carries no label.
+    expect(formatComparison(compareScores(one, two, privately))).toContain(
+      "catch rate: 16.7% -> 83.3% (+66.7 points)\n",
+    );
   });
 
   test("does not mark a change equal to the wider spread as noise", async () => {
@@ -316,15 +381,15 @@ describe("compareScores", () => {
 
   test("does not judge noise from a single repetition", async () => {
     const plan = { repetitions: 1, reviewers: { alpha } };
-    const entry = of(
-      compareScores(
-        await scored("run-1", plan),
-        await scored("run-2", plan),
-        privately,
-      ),
-      "alpha",
+    const comparison = compareScores(
+      await scored("run-1", plan),
+      await scored("run-2", plan),
+      privately,
     );
-    expect(entry.catchRate.noise).toBe("unknown");
+    expect(of(comparison, "alpha").catchRate.noise).toBe("unknown");
+    expect(formatComparison(comparison)).toContain(
+      "catch rate: 50.0% -> 50.0% (+0.0 points), noise not judged\n",
+    );
   });
 
   test("gives each model its own changes", async () => {
@@ -385,6 +450,9 @@ describe("compareScores", () => {
     const comparison = compareScores(one, two, privately);
     expect(comparison.entries.map((e) => e.reviewer)).toEqual(["alpha"]);
     expect(formatComparison(comparison)).toContain("only in run-1: steady");
+    const reversed = compareScores(two, one, privately);
+    expect(reversed.entries.map((e) => e.reviewer)).toEqual(["alpha"]);
+    expect(formatComparison(reversed)).toContain("only in run-1: steady");
   });
 
   const refusal = async (
@@ -407,7 +475,8 @@ describe("compareScores", () => {
     runHash: "sha256:s",
   };
 
-  const refused: [string, Partial<RunPlan>, Partial<ScoreInput>, string][] = [
+  type Refused = [string, Partial<RunPlan>, Partial<ScoreInput>, string];
+  const refused: Refused[] = [
     ["set hash", {}, { set: { ...set, hash: "sha256:t" } }, "set hash"],
     [
       "set hash at the run",
@@ -420,17 +489,18 @@ describe("compareScores", () => {
     ["reported model", { reported: "model-2" }, {}, "models as reported"],
     ["model aliases", {}, { models: ["alias", "other"] }, "models ("],
     ["repetition count", { repetitions: 2 }, {}, "repetitions"],
-    [
-      "judge",
-      {},
-      {
-        judge: {
-          ...judge,
-          identity: { ...judge.identity, promptHash: "sha256:k" },
-        },
-      },
-      "judge",
-    ],
+    ...Object.entries({
+      version: "2",
+      model: "other-model",
+      promptHash: "sha256:k",
+    }).map(
+      ([key, value]): Refused => [
+        `judge ${key}`,
+        {},
+        { judge: { ...judge, identity: { ...judge.identity, [key]: value } } },
+        "judge",
+      ],
+    ),
   ];
   for (const [name, plan, over, message] of refused)
     test(`refuses runs that differ in ${name}, naming it`, async () => {

@@ -205,7 +205,10 @@ describe("benchmark:compare", () => {
       result.out.indexOf("reviewer code-reviewer"),
     );
     expect(section).toContain("prompt version: sha256:first -> sha256:second");
-    expect(section).toContain("catch rate: 50.0% -> 33.3% (-16.7 points)");
+    // Only the second run's repetitions vary.
+    expect(section).toContain(
+      "catch rate: 50.0% -> 33.3% (-16.7 points), within run-to-run noise\n",
+    );
     expect(section).toContain("cases gained: case-002 (0 -> 2 of 3)\n");
     expect(section).toContain("cases lost: case-001 (3 -> 0 of 3)");
     // It writes nothing at all.
