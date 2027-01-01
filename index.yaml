@@ -4,11 +4,60 @@ entries:
   - annotations:
       artifacthub.io/changes: |
         - kind: changed
+          description: "chart 1.32.1581 pins: admin=admin-v3.7.0,agent=agent-v3.16.2,chat=agent-chat-v20.4.4,mcp-server=mcp-server-v2.5.3,metrics=metrics-v3.4.3,task-store=task-store-v3.7.0"
+      licenses: MIT
+    apiVersion: v2
+    appVersion: 0.1.0
+    created: "2027-01-01T19:25:53.717255537Z"
+    dependencies:
+    - name: agent-platform
+      repository: https://app-vitals.github.io/agent
+      version: 0.6.0
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://ghcr.io/app-vitals/mirror/bitnamicharts
+      version: 18.12.30
+    - condition: ingress-nginx.enabled
+      name: ingress-nginx
+      repository: https://kubernetes.github.io/ingress-nginx
+      version: 4.15.1
+    - condition: traefik.enabled
+      name: traefik
+      repository: https://traefik.github.io/charts
+      version: 43.4.0
+    - condition: cert-manager.enabled
+      name: cert-manager
+      repository: https://charts.jetstack.io
+      version: v1.22.0
+    description: Shipwright Harness — the open-source autonomous software factory
+      for Claude Code. This chart packages the Shipwright services (admin, metrics,
+      task-store, chat) plus runtime agent provisioning and an optional bundled PostgreSQL,
+      for Kubernetes (defaults sized for a small cluster).
+    digest: 60da99a09b87d097280aa26fb1373062596df42717a5d0b3c112e83e5ee4b438
+    home: https://shipwrightharness.com
+    keywords:
+    - shipwright
+    - claude-code
+    - delivery-agent
+    - ci-cd
+    maintainers:
+    - name: Shipwright Harness
+      url: https://shipwrightharness.com
+    name: shipwright
+    sources:
+    - https://github.com/app-vitals/shipwright
+    type: application
+    urls:
+    - https://app-vitals.github.io/shipwright/shipwright-1.32.1581.tgz
+    version: 1.32.1581
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: changed
           description: "chart 1.32.1580 pins: admin=admin-v3.7.0,agent=agent-v3.16.2,chat=agent-chat-v20.4.4,mcp-server=mcp-server-v2.5.3,metrics=metrics-v3.4.3,task-store=task-store-v3.6.3"
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.437114345Z"
+    created: "2027-01-01T19:25:53.691176666Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -57,7 +106,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.398939343Z"
+    created: "2027-01-01T19:25:53.663596085Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -106,7 +155,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.36032505Z"
+    created: "2027-01-01T19:25:53.63216938Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -155,7 +204,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.322433729Z"
+    created: "2027-01-01T19:25:53.605661347Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -204,7 +253,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.284788734Z"
+    created: "2027-01-01T19:25:53.575863688Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -253,7 +302,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.248892375Z"
+    created: "2027-01-01T19:25:53.542902273Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -302,7 +351,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.212046654Z"
+    created: "2027-01-01T19:25:53.508287986Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -351,7 +400,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.174485217Z"
+    created: "2027-01-01T19:25:53.47736976Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -400,7 +449,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.137011626Z"
+    created: "2027-01-01T19:25:53.451425335Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -449,7 +498,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.101240357Z"
+    created: "2027-01-01T19:25:53.424253517Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -498,7 +547,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.063105265Z"
+    created: "2027-01-01T19:25:53.396921509Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -547,7 +596,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:36.024939972Z"
+    created: "2027-01-01T19:25:53.370042136Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -596,7 +645,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.989215274Z"
+    created: "2027-01-01T19:25:53.343247889Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -645,7 +694,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.952962312Z"
+    created: "2027-01-01T19:25:53.316065889Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -694,7 +743,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.916979741Z"
+    created: "2027-01-01T19:25:53.289843954Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -743,7 +792,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.879123366Z"
+    created: "2027-01-01T19:25:53.262873824Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -792,7 +841,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.842225448Z"
+    created: "2027-01-01T19:25:53.235984967Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -841,7 +890,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.805336913Z"
+    created: "2027-01-01T19:25:53.209102878Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -890,7 +939,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.768075321Z"
+    created: "2027-01-01T19:25:53.182134376Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -939,7 +988,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.731478129Z"
+    created: "2027-01-01T19:25:53.155101075Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -988,7 +1037,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.695427226Z"
+    created: "2027-01-01T19:25:53.127059788Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1037,7 +1086,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.65778268Z"
+    created: "2027-01-01T19:25:53.100655663Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1086,7 +1135,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.621939906Z"
+    created: "2027-01-01T19:25:53.07384443Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1135,7 +1184,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.584913588Z"
+    created: "2027-01-01T19:25:53.046864794Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1184,7 +1233,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.546160975Z"
+    created: "2027-01-01T19:25:53.019983457Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1233,7 +1282,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.508605111Z"
+    created: "2027-01-01T19:25:52.992892853Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1282,7 +1331,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.472121958Z"
+    created: "2027-01-01T19:25:52.966126292Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1331,7 +1380,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.436892883Z"
+    created: "2027-01-01T19:25:52.93971234Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1380,7 +1429,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.397980489Z"
+    created: "2027-01-01T19:25:52.912528821Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1429,7 +1478,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.36056643Z"
+    created: "2027-01-01T19:25:52.885650913Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1478,7 +1527,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.323607121Z"
+    created: "2027-01-01T19:25:52.859085343Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1527,7 +1576,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.286459578Z"
+    created: "2027-01-01T19:25:52.833404904Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1576,7 +1625,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.249490894Z"
+    created: "2027-01-01T19:25:52.806797916Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1625,7 +1674,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.21255499Z"
+    created: "2027-01-01T19:25:52.780039235Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1674,7 +1723,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.173924948Z"
+    created: "2027-01-01T19:25:52.752171057Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1723,7 +1772,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.135755415Z"
+    created: "2027-01-01T19:25:52.726108371Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1772,7 +1821,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.099290428Z"
+    created: "2027-01-01T19:25:52.699546467Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1821,7 +1870,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.061537227Z"
+    created: "2027-01-01T19:25:52.672384687Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1870,7 +1919,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:35.025538297Z"
+    created: "2027-01-01T19:25:52.645925618Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1919,7 +1968,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.988510496Z"
+    created: "2027-01-01T19:25:52.618386695Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -1968,7 +2017,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.951983282Z"
+    created: "2027-01-01T19:25:52.591352082Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2017,7 +2066,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.915971317Z"
+    created: "2027-01-01T19:25:52.564713267Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2066,7 +2115,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.879048197Z"
+    created: "2027-01-01T19:25:52.537928894Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2115,7 +2164,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.839502858Z"
+    created: "2027-01-01T19:25:52.511104332Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2164,7 +2213,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.803223833Z"
+    created: "2027-01-01T19:25:52.484604537Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2213,7 +2262,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.765162534Z"
+    created: "2027-01-01T19:25:52.459048817Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2262,7 +2311,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.724953687Z"
+    created: "2027-01-01T19:25:52.432304028Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2311,7 +2360,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.689023458Z"
+    created: "2027-01-01T19:25:52.405874832Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2360,7 +2409,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.651005369Z"
+    created: "2027-01-01T19:25:52.379926084Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2409,7 +2458,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.613878247Z"
+    created: "2027-01-01T19:25:52.353197748Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2458,7 +2507,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.576947074Z"
+    created: "2027-01-01T19:25:52.325944812Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2507,7 +2556,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.538890854Z"
+    created: "2027-01-01T19:25:52.298744624Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2556,7 +2605,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.501570854Z"
+    created: "2027-01-01T19:25:52.271651178Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2605,7 +2654,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.463476051Z"
+    created: "2027-01-01T19:25:52.244736287Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2654,7 +2703,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.426180018Z"
+    created: "2027-01-01T19:25:52.217973298Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2703,7 +2752,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.387287673Z"
+    created: "2027-01-01T19:25:52.191044737Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2752,7 +2801,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.349413226Z"
+    created: "2027-01-01T19:25:52.164106344Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2801,7 +2850,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.312308667Z"
+    created: "2027-01-01T19:25:52.137675767Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2850,7 +2899,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.276245596Z"
+    created: "2027-01-01T19:25:52.110868081Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2899,7 +2948,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.239618189Z"
+    created: "2027-01-01T19:25:52.082072987Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2948,7 +2997,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.202968133Z"
+    created: "2027-01-01T19:25:52.052762393Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -2997,7 +3046,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.164494739Z"
+    created: "2027-01-01T19:25:52.023360347Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3046,7 +3095,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.12749455Z"
+    created: "2027-01-01T19:25:51.992706362Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3095,7 +3144,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.09073412Z"
+    created: "2027-01-01T19:25:51.963730016Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3144,7 +3193,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.05446619Z"
+    created: "2027-01-01T19:25:51.93651577Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3193,7 +3242,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:34.018405724Z"
+    created: "2027-01-01T19:25:51.90883667Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3242,7 +3291,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.980622889Z"
+    created: "2027-01-01T19:25:51.880104315Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3291,7 +3340,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.944699836Z"
+    created: "2027-01-01T19:25:51.853801837Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3340,7 +3389,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.906744324Z"
+    created: "2027-01-01T19:25:51.8276993Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3389,7 +3438,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.870069822Z"
+    created: "2027-01-01T19:25:51.800681306Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3438,7 +3487,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.834070546Z"
+    created: "2027-01-01T19:25:51.773272016Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3487,7 +3536,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.797428472Z"
+    created: "2027-01-01T19:25:51.746122805Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3536,7 +3585,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.759966407Z"
+    created: "2027-01-01T19:25:51.719640415Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3585,7 +3634,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.72228333Z"
+    created: "2027-01-01T19:25:51.692736252Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3634,7 +3683,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.684875361Z"
+    created: "2027-01-01T19:25:51.665947741Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3683,7 +3732,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.647661875Z"
+    created: "2027-01-01T19:25:51.63894309Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3732,7 +3781,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.609508535Z"
+    created: "2027-01-01T19:25:51.611093796Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3781,7 +3830,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.5742487Z"
+    created: "2027-01-01T19:25:51.584289579Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3830,7 +3879,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.538110553Z"
+    created: "2027-01-01T19:25:51.557178393Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3879,7 +3928,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.502216789Z"
+    created: "2027-01-01T19:25:51.528553255Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3928,7 +3977,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.464409823Z"
+    created: "2027-01-01T19:25:51.501293398Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -3977,7 +4026,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.42778875Z"
+    created: "2027-01-01T19:25:51.472905547Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4026,7 +4075,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.391087018Z"
+    created: "2027-01-01T19:25:51.444878469Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4075,7 +4124,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.353962268Z"
+    created: "2027-01-01T19:25:51.417110674Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4124,7 +4173,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.318264294Z"
+    created: "2027-01-01T19:25:51.389622242Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4173,7 +4222,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.280444984Z"
+    created: "2027-01-01T19:25:51.361410599Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4222,7 +4271,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.244103646Z"
+    created: "2027-01-01T19:25:51.333497276Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4271,7 +4320,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.206026119Z"
+    created: "2027-01-01T19:25:51.304364846Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4320,7 +4369,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.165417609Z"
+    created: "2027-01-01T19:25:51.275517801Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4369,7 +4418,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.126971766Z"
+    created: "2027-01-01T19:25:51.246776695Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4418,7 +4467,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.088760681Z"
+    created: "2027-01-01T19:25:51.220271883Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4467,7 +4516,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.052138927Z"
+    created: "2027-01-01T19:25:51.192976853Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4516,7 +4565,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:33.014526059Z"
+    created: "2027-01-01T19:25:51.166827425Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4565,7 +4614,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.978570452Z"
+    created: "2027-01-01T19:25:51.139037111Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4614,7 +4663,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.941569477Z"
+    created: "2027-01-01T19:25:51.112329915Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4663,7 +4712,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.904074107Z"
+    created: "2027-01-01T19:25:51.085997358Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4712,7 +4761,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.867816919Z"
+    created: "2027-01-01T19:25:51.058345475Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4761,7 +4810,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.830144262Z"
+    created: "2027-01-01T19:25:51.030869335Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4810,7 +4859,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.793549358Z"
+    created: "2027-01-01T19:25:51.003702892Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4859,7 +4908,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.754967072Z"
+    created: "2027-01-01T19:25:50.977282223Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4908,7 +4957,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.718561765Z"
+    created: "2027-01-01T19:25:50.948627095Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -4957,7 +5006,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.681458817Z"
+    created: "2027-01-01T19:25:50.92059557Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5006,7 +5055,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.644507725Z"
+    created: "2027-01-01T19:25:50.892291602Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5055,7 +5104,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.607317779Z"
+    created: "2027-01-01T19:25:50.864162123Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5104,7 +5153,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.570263711Z"
+    created: "2027-01-01T19:25:50.836098755Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5153,7 +5202,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.532430207Z"
+    created: "2027-01-01T19:25:50.807228839Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5202,7 +5251,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.496564725Z"
+    created: "2027-01-01T19:25:50.778671817Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5251,7 +5300,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.458700485Z"
+    created: "2027-01-01T19:25:50.751469404Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5300,7 +5349,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.421572172Z"
+    created: "2027-01-01T19:25:50.723245576Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5349,7 +5398,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.385467555Z"
+    created: "2027-01-01T19:25:50.695678007Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5398,7 +5447,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.348092801Z"
+    created: "2027-01-01T19:25:50.667821418Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5447,7 +5496,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.305611502Z"
+    created: "2027-01-01T19:25:50.640281438Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5496,7 +5545,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.269814793Z"
+    created: "2027-01-01T19:25:50.61239114Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5545,7 +5594,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.233878796Z"
+    created: "2027-01-01T19:25:50.584151049Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5594,7 +5643,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.198068576Z"
+    created: "2027-01-01T19:25:50.556843241Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5643,7 +5692,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.161983845Z"
+    created: "2027-01-01T19:25:50.528727671Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5692,7 +5741,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.125849255Z"
+    created: "2027-01-01T19:25:50.501605178Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5741,7 +5790,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.089704564Z"
+    created: "2027-01-01T19:25:50.474167274Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5790,7 +5839,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.052643795Z"
+    created: "2027-01-01T19:25:50.446655257Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5839,7 +5888,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:32.015201366Z"
+    created: "2027-01-01T19:25:50.419713744Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5888,7 +5937,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.978074009Z"
+    created: "2027-01-01T19:25:50.392414269Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5937,7 +5986,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.941135031Z"
+    created: "2027-01-01T19:25:50.364936777Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -5986,7 +6035,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.904655975Z"
+    created: "2027-01-01T19:25:50.33718188Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6035,7 +6084,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.867936882Z"
+    created: "2027-01-01T19:25:50.308858036Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6084,7 +6133,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.829586056Z"
+    created: "2027-01-01T19:25:50.281186015Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6133,7 +6182,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.792688996Z"
+    created: "2027-01-01T19:25:50.25370543Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6182,7 +6231,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.755732206Z"
+    created: "2027-01-01T19:25:50.225396857Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6231,7 +6280,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.718765011Z"
+    created: "2027-01-01T19:25:50.197226174Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6280,7 +6329,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.681350403Z"
+    created: "2027-01-01T19:25:50.168213612Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6329,7 +6378,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.645430777Z"
+    created: "2027-01-01T19:25:50.141430025Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6378,7 +6427,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.61014886Z"
+    created: "2027-01-01T19:25:50.115795814Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6427,7 +6476,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.57557964Z"
+    created: "2027-01-01T19:25:50.090250664Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6476,7 +6525,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.541482255Z"
+    created: "2027-01-01T19:25:50.063837741Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6525,7 +6574,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.505626663Z"
+    created: "2027-01-01T19:25:50.036948943Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6574,7 +6623,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.470852184Z"
+    created: "2027-01-01T19:25:50.008366313Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6623,7 +6672,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.434757372Z"
+    created: "2027-01-01T19:25:49.979837856Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6672,7 +6721,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.400116512Z"
+    created: "2027-01-01T19:25:49.950606225Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6721,7 +6770,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.364602892Z"
+    created: "2027-01-01T19:25:49.922181229Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6770,7 +6819,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.329155705Z"
+    created: "2027-01-01T19:25:49.89366018Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6819,7 +6868,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.292830367Z"
+    created: "2027-01-01T19:25:49.86496528Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6868,7 +6917,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.258119938Z"
+    created: "2027-01-01T19:25:49.836035383Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6917,7 +6966,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.222710152Z"
+    created: "2027-01-01T19:25:49.807681575Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -6966,7 +7015,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.186770551Z"
+    created: "2027-01-01T19:25:49.779037612Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7015,7 +7064,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.14982347Z"
+    created: "2027-01-01T19:25:49.75171871Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7064,7 +7113,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.114642969Z"
+    created: "2027-01-01T19:25:49.725372169Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7113,7 +7162,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.079068935Z"
+    created: "2027-01-01T19:25:49.699686255Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7162,7 +7211,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.042291567Z"
+    created: "2027-01-01T19:25:49.675063309Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7211,7 +7260,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:31.007079163Z"
+    created: "2027-01-01T19:25:49.649122135Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7260,7 +7309,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.970374973Z"
+    created: "2027-01-01T19:25:49.621870037Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7309,7 +7358,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.93372962Z"
+    created: "2027-01-01T19:25:49.595443425Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7358,7 +7407,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.898401611Z"
+    created: "2027-01-01T19:25:49.56839607Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7407,7 +7456,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.863296251Z"
+    created: "2027-01-01T19:25:49.541563949Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7456,7 +7505,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.82794018Z"
+    created: "2027-01-01T19:25:49.514991712Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7505,7 +7554,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.792218657Z"
+    created: "2027-01-01T19:25:49.488181012Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7554,7 +7603,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.758430284Z"
+    created: "2027-01-01T19:25:49.461470824Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7603,7 +7652,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.722080344Z"
+    created: "2027-01-01T19:25:49.433885108Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7652,7 +7701,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.685853212Z"
+    created: "2027-01-01T19:25:49.40734608Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7701,7 +7750,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.650653603Z"
+    created: "2027-01-01T19:25:49.380349659Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7750,7 +7799,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.61387612Z"
+    created: "2027-01-01T19:25:49.35257144Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7799,7 +7848,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.578137734Z"
+    created: "2027-01-01T19:25:49.326507711Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7848,7 +7897,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.54319733Z"
+    created: "2027-01-01T19:25:49.299897098Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7897,7 +7946,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.508912673Z"
+    created: "2027-01-01T19:25:49.272538366Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7946,7 +7995,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.472904874Z"
+    created: "2027-01-01T19:25:49.241521341Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -7995,7 +8044,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.436098128Z"
+    created: "2027-01-01T19:25:49.214476088Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8044,7 +8093,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.400348173Z"
+    created: "2027-01-01T19:25:49.186948463Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8093,7 +8142,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.364759213Z"
+    created: "2027-01-01T19:25:49.159642606Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8142,7 +8191,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.328616437Z"
+    created: "2027-01-01T19:25:49.132499934Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8191,7 +8240,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.294131393Z"
+    created: "2027-01-01T19:25:49.104421652Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8240,7 +8289,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.257460266Z"
+    created: "2027-01-01T19:25:49.077831237Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8289,7 +8338,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.222413961Z"
+    created: "2027-01-01T19:25:49.050831457Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8338,7 +8387,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.186935781Z"
+    created: "2027-01-01T19:25:49.023707629Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8387,7 +8436,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.145521699Z"
+    created: "2027-01-01T19:25:48.996503724Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8436,7 +8485,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.111089758Z"
+    created: "2027-01-01T19:25:48.969199326Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8485,7 +8534,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.075330261Z"
+    created: "2027-01-01T19:25:48.943308843Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8534,7 +8583,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.040328782Z"
+    created: "2027-01-01T19:25:48.916462868Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8583,7 +8632,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:30.003208379Z"
+    created: "2027-01-01T19:25:48.888474001Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8632,7 +8681,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.965723377Z"
+    created: "2027-01-01T19:25:48.859139851Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8681,7 +8730,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.930509629Z"
+    created: "2027-01-01T19:25:48.831376845Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8730,7 +8779,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.89671618Z"
+    created: "2027-01-01T19:25:48.804206504Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8779,7 +8828,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.860331606Z"
+    created: "2027-01-01T19:25:48.777530632Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8828,7 +8877,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.825176641Z"
+    created: "2027-01-01T19:25:48.750004187Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8877,7 +8926,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.790487462Z"
+    created: "2027-01-01T19:25:48.716887353Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8926,7 +8975,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.754736013Z"
+    created: "2027-01-01T19:25:48.690488733Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -8975,7 +9024,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.71872884Z"
+    created: "2027-01-01T19:25:48.662900674Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9024,7 +9073,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.68320029Z"
+    created: "2027-01-01T19:25:48.635380497Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9073,7 +9122,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.648634471Z"
+    created: "2027-01-01T19:25:48.608358282Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9122,7 +9171,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.613381957Z"
+    created: "2027-01-01T19:25:48.580070124Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9171,7 +9220,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.577058532Z"
+    created: "2027-01-01T19:25:48.5543147Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9220,7 +9269,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.542829435Z"
+    created: "2027-01-01T19:25:48.526792746Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9269,7 +9318,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.508142119Z"
+    created: "2027-01-01T19:25:48.50011502Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9318,7 +9367,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.47246781Z"
+    created: "2027-01-01T19:25:48.473380009Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9367,7 +9416,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.436266266Z"
+    created: "2027-01-01T19:25:48.442517768Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9416,7 +9465,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.399697297Z"
+    created: "2027-01-01T19:25:48.412535429Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9465,7 +9514,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.364976381Z"
+    created: "2027-01-01T19:25:48.385870824Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9514,7 +9563,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.326361346Z"
+    created: "2027-01-01T19:25:48.358803342Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9563,7 +9612,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.290032893Z"
+    created: "2027-01-01T19:25:48.331186965Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9612,7 +9661,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.255809875Z"
+    created: "2027-01-01T19:25:48.302999599Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9661,7 +9710,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.219936201Z"
+    created: "2027-01-01T19:25:48.276187763Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9710,7 +9759,7 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.183550879Z"
+    created: "2027-01-01T19:25:48.247895777Z"
     dependencies:
     - name: agent-platform
       repository: https://app-vitals.github.io/agent
@@ -9752,53 +9801,4 @@ entries:
     urls:
     - https://app-vitals.github.io/shipwright/shipwright-1.32.1382.tgz
     version: 1.32.1382
-  - annotations:
-      artifacthub.io/changes: |
-        - kind: changed
-          description: "chart 1.32.1381 pins: admin=admin-v2.75.0,agent=agent-v2.120.1,chat=agent-chat-v15.4.0,mcp-server=mcp-server-v1.76.0,metrics=metrics-v2.68.0,task-store=task-store-v2.94.0"
-      licenses: MIT
-    apiVersion: v2
-    appVersion: 0.1.0
-    created: "2027-01-01T18:11:29.148345896Z"
-    dependencies:
-    - name: agent-platform
-      repository: https://app-vitals.github.io/agent
-      version: 0.6.0
-    - condition: postgresql.enabled
-      name: postgresql
-      repository: oci://ghcr.io/app-vitals/mirror/bitnamicharts
-      version: 18.12.30
-    - condition: ingress-nginx.enabled
-      name: ingress-nginx
-      repository: https://kubernetes.github.io/ingress-nginx
-      version: 4.15.1
-    - condition: traefik.enabled
-      name: traefik
-      repository: https://traefik.github.io/charts
-      version: 43.3.0
-    - condition: cert-manager.enabled
-      name: cert-manager
-      repository: https://charts.jetstack.io
-      version: v1.21.3
-    description: Shipwright Harness — the open-source autonomous software factory
-      for Claude Code. This chart packages the Shipwright services (admin, metrics,
-      task-store, chat) plus runtime agent provisioning and an optional bundled PostgreSQL,
-      for Kubernetes (defaults sized for a small cluster).
-    digest: dfb13e162d7129bbe3a369309fe02f75b5e07519c2982f4236976e8250b27774
-    home: https://shipwrightharness.com
-    keywords:
-    - shipwright
-    - claude-code
-    - delivery-agent
-    - ci-cd
-    maintainers:
-    - name: Shipwright Harness
-      url: https://shipwrightharness.com
-    name: shipwright
-    sources:
-    - https://github.com/app-vitals/shipwright
-    type: application
-    urls:
-    - https://app-vitals.github.io/shipwright/shipwright-1.32.1381.tgz
-    version: 1.32.1381
-generated: "2027-01-01T18:11:29.108252891Z"
+generated: "2027-01-01T19:25:48.218371447Z"
