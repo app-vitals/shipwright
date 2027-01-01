@@ -57,6 +57,12 @@ const item = (
   blockedAt: at,
   ...extra,
 });
+const totals = (
+  tasks: number,
+  prs: number,
+  waiting = 0,
+  mergedStillFlagged = 0,
+) => ({ tasks, prs, waiting, mergedStillFlagged });
 const blockedSummary = (extra: Record<string, unknown> = {}) => ({
   totals: { tasks: 1, prs: 1 },
   byReasonCode: [group("main_red", 1, 1, "2026-12-01T00:00:00Z")],
@@ -84,7 +90,7 @@ describe("blocked_overview", () => {
     const r = await call({ repo: ["org/r"], session: "s1" });
     expect(r.isError).toBe(false);
     const d = r.env.data;
-    expect(d.totals).toEqual({ tasks: 1, prs: 1 });
+    expect(d.totals).toEqual(totals(1, 1));
     expect(d.byReasonCode).toEqual([
       expect.objectContaining({ key: "main_red", count: 2 }),
     ]);
@@ -98,6 +104,43 @@ describe("blocked_overview", () => {
     expect(call1?.searchParams.getAll("repo")).toEqual(["org/r"]);
     expect(call1?.searchParams.get("session")).toBe("s1");
     expect(call1?.searchParams.get("limit")).toBe("100");
+  });
+
+  it("passes item state and separate blocked and waiting totals through", async () => {
+    const waiting = {
+      byState: [group("waiting_on_dependency", 1, 0, null)],
+      bySession: [group("s1", 1, 0, null)],
+      byRepo: [group("org/r", 1, 0, null)],
+    };
+    const { call, client } = await setup(
+      upstream(
+        blockedSummary({
+          totals: totals(1, 0, 1, 2),
+          waiting,
+          items: [
+            item("task", "t1", "2026-12-01T00:00:00Z", { state: "blocked" }),
+            item("task", "t2", null, {
+              state: "waiting_on_dependency",
+              waitingOn: [{ id: "t1", status: "blocked" }],
+            }),
+          ],
+        }),
+      ),
+    );
+    const r = await call({});
+    expect(r.env.data.totals).toEqual(totals(1, 0, 1, 2));
+    expect(r.env.data.waiting).toEqual(waiting);
+    expect(r.env.data.tasks.map((t: { state: string }) => t.state)).toEqual([
+      "blocked",
+      "waiting_on_dependency",
+    ]);
+    expect(r.env.data.tasks[1].waitingOn).toEqual([
+      { id: "t1", status: "blocked" },
+    ]);
+    const tool = (await client.listTools()).tools.find(
+      (t) => t.name === "blocked_overview",
+    );
+    expect(tool?.description).toContain("waiting is not blocked");
   });
 
   it("makes a bounded number of upstream calls however much is blocked", async () => {
@@ -154,7 +197,7 @@ describe("blocked_overview", () => {
       "c/z",
     ]);
     expect(summaries[0].searchParams.get("limit")).toBe("100");
-    expect(r.env.data.totals).toEqual({ tasks: 7, prs: 3 });
+    expect(r.env.data.totals).toEqual(totals(7, 3));
     expect(r.env.data.byRepo.map((g: { key: string }) => g.key)).toEqual([
       "a/x",
       "b/y",
@@ -194,7 +237,7 @@ describe("blocked_overview", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].searchParams.getAll("repo")).toEqual(["org/a", "org/b"]);
     expect(calls[0].searchParams.get("owner")).toBe("a@b.co");
-    expect(r.env.data.totals).toEqual({ tasks: 1, prs: 1 });
+    expect(r.env.data.totals).toEqual(totals(1, 1));
     expect(r.env.data.byRepo.map((g: { key: string }) => g.key)).toEqual([
       "org/r",
     ]);
@@ -273,7 +316,7 @@ describe("blocked_overview", () => {
     );
     const r = await call({ owner: "nobody@b.co" });
     expect(r.isError).toBe(false);
-    expect(r.env.data.totals).toEqual({ tasks: 0, prs: 0 });
+    expect(r.env.data.totals).toEqual(totals(0, 0));
     const notes = r.env.notes.join(" ");
     expect(notes).toContain('could not resolve owner "nobody@b.co"');
     expect(notes).toContain("does not mean that owner has no blocked");

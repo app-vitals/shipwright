@@ -53,7 +53,7 @@ export interface paths {
           column?: "planning" | "ideas" | "queued" | "in_progress" | "blocked";
           /** @description Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Also honored by `?state=ready|blocked`, which stay unpaged unless `limit` or `cursor` is sent. */
           cursor?: string;
-          /** @description Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`. */
+          /** @description Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `blockState`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`. */
           fields?: string;
           ready?: "true" | "false";
           /** @description Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account. */
@@ -5175,7 +5175,7 @@ export interface paths {
     };
     /**
      * Summarise blocked tasks and PRs by reason code, session and repo
-     * @description Returns `{ totals, byReasonCode, bySession, byRepo, items, limit, nextCursor }`. The totals and the three groupings (each `{ key, count, tasks, prs, oldestBlockedAt }`, oldest block first) cover every blocked item in scope: nothing is capped. `items` lists the blocked tasks and PRs, oldest block first (items with no block time last), paged by an explicit cursor: follow `nextCursor` (pass it back as `?cursor=`) until it is `null` (default `limit=100`, at most 1000). A blocked task is `status` blocked or open with a non-empty `blockedBy`. A blocked PR is blocked on its own (`blockedVia: pr`, block time from its open block episode) or only through a linked blocked task (`blockedVia: task`, the task's reason code and block time); a PR whose blocking task is already listed is counted once, under the task. A PR's session is its linked task's session; items with none group under `(no session)`, and a missing reason code under `(none)`. Filters: `repo` (repeatable: any of the repos, merged and sorted by the service), `owner` (an email address; the session owner, so a PR matches by its linked task's session and a PR with no linked task never does), `session`. An `owner` that matches no principal returns nothing. Agent tokens only see their own account's rows in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. A bad `limit` or cursor is a 400. Read-only.
+     * @description Returns `{ totals, byReasonCode, bySession, byRepo, waiting, items, limit, nextCursor }`. Each item has a `state`: `blocked` (task status `blocked`, or a PR record flagged blocked), or, for an open task that is not blocked, `waiting_on_dependency` (an unmet dependency, listed in `waitingOn`; also when `hitl`) or `waiting_on_person` (`hitl`). Waiting is not blocked and is not recorded as a block episode. `totals.tasks`, `totals.prs`, `byReasonCode`, `bySession` and `byRepo` cover blocked items only; `totals.waiting` and `waiting` (`byState`, `bySession`, `byRepo`) cover the waiting ones. A merged PR still flagged blocked is counted only in `totals.mergedStillFlagged` and is not listed. The totals and groupings (each `{ key, count, tasks, prs, oldestBlockedAt }`, oldest block first) cover every item in scope: nothing is capped. `items` lists the blocked and waiting tasks and the blocked PRs, oldest block first (items with no block time last), paged by an explicit cursor: follow `nextCursor` (pass it back as `?cursor=`) until it is `null` (default `limit=100`, at most 1000). A blocked PR is blocked on its own (`blockedVia: pr`, block time from its open block episode) or only through a linked blocked task (`blockedVia: task`, the task's reason code and block time); a PR whose blocking task is already listed is counted once, under the task. A PR's session is its linked task's session; items with none group under `(no session)`, and a missing reason code under `(none)`. Filters: `repo` (repeatable: any of the repos, merged and sorted by the service), `owner` (an email address; the session owner, so a PR matches by its linked task's session and a PR with no linked task never does), `session`. An `owner` that matches no principal returns nothing. Agent tokens only see their own account's rows in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. A bad `limit` or cursor is a 400. Read-only.
      */
     get: {
       parameters: {
@@ -6495,6 +6495,16 @@ export interface components {
        */
       state?: "ready" | "in_progress" | "blocked" | "closed";
       /**
+       * @description Derived, read-only; tells blocked from waiting. blocked = status `blocked`; waiting_on_dependency = open, not blocked, with an unmet dependency (also when `hitl`); waiting_on_person = open, not blocked, a human step (`hitl`); null otherwise. Waiting is not blocked. Present on task reads.
+       * @example waiting_on_dependency
+       * @enum {string|null}
+       */
+      blockState?:
+        | "blocked"
+        | "waiting_on_dependency"
+        | "waiting_on_person"
+        | null;
+      /**
        * @description Deprecated (ACM-5.2): the owner email is no longer stored, so this is always null. A task's owner is its session's; read `ownerId`/`ownerType`. Distinct from `assignee`/`claimedBy`, which identify agents.
        * @example dev@example.com
        */
@@ -7808,6 +7818,16 @@ export interface components {
          * @enum {string}
          */
         state?: "ready" | "in_progress" | "blocked" | "closed";
+        /**
+         * @description Derived, read-only; tells blocked from waiting. blocked = status `blocked`; waiting_on_dependency = open, not blocked, with an unmet dependency (also when `hitl`); waiting_on_person = open, not blocked, a human step (`hitl`); null otherwise. Waiting is not blocked. Present on task reads.
+         * @example waiting_on_dependency
+         * @enum {string|null}
+         */
+        blockState?:
+          | "blocked"
+          | "waiting_on_dependency"
+          | "waiting_on_person"
+          | null;
         /**
          * @description Deprecated (ACM-5.2): the owner email is no longer stored, so this is always null. A task's owner is its session's; read `ownerId`/`ownerType`. Distinct from `assignee`/`claimedBy`, which identify agents.
          * @example dev@example.com
@@ -10051,12 +10071,24 @@ export interface components {
     };
     BlockedSummaryResponse: {
       totals: {
+        /** @description Blocked tasks only. */
         tasks: number;
+        /** @description Blocked PRs only; merged ones excluded. */
         prs: number;
+        /** @description Waiting tasks, which are not blocked. */
+        waiting: number;
+        /** @description Merged PR records whose `blocked` flag is still set. */
+        mergedStillFlagged: number;
       };
       byReasonCode: components["schemas"]["BlockedReasonGroup"][];
       bySession: components["schemas"]["BlockedSummaryGroup"][];
       byRepo: components["schemas"]["BlockedSummaryGroup"][];
+      /** @description Groupings of the waiting items. */
+      waiting: {
+        byState: components["schemas"]["BlockedSummaryGroup"][];
+        bySession: components["schemas"]["BlockedSummaryGroup"][];
+        byRepo: components["schemas"]["BlockedSummaryGroup"][];
+      };
       items: components["schemas"]["BlockedSummaryItem"][];
       /** @example 100 */
       limit: number;
@@ -10101,6 +10133,16 @@ export interface components {
     BlockedSummaryItem: {
       /** @enum {string} */
       kind: "task" | "pr";
+      /**
+       * @description blocked = task status `blocked` or a PR record flagged blocked; the waiting states are open tasks held only by an unmet dependency or a human step. Waiting is not blocked.
+       * @enum {string}
+       */
+      state: "blocked" | "waiting_on_dependency" | "waiting_on_person";
+      /** @description The unmet dependencies of a `waiting_on_dependency` item; empty otherwise. */
+      waitingOn: {
+        id: string;
+        status: string;
+      }[];
       id: string;
       repo: string | null;
       session: string;

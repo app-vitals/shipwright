@@ -252,6 +252,15 @@ export const TaskSchema = z
         description:
           "Derived, read-only; the single source for a task's state tab. closed = terminal status; blocked = status `blocked` or any `blockedBy` entry (unmet dependency or hitl wait); in_progress = in_progress/pr_open/approved with no blockers; ready = otherwise. Present on task reads; ignored on writes.",
       }),
+    blockState: z
+      .enum(["blocked", "waiting_on_dependency", "waiting_on_person"])
+      .nullable()
+      .optional()
+      .openapi({
+        example: "waiting_on_dependency",
+        description:
+          "Derived, read-only; tells blocked from waiting. blocked = status `blocked`; waiting_on_dependency = open, not blocked, with an unmet dependency (also when `hitl`); waiting_on_person = open, not blocked, a human step (`hitl`); null otherwise. Waiting is not blocked. Present on task reads.",
+      }),
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
       description:
@@ -1530,7 +1539,7 @@ export const TaskListQuerySchema = z.object({
   fields: z.string().optional().openapi({
     example: "status,repo",
     description:
-      "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
+      "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `state`, `blockState`, `owner`, `ownerId`, `ownerType`, `claimState`, `claimExpiresAt`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
   }),
   ready: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
   accountId: z.string().optional().openapi({
@@ -5459,6 +5468,18 @@ export const BlockedReasonGroupSchema = BlockedSummaryGroupSchema.extend({
 export const BlockedSummaryItemSchema = z
   .object({
     kind: z.enum(["task", "pr"]),
+    state: z
+      .enum(["blocked", "waiting_on_dependency", "waiting_on_person"])
+      .openapi({
+        description:
+          "blocked = task status `blocked` or a PR record flagged blocked; the waiting states are open tasks held only by an unmet dependency or a human step. Waiting is not blocked.",
+      }),
+    waitingOn: z
+      .array(z.object({ id: z.string(), status: z.string() }))
+      .openapi({
+        description:
+          "The unmet dependencies of a `waiting_on_dependency` item; empty otherwise.",
+      }),
     id: z.string(),
     repo: z.string().nullable(),
     session: z.string(),
@@ -5479,10 +5500,30 @@ export const BlockedSummaryItemSchema = z
 
 export const BlockedSummaryResponseSchema = z
   .object({
-    totals: z.object({ tasks: z.number().int(), prs: z.number().int() }),
+    totals: z.object({
+      tasks: z.number().int().openapi({ description: "Blocked tasks only." }),
+      prs: z
+        .number()
+        .int()
+        .openapi({ description: "Blocked PRs only; merged ones excluded." }),
+      waiting: z
+        .number()
+        .int()
+        .openapi({ description: "Waiting tasks, which are not blocked." }),
+      mergedStillFlagged: z.number().int().openapi({
+        description: "Merged PR records whose `blocked` flag is still set.",
+      }),
+    }),
     byReasonCode: z.array(BlockedReasonGroupSchema),
     bySession: z.array(BlockedSummaryGroupSchema),
     byRepo: z.array(BlockedSummaryGroupSchema),
+    waiting: z
+      .object({
+        byState: z.array(BlockedSummaryGroupSchema),
+        bySession: z.array(BlockedSummaryGroupSchema),
+        byRepo: z.array(BlockedSummaryGroupSchema),
+      })
+      .openapi({ description: "Groupings of the waiting items." }),
     items: z.array(BlockedSummaryItemSchema),
     limit: z.number().int().openapi({ example: 100 }),
     nextCursor: nextCursorField,

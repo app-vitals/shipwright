@@ -120,7 +120,7 @@ Skill adherence over time: per command (dev-task, review, patch) and day or week
 
 ## `blocked_overview`
 
-What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, plus the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store's blocked summary: totals and groupings cover everything, the item lists are the oldest 100. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
+What is blocked right now and why: blocked tasks and PRs grouped by reason code, by session and by repo, oldest block first, and apart from them the tasks that are only waiting (on a dependency or a person) — waiting is not blocked. Each item has a `state` (blocked, waiting_on_dependency or waiting_on_person); totals count blocked tasks and PRs, waiting tasks and merged PRs still flagged separately. Also the block-episode summary (episodes and time blocked by reason code and resolver) for the period (default 30d). Backed by the task store's blocked summary: totals and groupings cover everything, the item lists are the oldest 100. `owner` narrows to work in sessions owned by that owner. Use it for "what is stuck and for how long"; use tasks_list or prs_list for the rows in full.
 
 - **Inputs:** 
   - `account` (string, optional): Account id or exact account name (case-insensitive). Omit for every account you may see.
@@ -223,7 +223,7 @@ Counts of review findings grouped by severity, category, reviewer, verification 
 
 ## `session_get`
 
-Get one session in full: its rollup (state, waiting since, repos), the number of tasks per status, every task that is not finished with its block reason, reason code, blocked-since and what it is blocked by, the waiting tasks (hitl, blocked or pr_blocked) with their reasons, its PRs with review state and the Perfect PR verdict once merged, and its planning documents. Use it to answer why a session is waiting or blocked. If the slug exists in several accounts, pass `account`.
+Get one session in full: its rollup (state, waiting since, repos), the number of tasks per status, every task that is not finished with its block reason, reason code, blocked-since and what it is blocked by, the waiting tasks (hitl, blocked or pr_blocked) with their reasons, its PRs with review state and the Perfect PR verdict once merged, and its planning documents. Each task row has a `blockState` (blocked, waiting_on_dependency, waiting_on_person or null): waiting is not blocked. Use it to answer why a session is waiting or blocked. If the slug exists in several accounts, pass `account`.
 
 - **Inputs:** 
   - `slug` (string, required): The session slug.

@@ -97,7 +97,7 @@ function makeApp(data: Data, scopeResolver?: ScopeResolver) {
       const p: Principal = principal;
       return data.tasks.filter(
         (t) =>
-          t.status === "blocked" &&
+          (t.status === "blocked" || Array.isArray(t.blockedBy)) &&
           inScope(p, t) &&
           (!filters?.session || t.session === filters.session) &&
           (!filters?.repo || filters.repo.includes(String(t.repo))) &&
@@ -195,7 +195,13 @@ interface Group {
 }
 interface Body {
   ownerLookup?: "ok" | "unavailable";
-  totals: { tasks: number; prs: number };
+  totals: {
+    tasks: number;
+    prs: number;
+    waiting?: number;
+    mergedStillFlagged?: number;
+  };
+  waiting: { byState: Group[]; bySession: Group[]; byRepo: Group[] };
   byReasonCode: Group[];
   bySession: Group[];
   byRepo: Group[];
@@ -206,6 +212,8 @@ interface Body {
     blockedAt: string | null;
     blockedReasonCode: string | null;
     blockedVia: string | null;
+    state: string;
+    waitingOn: { id: string; status: string }[];
   }[];
   limit: number;
   nextCursor: string | null;
@@ -358,7 +366,7 @@ describe("GET /blocked-summary", () => {
     const data: Data = { tasks: [], prs: [] };
     for (let n = 1; n <= 5; n++) data.prs.push(prRow(`p${n}`, n));
     const { body } = await get(makeApp(data), "?accountId=acct-1");
-    expect(body.totals).toEqual({ tasks: 0, prs: 5 });
+    expect(body.totals).toMatchObject({ tasks: 0, prs: 5 });
   });
 
   it("pages items with an explicit cursor; groups still cover everything", async () => {
@@ -406,7 +414,7 @@ describe("GET /blocked-summary", () => {
       s.body.items.filter((i) => i.kind === "task").map((i) => i.id),
     ).toEqual(["t2"]);
     const r = await get(app, "?accountId=acct-1&repo=org/zzz");
-    expect(r.body.totals).toEqual({ tasks: 0, prs: 0 });
+    expect(r.body.totals).toMatchObject({ tasks: 0, prs: 0 });
   });
 
   it("merges repeated repo params across repos", async () => {
@@ -440,7 +448,7 @@ describe("GET /blocked-summary", () => {
     // t2 by its own session owner, p1 through linked t3 in session s3.
     expect(r.body.items.map((i) => i.id).sort()).toEqual(["p1", "t2"]);
     const none = await get(app, "?accountId=acct-1&owner=x@example.com");
-    expect(none.body.totals).toEqual({ tasks: 0, prs: 0 });
+    expect(none.body.totals).toMatchObject({ tasks: 0, prs: 0 });
     expect(r.body.ownerLookup).toBe("ok");
     expect(none.body.ownerLookup).toBe("unavailable");
     const bare = await get(app, "?accountId=acct-1");
@@ -454,7 +462,7 @@ describe("GET /blocked-summary", () => {
       makeApp(withLinks(seeded())),
       "?accountId=acct-1&session=s3",
     );
-    expect(body.totals).toEqual({ tasks: 0, prs: 1 });
+    expect(body.totals).toMatchObject({ tasks: 0, prs: 1 });
     expect(body.items.map((i) => [i.id, i.session])).toEqual([["p1", "s3"]]);
   });
 
@@ -467,7 +475,7 @@ describe("GET /blocked-summary", () => {
     const seen: string[] = [];
     let cursor: string | null = null;
     let pages = 0;
-    let totals = { tasks: -1, prs: -1 };
+    let totals: Body["totals"] = { tasks: -1, prs: -1 };
     do {
       const r: { status: number; body: Body } = await get(
         app,
@@ -480,7 +488,7 @@ describe("GET /blocked-summary", () => {
       cursor = r.body.nextCursor;
       pages++;
     } while (cursor !== null && pages < 20);
-    expect(totals).toEqual({ tasks: 0, prs: 4 });
+    expect(totals).toMatchObject({ tasks: 0, prs: 4 });
     expect(seen).toHaveLength(totals.tasks + totals.prs);
     expect(new Set(seen).size).toBe(seen.length);
   });
@@ -490,6 +498,51 @@ describe("GET /blocked-summary", () => {
     expect((await get(app, "?limit=0")).status).toBe(400);
     expect((await get(app, "?limit=abc")).status).toBe(400);
     expect((await get(app, "?cursor=not-a-cursor")).status).toBe(400);
+  });
+
+  it("reports waiting apart from blocked and merged flagged PRs on their own line", async () => {
+    const waiting = (id: string, blockedBy: unknown[]) =>
+      blockedTask(id, {
+        status: "pending",
+        blockedReason: null,
+        blockedReasonCode: null,
+        blockedAt: null,
+        blockedBy,
+      });
+    const data: Data = {
+      tasks: [
+        blockedTask("tb"),
+        waiting("tw", [
+          { type: "hitl" },
+          { type: "dependency", id: "d1", status: "pr_open" },
+        ]),
+        waiting("th", [{ type: "hitl" }]),
+      ],
+      prs: [prRow("pm", 1, { state: "merged" }), prRow("po", 2)],
+    };
+    const { status, body } = await get(makeApp(data), "?accountId=acct-1");
+    expect(status).toBe(200);
+    expect(body.totals).toEqual({
+      tasks: 1,
+      prs: 1,
+      waiting: 2,
+      mergedStillFlagged: 1,
+    });
+    expect(body.items.find((i) => i.id === "tw")).toMatchObject({
+      state: "waiting_on_dependency",
+      waitingOn: [{ id: "d1", status: "pr_open" }],
+    });
+    expect(body.items.find((i) => i.id === "th")?.state).toBe(
+      "waiting_on_person",
+    );
+    expect(body.items.find((i) => i.id === "po")?.state).toBe("blocked");
+    expect(body.items.map((i) => i.id)).not.toContain("pm");
+    expect(body.byRepo.map((g) => g.count)).toEqual([2]);
+    expect(body.waiting.byState.map((g) => g.key).sort()).toEqual([
+      "waiting_on_dependency",
+      "waiting_on_person",
+    ]);
+    expect(body.waiting.byRepo.map((g) => g.count)).toEqual([2]);
   });
 
   it("requires auth", async () => {

@@ -256,6 +256,6 @@ describeOrSkip("TaskService dependency resolution (integration)", () => {
     const summary = new BlockedSummaryService(prisma, service, {
       list: async () => ({ prs: [], total: 0, limit: 500, nextCursor: null }),
     });
-    expect((await summary.summary(admin, {})).totals.tasks).toBe(1);
+    expect((await summary.summary(admin, {})).totals.waiting).toBe(1);
   });
 });

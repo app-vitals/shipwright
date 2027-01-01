@@ -85,6 +85,7 @@ const task = (n: number) => ({
   accountId: "a",
   repo: "org/r",
   session: "s",
+  status: "blocked",
   title: `t${n}`,
   pr: null,
   blockedReason: "r",
@@ -121,6 +122,7 @@ describe("BlockedSummaryService read shape", () => {
       "blockedReasonCode",
       "blockedAt",
       "createdAt",
+      "state",
     ]) {
       expect(BLOCKED_SUMMARY_PR_COLUMNS as readonly string[]).toContain(col);
     }
@@ -162,7 +164,7 @@ describe("BlockedSummaryService read shape", () => {
     const r = await service.summary(SYSTEM_PRINCIPAL, { limit: 2 });
     expect(r.items.length).toBe(2);
     expect(r.nextCursor).not.toBeNull();
-    expect(r.totals).toEqual({ tasks: 4, prs: 7 });
+    expect(r.totals).toMatchObject({ tasks: 4, prs: 7 });
     expect(r.byReasonCode.reduce((n, g) => n + g.count, 0)).toBe(11);
     expect(r.bySession.reduce((n, g) => n + g.count, 0)).toBe(11);
     expect(r.byRepo.reduce((n, g) => n + g.count, 0)).toBe(11);

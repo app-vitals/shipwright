@@ -4,10 +4,13 @@
  * The single definition of a task's derived state. Pure helpers, no I/O:
  *
  *   classifyTaskState(task)           → "ready" | "in_progress" | "blocked" | "closed"
+ *   classifyBlockState(task)          → "blocked" | "waiting_on_dependency" |
+ *                                       "waiting_on_person" | null
  *   bucketTaskColumn(task, prBlocked) → the admin board column
  *   isUnstartedTask(task)             → may a patrol cancel it (nobody started it)
  *
- * Task reads serve `classifyTaskState` as `state` (see TaskService), session
+ * Task reads serve `classifyTaskState` as `state` and `classifyBlockState` as
+ * `blockState` (see TaskService; the blocked summary uses the latter), session
  * reads serve the rollup (session-rollup.ts), and `GET /tasks?column=` is the
  * SQL form of `bucketTaskColumn` (TaskService.columnWhere; kept in step by
  * tasks.column.integration.test.ts). The admin UI renders these values and
@@ -62,6 +65,25 @@ export function classifyTaskState(task: TaskStateLike): TaskState {
     return "in_progress";
   }
   return "ready";
+}
+
+/** Why a task classified `blocked` is held: a real block, or only its turn. */
+export type BlockState =
+  | "blocked"
+  | "waiting_on_dependency"
+  | "waiting_on_person";
+
+/**
+ * Splits classifyTaskState's `blocked` into blocked (status `blocked`) and
+ * waiting (an open task held only by an unmet dependency or a human step; a
+ * dependency wins over `hitl`). Null for every other task.
+ */
+export function classifyBlockState(task: TaskStateLike): BlockState | null {
+  if (classifyTaskState(task) !== "blocked") return null;
+  if (task.status === "blocked") return "blocked";
+  return task.blockedBy?.some((b) => b.type === "dependency")
+    ? "waiting_on_dependency"
+    : "waiting_on_person";
 }
 
 /**

@@ -14,6 +14,7 @@ import {
 } from "./session-rollup.ts";
 import {
   bucketTaskColumn,
+  classifyBlockState,
   classifyTaskState,
   isUnstartedTask,
   REVIEW_BLOCK_PREFIXES,
@@ -420,4 +421,33 @@ describe("isUnstartedTask", () => {
       expect(isUnstartedTask({ ...PENDING, status })).toBe(false);
     },
   );
+});
+
+// ─── classifyBlockState (block-reasons 2.2) ──────────────────────────────────
+
+describe("classifyBlockState", () => {
+  const dep = { type: "dependency", id: "d", status: "pending" } as const;
+  const hitl = { type: "hitl" } as const;
+  const explicit = { type: "blocked", reason: null } as const;
+
+  test.each([
+    ["status blocked", "blocked", [explicit], "blocked"],
+    [
+      "status blocked with an unmet dependency",
+      "blocked",
+      [explicit, dep],
+      "blocked",
+    ],
+    ["unmet dependency", "pending", [dep], "waiting_on_dependency"],
+    ["dependency and hitl", "pending", [hitl, dep], "waiting_on_dependency"],
+    ["hitl only", "pending", [hitl], "waiting_on_person"],
+    ["in flight, unmet dependency", "pr_open", [dep], "waiting_on_dependency"],
+    ["ready", "pending", [], null],
+    ["in progress", "in_progress", [], null],
+    ["closed", "merged", [hitl, dep], null],
+  ] as const)("%s", (_name, status, blockedBy, expected) => {
+    expect(classifyBlockState({ status, blockedBy: [...blockedBy] })).toBe(
+      expected,
+    );
+  });
 });

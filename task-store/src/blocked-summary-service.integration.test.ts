@@ -12,14 +12,23 @@
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */
 
-import { afterAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import { type Principal, SYSTEM_PRINCIPAL } from "./access-policy.ts";
 import {
   type BlockedSummaryResult,
   BlockedSummaryService,
 } from "./blocked-summary-service.ts";
+import { parseFields } from "./lib/fields-projection.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
+import { TASK_FIELDS_SPEC } from "./routes/tasks.ts";
 import { TaskService } from "./task-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -43,8 +52,13 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
   const keyed = (r: BlockedSummaryResult) =>
     Object.fromEntries(r.byReasonCode.map((g) => [g.key, g.count]));
 
-  beforeEach(async () => {
+  // One client for the file: a client per test would leave its pool open until
+  // the run ends and exhaust the server's connection limit.
+  beforeAll(() => {
     prisma = createPrismaClient(TEST_DB as string);
+  });
+
+  beforeEach(async () => {
     await prisma.blockEpisode.deleteMany();
     await prisma.pullRequestEvent.deleteMany();
     await prisma.prFinding.deleteMany();
@@ -150,7 +164,7 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
     );
     // t1, t2 and bs-t-out-repo; PRs 5 (own), 9 (own), out-repo 5; PR 11 is
     // counted once, under bs-t1.
-    expect(r.totals).toEqual({ tasks: 3, prs: 3 });
+    expect(r.totals).toMatchObject({ tasks: 3, prs: 3 });
     expect(r.items.some((i) => i.kind === "pr" && i.prNumber === 11)).toBe(
       false,
     );
@@ -184,7 +198,7 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       { ...SYSTEM_PRINCIPAL, accountId: ACCT_A },
       {},
     );
-    expect(r.totals).toEqual({ tasks: 3, prs: 3 });
+    expect(r.totals).toMatchObject({ tasks: 3, prs: 3 });
     expect(r.items.some((i) => i.kind === "pr" && i.prNumber === 11)).toBe(
       false,
     );
@@ -215,7 +229,7 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       { agentId: "a", repos: [], accountId: "" },
       {},
     );
-    expect(none.totals).toEqual({ tasks: 0, prs: 0 });
+    expect(none.totals).toMatchObject({ tasks: 0, prs: 0 });
   });
 
   it("pages items by cursor and returns each exactly once", async () => {
@@ -225,7 +239,7 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
     let pages = 0;
     do {
       const page = await service.summary(principal, { limit: 2, cursor });
-      expect(page.totals).toEqual({ tasks: 3, prs: 3 });
+      expect(page.totals).toMatchObject({ tasks: 3, prs: 3 });
       seen.push(...page.items.map((i) => i.id));
       cursor = page.nextCursor ?? undefined;
       pages++;
@@ -253,7 +267,7 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       { ...SYSTEM_PRINCIPAL, accountId: ACCT_A },
       { session: "sess-3" },
     );
-    expect(r.totals).toEqual({ tasks: 0, prs: 1 });
+    expect(r.totals).toMatchObject({ tasks: 0, prs: 1 });
     expect(r.items).toHaveLength(1);
     expect(r.items[0]).toMatchObject({
       kind: "pr",
@@ -279,7 +293,7 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
     const seen: string[] = [];
     let cursor: string | undefined;
     let pages = 0;
-    let totals = { tasks: -1, prs: -1 };
+    let totals = { tasks: -1, prs: -1 } as BlockedSummaryResult["totals"];
     do {
       const page = await service.summary(principal, {
         repo: REPO_NULL,
@@ -292,7 +306,7 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       cursor = page.nextCursor ?? undefined;
       pages++;
     } while (cursor !== undefined && pages < 20);
-    expect(totals).toEqual({ tasks: 0, prs: 4 });
+    expect(totals).toMatchObject({ tasks: 0, prs: 4 });
     expect(seen).toHaveLength(totals.tasks + totals.prs);
     expect(new Set(seen).size).toBe(seen.length);
   });
@@ -335,9 +349,9 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       expect(r.items.map((i) => i.id).sort()).toEqual(
         ["bs-t2", String(r.items.find((i) => i.kind === "pr")?.id)].sort(),
       );
-      expect(r.totals).toEqual({ tasks: 1, prs: 1 });
+      expect(r.totals).toMatchObject({ tasks: 1, prs: 1 });
       const none = await service.summary(principal, { ownerId: "nobody" });
-      expect(none.totals).toEqual({ tasks: 0, prs: 0 });
+      expect(none.totals).toMatchObject({ tasks: 0, prs: 0 });
     });
 
     it("resolves an owner email, and an unknown owner matches nothing", async () => {
@@ -366,7 +380,7 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       const hit = await svc.summary(principal, { owner: "o@example.com" });
       expect(hit.items.map((i) => i.id)).toEqual(["bs-t2"]);
       const miss = await svc.summary(principal, { owner: "x@example.com" });
-      expect(miss.totals).toEqual({ tasks: 0, prs: 0 });
+      expect(miss.totals).toMatchObject({ tasks: 0, prs: 0 });
       expect(hit.ownerLookup).toBe("ok");
       expect(miss.ownerLookup).toBe("unavailable");
     });
@@ -388,7 +402,7 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       );
       const out = await svc.summary(principal, { owner: "o@example.com" });
       expect(out.ownerLookup).toBe("unavailable");
-      expect(out.totals).toEqual({ tasks: 0, prs: 0 });
+      expect(out.totals).toMatchObject({ tasks: 0, prs: 0 });
       const explicit = await svc.summary(principal, {
         owner: "o@example.com",
         ownerId: OWNER,
@@ -463,12 +477,17 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
         "deps-assigned",
         "deps-waiting",
       ]);
-      expect(r.totals).toEqual({ tasks: 2, prs: 0 });
+      expect(r.totals).toMatchObject({ tasks: 0, prs: 0, waiting: 2 });
+      expect(r.byReasonCode).toEqual([]);
+      expect(r.bySession).toEqual([]);
+      expect(r.byRepo).toEqual([]);
       expect(r.items.find((i) => i.id === "deps-waiting")).toMatchObject({
         kind: "task",
         repo: REPO_DEPS,
         session: "sess-deps",
         blockedReasonCode: null,
+        state: "waiting_on_dependency",
+        waitingOn: [{ id: "dep-cross", status: "in_progress" }],
       });
     });
 
@@ -481,13 +500,15 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
         data: open("hitl-only", { repo: REPO_HITL, hitl: true }) as never,
       });
       const r = await service.summary(principal, { repo: REPO_HITL });
-      expect(r.totals).toEqual({ tasks: 1, prs: 0 });
+      expect(r.totals).toMatchObject({ tasks: 0, prs: 0, waiting: 1 });
       expect(r.items).toHaveLength(1);
       expect(r.items[0]).toMatchObject({
         kind: "task",
         id: "hitl-only",
         repo: REPO_HITL,
         hitl: true,
+        state: "waiting_on_person",
+        waitingOn: [],
       });
     });
 
@@ -496,6 +517,118 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       const ids = r.items.map((i) => i.id);
       expect(ids).toContain("deps-assigned");
       expect(ids).not.toContain("deps-waiting");
+    });
+  });
+
+  describe("blocked versus waiting", () => {
+    const REPO = "org/bs-wait";
+    const principal = { ...SYSTEM_PRINCIPAL, accountId: ACCT_A };
+    const row = (id: string, over: Record<string, unknown>) => ({
+      id,
+      accountId: ACCT_A,
+      title: id,
+      status: "pending",
+      repo: REPO,
+      session: "sess-wait",
+      ...over,
+    });
+
+    beforeEach(async () => {
+      await prisma.task.createMany({
+        data: [
+          row("w-dep-target", { repo: "org/bs-wait-other" }),
+          row("w-on-dep", { dependencies: ["w-dep-target"] }),
+          row("w-on-both", { dependencies: ["w-dep-target"], hitl: true }),
+          row("w-on-person", { hitl: true, session: "sess-person" }),
+          row("w-blank", { status: "blocked", blockedReason: "" }),
+        ] as never,
+      });
+      await prisma.pullRequest.createMany({
+        data: [
+          {
+            accountId: ACCT_A,
+            repo: REPO,
+            prNumber: 1,
+            state: "merged",
+            blocked: true,
+            blockedReason: "ci red",
+          },
+          { accountId: ACCT_A, repo: REPO, prNumber: 2, blocked: true },
+        ] as never,
+      });
+    });
+
+    it("counts waiting apart from blocked, in totals and groupings", async () => {
+      const r = await service.summary(principal, { repo: REPO });
+      expect(r.totals).toEqual({
+        tasks: 1,
+        prs: 1,
+        waiting: 3,
+        mergedStillFlagged: 1,
+      });
+      const states = Object.fromEntries(r.items.map((i) => [i.id, i.state]));
+      expect(states["w-on-dep"]).toBe("waiting_on_dependency");
+      expect(states["w-on-both"]).toBe("waiting_on_dependency");
+      expect(states["w-on-person"]).toBe("waiting_on_person");
+      expect(states["w-blank"]).toBe("blocked");
+      expect(r.items.find((i) => i.id === "w-on-dep")?.waitingOn).toEqual([
+        { id: "w-dep-target", status: "pending" },
+      ]);
+      // The blank block and PR 2 only: no waiting item, no merged PR.
+      expect(keyed(r)).toEqual({ "(none)": 2 });
+      expect(r.bySession.map((g) => g.key).sort()).toEqual([
+        "(no session)",
+        "sess-wait",
+      ]);
+      expect(r.bySession.reduce((n, g) => n + g.count, 0)).toBe(2);
+      expect(r.byRepo.map((g) => [g.key, g.count])).toEqual([[REPO, 2]]);
+      expect(r.items.some((i) => i.prNumber === 1)).toBe(false);
+      expect(
+        Object.fromEntries(r.waiting.byState.map((g) => [g.key, g.count])),
+      ).toEqual({ waiting_on_dependency: 2, waiting_on_person: 1 });
+      expect(
+        Object.fromEntries(r.waiting.bySession.map((g) => [g.key, g.count])),
+      ).toEqual({ "sess-wait": 2, "sess-person": 1 });
+      expect(r.waiting.byRepo.map((g) => [g.key, g.count])).toEqual([
+        [REPO, 3],
+      ]);
+      // Waiting is reported here only: no episode is written for it.
+      expect(await prisma.blockEpisode.count({ where: { repo: REPO } })).toBe(
+        0,
+      );
+      const pr = await prisma.pullRequest.findFirstOrThrow({
+        where: { repo: REPO, prNumber: 1 },
+      });
+      expect(pr.blocked).toBe(true);
+    });
+
+    it("serves the same value as blockState on every task read", async () => {
+      const tasks = new TaskService(prisma);
+      const expected = {
+        "w-on-dep": "waiting_on_dependency",
+        "w-on-both": "waiting_on_dependency",
+        "w-on-person": "waiting_on_person",
+        "w-blank": "blocked",
+      };
+      const pick = (
+        rows: { id: string; blockState?: unknown; state?: unknown }[],
+      ) => Object.fromEntries(rows.map((t) => [t.id, t.blockState]));
+      const filters = { repo: [REPO] };
+      for (const f of [
+        filters,
+        { ...filters, state: "blocked" as const },
+        { ...filters, fields: parseFields("blockState", TASK_FIELDS_SPEC) },
+      ]) {
+        const page = await tasks.list(principal, f);
+        expect(pick(page.tasks)).toEqual(expected);
+      }
+      const one = await tasks.get(principal, "w-on-dep");
+      expect(one.blockState).toBe("waiting_on_dependency");
+      // The existing `state` field is unchanged.
+      expect(one.state).toBe("blocked");
+      const ready = await tasks.list(principal, { state: "ready" });
+      const target = ready.tasks.find((t) => t.id === "w-dep-target");
+      expect(target?.blockState).toBeNull();
     });
   });
 
@@ -558,7 +691,7 @@ describeOrSkip("BlockedSummaryService (integration)", () => {
       const small = await paged.summary(principal, { limit: 2 });
       expect(small.items.length).toBe(2);
       expect(small.nextCursor).not.toBeNull();
-      expect(small.totals).toEqual({ tasks: 4, prs: 7 });
+      expect(small.totals).toMatchObject({ tasks: 4, prs: 7 });
       const total = (g: { count: number }[]) =>
         g.reduce((n, x) => n + x.count, 0);
       expect(total(small.byReasonCode)).toBe(11);

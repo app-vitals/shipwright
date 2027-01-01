@@ -28,7 +28,10 @@ const SESSIONS = [
 ];
 
 // Detail-only session whose open-task page has a next cursor.
-const PAGING_SESSIONS = [session({ slug: "endless", accountId: "a1" })];
+const PAGING_SESSIONS = [
+  session({ slug: "endless", accountId: "a1" }),
+  session({ slug: "waits", accountId: "a1" }),
+];
 
 interface Opts {
   ownerLookup?: "ok" | "unavailable";
@@ -150,6 +153,7 @@ async function setup(opts: Opts = {}) {
           blockedReasonCode: "needs_decision",
           blockedAt: "2026-01-02T00:00:00.000Z",
           blockedBy: ["t-dep"],
+          blockState: "blocked",
           pr: null,
           repo: "org/r",
         },
@@ -166,6 +170,17 @@ async function setup(opts: Opts = {}) {
           blockedAt: "2026-01-03T00:00:00.000Z",
           blockedBy: [],
           pr: null,
+          repo: "org/r",
+        },
+        {
+          id: "t-wait",
+          session: "waits",
+          accountId: "a1",
+          title: "Queued",
+          status: "pending",
+          hitl: false,
+          blockedBy: [{ type: "dependency", id: "t-pr", status: "pr_open" }],
+          blockState: "waiting_on_dependency",
           repo: "org/r",
         },
         {
@@ -422,12 +437,30 @@ describe("session_get", () => {
       "t-pr",
     ]);
     expect(d.unfinishedTasks[0]).toMatchObject({
+      blockState: "blocked",
       blockedReason: "waiting on API",
       blockedReasonCode: "needs_decision",
       blockedAt: "2026-01-02T00:00:00.000Z",
       blockedBy: ["t-dep"],
     });
     expect(d.documents[0]).toMatchObject({ kind: "spec", number: 1 });
+  });
+
+  it("reports a task with an unmet dependency as waiting, not blocked", async () => {
+    const { call, requests } = await setup();
+    const r = await call("session_get", { slug: "waits" });
+    expect(r.isError).toBe(false);
+    const task = requests.find((u) => u.pathname === "/tasks");
+    expect(task?.searchParams.get("fields")?.split(",")).toContain(
+      "blockState",
+    );
+    expect(r.json.data.unfinishedTasks).toEqual([
+      expect.objectContaining({
+        id: "t-wait",
+        blockState: "waiting_on_dependency",
+      }),
+    ]);
+    expect(sessionGet.description).toContain("waiting is not blocked");
   });
 
   it("reads PRs with one /prs?session= call and no per-PR lookups", async () => {

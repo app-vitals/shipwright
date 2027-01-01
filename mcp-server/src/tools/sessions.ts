@@ -191,6 +191,7 @@ const TASK_FIELDS = [
   "blockedReason",
   "blockedReasonCode",
   "blockedBy",
+  "blockState",
 ].join(",");
 
 function taskView(t: Row): Row {
@@ -205,6 +206,7 @@ function taskView(t: Row): Row {
     blockedReasonCode: t.blockedReasonCode ?? null,
     blockedAt: t.blockedAt ?? null,
     blockedBy: t.blockedBy ?? [],
+    blockState: t.blockState ?? null,
     pr: t.pr ?? null,
     prUrl: t.prUrl ?? null,
   };
@@ -300,7 +302,7 @@ async function ambiguousAccounts(
 export const sessionGet: ToolModule<typeof getSchema> = {
   name: "session_get",
   description:
-    "Get one session in full: its rollup (state, waiting since, repos), the number of tasks per status, every task that is not finished with its block reason, reason code, blocked-since and what it is blocked by, the waiting tasks (hitl, blocked or pr_blocked) with their reasons, its PRs with review state and the Perfect PR verdict once merged, and its planning documents. Use it to answer why a session is waiting or blocked. If the slug exists in several accounts, pass `account`.",
+    "Get one session in full: its rollup (state, waiting since, repos), the number of tasks per status, every task that is not finished with its block reason, reason code, blocked-since and what it is blocked by, the waiting tasks (hitl, blocked or pr_blocked) with their reasons, its PRs with review state and the Perfect PR verdict once merged, and its planning documents. Each task row has a `blockState` (blocked, waiting_on_dependency, waiting_on_person or null): waiting is not blocked. Use it to answer why a session is waiting or blocked. If the slug exists in several accounts, pass `account`.",
   inputSchema: getSchema,
   readOnlyHint: true,
   exampleInput: { slug: "my-session" },
