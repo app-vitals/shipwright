@@ -82,6 +82,8 @@ interface PassAcc {
   openers: Set<string>;
 }
 
+const UNTIMED_SCAN_STATUSES = new Set(["skipped", "not_recorded"]);
+
 const passKeyOf = (prRecordId: string, passKey: string) =>
   `${prRecordId}\u0000${passKey}`;
 
@@ -98,8 +100,8 @@ function figures(
   for (const p of passes) {
     if (p.scanStatus)
       statusCounts[p.scanStatus] = (statusCounts[p.scanStatus] ?? 0) + 1;
-    // A `skipped` pass (mode needs no scan) records ~0 ms; it is not a scan time.
-    if (p.scanMs !== null && p.scanStatus !== "skipped")
+    // No scan time for `skipped` (nothing was scanned) or `not_recorded`.
+    if (p.scanMs !== null && !UNTIMED_SCAN_STATUSES.has(p.scanStatus ?? ""))
       durations.push(p.scanMs);
   }
   const verified = findings.filter(

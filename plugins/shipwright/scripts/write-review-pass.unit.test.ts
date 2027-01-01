@@ -1,7 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { saveScanResult, scanResultPath } from "./scan-result";
 import {
   assemblePayload,
   type FetchFn,
@@ -138,10 +139,9 @@ describe("assemblePayload", () => {
     expect(p.findings[0]?.commentId).toBe("9");
   });
 
-  it("omits sibling mode and scan when absent", () => {
+  it("omits sibling mode when absent", () => {
     const p = assemblePayload(input());
     expect("siblingMode" in p).toBe(false);
-    expect("privateScanStatus" in p).toBe(false);
   });
 
   it("throws on missing arrays", () => {
@@ -182,7 +182,7 @@ describe("writeReviewPass", () => {
     const root = pluginRoot("2.0.0");
     const { calls, fetchFn } = recorder(201);
     const r = await writeReviewPass({
-      input: input({ siblingMode: "enforce" }),
+      input: input({ siblingMode: "enforce", scan: { status: "unchanged" } }),
       env: ENV,
       fetchFn,
       pluginRoot: root,
@@ -204,13 +204,14 @@ describe("writeReviewPass", () => {
 
   it("an arg or input prRecordId wins over env", async () => {
     const { calls, fetchFn } = recorder(200);
+    const over = { prRecordId: "from-input", scan: { status: "unchanged" } };
     await writeReviewPass({
-      input: input({ prRecordId: "from-input" }),
+      input: input(over),
       env: ENV,
       fetchFn,
     });
     await writeReviewPass({
-      input: input({ prRecordId: "from-input" }),
+      input: input(over),
       prRecordId: "from-arg",
       env: ENV,
       fetchFn,
@@ -284,5 +285,166 @@ describe("writeReviewPass", () => {
     });
     expect(r.line).toContain("request failed: ECONNREFUSED");
     expect(r.line.startsWith("Warning: review pass write failed")).toBe(true);
+  });
+});
+
+describe("writeReviewPass scan status", () => {
+  const REPO = "org/repo";
+  const ID = { repo: REPO, prNumber: 7, commitSha: "abc123" };
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "wrp-scan-"));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  type Opts = {
+    over?: Partial<WriteInput>;
+    record?: () => Promise<{ status: number; body?: unknown }>;
+    visibility?: () => Promise<string | null | undefined>;
+    env?: Record<string, string | undefined>;
+  };
+
+  async function write(opts: Opts = {}) {
+    const gets: string[] = [];
+    const lookups: string[] = [];
+    let posted: Record<string, unknown> = {};
+    const record =
+      opts.record ??
+      (async () => ({ status: 200, body: { repo: REPO, prNumber: 7 } }));
+    const fetchFn: FetchFn = async (url, init) => {
+      if (init.method === "GET") {
+        gets.push(url);
+        const r = await record();
+        return {
+          status: r.status,
+          ok: r.status < 300,
+          json: async () => r.body,
+        };
+      }
+      posted = JSON.parse(init.body as string);
+      return { status: 201, ok: true };
+    };
+    const r = await writeReviewPass({
+      input: input(opts.over),
+      env: { ...ENV, HOME: root, ...opts.env },
+      fetchFn,
+      lookup: {
+        repoVisibility: async (repo) => {
+          lookups.push(repo);
+          return (opts.visibility ?? (async () => "PUBLIC"))();
+        },
+      },
+    });
+    const scan = [
+      posted.privateScanStatus,
+      posted.privateScanReason,
+      posted.privateScanDurationMs,
+    ];
+    return { r, scan, gets, lookups };
+  }
+
+  const NOT_RECORDED = ["not_recorded", undefined, undefined];
+  const SAVED = { status: "unchanged", reason: "none", durationMs: 12 };
+
+  it("the passed scan wins, with no record or visibility lookup", async () => {
+    saveScanResult(root, ID, SAVED);
+    const { scan, gets, lookups } = await write({
+      over: { scan: { status: "held", reason: "hit", durationMs: 5 } },
+    });
+    expect(scan).toEqual(["held", "hit", 5]);
+    expect(gets).toEqual([]);
+    expect(lookups).toEqual([]);
+  });
+
+  it.each([[null], [{}], [{ status: "" }], [{ status: null }]])(
+    "a scan with no status (%j) counts as not passed",
+    async (passed) => {
+      saveScanResult(root, ID, SAVED);
+      const { scan } = await write({ over: { scan: passed } });
+      expect(scan).toEqual(["unchanged", "none", 12]);
+    },
+  );
+
+  it("else uses the result saved for the record's repo, PR and this commit", async () => {
+    saveScanResult(root, ID, SAVED);
+    const { scan, gets, lookups } = await write();
+    expect(scan).toEqual(["unchanged", "none", 12]);
+    expect(gets).toEqual(["http://store.test/prs/pr-1"]);
+    expect(lookups).toEqual([]);
+  });
+
+  it.each([
+    ["another commit", { ...ID, commitSha: "def456" }],
+    ["another PR", { ...ID, prNumber: 8 }],
+    ["another repo", { ...ID, repo: "org/other" }],
+  ])("never uses a result saved for %s", async (_name, other) => {
+    saveScanResult(root, other, SAVED);
+    expect((await write()).scan).toEqual(NOT_RECORDED);
+  });
+
+  it("uses no saved result when the pass has no commit", async () => {
+    saveScanResult(root, ID, SAVED);
+    const { scan } = await write({
+      over: { commitSha: undefined, reviewCycle: 1 },
+    });
+    expect(scan).toEqual(NOT_RECORDED);
+  });
+
+  it.each(["PRIVATE", "INTERNAL"])(
+    "else records skipped / not_public for a %s PR repo",
+    async (visibility) => {
+      const { scan, lookups } = await write({
+        visibility: async () => visibility,
+      });
+      expect(scan).toEqual(["skipped", "not_public", undefined]);
+      expect(lookups).toEqual([REPO]);
+    },
+  );
+
+  it("else records not_recorded for a public PR repo", async () => {
+    const { scan } = await write();
+    expect(scan).toEqual(NOT_RECORDED);
+  });
+
+  it.each([
+    ["throws", async () => Promise.reject(new Error("gh down"))],
+    ["returns nothing", async () => undefined],
+  ])(
+    "a visibility lookup that %s gives not_recorded",
+    async (_name, visibility) => {
+      const { r, scan } = await write({ visibility });
+      expect(r.ok).toBe(true);
+      expect(scan).toEqual(NOT_RECORDED);
+    },
+  );
+
+  it.each([
+    ["throws", async () => Promise.reject(new Error("ECONNRESET"))],
+    ["is a 404", async () => ({ status: 404 })],
+    ["has no repo", async () => ({ status: 200, body: { prNumber: 7 } })],
+    ["is not an object", async () => ({ status: 200, body: null })],
+  ])(
+    "a record lookup that %s gives not_recorded and still writes",
+    async (_name, record) => {
+      saveScanResult(root, ID, SAVED);
+      const { r, scan } = await write({ record });
+      expect(r.ok).toBe(true);
+      expect(scan).toEqual(NOT_RECORDED);
+    },
+  );
+
+  it("an unreadable saved result gives not_recorded, even on a private repo", async () => {
+    const path = scanResultPath(root, ID) as string;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "{nope");
+    const { r, scan } = await write({ visibility: async () => "PRIVATE" });
+    expect(r.ok).toBe(true);
+    expect(scan).toEqual(NOT_RECORDED);
+  });
+
+  it("finds the saved result with no WORKSPACE_ROOT in the environment", async () => {
+    saveScanResult(root, ID, SAVED);
+    const { scan } = await write({ env: { WORKSPACE_ROOT: undefined } });
+    expect(scan).toEqual([SAVED.status, SAVED.reason, SAVED.durationMs]);
   });
 });
