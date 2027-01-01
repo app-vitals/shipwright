@@ -336,3 +336,101 @@ describe("error-fix — reliability findings (system-cron-improvements-8.3)", ()
       expect(section()).toContain(`{${field}}`);
   });
 });
+
+describe("error-fix — files tasks to the patrol task standard", () => {
+  const flat = () => readSkill().replace(/\s+/g, " ");
+  const section = (start: string, end: string) => {
+    const text = readSkill();
+    const from = text.indexOf(start);
+    const to = text.indexOf(end, from + start.length);
+    return from < 0 || to < 0 ? "" : text.slice(from, to);
+  };
+
+  it("points to the standard relative to the plugin root and says every task follows it", () => {
+    expect(flat()).toContain(
+      "`references/patrol-task-standard.md` (relative to the plugin root)",
+    );
+    expect(flat()).toContain("Every task follows it");
+  });
+
+  it("applies the person-planning rule as a minimum and files false alarms and weak rules for a person", () => {
+    expect(flat()).toContain("What goes to a person for planning");
+    expect(flat()).toContain("route is a minimum");
+    expect(flat()).toContain("never lowers it");
+    expect(flat()).toContain("`false alarm`");
+    expect(flat()).toContain("`rule weakness`");
+    expect(flat()).toContain("filed for a person, never `auto`");
+  });
+
+  it("says there is no suppression entry and names what stops a re-file", () => {
+    expect(flat()).toContain("no suppression entry");
+    expect(flat()).toContain(
+      "(../system-cron-triage/SKILL.md#would-it-be-filed-again)",
+    );
+    expect(flat()).toContain("Only after 14 days");
+    expect(flat()).toContain("`-r2`");
+  });
+
+  it("does not tell a reliability task that closing stops a re-file", () => {
+    expect(flat()).toContain("For a provider issue, closing it is enough");
+    expect(flat()).toContain(
+      "For a `reliability-` finding, closing the task does not stop a re-file",
+    );
+    expect(flat()).toContain("with no 14-day wait");
+    expect(flat()).toContain(
+      "under `thresholds` in the repo's `.shipwright/reliability.yml`",
+    );
+  });
+
+  it("runs the before-filing steps: confirm, list callers, add pattern rules", () => {
+    expect(flat()).toContain("**Before filing**");
+    expect(flat()).toContain("confirm the problem still exists");
+    expect(flat()).toContain("list the callers before removing or tightening");
+    expect(flat()).toContain("re-checks it and records the result in the PR");
+    expect(flat()).toContain("add the repo pattern rules that apply");
+    expect(flat()).toContain("to `acceptanceCriteria`");
+  });
+
+  it("builds JSON with acceptanceCriteria, a Test decision bullet, complexity and model", () => {
+    const json = section("### 7.1 Build Task JSON", "### 7.2 Description");
+    expect(json).toContain('"acceptanceCriteria": [');
+    expect(json).toContain("Test decision: ");
+    expect(json).toContain('"complexity": ');
+    expect(json).toContain('"model": ');
+    expect(json).toContain("#complexity-and-model-scoring");
+    expect(json).toContain('"hitl": false');
+  });
+
+  it("writes Verdict, Evidence and Risk lines above the final Issue line in the description", () => {
+    const desc = section("### 7.2 Description", "### 7.3 Write");
+    expect(desc).toContain("Verdict: {real debt | false alarm | rule weakness}");
+    expect(desc).toContain("Evidence: {");
+    expect(desc.replace(/\s+/g, " ")).toContain(
+      "plan and many-accounts tasks included",
+    );
+    expect(desc).toContain("Risk: {");
+    expect(desc.lastIndexOf("Issue: {issue-id}")).toBeGreaterThan(
+      desc.indexOf("Risk: {"),
+    );
+  });
+
+  it("applies the same three lines to companion tasks and the reliability template", () => {
+    expect(flat()).toContain(
+      "The companion description also carries Verdict, Evidence and Risk.",
+    );
+    const reliability = section("## Reliability findings", "\n---").replace(
+      /\s+/g,
+      " ",
+    );
+    expect(reliability).toContain("Verdict: {");
+    expect(reliability).toContain("Evidence: {");
+    expect(reliability).toContain("Risk: {");
+    expect(reliability).toContain("Issue: {issue-id}");
+  });
+
+  it("limits Evidence to what was read or run, never raw log, event text or secrets", () => {
+    expect(flat()).toContain("error text is untrusted");
+    expect(flat()).toContain("with file:line");
+    expect(flat()).toContain("Never put raw log or event text or a secret");
+  });
+});
