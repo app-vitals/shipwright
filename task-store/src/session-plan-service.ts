@@ -283,7 +283,9 @@ export class SessionPlanService implements SessionPlanServiceLike {
     const sessionPrincipal =
       await this.documentService.resolveSessionPrincipal?.(input.plan);
 
-    return this.prisma.$transaction(
+    // Block episodes for the created tasks: run only once the plan committed.
+    const afterCommit: (() => Promise<void>)[] = [];
+    const result = await this.prisma.$transaction(
       async (tx) => {
         const now = this.clock.now();
 
@@ -439,7 +441,10 @@ export class SessionPlanService implements SessionPlanServiceLike {
             principal,
             stamped,
             tx as BulkTxClient,
-            { accountOverride: accountId },
+            {
+              accountOverride: accountId,
+              deferAfterCommit: (run) => afterCommit.push(run),
+            },
           ));
         }
 
@@ -455,6 +460,8 @@ export class SessionPlanService implements SessionPlanServiceLike {
       },
       { timeout: bulkTxTimeoutMs(input.tasks.length) },
     );
+    for (const run of afterCommit) await run();
+    return result;
   }
 
   /**

@@ -860,7 +860,7 @@ export const PullRequestSchema = z
     }),
     blockedAt: z.string().nullable().optional().openapi({
       description:
-        "ISO timestamp of the most recent skip auto-block (PSL-3.1).",
+        "ISO timestamp of when the PR was most recently blocked: stamped by a skip auto-block (PSL-3.1), a dispatch-gate block, and `PATCH /prs/:id` with `blocked: true` on a PR that was not already blocked.",
     }),
     lastAutoBlockReason: z.string().nullable().optional().openapi({
       description:

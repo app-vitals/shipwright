@@ -60,6 +60,7 @@ import {
 import {
   Prisma,
   type PrismaClient,
+  type PullRequest,
   type Task,
   type TaskEvent,
   type TaskKind,
@@ -898,6 +899,12 @@ export interface TaskCreateOptions {
   accountOverride?: string;
   /** Resolves an unscoped create's account by repo when no override is given. */
   accountLookup?: AccountLookup;
+  /**
+   * bulk() with a caller-owned `tx` only: receives the after-commit work (the
+   * onTransition calls for the created rows). The caller runs it once its
+   * transaction has committed, and drops it if it rolled back.
+   */
+  deferAfterCommit?: (run: () => Promise<void>) => void;
 }
 
 /** The subset of TaskService the routes depend on. */
@@ -2301,6 +2308,8 @@ export class TaskService implements TaskServiceLike {
     actor: string,
   ): Promise<Task> {
     const { id } = await this.loadAccessible(principal, requestedId);
+    // The PR-side block writes, reported to the PR's callback after commit.
+    const prWrites: [before: PullRequest, after: PullRequest][] = [];
     const task = await this.transact(async (tx) => {
       const enforce = input.mode === "enforce";
       if (enforce) {
@@ -2395,6 +2404,7 @@ export class TaskService implements TaskServiceLike {
               where: { id: pr.id },
               data,
             });
+            prWrites.push([pr, prAfter]);
             for (const change of gateFieldChanges(
               pr,
               prAfter,
@@ -2415,6 +2425,14 @@ export class TaskService implements TaskServiceLike {
       }
       return { ...after, gateMissCount };
     }, WEBHOOK_TX_OPTIONS);
+    for (const [before, after] of prWrites) {
+      await this.pullRequestService.fireBlockTransition?.(
+        before,
+        after,
+        "recordGate",
+        actor,
+      );
+    }
     return withSessionOwner(this.prisma, task);
   }
 
@@ -2458,8 +2476,22 @@ export class TaskService implements TaskServiceLike {
       await this.webhookDispatcher("task.write", [task]);
       return task;
     }, WEBHOOK_TX_OPTIONS);
+    await this.fireCreated([created]);
     await this.warnOnPrCollision(created);
     return created;
+  }
+
+  /** onTransition for committed new rows, so one created blocked gets its episode. */
+  private async fireCreated(rows: Task[]): Promise<void> {
+    for (const row of rows) {
+      await fireTransition(
+        this.onTransition,
+        null,
+        row,
+        "create",
+        row.claimedBy ?? "system",
+      );
+    }
   }
 
   /**
@@ -2566,7 +2598,8 @@ export class TaskService implements TaskServiceLike {
    * caller owns commit, rollback and the transaction budget, and a thrown
    * ConflictError/WebhookDeliveryError rolls back the caller's whole
    * transaction. The post-commit PR-collision warning is skipped in that
-   * mode, because the rows are not committed when bulk() returns.
+   * mode, because the rows are not committed when bulk() returns; the
+   * onTransition calls go to `options.deferAfterCommit` for the caller to run.
    */
   async bulk(
     principal: Principal,
@@ -2606,12 +2639,14 @@ export class TaskService implements TaskServiceLike {
     for (const task of tasks) assertTaskSize(task);
     if (tx) {
       const rows = await this.bulkInsert(tx, tasks);
+      options.deferAfterCommit?.(() => this.fireCreated(rows));
       return { inserted: rows.length, updated: 0, skipped: [] };
     }
     const createdRows = await this.prisma.$transaction(
       (ownTx) => this.bulkInsert(ownTx, tasks),
       { timeout: bulkTxTimeoutMs(tasks.length) },
     );
+    await this.fireCreated(createdRows);
     for (const row of createdRows) await this.warnOnPrCollision(row);
     // skipped is always [] on success now — kept only for response-shape
     // backward compatibility (AC4); collisions hard-fail the whole batch via
