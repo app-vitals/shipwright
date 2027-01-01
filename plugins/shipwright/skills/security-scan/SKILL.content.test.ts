@@ -1114,6 +1114,14 @@ describe("SKILL.md — image-cve results carry their severity", () => {
       "`image-cve` entries also carry their own `severity`",
     );
   });
+
+  it("lets the image-cve task close once no Critical entry remains", () => {
+    const step85 = section("## Step 8.5:", "## Step 9:");
+    expect(step85).toContain(
+      "except an `image-cve` record with no `severity: critical` entry",
+    );
+    expect(step85).toContain("The record itself stays `open` (Step 7)");
+  });
 });
 
 describe("SKILL.md — missing CODEOWNERS posture rule", () => {

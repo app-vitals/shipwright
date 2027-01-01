@@ -837,7 +837,9 @@ which then only lists what would close). `/security-fix` files one task per rule
 fingerprint: a rule still firing this week keeps last week's task open. Write the scan report
 outside the repo:
 
-- `reported`: the `detail.rule` of every Step 6 record of this run.
+- `reported`: the `detail.rule` of every Step 6 record of this run, except an `image-cve` record
+  with no `severity: critical` entry. `/security-fix` files only the Critical entries, so once those
+  are gone its task has nothing left to fix. The record itself stays `open` (Step 7).
 - `skipped`: always `gitleaks-secret` and `hardcoded-credential` (a leaked credential still needs
   rotating after it is gone from the code), plus the rules of every check that did not run to
   completion this run, so their tasks stay open. A Tier 1 tool in `tools_skipped`: gitleaks → `gitleaks-secret`,

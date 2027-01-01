@@ -831,7 +831,9 @@ describe("security-fix — Critical image CVEs are filed", () => {
   it("verifies against the Dockerfile, not the image name", () => {
     expect(filter()).toContain("`file` is an image name, not a repo path");
     expect(filter()).toContain("the Dockerfile that builds that image");
-    expect(filter()).toContain("route `review`");
+    expect(filter()).toContain(
+      "When you cannot identify the Dockerfile, keep the result and route `review`",
+    );
   });
 
   it("allows auto only for a confirmed no-behavior upgrade", () => {
