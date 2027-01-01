@@ -28,7 +28,13 @@ import type { PrismaClient } from "./index.ts";
 import type { FieldsProjection } from "./lib/fields-projection.ts";
 import type { OwnerLookupStatus } from "./owner-sync.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
-import { deriveReasonCode, NONE } from "./reason-code.ts";
+import {
+  categoryFor,
+  classifyBlockReason,
+  NONE,
+  type ReasonCategory,
+  type ResolverOrUnknown,
+} from "./reason-code.ts";
 import { loadSessionOwners, ownerForRow } from "./session-owner.ts";
 import type { TaskServiceLike } from "./task-service.ts";
 
@@ -126,7 +132,13 @@ export interface BlockedSummaryItem {
   prNumber: number | null;
   title: string | null;
   blockedReason: string | null;
+  /**
+   * The code as read (`classifyBlockReason`): a stored `unclassified`, or no
+   * stored code, is derived from the text. Null when there is neither.
+   */
   blockedReasonCode: string | null;
+  resolver: ResolverOrUnknown;
+  category: ReasonCategory;
   blockedAt: string | null;
   /** PRs: blocked on its own (`pr`) or through a linked task (`task`). */
   blockedVia: "pr" | "task" | null;
@@ -141,9 +153,13 @@ export interface BlockedSummaryGroup {
   oldestBlockedAt: string | null;
 }
 
+export type BlockedReasonGroup = BlockedSummaryGroup & {
+  category: ReasonCategory;
+};
+
 export interface BlockedSummaryResult {
   totals: { tasks: number; prs: number };
-  byReasonCode: BlockedSummaryGroup[];
+  byReasonCode: BlockedReasonGroup[];
   bySession: BlockedSummaryGroup[];
   byRepo: BlockedSummaryGroup[];
   items: BlockedSummaryItem[];
@@ -217,14 +233,23 @@ function decode(raw: string): BlockedSummaryItem {
   } as BlockedSummaryItem;
 }
 
-/**
- * Grouping key for an item's reason: derived the same way for tasks and PRs
- * (explicit code wins, else from the reason text), with `none` shown as
- * `(none)`.
- */
+/** An item's reason fields, read the same way for tasks and PRs. */
+function reasonFields(
+  storedCode: string | null,
+  text: string | null,
+): Pick<BlockedSummaryItem, "blockedReasonCode" | "resolver" | "category"> {
+  const { code, resolver, category } = classifyBlockReason(storedCode, text);
+  return {
+    blockedReasonCode: code === NONE && !storedCode ? null : code,
+    resolver,
+    category,
+  };
+}
+
+/** Grouping key for an item's reason, with `none` shown as `(none)`. */
 function reasonKey(i: BlockedSummaryItem): string {
-  const code = deriveReasonCode(i.blockedReason, i.blockedReasonCode);
-  return code === NONE ? NO_CODE : code;
+  const code = i.blockedReasonCode;
+  return code === null || code === NONE ? NO_CODE : code;
 }
 
 function group(
@@ -307,7 +332,7 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
       prNumber: t.pr ?? null,
       title: t.title ?? null,
       blockedReason: t.blockedReason ?? null,
-      blockedReasonCode: t.blockedReasonCode ?? null,
+      ...reasonFields(t.blockedReasonCode ?? null, t.blockedReason ?? null),
       blockedAt: toIso(t.blockedAt),
       blockedVia: null,
       hitl: t.hitl ?? null,
@@ -330,7 +355,10 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
         items.push({
           ...base,
           blockedReason: p.blockedReason ?? null,
-          blockedReasonCode: p.blockedReasonCode ?? str(ep?.reasonCode) ?? null,
+          ...reasonFields(
+            p.blockedReasonCode ?? str(ep?.reasonCode),
+            str(p.blockedReason) ?? str(ep?.reasonText),
+          ),
           blockedAt: toIso(ep?.startTime) ?? toIso(p.blockedAt),
           blockedVia: "pr",
         });
@@ -341,7 +369,7 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
       items.push({
         ...base,
         blockedReason: str(link?.blockedReason),
-        blockedReasonCode: str(link?.blockedReasonCode),
+        ...reasonFields(str(link?.blockedReasonCode), str(link?.blockedReason)),
         blockedAt: toIso(link?.blockedAt),
         blockedVia: "task",
       });
@@ -358,7 +386,10 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
         tasks: items.filter((i) => i.kind === "task").length,
         prs: items.filter((i) => i.kind === "pr").length,
       },
-      byReasonCode: group(items, reasonKey),
+      byReasonCode: group(items, reasonKey).map((g) => ({
+        ...g,
+        category: categoryFor(g.key),
+      })),
       bySession: group(items, (i) => i.session),
       byRepo: group(items, (i) => i.repo ?? NO_REPO),
       items: page,
@@ -511,6 +542,7 @@ export class BlockedSummaryService implements BlockedSummaryServiceLike {
           id: true,
           subjectId: true,
           reasonCode: true,
+          reasonText: true,
           startTime: true,
         },
         orderBy: [{ startTime: "asc" }, { id: "asc" }],

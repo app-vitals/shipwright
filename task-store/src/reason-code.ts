@@ -451,8 +451,16 @@ export const REASON_CATEGORIES = {
 
 export type ReasonCategory = keyof typeof REASON_CATEGORIES;
 
+export const REASON_CATEGORY_NAMES = Object.keys(
+  REASON_CATEGORIES,
+) as ReasonCategory[];
+
+export function isReasonCategory(value: string): value is ReasonCategory {
+  return (REASON_CATEGORY_NAMES as string[]).includes(value);
+}
+
 const CATEGORY_BY_CODE: ReadonlyMap<string, ReasonCategory> = new Map(
-  (Object.keys(REASON_CATEGORIES) as ReasonCategory[]).flatMap((category) =>
+  REASON_CATEGORY_NAMES.flatMap((category) =>
     REASON_CATEGORIES[category].map((code) => [code, category] as const),
   ),
 );

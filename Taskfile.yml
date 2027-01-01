@@ -248,6 +248,11 @@ tasks:
     cmds:
       - bun benchmark/src/compare.ts {{.CLI_ARGS}}
 
+  benchmark:report:
+    desc: "Write the report of a scored review benchmark run as Markdown and JSON; no model call (task benchmark:report -- {run-id} [--private] [--results-dir DIR] [--out-dir DIR])"
+    cmds:
+      - bun benchmark/src/report.ts {{.CLI_ARGS}}
+
   benchmark:check-reviewer:
     desc: "Check a reviewer's answer to one fixture case against the review contract; calls a real model, which costs money (task benchmark:check-reviewer -- {reviewer-id} [--models A] [--max-budget-usd X])"
     cmds:

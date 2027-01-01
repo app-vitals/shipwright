@@ -16,9 +16,14 @@ import { type Clock, SystemClock } from "./clock.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import type { PrismaClient } from "./prisma-client.ts";
 import {
+  type ClassifiedReason,
+  categoryFor,
+  classifyBlockReason,
   deriveReasonCode,
   parseMainRedGroupKey,
+  type ReasonCategory,
   resolverFor,
+  UNCLASSIFIED,
 } from "./reason-code.ts";
 
 type Db = Pick<PrismaClient, "blockEpisode">;
@@ -93,6 +98,7 @@ export interface BlockEpisodeFilter {
   /** Start-time window, inclusive on both ends. */
   from?: Date;
   to?: Date;
+  category?: ReasonCategory;
 }
 
 export interface ListEpisodesQuery extends BlockEpisodeFilter {
@@ -108,7 +114,12 @@ export interface ListEpisodesQuery extends BlockEpisodeFilter {
   cursor?: string;
 }
 
-export type BlockEpisodeListItem = BlockEpisodeRow & {
+/** A row as read: code, resolver and category come from `classifyBlockReason`. */
+export type ClassifiedEpisodeRow = BlockEpisodeRow & {
+  category: ReasonCategory;
+};
+
+export type BlockEpisodeListItem = ClassifiedEpisodeRow & {
   /** End minus start; for an open episode, elapsed time to the injected clock's now. */
   durationMs: number;
 };
@@ -124,8 +135,12 @@ export interface BlockSummaryGroup {
   p90DurationMs: number;
 }
 
+export type BlockReasonSummaryGroup = BlockSummaryGroup & {
+  category: ReasonCategory;
+};
+
 export interface BlockSummary {
-  byReasonCode: BlockSummaryGroup[];
+  byReasonCode: BlockReasonSummaryGroup[];
   byResolver: BlockSummaryGroup[];
 }
 
@@ -162,6 +177,36 @@ export function median(sorted: number[]): number {
   return n % 2
     ? (sorted[mid] as number)
     : Math.round(((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2);
+}
+
+/** The filters that apply to the values re-read on the way out. */
+interface ReasonFilter {
+  reasonCode?: string;
+  resolver?: string;
+  category?: ReasonCategory;
+}
+
+function hasReasonFilter(f: ReasonFilter): boolean {
+  return Boolean(f.reasonCode || f.resolver || f.category);
+}
+
+function matchesReason(c: ClassifiedReason, f: ReasonFilter): boolean {
+  return (
+    (!f.reasonCode || c.code === f.reasonCode) &&
+    (!f.resolver || c.resolver === f.resolver) &&
+    (!f.category || c.category === f.category)
+  );
+}
+
+/** The row as read; the stored row is not changed. */
+function classified(e: BlockEpisodeRow): ClassifiedEpisodeRow {
+  const c = classifyBlockReason(e.reasonCode, e.reasonText);
+  return {
+    ...e,
+    reasonCode: c.code,
+    resolver: c.resolver,
+    category: c.category,
+  };
 }
 
 function summarize(
@@ -236,6 +281,42 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
     return Math.max(0, end.getTime() - e.startTime.getTime());
   }
 
+  /**
+   * `where` narrowed to the rows whose re-read values match the filter. It has
+   * to be part of the query, not applied to a page, so totals and cursors agree.
+   * A stored code other than `unclassified` decides its values by itself; an
+   * `unclassified` row is decided by its text, so those are matched by id.
+   */
+  private async reasonWhere(
+    where: Record<string, unknown>,
+    filter: ReasonFilter,
+  ): Promise<Record<string, unknown>> {
+    if (!hasReasonFilter(filter)) return where;
+    const [stored, unread] = await Promise.all([
+      this.prisma.blockEpisode.groupBy({ by: ["reasonCode"], where }),
+      this.prisma.blockEpisode.findMany({
+        where: { ...where, reasonCode: UNCLASSIFIED },
+        select: { id: true, reasonText: true },
+      }),
+    ]);
+    const codes = stored
+      .map((s) => s.reasonCode)
+      .filter(
+        (code) =>
+          code !== UNCLASSIFIED &&
+          matchesReason(classifyBlockReason(code, null), filter),
+      );
+    const ids = unread
+      .filter((e) =>
+        matchesReason(classifyBlockReason(UNCLASSIFIED, e.reasonText), filter),
+      )
+      .map((e) => e.id);
+    return {
+      ...where,
+      OR: [{ reasonCode: { in: codes } }, { id: { in: ids } }],
+    };
+  }
+
   /** Episodes newest first, within the caller's account and repo scope. */
   async list(
     query: ListEpisodesQuery,
@@ -247,15 +328,14 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
   }> {
     const base = this.scopeWhere(query, scope);
     if (!base) return { episodes: [], total: 0, nextCursor: null };
-    const where = {
+    const narrowed = {
       ...base,
-      ...(query.reasonCode ? { reasonCode: query.reasonCode } : {}),
-      ...(query.resolver ? { resolver: query.resolver } : {}),
       ...(query.subjectKind ? { subjectKind: query.subjectKind } : {}),
       ...(query.subjectId ? { subjectId: query.subjectId } : {}),
       ...(query.state === "open" ? { endTime: null } : {}),
       ...(query.state === "closed" ? { endTime: { not: null } } : {}),
     };
+    const where = await this.reasonWhere(narrowed, query);
     const take = Math.min(
       Math.max(1, query.limit ?? DEFAULT_LIST_LIMIT),
       MAX_LIST_LIMIT,
@@ -285,7 +365,10 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
         ? encodeCursor({ createdAt: last.startTime, id: last.id })
         : null;
     return {
-      episodes: rows.map((e) => ({ ...e, durationMs: this.durationMs(e) })),
+      episodes: rows.map((e) => ({
+        ...classified(e),
+        durationMs: this.durationMs(e),
+      })),
       total,
       nextCursor,
     };
@@ -305,9 +388,15 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
     const found = (await this.prisma.blockEpisode.findMany({
       where,
     })) as BlockEpisodeRow[];
-    const rows = found.map((e) => ({ e, ms: this.durationMs(e) }));
+    const rows = found
+      .map(classified)
+      .filter((e) => !query.category || e.category === query.category)
+      .map((e) => ({ e, ms: this.durationMs(e) }));
     return {
-      byReasonCode: summarize(rows, (e) => e.reasonCode),
+      byReasonCode: summarize(rows, (e) => e.reasonCode).map((g) => ({
+        ...g,
+        category: categoryFor(g.key),
+      })),
       byResolver: summarize(rows, (e) => e.resolver),
     };
   }

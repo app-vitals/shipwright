@@ -4,6 +4,30 @@
 
 You need [go-task](https://taskfile.dev), Bun (`task setup` installs the workspaces), `git`, and, for anything that calls a model, the `claude` CLI on `PATH` and one credential: `SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN`, or `ANTHROPIC_API_KEY` when the token is unset (see [configuration.md](./configuration.md#review-benchmark-config)).
 
+## From a fresh clone to a report
+
+With a clone, the tools above and one model credential, this imports both research sets, runs the built-in reviewer and the baseline on one of them, and writes a report. **The pilot, the run and the score call a model and cost money.** The import and the report call none.
+
+```bash
+task setup
+export ANTHROPIC_API_KEY=...   # or SHIPWRIGHT_BENCHMARK_OAUTH_TOKEN
+task benchmark:import -- --source java
+task benchmark:import -- --source python
+task benchmark:plan -- poc-java --sets-dir benchmark/local/sets --reviewers code-reviewer,baseline --max-units 240
+task benchmark:run -- poc-java --sets-dir benchmark/local/sets --reviewers code-reviewer,baseline --pilot
+task benchmark:run -- poc-java --sets-dir benchmark/local/sets --reviewers code-reviewer,baseline --max-units 240
+task benchmark:score -- {run-id} --sets-dir benchmark/local/sets
+task benchmark:report -- {run-id} --private
+```
+
+- The pilot prints an estimate of the full run. Read it before starting the run.
+- A set of 20 defect and 20 clean cases, two reviewers, one model and three repetitions is 240 units, above the default limit of 100, hence `--max-units`.
+- `run` prints the run id first. Use the one of the full run, not of the pilot.
+- No reviewer is publishable for now, so a report needs `--private`.
+- For the Python set, use `poc-python` in place of `poc-java`.
+
+Everything is written under the git-ignored `benchmark/local/` and `benchmark/results/`. Nothing prepares files for committing.
+
 ## Register a reviewer
 
 A reviewer is a subagent of a Claude Code plugin. The committed `benchmark/reviewers.json` holds the built-in reviewer (`code-reviewer`) and a plain `baseline`. Put your own in `benchmark/reviewers.local.json`, which git ignores and which has the same shape:
@@ -115,7 +139,7 @@ The command writes the two files below and the judge cache, and only where git d
 
 A finding matches a label when it names the same file and its line is within 3 lines of the label's range (or it has no line). It is a catch when the judge also confirms the defect. A failed unit catches nothing.
 
-`views` holds the view `all` and, when a reviewer is publishable, the view `publishable`, which is scored from the publishable reviewers' records alone. Each view lists its failed units and has one row per reviewer or group, model, cut line (`all` findings, or `confidence-floor`, at or above 75) and slice (`all`, each label `category`, each `area`, and `claimed-areas` `inside` and `outside` for a reviewer that claims areas).
+`views` holds the view `all` and, when a reviewer is publishable, the view `publishable`, which is scored from the publishable reviewers' records alone. Each view lists its failed units and the models the judge reported for its own decisions, and has one row per reviewer or group, model, cut line (`all` findings, or `confidence-floor`, at or above 75) and slice (`all`, each label `category`, each `area`, and `claimed-areas` `inside` and `outside` for a reviewer that claims areas).
 
 | Row field | Meaning |
 |---|---|
@@ -181,6 +205,29 @@ task benchmark:compare -- {run-id} {run-id} [--private] [--results-dir DIR]
 By default only publishable reviewers are shown, from the scores' `publishable` view, and only those publishable in both runs. With none, it exits 1. `--private` shows every reviewer and marks the output "private, not for publication"; do not put that output in a tracked file.
 
 Two runs are compared only when they have the same set at the same hash (as run and as scored), the same cases, the same models by alias and as reported, the same repetition count and the same judge. Otherwise it exits 1 and names what differs.
+
+## Report a run
+
+```bash
+task benchmark:report -- {run-id} [--private] [--results-dir DIR] [--out-dir DIR]
+```
+
+It reads `{run-id}/scores.json` and writes a Markdown and a JSON file. No model is called. Score the run first, and again if the report says the scores do not meet their schema.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--private` | off | Report every reviewer that ran, and the combined rows. Marked "private, not for publication". |
+| `--results-dir DIR` | `benchmark/results` | Where the run is. |
+| `--out-dir DIR` | the run's folder | Where the report is written. |
+
+| Form | Files | Reviewers |
+|---|---|---|
+| public (default) | `report.md`, `report.json` | Only those marked `publishable` when the run was scored, worked out as if no other had run. A `--group` with any other member is left out. |
+| private | `report-private.md`, `report-private.json` | All. |
+
+When no reviewer is publishable, the default form writes nothing and exits 1, naming `--private`. Neither form is for committing: a file git would track is refused, as is a link in place of a report file, and then neither file is written. Exit code 2 means wrong arguments.
+
+The public form says only whether the judge was checked; the private form also gives the agreement counts. A report says what was run, that costs are client estimates, and, for a `proof-of-concept` set, that the models have probably seen the bugs. A reviewer with fewer than 5 defect cases inside its claimed areas is named as having too few to judge. The summary tables hold the numbers of the JSON's `summary`, rounded to four significant digits; its `rows` are the scores' rows.
 
 ## Check the judge
 

@@ -150,6 +150,7 @@ describe("BlockedSummaryService read shape", () => {
       id: true,
       subjectId: true,
       reasonCode: true,
+      reasonText: true,
       startTime: true,
     });
   });

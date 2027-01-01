@@ -86,6 +86,7 @@
         "required": [
           "name",
           "judgeCheck",
+          "judgeReportedModels",
           "repetitions",
           "cases",
           "reviewers",
@@ -119,6 +120,12 @@
                 "minimum": 0,
                 "maximum": 1
               }
+            }
+          },
+          "judgeReportedModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "repetitions": {
