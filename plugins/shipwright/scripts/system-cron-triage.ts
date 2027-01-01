@@ -16,7 +16,9 @@
  * left out.
  *
  * Patrols are the task store's system crons plus AGENT_PATROLS, the agent crons
- * whose tasks also wait for a person.
+ * whose tasks also wait for a person. Where GET /system-crons answers 404, custom
+ * crons are not checked: `list` warns and still exits 0, and only the built-in
+ * and agent patrol names are accepted.
  *
  * Improvement areas (closed list): detection (the patrol missed or misreported
  * a problem), task-text, routing, fix-step, skill (triage itself), platform
@@ -135,7 +137,15 @@ export interface TaskRow {
 }
 
 export class UsageError extends Error {}
-class StoreError extends Error {}
+class StoreError extends Error {
+  /** The HTTP status when the store answered with one. */
+  readonly status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
 class MovedOnError extends Error {}
 
 // ─── Pure ─────────────────────────────────────────────────────────────────────
@@ -384,7 +394,9 @@ async function request(
   } catch {
     throw new StoreError(`${what} failed: no response`);
   }
-  if (!res.ok) throw new StoreError(`${what} failed: HTTP ${res.status}`);
+  if (!res.ok) {
+    throw new StoreError(`${what} failed: HTTP ${res.status}`, res.status);
+  }
   try {
     return (await res.json()) as Record<string, unknown>;
   } catch {
@@ -454,11 +466,19 @@ async function saveEntry(
   });
 }
 
+interface Patrols {
+  patrols: Set<string>;
+  /** Set when the custom crons could not be read for a reason other than 404. */
+  incomplete: string | null;
+  /** True when GET /system-crons answered 404: custom crons are not checked. */
+  unchecked: boolean;
+}
+
+const NOT_CHECKED = "custom crons were not checked";
+const NOT_REACHED = "custom crons could not be checked";
+
 /** Built-in and agent crons plus the custom ones the token can see. */
-async function readPatrols(
-  o: StoreOpts,
-  account?: string,
-): Promise<{ patrols: Set<string>; incomplete: string | null }> {
+async function readPatrols(o: StoreOpts, account?: string): Promise<Patrols> {
   const patrols = new Set<string>([...BUILT_IN_PATROLS, ...AGENT_PATROLS]);
   const qs = account
     ? `?${new URLSearchParams({ accountId: account }).toString()}`
@@ -470,18 +490,35 @@ async function readPatrols(
     }
     for (const c of body.systemCrons as Array<{ id: string }>)
       patrols.add(c.id);
-    return { patrols, incomplete: null };
+    return { patrols, incomplete: null, unchecked: false };
   } catch (e) {
     if (!(e instanceof StoreError)) throw e;
-    return { patrols, incomplete: e.message };
+    // Only this route's 404 means "not reachable here"; the rest is a failure.
+    if (e.status === 404) return { patrols, incomplete: null, unchecked: true };
+    return { patrols, incomplete: e.message, unchecked: false };
   }
 }
 
+const isFixedPatrol = (patrol: string) =>
+  (BUILT_IN_PATROLS as readonly string[]).includes(patrol) ||
+  (AGENT_PATROLS as readonly string[]).includes(patrol);
+
+/** Refuses a patrol the list does not have; says so when custom crons went unchecked. */
+function refusePatrol(patrol: string, known: Patrols): never {
+  const note = known.unchecked ? `; ${NOT_REACHED}` : "";
+  throw new UsageError(
+    `unknown patrol '${patrol}'; use one of ${[...known.patrols].join(", ")}${note}`,
+  );
+}
+
 async function requirePatrol(o: StoreOpts, patrol: string): Promise<void> {
+  if (isFixedPatrol(patrol)) return;
   const known = await readPatrols(o);
   if (known.patrols.has(patrol)) return;
-  if (known.incomplete) throw new StoreError(known.incomplete);
-  oneOf("patrol", patrol, [...known.patrols]);
+  if (known.incomplete) {
+    throw new StoreError(`${known.incomplete}; ${NOT_REACHED}`);
+  }
+  refusePatrol(patrol, known);
 }
 
 // ─── Commands ─────────────────────────────────────────────────────────────────
@@ -556,8 +593,8 @@ async function list(o: StoreOpts, flags: Flags): Promise<Result> {
   const limit = pageSize(flags);
   const { account, patrol, repo, me } = flags;
   const known = await readPatrols(o, account);
-  if (patrol && !known.incomplete) {
-    oneOf("patrol", patrol, [...known.patrols]);
+  if (patrol && !known.incomplete && !known.patrols.has(patrol)) {
+    refusePatrol(patrol, known);
   }
   const params: Record<string, string> = {
     originKind: "cron",
@@ -573,6 +610,11 @@ async function list(o: StoreOpts, flags: Flags): Promise<Result> {
   });
   const incomplete = read.incomplete ?? known.incomplete;
   const warnings: string[] = [];
+  if (known.unchecked) {
+    warnings.push(
+      `${NOT_CHECKED}: GET /system-crons answered 404, so custom crons could not be checked; their items may be missing`,
+    );
+  }
   let mineIds: Set<string> | undefined;
   if (me) {
     // Sessions store a principal id, not an email: let the store resolve it.

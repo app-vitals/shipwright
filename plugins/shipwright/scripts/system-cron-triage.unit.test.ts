@@ -318,23 +318,40 @@ describe("agent patrols", () => {
     blockedReason: "needs-review: which doc owns this?",
   });
 
-  /** A store with no system crons of its own and one task. */
-  async function cli(args: string[], task: TaskRow = leak) {
+  /**
+   * One command against a store holding `tasks`. `crons` answers GET
+   * /system-crons (default: no custom crons). Returns the exit code, the
+   * parsed JSON output, stderr, every PATCH body and every request path.
+   */
+  async function cli(
+    args: string[],
+    {
+      tasks = [leak],
+      crons = () => Response.json({ systemCrons: [] }),
+    }: { tasks?: TaskRow[]; crons?: () => Response } = {},
+  ) {
     const patched: unknown[] = [];
+    const paths: string[] = [];
     let out = "";
+    let err = "";
     const fetchFn = (async (
       input: string | URL | Request,
       init?: RequestInit,
     ) => {
       const url = new URL(String(input));
+      paths.push(url.pathname);
       if (init?.method === "PATCH") patched.push(JSON.parse(String(init.body)));
-      if (url.pathname === "/system-crons") {
-        return Response.json({ systemCrons: [] });
-      }
+      if (url.pathname === "/system-crons") return crons();
       if (url.pathname === "/tasks") {
-        return Response.json({ tasks: [task], nextCursor: null });
+        // The store filters by origin; the fake does too.
+        const origin = url.searchParams.get("originRef");
+        const matching = tasks.filter((t) => !origin || t.originRef === origin);
+        return Response.json({ tasks: matching, nextCursor: null });
       }
-      return Response.json(task);
+      const task = tasks.find((t) => `/tasks/${t.id}` === url.pathname);
+      return task
+        ? Response.json(task)
+        : new Response("not found", { status: 404 });
     }) as typeof fetch;
     const code = await main([...args, "--json"], {
       env: {
@@ -344,10 +361,18 @@ describe("agent patrols", () => {
       stdout: (text) => {
         out += text;
       },
-      stderr: () => {},
+      stderr: (text) => {
+        err += text;
+      },
       fetchFn,
     });
-    return { code, body: out ? JSON.parse(out) : null, patched };
+    return {
+      code,
+      body: out ? JSON.parse(out) : null,
+      err,
+      patched,
+      paths,
+    };
   }
 
   it("is kept apart from the task store's built-in crons", () => {
@@ -371,7 +396,7 @@ describe("agent patrols", () => {
 
   it("lists a learn-dream review task", async () => {
     for (const args of [["list"], ["list", "--patrol", "learn-dream"]]) {
-      const r = await cli(args, learning);
+      const r = await cli(args, { tasks: [learning] });
       expect(r.code).toBe(0);
       expect(r.body.counts).toEqual({ "learn-dream": 1 });
       expect(r.body.items[0]).toMatchObject({
@@ -392,5 +417,154 @@ describe("agent patrols", () => {
     ]);
     expect(r.code).toBe(0);
     expect(r.patched).toHaveLength(1);
+  });
+
+  describe("when GET /system-crons cannot be read", () => {
+    const custom = row("custom-1", { originRef: "my-custom-cron" });
+    const notFound = () => new Response("not found", { status: 404 });
+    const broken = () => new Response("boom", { status: 500 });
+    const everything = [row("built-in-1"), leak, learning, custom];
+    const reads = (paths: string[]) => paths.includes("/system-crons");
+
+    it("list: a 404 exits 0 with built-in and agent items and a warning", async () => {
+      const r = await cli(["list"], { tasks: everything, crons: notFound });
+      expect(r.code).toBe(0);
+      expect(r.body.incomplete).toBeNull();
+      expect(r.body.warnings).toEqual([
+        expect.stringContaining("custom crons were not checked"),
+      ]);
+      expect(r.body.items.map((i: { id: string }) => i.id).sort()).toEqual([
+        "built-in-1",
+        "leak-1",
+        "learn-1",
+      ]);
+      expect(r.body.counts).toEqual({
+        "entropy-patrol": 1,
+        "leak-patrol": 1,
+        "learn-dream": 1,
+      });
+    });
+
+    it("list: a 500 still exits 1 and marks the list incomplete", async () => {
+      const r = await cli(["list"], { tasks: everything, crons: broken });
+      expect(r.code).toBe(1);
+      expect(r.body.incomplete).toBe("GET /system-crons failed: HTTP 500");
+    });
+
+    it("list: a 404 from /tasks is not a missing custom-cron route", async () => {
+      const fetchFn = (async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        return url.pathname === "/tasks"
+          ? new Response("not found", { status: 404 })
+          : Response.json({ systemCrons: [] });
+      }) as typeof fetch;
+      const r = await main(["list", "--json"], {
+        env: {
+          SHIPWRIGHT_TASK_STORE_URL: "http://store.test",
+          SHIPWRIGHT_TASK_STORE_TOKEN: "t",
+        },
+        stdout: () => {},
+        stderr: () => {},
+        fetchFn,
+      });
+      expect(r).toBe(1);
+    });
+
+    it("list --patrol: a built-in or agent name is accepted after a 404", async () => {
+      const r = await cli(["list", "--patrol", "leak-patrol"], {
+        tasks: everything,
+        crons: notFound,
+      });
+      expect(r.code).toBe(0);
+      expect(r.body.counts).toEqual({ "leak-patrol": 1 });
+    });
+
+    it("list --patrol: an unknown name after a 404 is refused and says so", async () => {
+      const r = await cli(["list", "--patrol", "my-custom-cron"], {
+        tasks: everything,
+        crons: notFound,
+      });
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("custom crons could not be checked");
+      expect(r.err).toContain("entropy-patrol");
+    });
+
+    it("list --patrol: an unknown name when the route was read is refused without the note", async () => {
+      const r = await cli(["list", "--patrol", "nope"], { tasks: everything });
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("unknown patrol 'nope'");
+      expect(r.err).not.toContain("could not be checked");
+    });
+
+    it("missed: a built-in or agent name needs no read of the route", async () => {
+      for (const patrol of ["security-patrol", "leak-patrol"]) {
+        const r = await cli(
+          ["missed", "built-in-1", "--patrol", patrol, "--text", "a miss"],
+          { tasks: everything, crons: notFound },
+        );
+        expect(r.code).toBe(0);
+        expect(reads(r.paths)).toBe(false);
+        expect(r.patched).toHaveLength(1);
+      }
+    });
+
+    it("missed: an unknown name after a 404 is refused and says so", async () => {
+      const r = await cli(
+        ["missed", "built-in-1", "--patrol", "my-custom-cron", "--text", "x"],
+        { tasks: everything, crons: notFound },
+      );
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("custom crons could not be checked");
+      expect(r.patched).toHaveLength(0);
+    });
+
+    it("missed: a custom name the route lists is accepted", async () => {
+      const r = await cli(
+        ["missed", "built-in-1", "--patrol", "my-custom-cron", "--text", "x"],
+        {
+          tasks: everything,
+          crons: () =>
+            Response.json({ systemCrons: [{ id: "my-custom-cron" }] }),
+        },
+      );
+      expect(r.code).toBe(0);
+      expect(r.patched).toHaveLength(1);
+    });
+
+    it("missed: a custom name after a 500 is an error, not a refusal", async () => {
+      const r = await cli(
+        ["missed", "built-in-1", "--patrol", "my-custom-cron", "--text", "x"],
+        { tasks: everything, crons: broken },
+      );
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("HTTP 500");
+      expect(r.err).toContain("custom crons could not be checked");
+      expect(r.patched).toHaveLength(0);
+    });
+
+    it("improvements: works with the route unreachable and reads it never", async () => {
+      const r = await cli(["improvements"], {
+        tasks: [
+          row("built-in-1", {
+            metadata: {
+              systemCronTriage: {
+                improvements: [
+                  {
+                    id: "x1",
+                    area: "skill",
+                    text: "t",
+                    at: "2026-01-01T00:00:00Z",
+                  },
+                ],
+              },
+            },
+          }),
+        ],
+        crons: broken,
+      });
+      expect(r.code).toBe(0);
+      expect(r.body.items).toHaveLength(1);
+      expect(reads(r.paths)).toBe(false);
+    });
   });
 });

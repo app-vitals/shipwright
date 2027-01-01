@@ -37,6 +37,7 @@ triage improvements --json
 - Say how many items wait, the count per patrol and the age of the oldest (from `createdAt`).
 - When it is unclear which account or patrol the person wants, ask before the first item.
 - Exit 1 means the list is incomplete: say so, and never call the round complete.
+- When `list` warns that custom crons were not checked, tell the person their items may be missing.
 - Mention improvements left from an earlier round (not planned or dropped).
 - Held items are hidden (`--include-held` shows them). Take the rest oldest first.
 - A listed item showing an outcome was recorded but its change may not have happened: say so.
