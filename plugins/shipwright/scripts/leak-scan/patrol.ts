@@ -8,7 +8,9 @@
  * Claude Code transcripts since the last run for those values, cut-off pieces of
  * them and random-looking values assigned to credential names, and
  * files ONE HITL task per leaked env var, plus one per gitleaks rule; both are
- * updated while they stay open. A key whose task was closed is remembered by
+ * updated while they stay open. Each states a verdict, facts about each key
+ * from fixed lists (see facts.ts; no transcript text is copied), the risk and a
+ * recommendation. A key whose task was closed is remembered by
  * fingerprint and not filed again, unless its value is still in the agent's
  * settings. Agent-scoped: tasks carry no repo and
  * are assigned to the agent. Gitleaks matches that are examples, placeholders,
@@ -38,8 +40,25 @@ import {
   normalizeValue,
   pieceSource,
 } from "./classify.ts";
+import {
+  cleanFacts,
+  factsFrom,
+  factsText,
+  GUESSABLE_CHARS,
+  type HostGuard,
+  hostGuard,
+  type InUse,
+  type KeyFacts,
+  keyInUse,
+  mergeFacts,
+  parseFacts,
+  shapeOf,
+  type Verdict,
+  verdictOf,
+} from "./facts.ts";
 import { gitObjectLookup } from "./git-objects.ts";
 import {
+  type FactsOf,
   type GitleaksFinding,
   type GitleaksGroup,
   groupByRule,
@@ -142,6 +161,8 @@ export interface LeakMetadata {
   last4?: string;
   /** Only values next to the name were found, none of them the current one. */
   byName?: boolean;
+  /** Env-var tasks only; a rule task has them on each of `keys`. */
+  facts?: KeyFacts;
 }
 
 export interface LeakGroup {
@@ -667,6 +688,78 @@ interface EnvTaskOptions {
   /** See KeyEvidence. */
   missing?: number;
   byName?: boolean;
+  facts?: KeyFacts;
+  /** Checks the host names of stored facts again. */
+  guard?: HostGuard;
+}
+
+/** The fields of the patrol task standard that a task or its update carries. */
+type Standard = {
+  acceptanceCriteria: string[];
+  complexity: number;
+  model: "haiku";
+};
+
+const NO_TEST =
+  "Test decision: no test layer is affected and no test is added or retired, because this changes no code.";
+
+function standard(
+  verdict: Verdict["verdict"],
+  ...criteria: string[]
+): Standard {
+  return {
+    acceptanceCriteria: (verdict === "false alarm"
+      ? [
+          "A person checked a listed place and confirmed that the value is not a credential.",
+        ]
+      : criteria
+    ).concat(NO_TEST),
+    // One rotation, no code: the lowest row of the plan-session table.
+    complexity: 1,
+    model: "haiku",
+  };
+}
+
+/** The standard's lines, as they open a description. */
+function verdictLines(
+  { verdict, question }: Verdict,
+  evidence: string,
+  recommendation: string,
+): string[] {
+  const risk =
+    verdict === "false alarm"
+      ? "if the words are in fact a password, cancelling leaves it exposed; rotating words that are no credential is wasted work."
+      : "if left, anyone who can read the transcripts can use the key; replacing it breaks whatever holds the old value until it has the new one.";
+  return [
+    `Verdict: ${verdict}`,
+    ...(question ? [`Open question: ${question}`] : []),
+    `Evidence: ${evidence}`,
+    `Risk: ${risk}`,
+    `Recommendation: ${recommendation}`,
+  ];
+}
+
+const FALSE_ALARM =
+  "cancel this task after checking one listed place because every value found is plain words, not a key.";
+
+function guessing(missing: number | undefined): string {
+  if (missing === undefined) return "";
+  return missing <= GUESSABLE_CHARS
+    ? `; guessing the other ${missing} characters is practical, so treat the piece as the whole key`
+    : `; guessing the other ${missing} characters is not practical, but a longer copy may be elsewhere`;
+}
+
+function envRecommendation(
+  envVar: string,
+  inUse: InUse,
+  missing: number | undefined,
+): string {
+  const rest = guessing(missing);
+  if (inUse === "yes")
+    return `replace \`${envVar}\` now with the Human steps below because the agent still uses this key and it is in the transcripts${rest}.`;
+  if (inUse === "no")
+    return `check at the provider that the found value is revoked, revoke it if not, and mark this task done because the agent no longer uses it${rest}.`;
+  return `revoke the found value at the provider and check that the key in use still works because the patrol cannot tell whether the agent still uses it${rest}.`;
 }
 
 /** How to replace the value, which depends on where it is held. */
@@ -724,11 +817,16 @@ function envTaskContent(
     exposed = false,
     missing,
     byName,
+    facts,
   }: EnvTaskOptions,
-): { description: string; metadata: { leakPatrol: LeakMetadata } } {
+): Standard & {
+  description: string;
+  metadata: { leakPatrol: LeakMetadata };
+} {
   const { agentId, envVar } = raw;
   // Hashes are not quoted text, and cutting into one would forget its key.
-  const { fingerprints, ...quoted } = raw;
+  // Facts are from fixed lists; only their names and hosts are cleaned.
+  const { fingerprints, facts: _, ...quoted } = raw;
   const leakPatrol: LeakMetadata = {
     ...cleanStrings(quoted, clean),
     agentId,
@@ -737,6 +835,7 @@ function envTaskContent(
     ...(exposed ? { exposed } : {}),
     ...(missing === undefined ? {} : { missing, ...(last4 ? { last4 } : {}) }),
     ...(byName ? { byName } : {}),
+    ...(facts ? { facts: cleanFacts(facts, clean) } : {}),
   };
   const { sessions, firstSeen, sources = [] } = leakPatrol;
   const atLeast = leakPatrol.partialPlaces ? "at least " : "";
@@ -748,11 +847,30 @@ function envTaskContent(
     }`;
   else if (byName)
     key = `found next to its name and not the complete current value; ${key}`;
+  const shown = leakPatrol.facts;
+  // A complete value or a piece is of the current one.
+  const inUse = shown?.inUse ?? (byName ? "not known" : "yes");
+  const verdict = verdictOf(shown, { own: !byName || inUse === "yes" });
+  const [first] = leakPatrol.locations ?? [];
+  const evidence = [
+    `leak-scan read the transcripts and found it at ${atLeast}${leakPatrol.locationCount} place(s)${
+      first ? `, e.g. ${first.file}:${first.line}` : ""
+    }`,
+    shown ? factsText(shown) : "facts not recorded",
+  ].join("; ");
   const description = [
     `${what} \`${envVar}\` on agent ${agentText(agentId, agentName)} appeared in Claude Code session transcripts.`,
     ...notReplacedLines(
       leakPatrol.notReplaced,
       inEnvSettings && !exposed ? undefined : "in use by the agent",
+    ),
+    "",
+    ...verdictLines(
+      verdict,
+      evidence,
+      verdict.verdict === "false alarm"
+        ? FALSE_ALARM
+        : envRecommendation(envVar, inUse, missing),
     ),
     "",
     `Kind: env var \`${envVar}\``,
@@ -768,7 +886,15 @@ function envTaskContent(
     "",
     ...envHumanSteps(envVar, id, inEnvSettings, exposed),
   ].join("\n");
-  return { description, metadata: { leakPatrol } };
+  return {
+    description,
+    ...standard(
+      verdict.verdict,
+      `The value found for \`${envVar}\` is revoked at the provider, or shown never to have worked there.`,
+      `Wherever the agent still needs \`${envVar}\`, it holds the new value and works with it.`,
+    ),
+    metadata: { leakPatrol },
+  };
 }
 
 export function buildTaskPayload(
@@ -836,7 +962,9 @@ function buildEnvTaskUpdate(
   const added = group.sessions.filter((s) => !counted.has(s));
   const sessionCount = m.sessionCount ?? sessions.length;
   const partialPlaces = m.partialPlaces || m.locationCount === undefined;
-  const { description, metadata } = envTaskContent(
+  const facts =
+    opts.facts && mergeFacts(opts.facts, parseFacts(m.facts, opts.guard));
+  const { metadata, ...content } = envTaskContent(
     {
       agentId: opts.agentId,
       envVar: group.envVar,
@@ -862,7 +990,7 @@ function buildEnvTaskUpdate(
       ...notReplacedBy(task, prints, opts.memory),
     },
     task.id as string,
-    opts,
+    { ...opts, facts },
   );
   // The store merges metadata, so only a null removes what no longer applies.
   const leakPatrol = {
@@ -870,8 +998,18 @@ function buildEnvTaskUpdate(
     last4: null,
     byName: null,
     ...metadata.leakPatrol,
+    ...(metadata.leakPatrol.facts
+      ? {
+          facts: {
+            length: null,
+            look: null,
+            missing: null,
+            ...metadata.leakPatrol.facts,
+          },
+        }
+      : {}),
   };
-  return { description, metadata: { leakPatrol } };
+  return { ...content, metadata: { leakPatrol } };
 }
 
 export function isActiveRuleTask(
@@ -925,6 +1063,7 @@ export function dedupRuleFindings(
   findings: GitleaksFinding[],
   tasks: StoreTask[],
   agentId: string,
+  factsOf?: FactsOf,
 ): { toFile: GitleaksGroup[]; toUpdate: RuleUpdate[]; skipped: string[] } {
   const byRule = new Map<string, GitleaksFinding[]>();
   for (const f of findings) {
@@ -942,7 +1081,7 @@ export function dedupRuleFindings(
       .sort((a, b) => createdMs(b) - createdMs(a));
     const task = open[0];
     if (!task) {
-      toFile.push(...groupByRule(matches));
+      toFile.push(...groupByRule(matches, factsOf));
       continue;
     }
     const known = new Set<string>();
@@ -968,6 +1107,7 @@ export function dedupRuleFindings(
     };
     const [group] = groupByRule(
       matches.filter((f) => fresh.has(f) || unheld(f)),
+      factsOf,
     );
     if (!group) {
       skipped.push(rule);
@@ -989,14 +1129,63 @@ export function dedupRuleFindings(
 
 function keyLine(k: LeakKey): string {
   const places = k.count === 1 ? "1 place" : `${k.count} places`;
-  return `- ${k.kind}, from ${k.source}, ${endsIn(k.last4)}, ${places}, e.g. ${k.example}`;
+  const facts = k.facts ? factsText(k.facts) : "facts not recorded";
+  return `- ${k.kind}, from ${k.source}, ${endsIn(k.last4)}, ${places}, e.g. ${k.example}; ${facts}`;
+}
+
+const keyVerdict = (k: LeakKey) =>
+  verdictOf(k.facts, { own: k.facts?.inUse === "yes" });
+
+/** False alarm only when every key the task ever held is listed as one. */
+function ruleVerdict(keys: LeakKey[], total: number): Verdict {
+  const verdicts = keys.map(keyVerdict);
+  if (
+    keys.length > 0 &&
+    total <= keys.length &&
+    verdicts.every((v) => v.verdict === "false alarm")
+  )
+    return { verdict: "false alarm" };
+  const open = verdicts.find((v) => v.question);
+  if (keys.some((k) => k.facts?.inUse === "yes"))
+    return { verdict: "real debt" };
+  return {
+    verdict: "real debt",
+    question:
+      open?.question ??
+      "are the keys that are not listed here plain words too?",
+  };
+}
+
+/** Under the store's 50,000, with room for metadata others add. */
+const METADATA_BUDGET = 48_000;
+
+/** At its fullest a task lists one of each fact, from the oldest key up. */
+function fitToStore(leakPatrol: LeakMetadata): void {
+  const keys = leakPatrol.keys ?? [];
+  for (let i = keys.length - 1; i >= 0; i--) {
+    if (JSON.stringify(leakPatrol).length <= METADATA_BUDGET) return;
+    const { facts, ...key } = keys[i] as LeakKey;
+    if (!facts) continue;
+    keys[i] = {
+      ...key,
+      facts: {
+        ...facts,
+        programs: facts.programs.slice(0, 1),
+        names: facts.names.slice(0, 1),
+        destinations: facts.destinations.slice(0, 1),
+      },
+    };
+  }
 }
 
 /** The bounded metadata and description of a rule task. */
 function ruleTaskContent(
   raw: LeakMetadata & { rule: string },
   { agentName, clean = String }: { agentName?: string; clean?: Clean },
-): { description: string; metadata: { leakPatrol: LeakMetadata } } {
+): Standard & {
+  description: string;
+  metadata: { leakPatrol: LeakMetadata };
+} {
   const { agentId, rule } = raw;
   // Hashes are not quoted text, and cutting into one would forget its key.
   const { fingerprints, ...quoted } = raw;
@@ -1005,16 +1194,40 @@ function ruleTaskContent(
     agentId,
     rule,
     fingerprints,
+    ...(raw.keys
+      ? {
+          keys: raw.keys.map(({ facts, ...k }) => ({
+            ...cleanStrings(k, clean),
+            ...(facts ? { facts: cleanFacts(facts, clean) } : {}),
+          })),
+        }
+      : {}),
   };
+  fitToStore(leakPatrol);
   const { sessions } = leakPatrol;
   const locations = leakPatrol.locations ?? [];
   const total = leakPatrol.locationCount ?? locations.length;
   const keys = leakPatrol.keys ?? [];
   const keyTotal = leakPatrol.keyCount ?? keys.length;
   const note = keyTotal > keys.length ? `, ${keys.length} newest shown` : "";
+  const verdict = ruleVerdict(keys, keyTotal);
+  const example = locations[0]
+    ? `, e.g. ${locations[0].file}:${locations[0].line}`
+    : "";
+  let recommendation = FALSE_ALARM;
+  if (verdict.verdict === "real debt")
+    recommendation = keys.some((k) => k.facts?.inUse === "yes")
+      ? "replace the keys listed as still in use first, then revoke the rest, because the agent still depends on them."
+      : "identify each key at its example place and revoke it at the provider because the patrol cannot tell whether it still works.";
   const description = [
     `Gitleaks rule \`${rule}\` matched in Claude Code session transcripts on agent ${agentText(agentId, agentName)}.`,
     ...notReplacedLines(leakPatrol.notReplaced),
+    "",
+    ...verdictLines(
+      verdict,
+      `leak-scan ran gitleaks over the transcripts: rule \`${rule}\` matched at ${total} place(s)${example}; the facts of each key are under Keys.`,
+      recommendation,
+    ),
     "",
     `First seen: ${leakPatrol.firstSeen}`,
     `Last seen: ${leakPatrol.lastSeen}`,
@@ -1034,21 +1247,33 @@ function ruleTaskContent(
     "3. Mark this task done, or cancel it for a false alarm. Its keys are then not filed again,",
     "   except one still in the agent's settings or too short to recognise. A new key is always filed.",
   ].join("\n");
-  return { description, metadata: { leakPatrol } };
+  return {
+    description,
+    ...standard(
+      verdict.verdict,
+      "Each key listed is revoked at its provider, or judged a false alarm.",
+      "Wherever the agent still needs one of them, it holds the replacement and works with it.",
+    ),
+    metadata: { leakPatrol },
+  };
 }
 
 /** Keys as stored on a task; anything malformed is ignored. */
-function storedKeys(task: StoreTask): LeakKey[] {
+function storedKeys(task: StoreTask, guard?: HostGuard): LeakKey[] {
   const list = task.metadata?.leakPatrol?.keys;
-  return Array.isArray(list)
-    ? list.filter(
-        (k) =>
-          typeof k?.kind === "string" &&
-          typeof k?.source === "string" &&
-          typeof k?.count === "number" &&
-          typeof k?.example === "string",
-      )
-    : [];
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(
+      (k) =>
+        typeof k?.kind === "string" &&
+        typeof k?.source === "string" &&
+        typeof k?.count === "number" &&
+        typeof k?.example === "string",
+    )
+    .map(({ facts: raw, ...k }) => {
+      const facts = parseFacts(raw, guard);
+      return facts ? { ...k, facts } : k;
+    });
 }
 
 /**
@@ -1071,7 +1296,11 @@ function mergeKeys(
       return k;
     }
     merged.add(old);
-    return { ...k, count: k.count + old.count };
+    return {
+      ...k,
+      count: k.count + old.count,
+      ...(k.facts ? { facts: mergeFacts(k.facts, old.facts) } : {}),
+    };
   });
   return { keys: first.concat(stored.filter((k) => !merged.has(k))), added };
 }
@@ -1140,6 +1369,7 @@ export function buildRuleTaskUpdate(
     agentName?: string;
     clean?: Clean;
     memory?: LeakMemory;
+    guard?: HostGuard;
   },
 ): Record<string, unknown> {
   const m = task.metadata?.leakPatrol ?? {};
@@ -1147,7 +1377,7 @@ export function buildRuleTaskUpdate(
   const sessions = Array.isArray(m.sessions) ? m.sessions : [];
   const counted = new Set(sessions);
   const added = group.sessions.filter((s) => !counted.has(s));
-  const oldKeys = storedKeys(task);
+  const oldKeys = storedKeys(task, opts.guard);
   const { keys, added: newKeys } = mergeKeys(group.keys, oldKeys);
   return ruleTaskContent(
     {
@@ -1539,10 +1769,21 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
 
   let ruleFindings: GitleaksFinding[] = [];
   let ignored = 0;
+  // Every matched value, filed or not, for the host name check.
+  let swept: string[] = [];
   let dropped: Partial<Record<DropReason, number>> = {};
   try {
-    const sweep = sweepTranscripts(deps.projectsDir, files, deps.runCmd, since);
+    const sweep = sweepTranscripts(
+      deps.projectsDir,
+      files,
+      deps.runCmd,
+      since,
+      new Set(credentialNames),
+    );
     if (sweep.skipped) log(`${sweep.skipped}; skipping the gitleaks sweep`);
+    swept = sweep.findings.flatMap((f) =>
+      f.value === undefined ? [] : [f.value],
+    );
     let objects: ((hex: string) => boolean) | undefined;
     const real = dropFalseMatches(sweep.findings, {
       secrets: Object.values(secrets),
@@ -1603,6 +1844,48 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
       secrets[name],
       open,
     );
+  // Checks every host name before it is stored.
+  const guard = hostGuard([...Object.values(secrets), ...named, ...swept]);
+  const namedByPrint = new Map(
+    [...named].map((v) => [maskValue(v).fingerprint, v]),
+  );
+  const envFacts = (name: string, key: KeyEvidence) => {
+    const own = findings.filter((f) => f.envVar === name);
+    const current = secrets[name];
+    const byName = own.filter((f) => f.byName);
+    // Not the current value: held elsewhere, gone, or impossible to compare.
+    const otherValue = (): InUse => {
+      const elsewhere = byName.some((f) => {
+        const value = namedByPrint.get(f.fingerprint);
+        return value !== undefined && keyInUse(value, [], env) === "yes";
+      });
+      if (elsewhere) return "yes";
+      const held = env[name];
+      return held && !isBrokerPlaceholder(held) ? "no" : "not known";
+    };
+    return factsFrom(
+      own.map((f) => f.seen),
+      {
+        inUse: key.byName ? otherValue() : "yes",
+        shape: key.byName
+          ? byName[0]?.shape
+          : current === undefined
+            ? undefined
+            : shapeOf(current),
+        missing: key.missing,
+      },
+      guard,
+    );
+  };
+  const holdsOwn = holdsValueOf(Object.values(secrets));
+  // A flagged name with no value here cannot be compared either.
+  const settings = { ...env };
+  for (const name of flagged) settings[name] ||= "broker-managed";
+  const factsOf: FactsOf = (value, seen) => {
+    const names = seen.flatMap((s) => s?.names ?? []);
+    const inUse = holdsOwn(value) ? "yes" : keyInUse(value, names, settings);
+    return factsFrom(seen, { inUse, shape: shapeOf(value) }, guard);
+  };
   // What an open task must hold. Another length of a piece is not a new key.
   const prints = new Map(
     groups.map((g) => [
@@ -1628,7 +1911,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     toFile: ruleToFile,
     toUpdate,
     skipped: ruleSkipped,
-  } = dedupRuleFindings(unjudged.kept, tasks, agentId);
+  } = dedupRuleFindings(unjudged.kept, tasks, agentId, factsOf);
   const agentName =
     toFile.length + ruleToFile.length + envToUpdate.length + toUpdate.length > 0
       ? await fetchAgentName(deps.fetchFn, apiUrl, agentId, apiKey, log)
@@ -1647,12 +1930,17 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     agentName: agentName && clean(agentName),
     clean,
     memory,
+    guard,
   };
-  const envOptions = (name: string, open?: StoreTask) => ({
-    ...evidence(name, open),
-    inEnvSettings: envNames.has(name),
-    exposed: exposed.has(name),
-  });
+  const envOptions = (name: string, open?: StoreTask) => {
+    const key = evidence(name, open);
+    return {
+      ...key,
+      facts: envFacts(name, key),
+      inEnvSettings: envNames.has(name),
+      exposed: exposed.has(name),
+    };
+  };
   const payloads = [
     ...toFile.map((g) =>
       withoutMatches(
@@ -1715,6 +2003,8 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   forbidden.clear();
   matched.clear();
   named.clear();
+  swept.length = 0;
+  namedByPrint.clear();
   if (!deps.dryRun) {
     const write = async (method: string, path: string, json: string) => {
       const res = await deps.fetchFn(`${storeUrl}${path}`, {

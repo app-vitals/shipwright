@@ -116,6 +116,81 @@ describe("sweepTranscripts", () => {
   });
 });
 
+describe("evidence facts", () => {
+  const VALUE = "Zq7Rv2Kd9Wm4Xt6Bn1Yp8Lc3Hs5Jf0";
+  const rows = [
+    {
+      type: "assistant",
+      message: {
+        content: [
+          {
+            type: "tool_use",
+            id: "t1",
+            name: "Bash",
+            input: { command: "curl -s https://api.example.com:443/v1?q=1" },
+          },
+        ],
+      },
+    },
+    {
+      type: "user",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content: `Authorization: Bearer ${VALUE}`,
+          },
+        ],
+      },
+    },
+  ].map((r) => JSON.stringify(r));
+  const found = () =>
+    filterSince(
+      [{ rule: "r", file: "/f.jsonl", line: 2, sessionId: "f", value: VALUE }],
+      undefined,
+      () => rows,
+    );
+
+  it("records the program, known name and host of a match", () => {
+    expect(found()[0]?.seen).toEqual({
+      program: "curl",
+      names: ["Authorization"],
+      hosts: ["api.example.com"],
+    });
+  });
+
+  it("finds a value that is escaped in the file", () => {
+    const value = `${VALUE}\\/x`;
+    const line = JSON.stringify({
+      message: { content: `SERVICE_TOKEN=${VALUE}/x` },
+    }).replace("/x", "\\/x");
+    const [f] = filterSince(
+      [{ rule: "r", file: "/f.jsonl", line: 1, sessionId: "f", value }],
+      undefined,
+      () => [line],
+      new Set(["SERVICE_TOKEN"]),
+    );
+    expect(f?.seen?.names).toEqual(["SERVICE_TOKEN"]);
+  });
+
+  it("hands each key's matches to the caller for its facts", () => {
+    const seen: unknown[] = [];
+    const [group] = groupByRule(found(), (value, matches) => {
+      seen.push([value, matches]);
+      return {
+        programs: ["curl"],
+        names: [],
+        destinations: ["none seen"],
+        inUse: "no",
+      };
+    });
+    expect(seen).toEqual([[VALUE, [found()[0]?.seen]]]);
+    expect(group?.keys[0]?.facts?.programs).toEqual(["curl"]);
+    expect(JSON.stringify(group)).not.toContain(VALUE);
+  });
+});
+
 describe("filterSince", () => {
   const lines = [
     JSON.stringify({ timestamp: "2026-01-01T00:00:00Z" }),

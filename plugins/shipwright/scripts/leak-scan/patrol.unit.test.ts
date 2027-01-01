@@ -31,6 +31,18 @@ import {
   pickSince,
   secretNames,
 } from "./patrol.ts";
+import {
+  factsFrom,
+  hostGuard,
+  type KeyFacts,
+  keyInUse,
+  mergeFacts,
+  parseFacts,
+  type Seen,
+  shapeOf,
+  sight,
+  verdictOf,
+} from "./facts.ts";
 
 const A = "synthetic-alpha-Value-9876543210";
 
@@ -1246,5 +1258,471 @@ describe("cut-off and name-matched env-var tasks", () => {
       buildTaskPayload(group, { ...OPTS, fingerprint: print }),
     );
     expect("missing" in meta || "byName" in meta).toBe(false);
+  });
+});
+
+// ─── Evidence facts ──────────────────────────────────────────────────────────
+
+const VALUE = "Zq7Rv2Kd9Wm4Xt6Bn1Yp8Lc3Hs5Jf0";
+const bash = (command: string, text = command) =>
+  sight({
+    obj: {
+      message: {
+        content: [
+          { type: "tool_use", id: "t1", name: "Bash", input: { command } },
+        ],
+      },
+    },
+    texts: [text],
+    needles: [VALUE],
+    commands: new Map(),
+    toolNames: new Map(),
+    names: new Set(["SERVICE_TOKEN"]),
+  }) ?? {};
+const output = (name: string, text: string, command?: string) =>
+  sight({
+    obj: {
+      message: {
+        content: [{ type: "tool_result", tool_use_id: "t1", content: text }],
+      },
+    },
+    texts: [text],
+    needles: [VALUE],
+    commands: new Map(command === undefined ? [] : [["t1", command]]),
+    toolNames: new Map([["t1", name]]),
+    names: new Set(["SERVICE_TOKEN"]),
+  }) ?? {};
+
+describe("the program fact", () => {
+  it("names a program from the fixed list", () => {
+    for (const [command, program] of [
+      [`curl -H "x: ${VALUE}" https://a.test`, "curl"],
+      [`/usr/bin/git push https://u:${VALUE}@a.test/r`, "git"],
+      [`gh auth login --with-token <<< ${VALUE}`, "gh"],
+      [`cd /tmp && wget --header="x: ${VALUE}" a.test`, "wget"],
+      [`curl -s \\\n  -H "x: ${VALUE}" https://a.test`, "curl"],
+      [`A=1 timeout 5 curl -d ${VALUE} a.test`, "curl"],
+      [`export SERVICE_TOKEN=${VALUE}; git fetch`, "git"],
+      [`mytool --key ${VALUE} && git status`, "other"],
+      [`synthetic-program-name ${VALUE}`, "other"],
+    ] as const)
+      expect([command, bash(command).program]).toEqual([command, program]);
+  });
+
+  it("takes it from the command behind the output", () => {
+    for (const [command, program] of [
+      ["env | grep SERVICE", "env or printenv"],
+      ["printenv SERVICE_TOKEN", "env or printenv"],
+      ["env A=1 curl https://a.test", "curl"],
+      ["cat /tmp/config", "file read"],
+      ["grep -r token /tmp", "file read"],
+      ["mytool --show", undefined],
+      // Writing a file or trimming a pipe reads none.
+      ["cat > /tmp/out <<EOF\nx\nEOF", undefined],
+      ["mytool --show 2>/dev/null | head -n 5", undefined],
+      ["cat .env > /tmp/out", "file read"],
+    ] as const)
+      expect([command, output("Bash", VALUE, command).program]).toEqual([
+        command,
+        program,
+      ]);
+    expect(output("Read", VALUE).program).toBe("file read");
+    expect(output("Bash", VALUE).program).toBeUndefined();
+  });
+});
+
+describe("the name fact", () => {
+  it("is a known credential or header name next to the value", () => {
+    for (const [text, name] of [
+      [`Authorization: Bearer ${VALUE}`, "Authorization"],
+      [`-H "x-api-key: ${VALUE}"`, "X-API-Key"],
+      [`{"PRIVATE-TOKEN":"${VALUE}"}`, "PRIVATE-TOKEN"],
+      [`SERVICE_TOKEN=${VALUE}`, "SERVICE_TOKEN"],
+      [`export SERVICE_TOKEN="${VALUE}"`, "SERVICE_TOKEN"],
+    ] as const)
+      expect([text, output("Bash", text).names]).toEqual([text, [name]]);
+  });
+
+  it("is never an unknown name copied from the line", () => {
+    for (const text of [
+      `X-Synthetic-Header: ${VALUE}`,
+      `OTHER_NAME=${VALUE}`,
+      `the key is ${VALUE}`,
+    ])
+      expect(output("Bash", text).names).toBeUndefined();
+  });
+});
+
+describe("the destination fact", () => {
+  const guard = hostGuard([VALUE]);
+  const where = (seen: Seen) =>
+    factsFrom([seen], { inUse: "no" }, guard).destinations;
+
+  it("drops user info, port, path and query", () => {
+    expect(
+      where(bash(`curl "https://user:${VALUE}@API.Example.com:8443/a/b?c=1"`)),
+    ).toEqual(["api.example.com"]);
+    expect(where(output("Bash", `git@code.example.com:o/r ${VALUE}`))).toEqual([
+      "code.example.com",
+    ]);
+  });
+
+  it("names this machine and the cluster only as a category", () => {
+    for (const host of ["localhost:3000", "127.0.0.1", "[::1]:80", "0.0.0.0"])
+      expect([host, where(bash(`curl http://${host}/x -d ${VALUE}`))]).toEqual([
+        host,
+        ["this machine"],
+      ]);
+    for (const host of [
+      "task-store:3002",
+      "store.ns.svc.cluster.local",
+      "db.internal",
+      "10.1.2.3",
+      "192.168.0.4",
+      "172.20.0.1",
+    ])
+      expect([host, where(bash(`curl http://${host}/x -d ${VALUE}`))]).toEqual([
+        host,
+        ["inside the cluster"],
+      ]);
+  });
+
+  it("says none seen without a URL, and ignores other lines of a file", () => {
+    expect(where(bash(`mytool ${VALUE}`))).toEqual(["none seen"]);
+    expect(
+      where(output("Read", `URL=https://a.example.com\nKEY=${VALUE}`)),
+    ).toEqual(["none seen"]);
+  });
+
+  it("ignores a host that is not a plain host name", () => {
+    for (const url of [
+      "https://$HOST/x",
+      "https://{host}/x",
+      "https://us_er:pa/ss@a.example.com",
+    ])
+      expect([url, where(bash(`curl ${url} -d ${VALUE}`))]).toEqual([
+        url,
+        ["none seen"],
+      ]);
+  });
+
+  it("hides a host that holds a matched value in any form", () => {
+    const b64 = Buffer.from(VALUE).toString("base64").replace(/=+$/, "");
+    const dotted = `${VALUE.slice(0, 10)}.${VALUE.slice(10)}`;
+    for (const label of [
+      VALUE,
+      VALUE.toLowerCase(),
+      VALUE.slice(3, 15),
+      b64,
+      dotted,
+      encodeURIComponent(VALUE),
+    ])
+      expect([label, where(bash(`curl https://${label}.example.com`))]).toEqual(
+        [label, ["public host"]],
+      );
+  });
+
+  it("hides a host with a random-looking label or a public address", () => {
+    for (const host of [
+      "a8f3k2m9q7x1z5w4v6b0.example.com",
+      "0123456789abcdef0123.example.com",
+      "203.0.113.7",
+      `${"a".repeat(90)}.example.com`,
+    ])
+      expect([host, where(bash(`curl https://${host}/`))]).toEqual([
+        host,
+        ["public host"],
+      ]);
+    expect(where(bash("curl https://api.github.com/"))).toEqual([
+      "api.github.com",
+    ]);
+  });
+
+  it("hides a host holding a short value or a compound value's secret", () => {
+    const short = hostGuard(["Qz7!k", "admin:Pq8Rs2Tu6Vw"]);
+    expect(short("qz7!k.example.com")).toBe(true);
+    expect(short("pq8rs2tu6vw.example.com")).toBe(true);
+    expect(short("api.example.com")).toBe(false);
+  });
+});
+
+describe("the shape fact", () => {
+  it("gives the length and whether it is words or random", () => {
+    expect(shapeOf("correct horse battery staple")).toEqual({
+      length: 28,
+      look: "plain words",
+    });
+    expect(shapeOf("Password")).toEqual({ length: 8, look: "plain words" });
+    expect(shapeOf(VALUE)).toEqual({
+      length: VALUE.length,
+      look: "random-looking",
+    });
+    for (const v of ["qzkfjwpvbnxmtrlq", "aB3dE6gH9jK2"])
+      expect(shapeOf(v).look).not.toBe("plain words");
+    expect(shapeOf("aaaa1111")).toEqual({ length: 8 });
+  });
+});
+
+describe("the still-in-use fact", () => {
+  const env = {
+    HELD: VALUE,
+    BROKERED: "broker-managed",
+    SCOPED: "broker-managed:some-org",
+    OTHER: "synthetic-other-Value-123456",
+  };
+  const old = "Mm4Nn7Bb2Vv9Cc5Xx1Zz8Ll3Kk6Jj0";
+
+  it("is yes for a value the settings still hold", () => {
+    expect(keyInUse(VALUE, ["HELD"], env)).toBe("yes");
+    expect(keyInUse(VALUE, [], env)).toBe("yes");
+    expect(keyInUse(VALUE, [], { URL_VAR: `https://u:${VALUE}@a.test` })).toBe(
+      "yes",
+    );
+  });
+
+  it("is not known, never no, when the broker holds the key", () => {
+    for (const name of ["BROKERED", "SCOPED"])
+      expect(keyInUse(old, [name], env)).toBe("not known");
+    // No name to tie it to: any brokered credential could be this one.
+    expect(keyInUse(old, [], env)).toBe("not known");
+    expect(keyInUse(old, ["UNSET"], { HELD: VALUE })).toBe("not known");
+  });
+
+  it("is no when its variable holds another value", () => {
+    expect(keyInUse(old, ["OTHER"], env)).toBe("no");
+    expect(keyInUse(old, [], { HELD: VALUE })).toBe("no");
+  });
+});
+
+const FACTS: KeyFacts = {
+  programs: ["curl"],
+  names: ["Authorization"],
+  destinations: ["api.example.com"],
+  length: 40,
+  look: "random-looking",
+  inUse: "yes",
+};
+
+describe("the verdict", () => {
+  it("is real debt for the agent's own value, even plain words", () => {
+    expect(verdictOf({ ...FACTS, look: "plain words" }, { own: true })).toEqual(
+      { verdict: "real debt" },
+    );
+  });
+  it("is false alarm for plain words that are not its own", () => {
+    expect(
+      verdictOf({ ...FACTS, look: "plain words", inUse: "no" }, { own: false }),
+    ).toEqual({ verdict: "false alarm" });
+  });
+  it("is otherwise real debt with the open question", () => {
+    const out = verdictOf({ ...FACTS, inUse: "no" }, { own: false });
+    expect(out.verdict).toBe("real debt");
+    expect(out.question).toContain("provider");
+    expect(verdictOf(undefined, { own: false }).verdict).toBe("real debt");
+  });
+});
+
+describe("stored facts", () => {
+  it("keeps only values of the fixed lists", () => {
+    expect(
+      parseFacts({
+        programs: ["curl", "synthetic text"],
+        names: ["Authorization", "two words", 3],
+        destinations: ["this machine", "has space", "a.example.com/path"],
+        length: "40",
+        look: "synthetic",
+        missing: 5,
+        inUse: "yes",
+        extra: "dropped",
+      }),
+    ).toEqual({
+      programs: ["curl"],
+      names: ["Authorization"],
+      destinations: ["this machine"],
+      missing: 5,
+      inUse: "yes",
+    });
+    for (const bad of [undefined, null, "x", {}, { inUse: "maybe" }])
+      expect(parseFacts(bad)).toBeUndefined();
+  });
+
+  it("merges places seen and takes the newest state, bounded", () => {
+    const merged = mergeFacts(
+      {
+        programs: ["other"],
+        names: [],
+        destinations: ["none seen"],
+        inUse: "no",
+      },
+      FACTS,
+    );
+    expect(merged).toEqual({
+      programs: ["curl"],
+      names: ["Authorization"],
+      destinations: ["api.example.com"],
+      inUse: "no",
+    });
+    const many = mergeFacts(
+      {
+        ...FACTS,
+        names: Array.from({ length: 30 }, (_, i) => `N_${i}`),
+        destinations: Array.from({ length: 30 }, (_, i) => `h${i}.test`),
+      },
+      undefined,
+    );
+    expect(many.names.length).toBeLessThanOrEqual(5);
+    expect(many.destinations.length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("task evidence lines and criteria", () => {
+  const group: LeakGroup = {
+    envVar: "KEY_A",
+    firstSeen: "t",
+    sessions: ["s1"],
+    places: 2,
+    locations: [{ file: "s1.jsonl", line: 4 }],
+    sources: ["command output"],
+  };
+  const text = (p: Record<string, unknown>) => p.description as string;
+  const line = (p: Record<string, unknown>, label: string) =>
+    text(p)
+      .split("\n")
+      .find((l) => l.startsWith(`${label}:`)) as string;
+  const carries = (p: Record<string, unknown>) => {
+    for (const label of ["Verdict", "Evidence", "Risk", "Recommendation"])
+      expect(line(p, label)).toMatch(/: \S/);
+    expect(line(p, "Recommendation")).toContain(" because ");
+    const criteria = p.acceptanceCriteria as string[];
+    expect(criteria.some((c) => c.startsWith("Test decision:"))).toBe(true);
+    expect(p.complexity).toBe(1);
+    expect(p.model).toBe("haiku");
+  };
+
+  it("puts them on an env-var task, with the facts", () => {
+    const p = buildTaskPayload(group, { ...OPTS, facts: FACTS });
+    carries(p);
+    expect(p.hitl).toBe(true);
+    expect(line(p, "Verdict")).toBe("Verdict: real debt");
+    for (const part of [
+      "s1.jsonl:4",
+      "program: curl",
+      "name: Authorization",
+      "destination: api.example.com",
+      "40 characters, random-looking",
+      "still in use: yes",
+    ])
+      expect(line(p, "Evidence")).toContain(part);
+    expect(line(p, "Recommendation")).toContain("still uses");
+    expect(metaOf(p).facts).toEqual(FACTS);
+  });
+
+  it("says whether guessing the rest of a partial key is practical", () => {
+    const of = (missing: number) =>
+      line(
+        buildTaskPayload(group, {
+          ...OPTS,
+          missing,
+          facts: { ...FACTS, missing },
+        }),
+        "Recommendation",
+      );
+    expect(of(3)).toContain("guessing the other 3 characters is practical");
+    expect(of(20)).toContain(
+      "guessing the other 20 characters is not practical",
+    );
+  });
+
+  it("states the open question of a value that is not the current one", () => {
+    const p = buildTaskPayload(group, {
+      ...OPTS,
+      byName: true,
+      facts: { ...FACTS, inUse: "no" },
+    });
+    expect(line(p, "Verdict")).toBe("Verdict: real debt");
+    expect(line(p, "Open question")).toContain("provider");
+  });
+
+  it("puts them on a rule task, per key", () => {
+    const [grouped] = groupByRule(
+      [finding("github-pat", "s1.jsonl", 1)],
+      () => ({ ...FACTS, inUse: "not known" }),
+    );
+    const p = buildRuleTaskPayload(grouped as GitleaksGroup, OPTS);
+    carries(p);
+    expect(line(p, "Verdict")).toBe("Verdict: real debt");
+    expect(text(p)).toContain("still in use: not known");
+    expect(metaOf(p).keys?.[0]?.facts?.inUse).toBe("not known");
+  });
+
+  it("calls a rule task of plain words a false alarm", () => {
+    const [grouped] = groupByRule(
+      [finding("github-pat", "s1.jsonl", 1)],
+      () => ({ ...FACTS, look: "plain words", inUse: "no" }),
+    );
+    const p = buildRuleTaskPayload(grouped as GitleaksGroup, OPTS);
+    carries(p);
+    expect(line(p, "Verdict")).toBe("Verdict: false alarm");
+  });
+
+  it("updates tasks filed before the facts existed", () => {
+    const old = {
+      kind: "GitHub personal access token",
+      source: "message",
+      count: 1,
+      example: "s0.jsonl:1",
+    };
+    const [grouped] = groupByRule(
+      [finding("github-pat", "s2.jsonl", 1)],
+      () => ({ ...FACTS, look: "plain words", inUse: "no" }),
+    );
+    const patch = buildRuleTaskUpdate(
+      ruleTask({ keys: [old] }),
+      grouped as GitleaksGroup,
+      OPTS,
+    );
+    carries(patch);
+    // The older key was never looked at, so it is not called a false alarm.
+    expect(line(patch, "Verdict")).toBe("Verdict: real debt");
+    expect(text(patch)).toContain("facts not recorded");
+  });
+});
+
+describe("the size of a rule task with facts", () => {
+  it("stays within the store limit at its fullest", () => {
+    const wide = (i: number): KeyFacts => ({
+      ...FACTS,
+      programs: ["env or printenv", "file read", "kubectl"],
+      names: [0, 1, 2].map((n) => `${"N".repeat(70)}_${n}_${i}`),
+      destinations: [0, 1, 2].map((n) => `${"abc-".repeat(17)}${n}${i}.test`),
+    });
+    let at = 0;
+    const path = `/home/agent/.claude/projects/${"p".repeat(120)}`;
+    const [group] = groupByRule(
+      Array.from({ length: 30 }, (_, i) =>
+        finding(
+          "github-pat",
+          `${path}/s${i}.jsonl`,
+          1,
+          null,
+          tokenFor(`n${i}`),
+        ),
+      ),
+      () => wide(at++),
+    );
+    const patch = buildRuleTaskUpdate(
+      ruleTask({
+        fingerprints: Array.from({ length: MAX_FINGERPRINTS }, (_, i) =>
+          printOf(tokenFor(`old${i}`)),
+        ),
+      }),
+      group as GitleaksGroup,
+      OPTS,
+    );
+    expect(JSON.stringify(patch.metadata).length).toBeLessThan(50_000);
+    expect((patch.description as string).length).toBeLessThan(50_000);
+    expect(metaOf(patch).keys?.map((k) => k.facts?.inUse)).toEqual(
+      Array(20).fill("yes"),
+    );
   });
 });

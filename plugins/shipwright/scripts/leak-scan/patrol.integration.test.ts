@@ -517,7 +517,13 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
       description: string;
       metadata: { leakPatrol: Record<string, unknown> };
     };
-    expect(Object.keys(body).sort()).toEqual(["description", "metadata"]);
+    expect(Object.keys(body).sort()).toEqual([
+      "acceptanceCriteria",
+      "complexity",
+      "description",
+      "metadata",
+      "model",
+    ]);
     expect(body.metadata.leakPatrol.locationCount).toBe(2);
     expect(body.metadata.leakPatrol.sessionCount).toBe(2);
     expect(body.metadata.leakPatrol.lastSeen).toBe("2026-03-01T00:00:00.000Z");
@@ -833,6 +839,7 @@ describe("runPatrol verifies matches before filing", () => {
         source: "message",
         count: 1,
         example: expect.stringContaining("fx.jsonl:11"),
+        facts: expect.objectContaining({ inUse: "not known" }),
       },
     ]);
     for (const p of s.posted) {
@@ -2173,5 +2180,212 @@ describe("runPatrol cut-off and name-matched keys", () => {
     await expect(
       run(fakeServer([], [], keys).fetchFn, { env }),
     ).rejects.toThrow("refusing to post: payload contains a secret value");
+  });
+});
+
+describe("runPatrol evidence and verdict", () => {
+  const OWN = ["Zq7Rv2Kd9", "Wm4Xt6Bn1", "Yp8Lc3Hs5"].join("");
+  const OTHER = githubToken("Zk4Qm9Tn2Vx7Rb5Wc8Ld3Pf6Hs1Jg0");
+  const command = `curl -H "Authorization: Bearer ${OWN}" -H "X-Api-Key: ${OTHER}" "https://${OWN.toLowerCase()}.example.com:8443/p?k=${OTHER}"`;
+
+  const write = () => {
+    rmSync(join(dir, "proj"), { recursive: true, force: true });
+    mkdirSync(join(dir, "proj"));
+    const file = join(dir, "proj", "e.jsonl");
+    writeFileSync(
+      file,
+      j({
+        type: "assistant",
+        sessionId: "e",
+        timestamp: "2026-02-01T00:00:00Z",
+        message: {
+          content: [
+            { type: "tool_use", id: "t1", name: "Bash", input: { command } },
+          ],
+        },
+      }),
+    );
+    return file;
+  };
+  const meta = (p: Record<string, unknown> | undefined) =>
+    (p as { metadata: { leakPatrol: LeakMetadata } }).metadata.leakPatrol;
+
+  it("states facts for two secrets on one line and quotes neither", async () => {
+    const file = write();
+    const s = fakeServer([], [], ["OWN_TOKEN"]);
+    const logs: string[] = [];
+    const r = await run(s.fetchFn, {
+      env: { ...ENV, OWN_TOKEN: OWN },
+      runCmd: fakeGitleaks(() => [
+        { RuleID: "github-pat", Secret: OTHER, File: file, StartLine: 1 },
+      ]).runCmd,
+      log: (m: string) => logs.push(m),
+    });
+
+    expect(s.posted).toHaveLength(2);
+    const [own, rule] = s.posted;
+    expect(meta(own).facts).toEqual({
+      programs: ["curl"],
+      names: ["Authorization"],
+      destinations: ["public host"],
+      length: OWN.length,
+      look: "random-looking",
+      inUse: "yes",
+    });
+    expect(meta(rule).keys?.[0]?.facts).toEqual({
+      programs: ["curl"],
+      names: ["X-API-Key"],
+      destinations: ["public host"],
+      length: OTHER.length,
+      look: "random-looking",
+      // The broker holds credentials here, so this one could be any of them.
+      inUse: "not known",
+    });
+    for (const p of s.posted) {
+      expect(p.hitl).toBe(true);
+      expect(p.description as string).toContain("Verdict: real debt");
+      expect(p.description as string).toContain("Recommendation: ");
+      expect(p.acceptanceCriteria as string[]).not.toEqual([]);
+    }
+
+    const everything = JSON.stringify([s.posted, r, logs]).toLowerCase();
+    for (const v of [OWN, OTHER])
+      for (let at = 0; at + 8 <= v.length; at++)
+        expect(everything).not.toContain(v.slice(at, at + 8).toLowerCase());
+    // No transcript text beyond the facts.
+    for (const t of ["curl -h", "bearer", ":8443", "/p?k="])
+      expect(everything).not.toContain(t);
+  });
+
+  it("marks a brokered credential not known and updates an older task", async () => {
+    rmSync(join(dir, "proj"), { recursive: true, force: true });
+    mkdirSync(join(dir, "proj"));
+    writeFileSync(
+      join(dir, "proj", "e.jsonl"),
+      j({
+        sessionId: "e",
+        timestamp: "2026-02-01T00:00:00Z",
+        message: `GONE_TOKEN=${OWN}`,
+      }),
+    );
+    const s = fakeServer(
+      [
+        {
+          id: "t1",
+          status: "pending",
+          metadata: {
+            leakPatrol: { agentId: "agent-1", envVar: "GONE_TOKEN" },
+          },
+        },
+      ],
+      [],
+      ["GONE_TOKEN"],
+    );
+    await run(s.fetchFn, { env: { ...ENV, GONE_TOKEN: "broker-managed" } });
+    const body = s.patched[0]?.body as Record<string, unknown>;
+    expect(meta(body).facts?.inUse).toBe("not known");
+    expect(body.description as string).toContain("still in use: not known");
+    expect(body.acceptanceCriteria as string[]).not.toEqual([]);
+  });
+
+  it("marks a replaced value no, and clears facts that no longer apply", async () => {
+    rmSync(join(dir, "proj"), { recursive: true, force: true });
+    mkdirSync(join(dir, "proj"));
+    writeFileSync(
+      join(dir, "proj", "e.jsonl"),
+      j({
+        sessionId: "e",
+        timestamp: "2026-02-01T00:00:00Z",
+        message: `OWN_TOKEN=${OWN}`,
+      }),
+    );
+    const stored = {
+      agentId: "agent-1",
+      envVar: "OWN_TOKEN",
+      facts: {
+        programs: ["git"],
+        names: [],
+        destinations: ["this machine"],
+        missing: 9,
+        inUse: "yes",
+      },
+    };
+    const s = fakeServer(
+      [{ id: "t1", status: "pending", metadata: { leakPatrol: stored } }],
+      [],
+      ["OWN_TOKEN"],
+    );
+    await run(s.fetchFn, { env: { ...ENV, OWN_TOKEN: SECRET_C } });
+    const merged = mergePatch(
+      { leakPatrol: stored },
+      s.patched[0]?.body.metadata,
+    ) as { leakPatrol: LeakMetadata };
+    expect(merged.leakPatrol.facts).toEqual({
+      programs: ["git"],
+      names: ["OWN_TOKEN"],
+      destinations: ["this machine"],
+      length: OWN.length,
+      look: "random-looking",
+      inUse: "no",
+    });
+  });
+
+  const line = (content: unknown) => {
+    rmSync(join(dir, "proj"), { recursive: true, force: true });
+    mkdirSync(join(dir, "proj"));
+    const file = join(dir, "proj", "e.jsonl");
+    writeFileSync(
+      file,
+      j({
+        sessionId: "e",
+        timestamp: "2026-02-01T00:00:00Z",
+        message: { content },
+      }),
+    );
+    return file;
+  };
+
+  it("hides a host holding a value only an ignored rule matched", async () => {
+    const word = "Kp4Wm9Zt2Q";
+    const file = line(`${OWN} https://${word.toLowerCase()}.example.com/`);
+    const s = fakeServer([], [], ["OWN_TOKEN"]);
+    await run(s.fetchFn, {
+      env: { ...ENV, OWN_TOKEN: OWN },
+      runCmd: fakeGitleaks(() => [
+        { RuleID: "generic-api-key", Secret: word, File: file, StartLine: 1 },
+      ]).runCmd,
+    });
+    expect(meta(s.posted[0]).facts?.destinations).toEqual(["public host"]);
+  });
+
+  it("names a header given as structured tool input", async () => {
+    line([
+      {
+        type: "tool_use",
+        id: "t1",
+        name: "WebFetch",
+        input: { headers: { authorization: `Bearer ${OWN}` } },
+      },
+    ]);
+    const s = fakeServer([], [], ["OWN_TOKEN"]);
+    await run(s.fetchFn, { env: { ...ENV, OWN_TOKEN: OWN } });
+    expect(meta(s.posted[0]).facts?.names).toEqual(["Authorization"]);
+  });
+
+  it("does not call a key unused while a flagged value cannot be read", async () => {
+    const file = line(`X-Api-Key: ${OTHER}`);
+    const s = fakeServer([], [], ["HIDDEN_ONE"]);
+    await run(s.fetchFn, {
+      env: {
+        ...ENV,
+        SHIPWRIGHT_AGENT_API_KEY: "synthetic-agent-Key-0000011111",
+        SHIPWRIGHT_TASK_STORE_TOKEN: "synthetic-store-Key-2222233333",
+      },
+      runCmd: fakeGitleaks(() => [
+        { RuleID: "github-pat", Secret: OTHER, File: file, StartLine: 1 },
+      ]).runCmd,
+    });
+    const rule = s.posted.find((p) => meta(p).rule);
+    expect(meta(rule).keys?.[0]?.facts?.inUse).toBe("not known");
   });
 });
