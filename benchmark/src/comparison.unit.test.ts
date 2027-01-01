@@ -284,6 +284,22 @@ describe("compareScores", () => {
     );
   });
 
+  test("judges cost noise by each repetition's cost per case", async () => {
+    // The change, 0.2, is inside the varied run's spread of 0.3 but not a
+    // third of it.
+    const varied = await scored("run-1", {
+      reviewers: { alpha: { ...alpha, costUsd: [0.1, 0.4, 0.1] } },
+    });
+    const constant = await scored("run-2", {
+      reviewers: { alpha: { ...alpha, costUsd: 0.4 } },
+    });
+    const cost = (one: Scores, two: Scores) =>
+      of(compareScores(one, two, privately), "alpha").costUsdPerCase;
+    expect(cost(varied, constant).delta).toBeCloseTo(0.2);
+    expect(cost(varied, constant).noise).toBe("within");
+    expect(cost(constant, varied).noise).toBe("within");
+  });
+
   test("judges noise by either run's spread when the other is constant", async () => {
     const constant = await scored("run-1", {
       reviewers: {

@@ -285,6 +285,29 @@ describe("measures", () => {
     expect(alpha.costPerCatch).toBeCloseTo(0.3);
   });
 
+  test("each repetition's cost per case and false-alarm share", async () => {
+    const costs = [0.1, 0.4, 0.2];
+    const records = RECORDS.map((r) => ({
+      ...r,
+      // Another reviewer's false alarm, in a repetition where alpha has none.
+      ...(r.reviewerId === "beta" && r.caseId === "case-c" && r.repetition === 2
+        ? record("beta", "case-c", 2, [finding("src/c.ts", 9, "imagined")])
+        : {}),
+      ...(r.reviewerId === "alpha" &&
+      r.caseId === "case-c" &&
+      r.repetition === 3
+        ? record("alpha", "case-c", 3, [finding("src/c.ts", 9, "imagined")])
+        : {}),
+      costUsd: costs[r.repetition - 1] as number,
+    }));
+    const view = (await scoreRun(input({ records }))).scores.views[0] as View;
+    const { perRepetition } = row(view, "alpha");
+    expect(perRepetition?.costUsdPerCase).toHaveLength(3);
+    for (const [i, cost] of costs.entries())
+      expect(perRepetition?.costUsdPerCase[i]).toBeCloseTo(cost);
+    expect(perRepetition?.falseAlarmShare).toEqual([0.5, null, 1]);
+  });
+
   test("an unreported spend is marked as a lower bound", async () => {
     const records = RECORDS.map((r) =>
       r.reviewerId === "alpha"
