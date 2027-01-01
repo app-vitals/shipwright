@@ -2370,6 +2370,21 @@ describe("runPatrol evidence and verdict", () => {
     });
     expect(meta(s.posted[0]).byName).toBe(true);
     expect(meta(s.posted[0]).facts?.inUse).toBe("yes");
+    // OWN_TOKEN holds another value, so it is not the one to replace.
+    const text = s.posted[0]?.description as string;
+    expect(text).toContain(
+      "Recommendation: replace the found value now in `SERVICE_URL` with the Human steps below because the agent still uses it there",
+    );
+    expect(text).toContain(
+      "1. Mint a replacement for the value held in `SERVICE_URL`",
+    );
+    expect(text).toContain("   - `SERVICE_URL`: where it is set");
+    expect(text).not.toContain("replace `OWN_TOKEN` now");
+    expect(text).not.toContain("Mint a replacement for `OWN_TOKEN`");
+    expect(text).not.toContain("Run `rotate-leaked-key");
+    expect(s.posted[0]?.acceptanceCriteria).toContain(
+      "The agent works with the new value in `SERVICE_URL`.",
+    );
   });
 
   it("measures a compound value's advice by its secret part", async () => {

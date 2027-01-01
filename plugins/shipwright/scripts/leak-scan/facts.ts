@@ -453,6 +453,21 @@ export function shapeOf(value: string): Shape {
   return random ? { length, look: "random-looking" } : { length };
 }
 
+/** The names of the settings that hold a value. */
+export function holdersOf(
+  value: string,
+  env: Record<string, string | undefined>,
+): string[] {
+  const own = normalizeValue(value);
+  return Object.keys(env).filter((name) => {
+    const v = env[name];
+    if (!v) return false;
+    const other = normalizeValue(v);
+    // A short value inside a longer setting may be any word.
+    return other === own || (own.length >= 16 && other.includes(own));
+  });
+}
+
 /**
  * Whether the agent still uses a value that was found, going by its settings.
  * `names` are those the value was seen beside. A credential the broker holds
@@ -463,14 +478,7 @@ export function keyInUse(
   names: string[],
   env: Record<string, string | undefined>,
 ): InUse {
-  const own = normalizeValue(value);
-  const held = Object.values(env).some((v) => {
-    if (!v) return false;
-    const other = normalizeValue(v);
-    // A short value inside a longer setting may be any word.
-    return other === own || (own.length >= 16 && other.includes(own));
-  });
-  if (held) return "yes";
+  if (holdersOf(value, env).length > 0) return "yes";
   const vars = names.filter((n) => !HEADERS.includes(n));
   const brokered = (v: string | undefined) => !v || isBrokerPlaceholder(v);
   if (vars.length > 0)

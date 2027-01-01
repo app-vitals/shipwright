@@ -1438,6 +1438,40 @@ describe("the destination fact", () => {
     ]);
   });
 
+  // Asked directly: destinationOf also hides labels that look like a token.
+  it("finds a short run of each encoded form and of a split value", () => {
+    const encoded = (v: string, form: BufferEncoding, from: number) =>
+      Buffer.from(v)
+        .toString(form)
+        .slice(from, from + 10);
+    for (const label of [
+      encoded(VALUE, "base64", 4),
+      encoded(VALUE, "hex", 6),
+      "Zq7Rv.2Kd9W.m4Xt6",
+    ])
+      expect([label, guard(`${label.toLowerCase()}.example.com`)]).toEqual([
+        label,
+        true,
+      ]);
+
+    // Encodes with `+` or `-` in every run of 8, so only its own form matches.
+    const symbols = "Qz7~~>Kd9>>Wm4~~Xt6>>Bn1";
+    const symbolGuard = hostGuard([symbols]);
+    for (const [form, label] of [
+      ["base64", "3fn4+S2Q5P"],
+      ["base64url", "3fn4-S2Q5P"],
+    ] as const) {
+      expect(encoded(symbols, form, 3)).toBe(label);
+      expect([form, symbolGuard(`${label}.example.com`)]).toEqual([form, true]);
+    }
+
+    // The value's own dots and hyphens, left out of the host.
+    expect(hostGuard(["Ab3-Cd4.Ef5-Gh6"])("ab3cd4ef5gh6.example.com")).toBe(
+      true,
+    );
+    expect(guard("api.example.com")).toBe(false);
+  });
+
   it("hides a host holding a short value or a compound value's secret", () => {
     const short = hostGuard(["Qz7!k", "admin:Pq8Rs2Tu6Vw"]);
     expect(short("qz7!k.example.com")).toBe(true);
@@ -1638,7 +1672,7 @@ describe("task evidence lines and criteria", () => {
       line(
         buildTaskPayload(group, {
           ...OPTS,
-          byName: true,
+          byName: inUse !== "yes",
           facts: { ...FACTS, inUse },
         }),
         "Recommendation",
@@ -1648,6 +1682,30 @@ describe("task evidence lines and criteria", () => {
     expect(of("not known")).toContain(
       "because the patrol cannot tell whether the agent still uses it",
     );
+  });
+
+  it("says where to replace a value that other settings hold", () => {
+    const p = buildTaskPayload(group, {
+      ...OPTS,
+      byName: true,
+      facts: FACTS,
+      heldIn: [
+        { name: "PLAIN_ONE", inEnvSettings: true, exposed: false },
+        { name: "STORED_ONE", inEnvSettings: true, exposed: true },
+        { name: "GH_TOKEN", inEnvSettings: false, exposed: false },
+      ],
+    });
+    carries(p);
+    expect(line(p, "Recommendation")).toContain(
+      "now in `PLAIN_ONE`, `STORED_ONE`, `GH_TOKEN` with",
+    );
+    for (const step of [
+      "- `PLAIN_ONE`: in the agent's env vars.",
+      "- `STORED_ONE`: on the secret in the secrets store",
+      "- `GH_TOKEN`: Set the new value with Replace on the Connections tab",
+      "`rotate-leaked-key` does not apply: it would replace `KEY_A`",
+    ])
+      expect(text(p)).toContain(step);
   });
 
   it("states the open question of a value that is not the current one", () => {
@@ -1670,6 +1728,29 @@ describe("task evidence lines and criteria", () => {
     expect(line(p, "Verdict")).toBe("Verdict: real debt");
     expect(text(p)).toContain("still in use: not known");
     expect(metaOf(p).keys?.[0]?.facts?.inUse).toBe("not known");
+  });
+
+  it("puts the key still in use first on a rule task", () => {
+    const facts = [{ ...FACTS, inUse: "not known" as const }, FACTS];
+    let at = 0;
+    const [grouped] = groupByRule(
+      ["n1", "n2"].map((seed, i) =>
+        finding("github-pat", "s1.jsonl", i + 1, null, tokenFor(seed)),
+      ),
+      () => facts[at++] as KeyFacts,
+    );
+    const p = buildRuleTaskPayload(grouped as GitleaksGroup, OPTS);
+    carries(p);
+    expect(
+      metaOf(p)
+        .keys?.map((k) => k.facts?.inUse)
+        .sort(),
+    ).toEqual(["not known", "yes"]);
+    expect(line(p, "Verdict")).toBe("Verdict: real debt");
+    expect(line(p, "Open question")).toBeUndefined();
+    expect(line(p, "Recommendation")).toContain(
+      "replace the keys listed as still in use first",
+    );
   });
 
   it("calls a rule task of plain words a false alarm", () => {

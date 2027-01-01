@@ -46,6 +46,7 @@ import {
   factsText,
   GUESSABLE_CHARS,
   type HostGuard,
+  holdersOf,
   hostGuard,
   type InUse,
   type KeyFacts,
@@ -687,6 +688,13 @@ function cleanStrings<T>(value: T, clean: Clean): T {
   return value;
 }
 
+/** A setting that holds a value found beside another name. */
+interface Holder {
+  name: string;
+  inEnvSettings: boolean;
+  exposed: boolean;
+}
+
 interface EnvTaskOptions {
   agentName?: string;
   /** Last 4 characters of the value; unset when it is too short. */
@@ -700,6 +708,8 @@ interface EnvTaskOptions {
   missing?: number;
   secretMissing?: number;
   byName?: boolean;
+  /** With `byName`: the settings that hold the found value, if any do. */
+  heldIn?: Holder[];
   facts?: KeyFacts;
   /** Checks the host names of stored facts again. */
   guard?: HostGuard;
@@ -763,12 +773,18 @@ function guessing(missing: number | undefined): string {
     : `; guessing the other ${missing} characters is not practical, but a longer copy may be elsewhere`;
 }
 
+const holderNames = (heldIn: Holder[]) =>
+  heldIn.map((h) => `\`${h.name}\``).join(", ");
+
 function envRecommendation(
   envVar: string,
   inUse: InUse,
   missing: number | undefined,
+  heldIn: Holder[],
 ): string {
   const rest = guessing(missing);
+  if (heldIn.length > 0)
+    return `replace the found value now in ${holderNames(heldIn)} with the Human steps below because the agent still uses it there and it is in the transcripts${rest}.`;
   if (inUse === "yes")
     return `replace \`${envVar}\` now with the Human steps below because the agent still uses this key and it is in the transcripts${rest}.`;
   if (inUse === "no")
@@ -819,6 +835,35 @@ function envHumanSteps(
   ];
 }
 
+/** Where to replace a value that other settings than `envVar` hold. */
+function holderHumanSteps(envVar: string, heldIn: Holder[]): string[] {
+  const place = ({ name, inEnvSettings, exposed }: Holder): string[] => {
+    if (exposed)
+      return [
+        "on the secret in the secrets store: the agent's secrets (Connections tab), or,",
+        "if it comes from an account secret, Settings > Secrets. Set no env var of that name.",
+      ];
+    return (
+      managedPlace(name) ?? [
+        inEnvSettings
+          ? "in the agent's env vars."
+          : "where it is set: the agent's secrets (Connections tab), an account secret (Settings > Secrets), or the environment of the agent's own deployment.",
+      ]
+    );
+  };
+  return [
+    `1. Mint a replacement for the value held in ${holderNames(heldIn)} at the provider and revoke the old value.`,
+    "2. Set the new value in each of these settings:",
+    ...heldIn.flatMap((h) =>
+      place(h).map(
+        (line, i) => `   ${i === 0 ? `- \`${h.name}\`: ` : "  "}${line}`,
+      ),
+    ),
+    `   \`${ROTATE_COMMAND}\` does not apply: it would replace \`${envVar}\`, which does not hold this value.`,
+    "3. Confirm the agent picked up the new value, then mark this task done.",
+  ];
+}
+
 /** The bounded metadata and description of an env-var task. */
 function envTaskContent(
   raw: LeakMetadata & { envVar: string },
@@ -832,6 +877,7 @@ function envTaskContent(
     missing,
     secretMissing = missing,
     byName,
+    heldIn: holders = [],
     facts,
   }: EnvTaskOptions,
 ): Standard & {
@@ -853,6 +899,8 @@ function envTaskContent(
     ...(facts ? { facts: cleanFacts(facts, clean) } : {}),
   };
   const { sessions, firstSeen, sources = [] } = leakPatrol;
+  // When the named variable holds the value too, its own steps apply.
+  const heldIn = holders.some((h) => h.name === envVar) ? [] : holders;
   const atLeast = leakPatrol.partialPlaces ? "at least " : "";
   const what = byName ? "A value assigned to" : "Env var";
   let key = endsIn(last4);
@@ -889,7 +937,7 @@ function envTaskContent(
       evidence,
       verdict.verdict === "false alarm"
         ? FALSE_ALARM
-        : envRecommendation(envVar, inUse, secretMissing),
+        : envRecommendation(envVar, inUse, secretMissing, heldIn),
     ),
     "",
     `Kind: env var \`${envVar}\``,
@@ -903,14 +951,18 @@ function envTaskContent(
     "",
     "## Human steps",
     "",
-    ...envHumanSteps(envVar, id, inEnvSettings, exposed),
+    ...(heldIn.length > 0
+      ? holderHumanSteps(envVar, heldIn)
+      : envHumanSteps(envVar, id, inEnvSettings, exposed)),
   ].join("\n");
   return {
     description,
     ...standard(
       verdict.verdict,
       `The value found for \`${envVar}\` is revoked at the provider, or shown never to have worked there.`,
-      `Wherever the agent still needs \`${envVar}\`, it holds the new value and works with it.`,
+      heldIn.length > 0
+        ? `The agent works with the new value in ${holderNames(heldIn)}.`
+        : `Wherever the agent still needs \`${envVar}\`, it holds the new value and works with it.`,
     ),
     metadata: { leakPatrol },
   };
@@ -1868,17 +1920,24 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const namedByPrint = new Map(
     [...named].map((v) => [maskValue(v).fingerprint, v]),
   );
-  const envFacts = (name: string, key: KeyEvidence) => {
+  /** The settings that hold a value found beside `name`. */
+  const heldElsewhere = (name: string): string[] => [
+    ...new Set(
+      findings
+        .filter((f) => f.envVar === name && f.byName)
+        .flatMap((f) => {
+          const value = namedByPrint.get(f.fingerprint);
+          return value === undefined ? [] : holdersOf(value, env);
+        }),
+    ),
+  ];
+  const envFacts = (name: string, key: KeyEvidence, heldIn: string[]) => {
     const own = findings.filter((f) => f.envVar === name);
     const current = secrets[name];
     const byName = own.filter((f) => f.byName);
     // Not the current value: held elsewhere, gone, or impossible to compare.
     const otherValue = (): InUse => {
-      const elsewhere = byName.some((f) => {
-        const value = namedByPrint.get(f.fingerprint);
-        return value !== undefined && keyInUse(value, [], env) === "yes";
-      });
-      if (elsewhere) return "yes";
+      if (heldIn.length > 0) return "yes";
       const held = env[name];
       return held && !isBrokerPlaceholder(held) ? "no" : "not known";
     };
@@ -1953,9 +2012,15 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   };
   const envOptions = (name: string, open?: StoreTask) => {
     const key = evidence(name, open);
+    const heldIn = key.byName ? heldElsewhere(name) : [];
     return {
       ...key,
-      facts: envFacts(name, key),
+      heldIn: heldIn.map((holder) => ({
+        name: holder,
+        inEnvSettings: envNames.has(holder),
+        exposed: exposed.has(holder),
+      })),
+      facts: envFacts(name, key, heldIn),
       inEnvSettings: envNames.has(name),
       exposed: exposed.has(name),
     };
