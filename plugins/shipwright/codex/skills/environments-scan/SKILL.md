@@ -82,7 +82,8 @@ recognition (`references/toolchain-patterns.md`). It uses the network only to ch
 
 Each finding's doc entry and planned task renders the guidance sections (Goal, Why, To pass, Fit to
 this repo, Met another way where the check accepts it, Waiver) from `scripts/environments-guidance.ts`, so the reader never has to open the
-detector to learn how to pass.
+detector to learn how to pass. Planned tasks also carry what `references/patrol-task-standard.md`
+(relative to the plugin root) asks; `/environments-fix` judges them before filing.
 
 Write the findings, planned tasks and `unknown` to `.environments-patrol/findings.json` in the worktree
 (local scratch for `/environments-fix`, never committed).

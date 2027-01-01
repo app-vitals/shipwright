@@ -60,7 +60,7 @@ describe("environments-fix SKILL.md — judges the preview goal first", () => {
   it("files a met-entry task when the goal is met another way", () => {
     expect(fix).toContain("**Met another way**");
     expect(fix).toContain('"verdict": "met"');
-    expect(fix).toContain("`kind: dev`, `pending`, `hitl: false`");
+    expect(fix).toContain("`kind: dev`, `blocked`, `hitl: false`");
     expect(fix).toContain("never writes or merges a `met` entry itself");
   });
 
@@ -68,9 +68,27 @@ describe("environments-fix SKILL.md — judges the preview goal first", () => {
     expect(fix).toContain("**Unsure**");
     expect(fix).toContain('"verdict": "unsure"');
     expect(fix).toContain("recommendation");
+    expect(fix).toContain('"why":');
   });
 
   it("counts an approved task as active, so a second run files nothing", () => {
     expect(fix).toContain("`pr_open`, `approved` and `blocked`");
+  });
+});
+
+describe("environments-fix SKILL.md — patrol task standard", () => {
+  const flat = fix.replace(/\s+/g, " ");
+
+  it("links the standard and names the fields the scan fills", () => {
+    expect(flat).toContain("references/patrol-task-standard.md");
+    for (const field of ["acceptanceCriteria", "complexity", "model"])
+      expect(flat).toContain(`\`${field}\``);
+  });
+
+  it("has the skill add pattern rules and judge false alarms for a person", () => {
+    expect(flat).toContain("repo pattern rules");
+    expect(flat).toContain("`false alarm` or `rule weakness`");
+    expect(flat).toContain("never `auto`");
+    expect(flat).toContain("Recommendation:");
   });
 });
