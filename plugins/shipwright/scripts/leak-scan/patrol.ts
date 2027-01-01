@@ -129,6 +129,8 @@ export interface LeakMetadata {
   exposed?: boolean;
   /** Only a piece of the value was found: characters it is short of. */
   missing?: number;
+  /** Of that piece, so a later run that finds less can still show it. */
+  last4?: string;
   /** Only values next to the name were found, none of them the current one. */
   byName?: boolean;
 }
@@ -472,7 +474,7 @@ interface KeyEvidence {
   byName?: boolean;
 }
 
-/** `open`: the task to update, which may already record a complete match. */
+/** `open`: the task to update, which may already record more of the key. */
 function keyEvidence(
   findings: Finding[],
   value: string | undefined,
@@ -484,28 +486,38 @@ function keyEvidence(
   const named = findings.filter((f) => f.byName);
   const mask = value === undefined ? {} : maskValue(value);
   const stored = open?.metadata?.leakPatrol;
-  // A complete match of a value since replaced says nothing of this one.
-  const storedComplete =
+  // A match of a value since replaced says nothing of this one.
+  const sameValue =
     !!open &&
-    stored?.missing === undefined &&
-    !stored?.byName &&
     !!mask.fingerprint &&
     storedFingerprints(open).includes(mask.fingerprint);
+  const storedComplete =
+    sameValue && stored?.missing === undefined && !stored?.byName;
   const complete =
     findings.length > pieces.length + named.length || storedComplete;
-  const part = pieces[0] ?? named[0];
+  // The longest piece of this value so far, which may be the stored one.
+  let piece: { missing?: number; last4?: string } | undefined = pieces[0];
+  if (
+    sameValue &&
+    typeof stored?.missing === "number" &&
+    stored.missing < (piece?.missing ?? Number.POSITIVE_INFINITY)
+  )
+    piece = {
+      missing: stored.missing,
+      last4: stored.last4?.length === 4 ? stored.last4 : undefined,
+    };
   return {
-    ...(complete || pieces.length > 0
+    ...(complete || piece
       ? { fingerprint: mask.fingerprint }
       : {}),
     pieceFingerprints: boundPrints(
       [...pieces, ...named].map((f) => f.fingerprint),
     ),
-    last4: complete ? mask.last4 : part?.last4,
+    last4: complete ? mask.last4 : (piece ?? named[0])?.last4,
     ...(complete
       ? {}
-      : pieces[0]
-        ? { missing: pieces[0].missing }
+      : piece
+        ? { missing: piece.missing }
         : { byName: true }),
   };
 }
@@ -721,7 +733,7 @@ function envTaskContent(
     envVar,
     fingerprints,
     ...(exposed ? { exposed } : {}),
-    ...(missing === undefined ? {} : { missing }),
+    ...(missing === undefined ? {} : { missing, ...(last4 ? { last4 } : {}) }),
     ...(byName ? { byName } : {}),
   };
   const { sessions, firstSeen, sources = [] } = leakPatrol;
@@ -851,7 +863,12 @@ function buildEnvTaskUpdate(
     opts,
   );
   // The store merges metadata, so only a null removes what no longer applies.
-  const leakPatrol = { missing: null, byName: null, ...metadata.leakPatrol };
+  const leakPatrol = {
+    missing: null,
+    last4: null,
+    byName: null,
+    ...metadata.leakPatrol,
+  };
   return { description, metadata: { leakPatrol } };
 }
 

@@ -197,6 +197,12 @@ describe("cut-off pieces of own values", () => {
     }
   });
 
+  it("finds a piece of a long base64 key with a slash near its end", () => {
+    const value = `${generated(35)}/${generated(4)}`;
+    const f = scan(value, value.slice(0, 30));
+    expect(f.map((x) => x.missing)).toEqual([10]);
+  });
+
   it("reports no piece of a value whose secret cannot be isolated", () => {
     const password = generated(40);
     const user = "administrator-of-the-service-database";
@@ -245,6 +251,19 @@ describe("values next to a known credential name", () => {
     ])
       expect([text, found(text)]).toEqual([text, hit]);
     expect(scan({ env: { FAKE_TOKEN: value } })).toHaveLength(1);
+  });
+
+  it("reads the whole of a value with key punctuation", () => {
+    const part = () => generated(14);
+    for (const v of [
+      `tok_live-${value}_${part()}-${part()}`,
+      `${value}+${part()}/${part()}==`,
+    ])
+      for (const text of [`FAKE_TOKEN=${v}`, `"FAKE_TOKEN": "${v}"`]) {
+        const f = scan({ c: text });
+        expect([text, f.map((x) => [x.envVar, x.byName])]).toEqual([text, hit]);
+        expect(f[0]?.fingerprint).toBe(maskValue(v).fingerprint as string);
+      }
   });
 
   it("records a mask and never the value", () => {

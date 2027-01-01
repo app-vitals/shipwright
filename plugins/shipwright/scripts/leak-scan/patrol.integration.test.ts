@@ -1917,6 +1917,80 @@ describe("runPatrol cut-off and name-matched keys", () => {
     );
   });
 
+  /** An open task recording `stored` of the current value. */
+  const openTask = (stored: Partial<LeakMetadata>) => ({
+    id: "t1",
+    status: "pending",
+    metadata: {
+      leakPatrol: {
+        agentId: "agent-1",
+        envVar: "OWN_TOKEN",
+        lastSeen: "2026-01-01T00:00:00Z",
+        fingerprints: [printOf(own)],
+        ...stored,
+      },
+    },
+  });
+
+  it("does not take a recorded piece or name match for a complete one", async () => {
+    write(own.slice(0, 70));
+    for (const stored of [
+      { missing: 40, last4: own.slice(56, 60) },
+      { byName: true },
+    ]) {
+      const { patched } = await patrol([openTask(stored)]);
+      expect(patched).toHaveLength(1);
+      expect(meta(patched[0]?.body).missing).toBe(30);
+      expect(meta(patched[0]?.body).last4).toBe(own.slice(66, 70));
+      expect(meta(patched[0]?.body).byName).toBeNull();
+      const text = patched[0]?.body.description;
+      expect(text).toContain(`ends in \`${own.slice(66, 70)}\``);
+      expect(text).not.toContain(own.slice(-4));
+    }
+  });
+
+  it("keeps the longest piece when a later run finds less of the key", async () => {
+    write(own.slice(0, 70));
+    const first = await patrol();
+    const filed = meta(first.posted[0]);
+    for (const later of [`OWN_TOKEN=${old}`, own.slice(0, 60)]) {
+      write(later);
+      const { patched } = await patrol([
+        openTask({ ...filed, lastSeen: "2026-01-01T00:00:00Z", locations: [] }),
+      ]);
+      expect(patched).toHaveLength(1);
+      expect(meta(patched[0]?.body).missing).toBe(30);
+      expect(meta(patched[0]?.body).last4).toBe(own.slice(66, 70));
+      expect(meta(patched[0]?.body).byName).toBeNull();
+      const text = patched[0]?.body.description;
+      expect(text).toContain("30 characters short");
+      expect(text).toContain(`ends in \`${own.slice(66, 70)}\``);
+    }
+  });
+
+  it("drops a recorded piece of a value that was since replaced", async () => {
+    write(own.slice(0, 60));
+    const { patched } = await patrol([
+      openTask({
+        fingerprints: [printOf(old)],
+        missing: 30,
+        last4: old.slice(66, 70),
+      }),
+    ]);
+    expect(meta(patched[0]?.body).missing).toBe(40);
+    expect(meta(patched[0]?.body).last4).toBe(own.slice(56, 60));
+  });
+
+  it("files one complete task when a piece and the whole value are found", async () => {
+    write(own.slice(0, 70), own);
+    const { posted } = await patrol();
+    expect(posted).toHaveLength(1);
+    expect("missing" in meta(posted[0]) || "byName" in meta(posted[0])).toBe(
+      false,
+    );
+    expect(posted[0]?.description).toContain(`ends in \`${own.slice(-4)}\``);
+  });
+
   it("removes the cut-off and by-name marks once a complete match is found", async () => {
     write(own);
     const stored = {
@@ -1925,6 +1999,7 @@ describe("runPatrol cut-off and name-matched keys", () => {
       lastSeen: "2026-01-01T00:00:00Z",
       fingerprints: [printOf(own)],
       missing: 30,
+      last4: own.slice(66, 70),
       byName: true,
     };
     const { patched } = await patrol([
@@ -1936,6 +2011,7 @@ describe("runPatrol cut-off and name-matched keys", () => {
       patched[0]?.body.metadata,
     ) as { leakPatrol: LeakMetadata };
     expect("missing" in merged.leakPatrol).toBe(false);
+    expect("last4" in merged.leakPatrol).toBe(false);
     expect("byName" in merged.leakPatrol).toBe(false);
   });
 
