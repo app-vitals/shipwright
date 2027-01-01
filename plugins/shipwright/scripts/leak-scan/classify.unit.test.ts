@@ -377,6 +377,54 @@ function privateKeys(): string[] {
   ].map((k) => String(k).trim());
 }
 
+/**
+ * A new unencrypted Ed25519 key as `ssh-keygen` writes it, without a comment:
+ * the smallest key of the OpenSSH format (PROTOCOL.key in the OpenSSH source).
+ */
+function opensshKey(): string {
+  const jwk = generateKeyPairSync("ed25519").privateKey.export({
+    format: "jwk",
+  });
+  const publicKey = Buffer.from(String(jwk.x), "base64url");
+  const seed = Buffer.from(String(jwk.d), "base64url");
+  const uint32 = (n: number) => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32BE(n);
+    return b;
+  };
+  const field = (v: string | Buffer) => {
+    const b = Buffer.from(v as string);
+    return Buffer.concat([uint32(b.length), b]);
+  };
+  const publicFields = Buffer.concat([field("ssh-ed25519"), field(publicKey)]);
+  const check = uint32(0x5a17c3e9);
+  const secret = Buffer.concat([
+    check,
+    check,
+    publicFields,
+    field(Buffer.concat([seed, publicKey])),
+    field(""),
+  ]);
+  // Padded with 1, 2, 3... to the 8-byte block of the `none` cipher.
+  const padding = Buffer.from(
+    Array.from({ length: (8 - (secret.length % 8)) % 8 }, (_, i) => i + 1),
+  );
+  const data = Buffer.concat([
+    Buffer.from("openssh-key-v1\0"),
+    field("none"),
+    field("none"),
+    field(""),
+    uint32(1),
+    field(publicFields),
+    field(Buffer.concat([secret, padding])),
+  ]).toString("base64");
+  const armor = (edge: string) =>
+    j("-----", edge, " OPENSSH ", "PRIVATE KEY-----");
+  return [armor("BEGIN"), ...(data.match(/.{1,70}/g) ?? []), armor("END")].join(
+    "\n",
+  );
+}
+
 /** The shapes a key file takes in a transcript. */
 function forms(pem: string): string[] {
   const lines = pem.split("\n");
@@ -415,6 +463,10 @@ describe("disproven: private key data", () => {
   it("keeps generated keys, plain, escaped and line-numbered", () => {
     for (const key of privateKeys())
       for (const form of forms(key)) expect(disproven(form)).toBeNull();
+  });
+
+  it("keeps the smallest real OpenSSH key", () => {
+    for (const form of forms(opensshKey())) expect(disproven(form)).toBeNull();
   });
 
   it("drops a text too short for its type, or that is not key data", () => {
