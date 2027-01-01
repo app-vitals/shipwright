@@ -141,7 +141,7 @@ Every code belongs to exactly one category:
 | `dependency` | `waiting_on_dependency` |
 | `unnamed` | `unclassified`, `none`, and any code not in the table |
 
-`classifyBlockReason(storedCode, text)` returns the code, resolver and category for a recorded block: a stored `unclassified` is derived again from the text with the current table, any other stored code is kept.
+`classifyBlockReason(storedCode, text)` is a pure helper in `reason-code.ts` that returns the code, resolver and category for a recorded block: a stored `unclassified` is derived again from the text with the current table, any other stored code is kept. It is not yet called by any service or route, so the API does not return its output today; the behaviour above describes the helper, not a live read path.
 
 The table lives in `task-store/src/reason-code.ts` and is the source of truth; `plugins/shipwright/skills/unblock/SKILL.md` stays hand-edited and a content test fails when it stops listing a seeded pattern it lists today. `reason-code-writers.content.test.ts` fails when a block text written by the plugin, the agent or the repo-removal flow maps to `unclassified`.
 
