@@ -148,7 +148,7 @@ const removalFound: Found[] = sources(
     ),
   ].map((m) => ({
     file,
-    text: (m[1] as string).replaceAll("${repo}", "acme/widgets"),
+    text: (m[1] as string).replace(/\$\{repo\}/g, "acme/widgets"),
   })),
 );
 

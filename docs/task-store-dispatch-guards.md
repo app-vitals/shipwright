@@ -84,7 +84,7 @@ A block episode is one row recording one stretch of time a task or PR record was
 
 ### Reason codes and resolvers
 
-A code is an open string. The seeded table maps raw `blockedReason` text to a code by prefix or substring (case-sensitive; the first matching row wins). Text that matches nothing is `unclassified` with the raw text kept; blank text is `none`. Each seeded code has an expected resolver (`human`, `automation` or `either`) stored on the episode when it opens. A code outside the table (and `unclassified`) has resolver `unknown`.
+A code is an open string. The seeded table maps raw `blockedReason` text to a code by prefix, substring or regular expression (case-sensitive; the first matching row wins, in the order below). Text that matches nothing is `unclassified` with the raw text kept; blank text is `none`. Each seeded code has an expected resolver (`human`, `automation` or `either`) stored on the episode when it opens. A code outside the table (and `unclassified`) has resolver `unknown`.
 
 | Code | Resolver | Matches text that |
 |------|----------|-------------------|
@@ -92,6 +92,15 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 | `external_ci` | human | starts with `external_ci:` |
 | `ci_flaky` | automation | starts with `ci_flaky:` |
 | `ci_needs_human` | human | starts with `ci_needs_human:` |
+| `patch_no_progress` | either | starts with `patch dispatch made no progress` |
+| `orphaned` | automation | starts with `orphaned --` |
+| `invalid_task` | either | starts with `missing_branch`, `missing_command` or `misrouted_needs_plan_session_not_dev_task` |
+| `precondition_missing` | either | starts with `plan_source_not_found:`, `plan_session_autonomous_no_spec:`, `plan_session_account_unclear` or `plan_session_invalid_session_slug` |
+| `plan_contradiction` | human | starts with `plan_session_autonomous_hard_contradiction:` |
+| `methodology_failed` | either | starts with `plan_session_methodology_` |
+| `needs_plan` | human | starts with `needs-plan:` |
+| `api_call_failed` | either | is a dev-task non-retryable failure: `{METHOD} {endpoint} returned {4xx or 5xx}`, or `{script} failed: {status or exit code}` with a script file or path |
+| `access_required` | human | is a repo-removal reason: `repo {repo} was removed from the agent's repos`, or `... from the agent because` its GitHub user lost push access or the agent App was uninstalled |
 | `post_merge_ci_failed` | human | contains `Post-merge CI failed` |
 | `squash_merge_failed` | either | contains `Squash merge failed` |
 | `branch_protection` | human | contains `Merge blocked by branch protection` |
@@ -99,6 +108,8 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 | `skip_spin` | either | starts with `Auto-blocked after` and contains `consecutive skips` |
 | `ci_streak` | human | starts with `Auto-blocked after` and contains `consecutive patch cycles hitting the same CI failure` |
 | `needs_review` | human | starts with `needs-review:` |
+| `post_merge_ci_pending` | either | contains `Post-merge CI still pending`, `No GitHub Actions runs observed on the post-merge`, `No post-merge CI run appeared` or `Post-merge CI never triggered` |
+| `post_merge_deploy_failed` | human | contains `Deploy stage failed`, `Deploy stage cancelled` or `Post-merge deploy` |
 | `implementation_blocked` | human | contains `implementation_blocked_after_model_escalation` |
 | `requirements_not_met` | human | contains `requirements_not_met` |
 | `pr_creation_failed` | either | contains `pr_creation_failed` |
@@ -110,9 +121,28 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 | `review_finding_fix_blocked` | either | contains `review-finding fix blocked` |
 | `ci_fix_blocked` | either | contains `CI-fix blocked` |
 
-Generic codes have no text pattern and are written only through an explicit `reasonCode`: `superseded` (automation), `contract_change_gate` (human), `patch_no_progress` (either), `needs_decision` (human), `precondition_missing` (either), `access_required` (human), `invalid_task` (either), `quality_gate_failed` (human), `policy_guard` (human), `waiting_on_dependency` (either), `human_in_progress` (human), `orphaned` (automation).
+Generic codes have no text pattern and are written only through an explicit `reasonCode`: `superseded` (automation), `contract_change_gate` (human), `needs_decision` (human), `quality_gate_failed` (human), `policy_guard` (human), `waiting_on_dependency` (either), `human_in_progress` (human).
 
-The table lives in `task-store/src/reason-code.ts` and is the source of truth; `plugins/shipwright/skills/unblock/SKILL.md` stays hand-edited and a content test fails when it stops listing a seeded pattern it lists today.
+Every code belongs to exactly one category:
+
+| Category | Codes |
+|----------|-------|
+| `ci` | `main_red`, `external_ci`, `ci_flaky`, `ci_needs_human`, `ci_streak`, `ci_max_retries_exhausted`, `ci_fix_blocked` |
+| `post_merge` | `post_merge_ci_failed`, `post_merge_ci_pending`, `post_merge_deploy_failed` |
+| `review` | `review_disagreement`, `review_finding_fix_blocked`, `structurally_unfixable`, `withheld_for_privacy`, `quality_gate_failed`, `pattern_violations` |
+| `merge` | `squash_merge_failed`, `branch_protection`, `merge_conflict` |
+| `plan` (the plan no longer fits) | `requirements_not_met`, `invalid_task`, `precondition_missing`, `plan_contradiction`, `implementation_blocked` |
+| `decision` (a person has to decide) | `needs_review`, `needs_plan`, `needs_decision`, `contract_change_gate`, `policy_guard`, `access_required`, `human_in_progress` |
+| `no_progress` | `skip_spin`, `patch_no_progress` |
+| `adherence` | `gate` |
+| `tooling` | `pr_creation_failed`, `api_call_failed`, `methodology_failed` |
+| `housekeeping` | `superseded`, `orphaned` |
+| `dependency` | `waiting_on_dependency` |
+| `unnamed` | `unclassified`, `none`, and any code not in the table |
+
+`classifyBlockReason(storedCode, text)` returns the code, resolver and category for a recorded block: a stored `unclassified` is derived again from the text with the current table, any other stored code is kept.
+
+The table lives in `task-store/src/reason-code.ts` and is the source of truth; `plugins/shipwright/skills/unblock/SKILL.md` stays hand-edited and a content test fails when it stops listing a seeded pattern it lists today. `reason-code-writers.content.test.ts` fails when a block text written by the plugin, the agent or the repo-removal flow maps to `unclassified`.
 
 ### The optional `reasonCode` field
 
