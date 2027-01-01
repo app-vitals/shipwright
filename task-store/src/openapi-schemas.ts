@@ -1395,8 +1395,7 @@ export const TaskTokenSchema = z
       .openapi({ example: "agent-id-123" }),
     readOnly: z.boolean().optional().openapi({
       example: false,
-      description:
-        "true = read-only token (GET only; writes and /tokens routes return 403)",
+      description: "true = read-only token (GET only; writes and /tokens routes return 403)",
     }),
     createdAt: z
       .string()
@@ -4786,7 +4785,6 @@ const blockEpisodeWindowQuery = {
   }),
 };
 
-/** Query params for GET /block-episodes */
 const blockCategoryParam = z
   .string()
   .optional()
@@ -4798,6 +4796,7 @@ const blockCategoryField = z
   .enum(REASON_CATEGORY_NAMES as [string, ...string[]])
   .openapi({ example: "plan" });
 
+/** Query params for GET /block-episodes */
 export const BlockEpisodeListQuerySchema = z
   .object({
     ...blockEpisodeWindowQuery,
