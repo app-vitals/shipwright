@@ -380,6 +380,21 @@ describe("redaction and bounds", () => {
     expect(out).toContain("db.example.test");
   });
 
+  // No key name or Bearer prefix, so only the rule for that form can match.
+  // Built at run time, so the secret scan does not read them as real keys.
+  const madeUp = "madeup0123".repeat(3);
+  it.each([
+    ["github_pat_ token", ["github", "pat", madeUp].join("_")],
+    ["sk- token", ["sk", madeUp].join("-")],
+    [
+      "JWT",
+      ["header", "payload", "sig"].map((p) => `eyJ${p}${madeUp}`).join("."),
+    ],
+  ])("removes a bare %s", (_form, secret) => {
+    const out = redactSecrets(`before ${secret} after`);
+    expect(out).toBe("before [REDACTED] after");
+  });
+
   it("redacts the command, output and judgment text", () => {
     const t = build(
       failed({
