@@ -326,7 +326,7 @@ describe("writeReviewPass scan status", () => {
     };
     const r = await writeReviewPass({
       input: input(opts.over),
-      env: { ...ENV, WORKSPACE_ROOT: root, ...opts.env },
+      env: { ...ENV, HOME: root, ...opts.env },
       fetchFn,
       lookup: {
         repoVisibility: async (repo) => {
@@ -442,11 +442,9 @@ describe("writeReviewPass scan status", () => {
     expect(scan).toEqual(NOT_RECORDED);
   });
 
-  it("with no WORKSPACE_ROOT reads no saved result", async () => {
-    const { scan } = await write({
-      env: { WORKSPACE_ROOT: undefined },
-      visibility: async () => "PRIVATE",
-    });
-    expect(scan).toEqual(["skipped", "not_public", undefined]);
+  it("finds the saved result with no WORKSPACE_ROOT in the environment", async () => {
+    saveScanResult(root, ID, SAVED);
+    const { scan } = await write({ env: { WORKSPACE_ROOT: undefined } });
+    expect(scan).toEqual([SAVED.status, SAVED.reason, SAVED.durationMs]);
   });
 });

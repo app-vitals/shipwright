@@ -71,6 +71,7 @@ function run(input: object, env: Record<string, string> = {}) {
     env: {
       ...process.env,
       PATH: `${stubBin}${delimiter}${process.env.PATH ?? ""}`,
+      HOME: root,
       ...env,
     },
   });
@@ -307,11 +308,11 @@ describe("check-review-disclosure CLI saved scan result", () => {
     ["a non-number PR number", { prNumber: "12" }],
   ])("saves nothing with %s", (_name, extra) => {
     expect(run(input(LEAK, extra)).out.status).toBe("rewritten");
-    expect(existsSync(join(root, "state"))).toBe(false);
+    expect(existsSync(join(root, ".shipwright"))).toBe(false);
   });
 
   it("a failed save changes neither the exit code nor the output", () => {
-    writeFileSync(join(root, "state"), "a file, not a directory");
+    writeFileSync(join(root, ".shipwright"), "a file, not a directory");
     const { exitCode, out } = run(input(LEAK, { prNumber: ID.prNumber }));
     expect(exitCode).toBe(0);
     expect(out.status).toBe("rewritten");
@@ -331,6 +332,7 @@ describe("check-review-disclosure CLI saved scan result", () => {
         timeout: 3000,
         env: {
           ...process.env,
+          HOME: root,
           PATH: `${stubBin}${delimiter}${process.env.PATH ?? ""}`,
         },
       },

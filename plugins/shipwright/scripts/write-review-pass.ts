@@ -9,7 +9,7 @@
 // other unknown `--` flag prints a warning; neither reads input or POSTs.
 //
 // Every pass carries a scan status: the passed `scan`, else the result
-// check-review-disclosure.ts saved for this head commit under $WORKSPACE_ROOT,
+// check-review-disclosure.ts saved for this head commit under the home directory,
 // else `skipped` (reason `not_public`) for a private or internal PR repo, else
 // `not_recorded`. Finding it never fails or blocks the write.
 //
@@ -24,7 +24,7 @@ import {
   type PassPayloadInput,
 } from "./build-review-pass-payload";
 import { classifyPrRepo, ghLookup, type RepoLookup } from "./review-visibility";
-import { readScanResult, type ScanRecord } from "./scan-result";
+import { readScanResult, type ScanRecord, scanResultHome } from "./scan-result";
 import { buildStamp } from "./stamp";
 
 export type WriteInput = PassPayloadInput & { prRecordId?: string };
@@ -157,7 +157,7 @@ async function findScan(opts: {
     const { repo, prNumber } = record;
     if (typeof repo !== "string" || typeof prNumber !== "number")
       return NOT_RECORDED;
-    const saved = readScanResult((opts.env.WORKSPACE_ROOT ?? "").trim(), {
+    const saved = readScanResult(scanResultHome(opts.env), {
       repo,
       prNumber,
       commitSha: opts.commitSha ?? "",

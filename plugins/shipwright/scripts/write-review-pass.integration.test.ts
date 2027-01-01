@@ -159,7 +159,7 @@ describe("scan status, check CLI to writer CLI (subprocess, fake store)", () => 
     return {
       ...cleanEnv(),
       PATH: `${root}${delimiter}${process.env.PATH ?? ""}`,
-      WORKSPACE_ROOT: root,
+      HOME: root,
       SHIPWRIGHT_TASK_STORE_URL: `http://localhost:${server.port}`,
       SHIPWRIGHT_TASK_STORE_TOKEN: "t",
       PR_RECORD_ID: "rec-1",
@@ -297,7 +297,7 @@ describeOrSkip("write-review-pass (integration)", () => {
     );
     const r = await writeReviewPass({
       input: { ...input, scan: undefined },
-      env: { ...env(), WORKSPACE_ROOT: root },
+      env: { ...env(), HOME: root },
       fetchFn: (url, init) => fetch(url, init),
     });
     rmSync(root, { recursive: true, force: true });

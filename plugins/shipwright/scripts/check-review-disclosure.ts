@@ -11,7 +11,7 @@
 // `rewritten[].original` is private: keep it in the local review file and the
 // review pass record only, never in the posted JSON.
 // With `prNumber` and `review.commit_id` in the input, status, reason and
-// duration (nothing else) are also saved under `workspaceRoot` for
+// duration (nothing else) are also saved under the home directory for
 // write-review-pass.ts (scan-result.ts).
 //
 // Standalone: no @app-vitals/agent-lib import, so the plugin stays installable
@@ -35,7 +35,7 @@ import {
   parseSiblingMode,
   type RepoLookup,
 } from "./review-visibility";
-import { clearScanResult, saveScanResult } from "./scan-result";
+import { clearScanResult, saveScanResult, scanResultHome } from "./scan-result";
 
 /**
  * Replacement text for a rewritten finding. patch recognises it by this constant.
@@ -753,7 +753,7 @@ if (import.meta.main) {
   try {
     parsed = JSON.parse(raw) as DisclosureInput;
     // A run killed part-way must not leave an earlier result of this head.
-    clearScanResult(parsed?.workspaceRoot, identity());
+    clearScanResult(scanResultHome(process.env), identity());
     if (typeof parsed?.review?.body !== "string") throw new Error("no body");
     const t = parsed.timeoutMs;
     result = await checkReviewDisclosure(
@@ -785,7 +785,7 @@ if (import.meta.main) {
             durationMs: 0,
           };
   }
-  if (parsed) saveScanResult(parsed.workspaceRoot, identity(), result);
+  if (parsed) saveScanResult(scanResultHome(process.env), identity(), result);
   console.log(JSON.stringify(result));
   console.error(proofLine(result));
   process.exit(0);

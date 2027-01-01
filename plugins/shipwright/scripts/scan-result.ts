@@ -4,7 +4,9 @@
  * The saved result of the private-detail check, so `write-review-pass.ts` can
  * record a scan status the caller did not pass. Keyed by repo, PR number and
  * head commit. Holds only that identity plus status, reason and duration: never
- * review text or private originals.
+ * review text or private originals. Lives under the user's home directory, which
+ * both scripts resolve on their own: the review's workspace root is only a shell
+ * variable, so the writer never sees it.
  *
  * Standalone by design: no @app-vitals/agent-lib import, so the plugin stays
  * installable from the plugin cache.
@@ -17,6 +19,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 export type ScanIdentity = {
@@ -59,15 +62,18 @@ function toRecord(raw: unknown): ScanRecord | null {
   };
 }
 
+export function scanResultHome(
+  env: Record<string, string | undefined>,
+): string {
+  return env.HOME?.trim() || homedir();
+}
+
 /** Null when any part of the identity is missing or unsafe in a file name. */
-export function scanResultPath(
-  workspaceRoot: string,
-  id: ScanIdentity,
-): string | null {
+export function scanResultPath(home: string, id: ScanIdentity): string | null {
   const { repo, prNumber, commitSha } = id;
   if (
-    typeof workspaceRoot !== "string" ||
-    workspaceRoot === "" ||
+    typeof home !== "string" ||
+    home === "" ||
     typeof repo !== "string" ||
     !/^[A-Za-z0-9][\w.-]*\/[\w.-]+$/.test(repo) ||
     !Number.isInteger(prNumber) ||
@@ -79,17 +85,17 @@ export function scanResultPath(
   }
   const slug = repo.toLowerCase().replace("/", "__");
   return join(
-    workspaceRoot,
-    "state",
-    "reviews",
-    `scan_${slug}_${prNumber}_${commitSha}.json`,
+    home,
+    ".shipwright",
+    "scan-results",
+    `${slug}_${prNumber}_${commitSha}.json`,
   );
 }
 
 /** Drop an earlier run's result for this head. Never throws. */
-export function clearScanResult(workspaceRoot: string, id: ScanIdentity): void {
+export function clearScanResult(home: string, id: ScanIdentity): void {
   try {
-    const path = scanResultPath(workspaceRoot, id);
+    const path = scanResultPath(home, id);
     if (path) rmSync(path, { force: true });
   } catch {
     // The check must never fail on its own bookkeeping.
@@ -98,12 +104,12 @@ export function clearScanResult(workspaceRoot: string, id: ScanIdentity): void {
 
 /** Never throws: a result that cannot be saved is simply not there later. */
 export function saveScanResult(
-  workspaceRoot: string,
+  home: string,
   id: ScanIdentity,
   result: ScanRecord,
 ): void {
   try {
-    const path = scanResultPath(workspaceRoot, id);
+    const path = scanResultPath(home, id);
     const scan = toRecord(result);
     if (!path || !scan) return;
     mkdirSync(dirname(path), { recursive: true });
@@ -120,11 +126,8 @@ export function saveScanResult(
 }
 
 /** `absent` when no file was saved; `unreadable` when it cannot be trusted. */
-export function readScanResult(
-  workspaceRoot: string,
-  id: ScanIdentity,
-): SavedScan {
-  const path = scanResultPath(workspaceRoot, id);
+export function readScanResult(home: string, id: ScanIdentity): SavedScan {
+  const path = scanResultPath(home, id);
   if (!path) return { kind: "absent" };
   try {
     const raw = JSON.parse(readFileSync(path, "utf8")) as ScanIdentity;

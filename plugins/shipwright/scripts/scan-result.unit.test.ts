@@ -41,7 +41,7 @@ describe("scanResultPath", () => {
       { ...ID, commitSha: "def456" },
     ].map((id) => scanResultPath(root, id));
     expect(new Set(paths).size).toBe(4);
-    expect(paths[0]?.startsWith(join(root, "state", "reviews"))).toBe(true);
+    expect(paths[0]?.startsWith(join(root, ".shipwright", "scan-results"))).toBe(true);
   });
 
   it.each([
@@ -114,7 +114,7 @@ describe("saveScanResult / readScanResult", () => {
   });
 
   it("never throws when the file cannot be written", () => {
-    writeFileSync(join(root, "state"), "a file, not a directory");
+    writeFileSync(join(root, ".shipwright"), "a file, not a directory");
     expect(() => saveScanResult(root, ID, SCAN)).not.toThrow();
     expect(() => clearScanResult(root, ID)).not.toThrow();
   });

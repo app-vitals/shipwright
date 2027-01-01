@@ -60,7 +60,7 @@ same `file` and `line`, and a body original with a finding folded into the body.
 finding rows.
 
 - Scan record: pass `{status, reason, durationMs}` from the check as `scan` to `write-review-pass.ts`; it is stored as `privateScanStatus`, `privateScanReason` and `privateScanDurationMs` on the pass. A `skipped` or `not_recorded` pass has no scan time, so the usefulness view leaves its duration out of the p50/p95.
-- Every pass has a status. The check also saves `{status, reason, durationMs}` (never review text or originals) to `state/reviews/scan_{org}__{repo}_{pr}_{headRefOid}.json`. When no `scan` is passed, `write-review-pass.ts` uses that saved result for this PR and head, else records `skipped` (reason `not_public`) for a private or internal PR repo, else `not_recorded`.
+- Every pass has a status. The check also saves `{status, reason, durationMs}` (never review text or originals) to `~/.shipwright/scan-results/{org}__{repo}_{pr}_{headRefOid}.json`. When no `scan` is passed, `write-review-pass.ts` uses that saved result for this PR and head, else records `skipped` (reason `not_public`) for a private or internal PR repo, else `not_recorded`.
 - Posted review: Step 11a as usual.
 - Staged review: no pass is written today, so when the current head's disclosure file lists rewrites, write the pass at staging time
   (`POST /prs/${PR_RECORD_ID}/review-passes` through `write-review-pass.ts`, never a hand-built call in another Bash call; `commitSha` = `headRefOid`, `staged: true`, no `postedComments`) before the
