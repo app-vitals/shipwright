@@ -297,11 +297,19 @@ verdict is filed for a person, never `auto`: `review`, with the exact change it 
 `blockedReason`, or `plan` if that change needs planning.
 
 This skill has no suppression entry, so the text of a `false alarm` or `rule weakness` task says
-so and names what stops it being filed again: closing it is enough while the issue keeps occurring,
-because its finding keeps the task link and Step 1 skips it. Only after 14 days without an event,
-when the issue is closed as quiet, does a return file again, as `-r2`
-([Would it be filed again?](../system-cron-triage/SKILL.md#would-it-be-filed-again)). The task text
-also says that an error which is live and still needs a fix is released or held, not closed.
+so and names what stops it being filed again. For a provider issue, closing it is enough while the
+issue keeps occurring, because its finding keeps the task link and Step 1 skips it. Only after 14
+days without an event, when the issue is closed as quiet, does a return file again, as `-r2`
+([Would it be filed again?](../system-cron-triage/SKILL.md#would-it-be-filed-again)).
+
+For a `reliability-` finding, closing the task does not stop a re-file, and its text says that
+instead: the link is cleared once a scan reads the signal below its threshold, and the next time it
+fires it is filed again, with no 14-day wait. What prevents that is a higher value for the signal
+under `thresholds` in the repo's `.shipwright/reliability.yml`, which applies to every watched
+service in that repo.
+
+The task text also says that an error which is live and still needs a fix is released or held, not
+closed.
 
 ---
 

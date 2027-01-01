@@ -371,6 +371,17 @@ describe("error-fix — files tasks to the patrol task standard", () => {
     expect(flat()).toContain("`-r2`");
   });
 
+  it("does not tell a reliability task that closing stops a re-file", () => {
+    expect(flat()).toContain("For a provider issue, closing it is enough");
+    expect(flat()).toContain(
+      "For a `reliability-` finding, closing the task does not stop a re-file",
+    );
+    expect(flat()).toContain("with no 14-day wait");
+    expect(flat()).toContain(
+      "under `thresholds` in the repo's `.shipwright/reliability.yml`",
+    );
+  });
+
   it("runs the before-filing steps: confirm, list callers, add pattern rules", () => {
     expect(flat()).toContain("**Before filing**");
     expect(flat()).toContain("confirm the problem still exists");
