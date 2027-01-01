@@ -228,6 +228,12 @@ export function skippedStepReason(
       lowerTypes.includes(r.step.trim().toLowerCase()),
   );
   if (stated) return { reason: stated.reason, source: "self-reported" };
+  // A run that stopped early stores its tag as the gate's reason; other gate
+  // reasons (silent, blocked, failed) are not skip reasons.
+  const runSkip = ctx.gate?.reason;
+  if (runSkip?.startsWith("skip-reason:")) {
+    return { reason: runSkip, source: "run-skip" };
+  }
   // A miss with no matching stated line reads "no reason given" (no source:
   // nothing was reported, so there is nothing to attribute). It ranks above a
   // task block, unlike the same answer for any other recorded run below.

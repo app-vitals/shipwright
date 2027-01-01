@@ -286,3 +286,51 @@ describe("parseStepsRan", () => {
     ).toEqual([]);
   });
 });
+
+describe("skippedStepReason with the run's skip reason", () => {
+  const tag = "skip-reason:dev-task:already-satisfied";
+  const gate = { outcome: "exempt", reason: tag };
+  const blocked = { blockedReason: "held" };
+
+  it("uses the tag as stored, ahead of a task blocked reason", () => {
+    expect(
+      skippedStepReason({ stepNumber: "6" }, { gate, ...blocked }),
+    ).toEqual({ reason: tag, source: "run-skip" });
+  });
+
+  it("a step's own reason still wins", () => {
+    expect(
+      skippedStepReason(
+        { stepNumber: "8", verification: true },
+        {
+          gate,
+          checks: [{ status: "skipped", reasonCategory: "sandbox_limit" }],
+        },
+      ).source,
+    ).toBe("verification-check");
+    expect(
+      skippedStepReason(
+        { stepNumber: "8.5", docsSkipReason: "no docs impact" },
+        { gate },
+      ).source,
+    ).toBe("docs-skip");
+    expect(
+      skippedStepReason(
+        { stepNumber: "6" },
+        { gate, statedReasons: [{ step: "6", reason: "why" }] },
+      ),
+    ).toEqual({ reason: "why", source: "self-reported" });
+  });
+
+  it("does not treat any other gate reason as a skip-reason tag", () => {
+    for (const reason of ["silent", "blocked", "failed", undefined]) {
+      const other = { outcome: "exempt", reason };
+      expect(skippedStepReason({ stepNumber: "6" }, { gate: other })).toEqual({
+        reason: "no reason given",
+      });
+      expect(
+        skippedStepReason({ stepNumber: "6" }, { gate: other, ...blocked }),
+      ).toEqual({ reason: "blocked: held", source: "task-blocked" });
+    }
+  });
+});
