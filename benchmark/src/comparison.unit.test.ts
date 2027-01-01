@@ -47,6 +47,8 @@ interface Plan {
   promptVersion?: string;
   publishable?: boolean;
   costUsd?: number | number[];
+  /** Of every finding; 95 when not given. */
+  confidence?: number;
   /** What the clean case's finding says, by repetition. */
   clean?: string[];
   /** What differs for a model other than the plan's own. */
@@ -113,7 +115,7 @@ async function scored(
                     file: FILES[caseId],
                     line: 5,
                     severity: "critical",
-                    confidence: 95,
+                    confidence: plan.confidence ?? 95,
                     description,
                   },
                 ]
@@ -201,6 +203,18 @@ describe("compareScores", () => {
     expect(of(comparison, "steady").lost).toEqual([]);
   });
 
+  test("counts findings below the confidence floor", async () => {
+    const one = await scored("run-1", { reviewers: { alpha } });
+    const two = await scored("run-2", {
+      reviewers: { alpha: { ...steady, confidence: 50 } },
+    });
+    const entry = of(compareScores(one, two, privately), "alpha");
+    expect(entry.catchRate).toMatchObject({ before: 0.5, after: 1 });
+    expect(entry.gained).toEqual([
+      { caseId: "case-b", before: 0, after: 3, of: 3 },
+    ]);
+  });
+
   test("gives the change in false-alarm share and cost", async () => {
     const one = await scored("run-1", {
       reviewers: {
@@ -274,6 +288,29 @@ describe("compareScores", () => {
     expect(entry.catchRate.delta).toBeCloseTo(2 / 3);
     expect(entry.catchRate.noise).toBe("outside");
     expect(entry.costUsdPerCase.delta).toBeCloseTo(0.15);
+    expect(entry.costUsdPerCase.noise).toBe("outside");
+  });
+
+  test("does not mark a change equal to the wider spread as noise", async () => {
+    // Catch rate: 0, 0.5, 0.5, then 1, 1, 0.5: a change of exactly the spread.
+    // The cost change computes to just under its spread, by rounding alone.
+    const one = await scored("run-1", {
+      reviewers: {
+        alpha: { hits: { "case-a": [2, 3] }, costUsd: [0.1, 0.2, 0.3] },
+      },
+    });
+    const two = await scored("run-2", {
+      reviewers: {
+        alpha: {
+          hits: { "case-a": ALL, "case-b": [1, 2] },
+          costUsd: [0.3, 0.4, 0.5],
+        },
+      },
+    });
+    const entry = of(compareScores(one, two, privately), "alpha");
+    expect(entry.catchRate.delta).toBeCloseTo(0.5);
+    expect(entry.catchRate.noise).toBe("outside");
+    expect(entry.costUsdPerCase.delta).toBeCloseTo(0.2);
     expect(entry.costUsdPerCase.noise).toBe("outside");
   });
 
