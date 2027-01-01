@@ -2285,6 +2285,12 @@ describe("runPatrol evidence and verdict", () => {
     const body = s.patched[0]?.body as Record<string, unknown>;
     expect(meta(body).facts?.inUse).toBe("not known");
     expect(body.description as string).toContain("still in use: not known");
+    expect(body.title).toBe(
+      "Revoke leaked key: value found beside GONE_TOKEN (agent-1)",
+    );
+    expect(body.description as string).toContain(
+      "3. Only if `GONE_TOKEN` stopped working, mint a replacement",
+    );
     expect(body.acceptanceCriteria as string[]).not.toEqual([]);
   });
 
@@ -2482,10 +2488,35 @@ describe("runPatrol evidence and verdict", () => {
     const bodyOf = (id: string) =>
       meta(s.patched.find((p) => p.path === `/tasks/${id}`)?.body);
     expect(bodyOf("t1").facts?.destinations).toEqual(["public host"]);
+    // The new key on the open rule task has facts of its own.
+    expect(bodyOf("t2").keys?.[0]?.facts).toEqual({
+      programs: ["other"],
+      names: [],
+      destinations: ["none seen"],
+      length: OTHER.length,
+      look: "random-looking",
+      inUse: "not known",
+    });
     expect(bodyOf("t2").keys?.[1]?.facts?.destinations).toEqual([
       "public host",
     ]);
     expect(JSON.stringify(s.patched)).not.toContain(host);
+  });
+
+  it("ties a gitleaks key to the credential name beside it", async () => {
+    const file = line(`SERVICE_TOKEN=${OTHER}`);
+    const s = fakeServer([], [], ["SERVICE_TOKEN"]);
+    await run(s.fetchFn, {
+      env: { ...ENV, SERVICE_TOKEN: SECRET_C },
+      runCmd: fakeGitleaks(() => [
+        { RuleID: "github-pat", Secret: OTHER, File: file, StartLine: 1 },
+      ]).runCmd,
+    });
+    const rule = s.posted.find((p) => meta(p).rule);
+    expect(meta(rule).keys?.[0]?.facts).toMatchObject({
+      names: ["SERVICE_TOKEN"],
+      inUse: "no",
+    });
   });
 
   it("names a header given as structured tool input", async () => {

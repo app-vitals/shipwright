@@ -732,7 +732,7 @@ function standard(
   return {
     acceptanceCriteria: (verdict === "false alarm"
       ? [
-          "A person checked a listed place and confirmed that the value is not a credential.",
+          "A person checked a listed place and confirmed that the value is not a credential, or revoked it at the provider.",
         ]
       : criteria
     ).concat(NO_TEST),
@@ -747,14 +747,14 @@ function verdictLines(
   { verdict, question }: Verdict,
   evidence: string,
   recommendation: string,
-  /** The agent's settings hold another value than the one found. */
-  replaced = false,
+  /** Whether the agent uses the value found. */
+  inUse: InUse = "yes",
 ): string[] {
   const risk =
     verdict === "false alarm"
       ? "if the words are in fact a password, cancelling leaves it exposed; rotating words that are no credential is wasted work."
-      : replaced
-        ? "if left, anyone who can read the transcripts can use the found value while the provider accepts it; revoking it breaks anything outside the agent that still uses it."
+      : inUse !== "yes"
+        ? `if left, anyone who can read the transcripts can use the found value while the provider accepts it; revoking it breaks anything ${inUse === "no" ? "outside the agent " : ""}that still uses it${inUse === "no" ? "" : ", which may be the agent"}.`
         : "if left, anyone who can read the transcripts can use the key; replacing it breaks whatever holds the old value until it has the new one.";
   return [
     `Verdict: ${verdict}`,
@@ -793,7 +793,7 @@ function envRecommendation(
     return `replace \`${envVar}\` now with the Human steps below because the agent still uses this key and it is in the transcripts${rest}.`;
   if (inUse === "no")
     return `check at the provider that the found value is revoked, revoke it if not, and mark this task done because the agent no longer uses it${rest}.`;
-  return `revoke the found value at the provider and check that the key in use still works because the patrol cannot tell whether the agent still uses it${rest}.`;
+  return `revoke the found value at the provider, check that the key in use still works and replace \`${envVar}\` only if it stopped working because the patrol cannot tell whether the agent still uses it${rest}.`;
 }
 
 /** How to replace the value, which depends on where it is held. */
@@ -839,30 +839,36 @@ function envHumanSteps(
   ];
 }
 
+function holderPlace({ name, inEnvSettings, exposed }: Holder): string[] {
+  if (exposed)
+    return [
+      "on the secret in the secrets store: the agent's secrets (Connections tab), or,",
+      "if it comes from an account secret, Settings > Secrets. Set no env var of that name.",
+    ];
+  return (
+    managedPlace(name) ?? [
+      inEnvSettings
+        ? "in the agent's env vars."
+        : "where it is set: the agent's secrets (Connections tab), an account secret (Settings > Secrets), or the environment of the agent's own deployment.",
+    ]
+  );
+}
+
+/** Where to set new values, one list item per setting. */
+function placeLines(settings: Holder[]): string[] {
+  return settings.flatMap((h) =>
+    holderPlace(h).map(
+      (line, i) => `   ${i === 0 ? `- \`${h.name}\`: ` : "  "}${line}`,
+    ),
+  );
+}
+
 /** Where to replace a value that other settings than `envVar` hold. */
 function holderHumanSteps(envVar: string, heldIn: Holder[]): string[] {
-  const place = ({ name, inEnvSettings, exposed }: Holder): string[] => {
-    if (exposed)
-      return [
-        "on the secret in the secrets store: the agent's secrets (Connections tab), or,",
-        "if it comes from an account secret, Settings > Secrets. Set no env var of that name.",
-      ];
-    return (
-      managedPlace(name) ?? [
-        inEnvSettings
-          ? "in the agent's env vars."
-          : "where it is set: the agent's secrets (Connections tab), an account secret (Settings > Secrets), or the environment of the agent's own deployment.",
-      ]
-    );
-  };
   return [
     `1. Mint a replacement for the value held in ${holderNames(heldIn)} at the provider and revoke the old value.`,
     "2. Set the new value in each of these settings:",
-    ...heldIn.flatMap((h) =>
-      place(h).map(
-        (line, i) => `   ${i === 0 ? `- \`${h.name}\`: ` : "  "}${line}`,
-      ),
-    ),
+    ...placeLines(heldIn),
     `   \`${ROTATE_COMMAND}\` does not apply: it would replace \`${envVar}\`, which does not hold this value.`,
     "3. Confirm the agent picked up the new value, then mark this task done.",
   ];
@@ -876,6 +882,30 @@ function replacedHumanSteps(envVar: string): string[] {
     `   Do not replace \`${envVar}\`: it holds another value, which this task is not about.`,
     `   \`${ROTATE_COMMAND}\` does not apply: it would replace \`${envVar}\`, which does not hold the found value.`,
     "3. Mark this task done.",
+  ];
+}
+
+/** For a value that may or may not be the one the agent uses. */
+function uncertainHumanSteps(setting: Holder): string[] {
+  const name = `\`${setting.name}\``;
+  return [
+    "1. Open an example place (do not paste the value anywhere) and revoke the found value at the provider if it is not revoked yet.",
+    `2. Check that the agent's ${name} still works. The patrol cannot read its value, which may be another one that did not leak.`,
+    `3. Only if ${name} stopped working, mint a replacement and set it:`,
+    ...placeLines([setting]),
+    "   Do not write over a `broker-managed` placeholder: replace the credential the broker holds.",
+    `   \`${ROTATE_COMMAND}\` does not apply: it could write over that placeholder.`,
+    "4. Mark this task done.",
+  ];
+}
+
+/** `otherwise`: what to do when the value is a credential after all. */
+function falseAlarmSteps(...otherwise: string[]): string[] {
+  return [
+    "1. Open one example place (do not paste the value anywhere) and check that the value is plain words, not a credential.",
+    "2. If so, cancel this task.",
+    "3. If it is a credential after all, revoke it at the provider and mark this task done.",
+    ...otherwise.map((line) => `   ${line}`),
   ];
 }
 
@@ -916,7 +946,8 @@ function envTaskContent(
   };
   const { sessions, firstSeen, sources = [] } = leakPatrol;
   // When the named variable holds the value too, its own steps apply.
-  const heldIn = holders.some((h) => h.name === envVar) ? [] : holders;
+  const heldIn =
+    !byName || holders.some((h) => h.name === envVar) ? [] : holders;
   const atLeast = leakPatrol.partialPlaces ? "at least " : "";
   const what = byName ? "A value assigned to" : "Env var";
   let key = endsIn(last4);
@@ -932,9 +963,10 @@ function envTaskContent(
     key = `found next to its name and not the complete current value; ${key}`;
   const shown = leakPatrol.facts;
   // A complete value or a piece is of the current one.
-  const inUse = shown?.inUse ?? (byName ? "not known" : "yes");
-  const replaced = !!byName && inUse === "no";
-  const verdict = verdictOf(shown, { own: !byName || inUse === "yes" });
+  const inUse: InUse =
+    !byName || holders.length > 0 ? "yes" : (shown?.inUse ?? "not known");
+  const verdict = verdictOf(shown, { own: inUse === "yes" });
+  const falseAlarm = verdict.verdict === "false alarm";
   const [first] = leakPatrol.locations ?? [];
   const evidence = [
     `leak-scan read the transcripts and found it at ${atLeast}${leakPatrol.locationCount} place(s)${
@@ -942,20 +974,46 @@ function envTaskContent(
     }`,
     shown ? factsText(shown) : "facts not recorded",
   ].join("; ");
+  // What to do, which the title, steps and criteria must agree on.
+  const beside = `value found beside ${envVar}`;
+  let subject = `Rotate leaked key: ${envVar}`;
+  let steps = envHumanSteps(envVar, id, inEnvSettings, exposed);
+  let outcome = `Wherever the agent still needs \`${envVar}\`, it holds the new value and works with it.`;
+  if (falseAlarm) {
+    subject = `Check possible leak: ${beside}`;
+    steps = falseAlarmSteps(
+      inUse === "no"
+        ? `Do not replace \`${envVar}\`: it holds another value.`
+        : `Replace \`${envVar}\` only if it stops working after that.`,
+      `\`${ROTATE_COMMAND}\` does not apply.`,
+    );
+  } else if (heldIn.length > 0) {
+    subject = `Rotate leaked key: ${beside}`;
+    steps = holderHumanSteps(envVar, heldIn);
+    outcome = `The agent works with the new value in ${holderNames(heldIn)}.`;
+  } else if (inUse === "no") {
+    subject = `Revoke leaked key: ${beside}`;
+    steps = replacedHumanSteps(envVar);
+    outcome = `\`${envVar}\` was not replaced for this task, and the agent still works with it.`;
+  } else if (inUse === "not known") {
+    subject = `Revoke leaked key: ${beside}`;
+    steps = uncertainHumanSteps({ name: envVar, inEnvSettings, exposed });
+    outcome = `The agent works with \`${envVar}\`, which was replaced only if it stopped working once the found value was revoked.`;
+  }
   const description = [
     `${what} \`${envVar}\` on agent ${agentText(agentId, agentName)} appeared in Claude Code session transcripts.`,
     ...notReplacedLines(
-      replaced ? undefined : leakPatrol.notReplaced,
+      inUse === "yes" ? leakPatrol.notReplaced : undefined,
       inEnvSettings && !exposed ? undefined : "in use by the agent",
     ),
     "",
     ...verdictLines(
       verdict,
       evidence,
-      verdict.verdict === "false alarm"
+      falseAlarm
         ? FALSE_ALARM
         : envRecommendation(envVar, inUse, secretMissing, heldIn),
-      replaced,
+      inUse,
     ),
     "",
     `Kind: env var \`${envVar}\``,
@@ -965,30 +1023,19 @@ function envTaskContent(
     `First seen: ${firstSeen}`,
     sessionLine(leakPatrol.sessionCount ?? sessions.length, sessions),
     "",
-    "Treat the key as compromised. The value is deliberately not recorded here.",
+    `${falseAlarm ? "" : "Treat the key as compromised. "}The value is deliberately not recorded here.`,
     "",
     "## Human steps",
     "",
-    ...(heldIn.length > 0
-      ? holderHumanSteps(envVar, heldIn)
-      : replaced
-        ? replacedHumanSteps(envVar)
-        : envHumanSteps(envVar, id, inEnvSettings, exposed)),
+    ...steps,
   ].join("\n");
-  const subject = replaced
-    ? `Revoke leaked key: value found beside ${envVar}`
-    : `Rotate leaked key: ${envVar}`;
   return {
     title: `${subject} (${agentTitle(agentId, agentName)})`,
     description,
     ...standard(
       verdict.verdict,
       `The value found for \`${envVar}\` is revoked at the provider, or shown never to have worked there.`,
-      heldIn.length > 0
-        ? `The agent works with the new value in ${holderNames(heldIn)}.`
-        : replaced
-          ? `\`${envVar}\` was not replaced for this task, and the agent still works with it.`
-          : `Wherever the agent still needs \`${envVar}\`, it holds the new value and works with it.`,
+      outcome,
     ),
     metadata: { leakPatrol },
   };
@@ -1040,7 +1087,7 @@ export function buildTaskPayload(
 }
 
 /** PATCH body adding `group` (new places only) to an open env-var task. */
-function buildEnvTaskUpdate(
+export function buildEnvTaskUpdate(
   task: StoreTask,
   group: LeakGroup,
   opts: EnvTaskOptions & {
@@ -1336,11 +1383,18 @@ function ruleTaskContent(
     "",
     "## Human steps",
     "",
-    "1. Open the example locations and identify each credential (do not paste it anywhere).",
-    `   Only examples are listed: run \`gitleaks dir --redact\` over the transcripts to find every \`${rule}\` match.`,
-    "2. Revoke each one at the provider and mint a replacement where it is still needed.",
-    "   `rotate-leaked-key` does not apply: this is not a configured agent env var.",
-    "3. Mark this task done, or cancel it for a false alarm. Its keys are then not filed again,",
+    ...(verdict.verdict === "false alarm"
+      ? falseAlarmSteps(
+          "Mint a replacement where it is still needed. `rotate-leaked-key` does not apply.",
+          "Once this task is closed, its keys are not filed again,",
+        )
+      : [
+          "1. Open the example locations and identify each credential (do not paste it anywhere).",
+          `   Only examples are listed: run \`gitleaks dir --redact\` over the transcripts to find every \`${rule}\` match.`,
+          "2. Revoke each one at the provider and mint a replacement where it is still needed.",
+          "   `rotate-leaked-key` does not apply: this is not a configured agent env var.",
+          "3. Mark this task done, or cancel it for a false alarm. Its keys are then not filed again,",
+        ]),
     "   except one still in the agent's settings or too short to recognise. A new key is always filed.",
   ].join("\n");
   return {

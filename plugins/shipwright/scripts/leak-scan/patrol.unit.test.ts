@@ -9,6 +9,7 @@ import {
 } from "./gitleaks.ts";
 import {
   assignOneRule,
+  buildEnvTaskUpdate,
   buildRuleTaskPayload,
   buildRuleTaskUpdate,
   buildSecretMap,
@@ -1747,6 +1748,156 @@ describe("task evidence lines and criteria", () => {
       }
   });
 
+  describe("title, recommendation, steps and criteria agree", () => {
+    const ROTATE = {
+      title: "Rotate leaked key: KEY_A (agent-1)",
+      recommendation: "replace `KEY_A` now",
+      steps: ["1. Mint a replacement for `KEY_A`", "Run `rotate-leaked-key"],
+      criterion:
+        "Wherever the agent still needs `KEY_A`, it holds the new value and works with it.",
+      never: ["Do not replace", "Only if `KEY_A` stopped"],
+    };
+    const HELD_ELSEWHERE = {
+      title: "Rotate leaked key: value found beside KEY_A (agent-1)",
+      recommendation: "replace the found value now in `OTHER_ONE`",
+      steps: ["1. Mint a replacement for the value held in `OTHER_ONE`"],
+      criterion: "The agent works with the new value in `OTHER_ONE`.",
+      never: ["Mint a replacement for `KEY_A`", "Run `rotate-leaked-key"],
+    };
+    const REVOKE = {
+      title: "Revoke leaked key: value found beside KEY_A (agent-1)",
+      recommendation: "check at the provider that the found value is revoked",
+      steps: ["2. Revoke the found value", "Do not replace `KEY_A`"],
+      criterion:
+        "`KEY_A` was not replaced for this task, and the agent still works with it.",
+      never: [
+        "Mint a",
+        "mint a",
+        "Run `rotate-leaked-key",
+        "was not replaced: it is",
+      ],
+    };
+    const UNCERTAIN = {
+      title: "Revoke leaked key: value found beside KEY_A (agent-1)",
+      recommendation: "replace `KEY_A` only if it stopped working",
+      steps: [
+        "revoke the found value at the provider if it is not revoked yet",
+        "2. Check that the agent's `KEY_A` still works",
+        "3. Only if `KEY_A` stopped working, mint a replacement",
+        "- `KEY_A`: in the agent's env vars.",
+        "Do not write over a `broker-managed` placeholder",
+      ],
+      criterion:
+        "The agent works with `KEY_A`, which was replaced only if it stopped working once the found value was revoked.",
+      never: [
+        "Mint a replacement",
+        "Run `rotate-leaked-key",
+        "replace `KEY_A` now",
+        "was not replaced: it is",
+      ],
+    };
+    const falseAlarm = (replace: string) => ({
+      title: "Check possible leak: value found beside KEY_A (agent-1)",
+      recommendation: "cancel this task after checking one listed place",
+      steps: ["2. If so, cancel this task.", replace],
+      criterion:
+        "A person checked a listed place and confirmed that the value is not a credential, or revoked it at the provider.",
+      never: [
+        "Treat the key as compromised",
+        "int a replacement",
+        "Run `rotate-leaked-key",
+        "was not replaced: it is",
+      ],
+    });
+    const other = [{ name: "OTHER_ONE", inEnvSettings: true, exposed: false }];
+    const own = [{ name: "KEY_A", inEnvSettings: true, exposed: false }];
+    const words = { look: "plain words" } as const;
+    const facts = (inUse: KeyFacts["inUse"], more: Partial<KeyFacts> = {}) => ({
+      facts: { ...FACTS, ...more, inUse },
+    });
+    const cases = [
+      ["current value", facts("yes"), ROTATE],
+      ["current value, words", facts("yes", words), ROTATE],
+      ["current value, no facts", {}, ROTATE],
+      ["piece", { missing: 9, ...facts("yes", { missing: 9 }) }, ROTATE],
+      [
+        "named, held here",
+        { byName: true, heldIn: own, ...facts("yes") },
+        ROTATE,
+      ],
+      [
+        "named, held elsewhere",
+        { byName: true, heldIn: other, ...facts("yes") },
+        HELD_ELSEWHERE,
+      ],
+      [
+        "named, words, held elsewhere",
+        { byName: true, heldIn: other, ...facts("yes", words) },
+        HELD_ELSEWHERE,
+      ],
+      ["named, no", { byName: true, ...facts("no") }, REVOKE],
+      ["named, not known", { byName: true, ...facts("not known") }, UNCERTAIN],
+      ["named, no facts", { byName: true }, UNCERTAIN],
+      [
+        "named, no, words",
+        { byName: true, ...facts("no", words) },
+        falseAlarm("Do not replace `KEY_A`: it holds another value."),
+      ],
+      [
+        "named, not known, words",
+        { byName: true, ...facts("not known", words) },
+        falseAlarm("Replace `KEY_A` only if it stops working after that."),
+      ],
+    ] as const;
+    // An earlier run found the then current value, already filed once before.
+    const open = {
+      id: "t1",
+      status: "pending",
+      title: "Rotate leaked key: KEY_A (agent-1)",
+      metadata: {
+        leakPatrol: {
+          agentId: "agent-1",
+          envVar: "KEY_A",
+          notReplaced: ["t0"],
+          facts: FACTS,
+        },
+      },
+    };
+
+    for (const [name, opts, want] of cases)
+      for (const [kind, build] of [
+        ["new task", () => buildTaskPayload(group, { ...OPTS, ...opts })],
+        ["update", () => buildEnvTaskUpdate(open, group, { ...OPTS, ...opts })],
+      ] as const)
+        it(`${name}: ${kind}`, () => {
+          const p = build();
+          carries(p);
+          expect(p.title).toBe(want.title);
+          expect(line(p, "Recommendation")).toContain(want.recommendation);
+          const steps = text(p).split("## Human steps")[1];
+          for (const step of want.steps) expect(steps).toContain(step);
+          expect(p.acceptanceCriteria).toContain(want.criterion);
+          for (const wrong of want.never)
+            expect(JSON.stringify(p)).not.toContain(wrong);
+        });
+
+    it("says where the uncertain variable is set, whatever kind it is", () => {
+      for (const [envVar, where, place] of [
+        ["KEY_A", { exposed: true }, "on the secret in the secrets store"],
+        ["KEY_A", { inEnvSettings: false }, "where it is set"],
+        ["GH_TOKEN", {}, "Set the new value with Replace"],
+      ] as const)
+        expect(
+          text(
+            buildTaskPayload(
+              { ...group, envVar },
+              { ...OPTS, ...where, byName: true, ...facts("not known") },
+            ),
+          ),
+        ).toContain(`   - \`${envVar}\`: ${place}`);
+    });
+  });
+
   it("puts them on a rule task, per key", () => {
     const [grouped] = groupByRule(
       [finding("github-pat", "s1.jsonl", 1)],
@@ -1790,6 +1941,14 @@ describe("task evidence lines and criteria", () => {
     const p = buildRuleTaskPayload(grouped as GitleaksGroup, OPTS);
     carries(p);
     expect(line(p, "Verdict")).toBe("Verdict: false alarm");
+    expect(line(p, "Recommendation")).toBe(
+      "Recommendation: cancel this task after checking one listed place because every value found is plain words, not a key.",
+    );
+    expect((p.acceptanceCriteria as string[])[0]).toBe(
+      "A person checked a listed place and confirmed that the value is not a credential, or revoked it at the provider.",
+    );
+    expect(text(p)).toContain("2. If so, cancel this task.");
+    expect(text(p)).not.toContain("Revoke each one");
   });
 
   it("does not call keys it cannot list a false alarm", () => {
