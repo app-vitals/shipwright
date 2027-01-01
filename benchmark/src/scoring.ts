@@ -249,6 +249,9 @@ interface Scored {
   repetitions: number;
 }
 
+const shareOf = (part: number, whole: number) =>
+  whole === 0 ? null : part / whole;
+
 function rowOf(
   { findings, records, reviewerIds, repetitions }: Scored,
   entrant: Entrant,
@@ -330,7 +333,7 @@ function rowOf(
       findingsPerCase:
         answeredUnits === 0 ? null : raised.length / answeredUnits,
       falseAlarms,
-      falseAlarmShare: raised.length === 0 ? null : falseAlarms / raised.length,
+      falseAlarmShare: shareOf(falseAlarms, raised.length),
     };
   }
 
@@ -380,9 +383,10 @@ function rowOf(
         const raised = cases
           .filter((c) => c.kind === "clean")
           .flatMap((c) => at(c, rep, members));
-        return raised.length === 0
-          ? null
-          : raised.filter((f) => f.falseAlarm === true).length / raised.length;
+        return shareOf(
+          raised.filter((f) => f.falseAlarm === true).length,
+          raised.length,
+        );
       }),
     },
   };

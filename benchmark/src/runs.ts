@@ -14,6 +14,10 @@ import { runDate } from "./scoring.ts";
 const USAGE = `[options]
   --results-dir DIR     where the runs are (${DEFAULT_RESULTS_DIR})`;
 
+/** The folder the caller named, else the default one in the repository. */
+export const resultsDirOf = (given: string | undefined) =>
+  given ? resolve(given) : resolve(REPOSITORY_ROOT, DEFAULT_RESULTS_DIR);
+
 /** Every folder that holds a run's manifest; a run id starts with its time. */
 function listRuns(resultsDir: string): Manifest[] {
   let names: string[];
@@ -49,9 +53,7 @@ export async function runsCommand(
     err(`usage: task benchmark:runs -- ${USAGE}`);
     return 2;
   }
-  const resultsDir = given
-    ? resolve(given)
-    : resolve(REPOSITORY_ROOT, DEFAULT_RESULTS_DIR);
+  const resultsDir = resultsDirOf(given);
   try {
     const runs = listRuns(resultsDir);
     if (runs.length === 0) out(`no runs in ${resultsDir}`);

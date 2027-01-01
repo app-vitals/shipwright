@@ -3,7 +3,7 @@
  * to another. It calls no model and writes no file: the comparison is printed.
  */
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import {
   assertSupportedSchema,
@@ -12,9 +12,10 @@ import {
 } from "../../plugins/shipwright/scripts/config-schemas.ts";
 import schema from "../schemas/scores.schema.json" with { type: "json" };
 import { compareScores, formatComparison } from "./comparison.ts";
-import { type CommandDeps, REPOSITORY_ROOT } from "./matrix-options.ts";
+import type { CommandDeps } from "./matrix-options.ts";
 import { NAME } from "./record.ts";
 import { DEFAULT_RESULTS_DIR } from "./results-dir.ts";
+import { resultsDirOf } from "./runs.ts";
 import type { Scores } from "./scoring.ts";
 
 assertSupportedSchema(schema, "scores.schema.json");
@@ -54,9 +55,7 @@ function parseOptions(args: string[]) {
   return {
     before,
     after,
-    resultsDir: resultsDir
-      ? resolve(resultsDir)
-      : resolve(REPOSITORY_ROOT, DEFAULT_RESULTS_DIR),
+    resultsDir: resultsDirOf(resultsDir),
     private: values.private ?? false,
   };
 }

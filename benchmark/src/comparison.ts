@@ -190,7 +190,10 @@ export function compareScores(
     const before = viewA.reviewers.find((r) => r.id === after.id);
     return before ? [{ before, after }] : [];
   });
-  if (!options.private && pairs.length === 0) throw new Error(nothingPublic);
+  if (pairs.length === 0)
+    throw new Error(
+      options.private ? "no reviewer is in both runs" : nothingPublic,
+    );
   const shared = new Set(pairs.map((p) => p.after.id));
   const only = (runId: string, view: View) =>
     view.reviewers
