@@ -124,7 +124,7 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 | `review_finding_fix_blocked` | either | contains `review-finding fix blocked` |
 | `ci_fix_blocked` | either | contains `CI-fix blocked` |
 
-Generic codes have no text pattern and are written only through an explicit `reasonCode`: `superseded` (automation), `contract_change_gate` (human), `needs_decision` (human), `quality_gate_failed` (human), `policy_guard` (human), `waiting_on_dependency` (either), `human_in_progress` (human).
+Generic codes have no text pattern and are written only through an explicit `reasonCode`: `superseded` (automation), `contract_change_gate` (human), `needs_decision` (human), `quality_gate_failed` (human), `policy_guard` (human), `waiting_on_dependency` (either), `human_in_progress` (human), `patrol_reopen` (either; `patrol-close.ts` holds a task it is reopening).
 
 Every code belongs to exactly one category:
 
@@ -139,7 +139,7 @@ Every code belongs to exactly one category:
 | `no_progress` | `skip_spin`, `patch_no_progress` |
 | `adherence` | `gate` |
 | `tooling` | `pr_creation_failed`, `api_call_failed`, `methodology_failed` |
-| `housekeeping` | `superseded`, `orphaned` |
+| `housekeeping` | `superseded`, `orphaned`, `patrol_reopen` |
 | `dependency` | `waiting_on_dependency` |
 | `unnamed` | `unclassified`, `none`, and any code not in the table |
 
