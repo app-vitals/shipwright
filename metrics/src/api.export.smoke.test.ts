@@ -22,7 +22,11 @@ import {
 import type { AdminMetricsClient } from "./lib/admin-metrics-client.ts";
 import { CSV_END_MARKER } from "./lib/csv.ts";
 import type { ReviewPassVersionRecord } from "./lib/task-store-client.ts";
-import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
+import {
+  FixedClock,
+  makeAccountsClientMock,
+  makeConsoleSessionsFake,
+} from "./lib/test-helpers.ts";
 import { QUALITY_EXPORT_GROUPS } from "./metrics-provider.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 import { RecordedTaskStoreClient } from "./providers/task-store-recorded.ts";
@@ -112,6 +116,7 @@ function buildApp(
     {
       provider,
       sessionSecret: SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
       qualityTabEnabled: quality.enabled ?? false,
     },
   );

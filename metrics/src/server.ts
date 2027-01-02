@@ -135,6 +135,9 @@ if (mode === "fixtures") {
   const { HttpAdminMetricsClient } = await import(
     "./lib/admin-metrics-client.ts"
   );
+  const { HttpConsoleSessionClient } = await import(
+    "./lib/console-session-client.ts"
+  );
   const { TaskStoreProvider } = await import(
     "./providers/task-store-provider.ts"
   );
@@ -157,6 +160,7 @@ if (mode === "fixtures") {
       cacheTtlMs,
     ),
     sessionSecret: process.env.SHIPWRIGHT_SESSION_SECRET ?? "",
+    consoleSessions: new HttpConsoleSessionClient(adminUrl),
     requireOwnerRole: process.env.METRICS_REQUIRE_OWNER_ROLE === "true",
     dashboardDevAuth,
     basePath,

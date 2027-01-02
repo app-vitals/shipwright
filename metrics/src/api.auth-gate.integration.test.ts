@@ -11,7 +11,10 @@ import { sign } from "hono/jwt";
 import { createMetricsApp, type MetricsDeps } from "./api.ts";
 import type { AccountsClient } from "./lib/accounts-client.ts";
 import { parseApiKeys } from "./lib/api-auth.ts";
-import { makeAccountsClientMock } from "./lib/test-helpers.ts";
+import {
+  makeAccountsClientMock,
+  makeConsoleSessionsFake,
+} from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
 import type { HogQLResult } from "./types.ts";
 
@@ -155,6 +158,7 @@ describe("owner gate — off by default", () => {
     const deps: MetricsDeps = {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
     };
     const app = createMetricsApp(
       apiKeys,
@@ -174,6 +178,7 @@ describe("owner gate — off by default", () => {
     const deps: MetricsDeps = {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
     };
     const app = createMetricsApp(
       apiKeys,
@@ -193,6 +198,7 @@ describe("owner gate — off by default", () => {
     const deps: MetricsDeps = {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
     };
     const app = createMetricsApp(
       apiKeys,
@@ -212,6 +218,7 @@ describe("owner gate — off by default", () => {
     const deps: MetricsDeps = {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
     };
     const app = createMetricsApp(apiKeys, noopAccountsClient, deps);
 
@@ -227,6 +234,7 @@ describe("dashboard chart.js asset — session gated", () => {
   const deps = (): MetricsDeps => ({
     provider: makeMockProvider(),
     sessionSecret: TEST_SESSION_SECRET,
+    consoleSessions: makeConsoleSessionsFake(),
   });
 
   test("with a session → 200 JavaScript with a one-day cache", async () => {
@@ -258,6 +266,7 @@ describe("owner gate — on when requireOwnerRole: true", () => {
     const deps: MetricsDeps = {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
       requireOwnerRole: true,
     };
     const app = createMetricsApp(
@@ -280,6 +289,7 @@ describe("owner gate — on when requireOwnerRole: true", () => {
     const deps: MetricsDeps = {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
       requireOwnerRole: true,
     };
     const app = createMetricsApp(
@@ -305,6 +315,7 @@ describe("owner gate — principals without the owner role", () => {
     const app = createMetricsApp(apiKeys, accounts, {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
       requireOwnerRole: true,
     });
     return app.request(path, {
@@ -345,6 +356,7 @@ describe("bearer auth on /metrics/summary", () => {
     const app = createMetricsApp(apiKeys, noopAccountsClient, {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
     });
     const res = await app.request("/metrics/summary", { headers });
     return res.status;
@@ -371,6 +383,7 @@ describe("dashboard HTML — no dead nav links", () => {
     const deps: MetricsDeps = {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
     };
     const app = createMetricsApp(apiKeys, noopAccountsClient, deps);
 
@@ -391,6 +404,7 @@ describe("dashboard HTML — no dead nav links", () => {
     const deps: MetricsDeps = {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
     };
     const app = createMetricsApp(apiKeys, noopAccountsClient, deps);
 
@@ -418,6 +432,7 @@ describe("dashboard Settings nav link", () => {
     const app = createMetricsApp(apiKeys, accounts, {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
       requireOwnerRole,
     });
     const res = await app.request("/dashboard", {

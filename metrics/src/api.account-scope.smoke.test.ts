@@ -10,7 +10,10 @@ import { describe, expect, test } from "bun:test";
 import { sign } from "hono/jwt";
 import { createMetricsApp } from "./api.ts";
 import type { PrincipalRecord } from "./lib/accounts-client.ts";
-import { makeAccountsClientMock } from "./lib/test-helpers.ts";
+import {
+  makeAccountsClientMock,
+  makeConsoleSessionsFake,
+} from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
 
 const SECRET = "test-session-secret-at-least-32-chars!!";
@@ -60,7 +63,11 @@ function buildApp(
   return createMetricsApp(
     new Map([[BEARER, { name: "svc", scope: "*" }]]),
     accounts,
-    { provider, sessionSecret: SECRET },
+    {
+      provider,
+      sessionSecret: SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
+    },
   );
 }
 
@@ -198,6 +205,7 @@ describe("quality/stages reaches the provider with the scoped account", () => {
           },
         },
         sessionSecret: SECRET,
+        consoleSessions: makeConsoleSessionsFake(),
         qualityTabEnabled: true,
       },
     );

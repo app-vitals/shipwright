@@ -12,7 +12,10 @@ import { sign } from "hono/jwt";
 import { createMetricsApp } from "./api.ts";
 import { createFixtureTaskStoreProvider } from "./fixtures/task-store-fixtures.ts";
 import { SESSION_COOKIE } from "./lib/session-middleware.ts";
-import { makeAccountsClientMock } from "./lib/test-helpers.ts";
+import {
+  makeAccountsClientMock,
+  makeConsoleSessionsFake,
+} from "./lib/test-helpers.ts";
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 
@@ -97,6 +100,7 @@ describe("dashboard viewer role flag (RDY-15.2)", () => {
       {
         provider: createFixtureTaskStoreProvider(),
         sessionSecret: SECRET,
+        consoleSessions: makeConsoleSessionsFake(),
       },
     );
     const now = Math.floor(Date.now() / 1000);

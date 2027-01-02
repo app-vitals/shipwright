@@ -14,7 +14,11 @@ import type {
   BlockEpisodeRecord,
   BlockSummaryRecord,
 } from "./lib/task-store-client.ts";
-import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
+import {
+  FixedClock,
+  makeAccountsClientMock,
+  makeConsoleSessionsFake,
+} from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 import {
@@ -211,6 +215,7 @@ function makeApp(
     {
       provider,
       sessionSecret: SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
       qualityTabEnabled: opts.quality ?? true,
     },
   );

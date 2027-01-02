@@ -26,7 +26,7 @@ Sign-in uses Google OAuth (`GET /admin/login` → `GET /admin/auth/google` →
 checks the signed-in email against the `adminAllowedEmails` allowlist first, which makes the person a
 platform admin, and otherwise falls back to account membership (an account owner or member) and agent
 membership (an `AgentMember` row). Users who are none of these get a `403 Forbidden`. Session state lives in an `admin_session` httpOnly JWT cookie
-valid for 8 hours; `POST /admin/logout` clears it. A `GET /admin/dev-login` route exists for local
+valid for 7 days, renewed while in use; `POST /admin/logout` clears it. A `GET /admin/dev-login` route exists for local
 development only — it's hard-blocked in production regardless of configuration, and even outside
 production it only works if `ADMIN_DEV_AUTH=true` is set (off by default).
 

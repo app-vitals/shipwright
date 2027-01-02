@@ -15,7 +15,11 @@ import {
 } from "./fixtures/task-store-standin.ts";
 import type { AdminMetricsClient } from "./lib/admin-metrics-client.ts";
 import { HttpTaskStoreClient } from "./lib/task-store-client.ts";
-import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
+import {
+  FixedClock,
+  makeAccountsClientMock,
+  makeConsoleSessionsFake,
+} from "./lib/test-helpers.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 
 const SECRET = "test-session-secret-at-least-32-chars!!";
@@ -94,7 +98,11 @@ function build(principal: { accountId: string; role: "owner" | "member" }) {
   const app = createMetricsApp(
     new Map([[BEARER, { name: "svc", scope: "*" }]]),
     accounts,
-    { provider, sessionSecret: SECRET },
+    {
+      provider,
+      sessionSecret: SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
+    },
   );
   return { app, platformCalls, lookups };
 }

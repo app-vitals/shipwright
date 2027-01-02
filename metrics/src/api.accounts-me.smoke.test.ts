@@ -11,7 +11,10 @@ import { sign } from "hono/jwt";
 import { createMetricsApp } from "./api.ts";
 import { createFixtureTaskStoreProvider } from "./fixtures/task-store-fixtures.ts";
 import type { PrincipalRecord } from "./lib/accounts-client.ts";
-import { makeAccountsClientMock } from "./lib/test-helpers.ts";
+import {
+  makeAccountsClientMock,
+  makeConsoleSessionsFake,
+} from "./lib/test-helpers.ts";
 
 const SECRET = "test-session-secret-at-least-32-chars!!";
 const BEARER = "sk_test_all";
@@ -45,7 +48,11 @@ function buildApp() {
   return createMetricsApp(
     new Map([[BEARER, { name: "svc", scope: "*" }]]),
     accounts,
-    { provider, sessionSecret: SECRET },
+    {
+      provider,
+      sessionSecret: SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
+    },
   );
 }
 

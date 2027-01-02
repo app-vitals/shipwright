@@ -18,7 +18,10 @@ import {
 } from "./api.ts";
 import { parseApiKeys } from "./lib/api-auth.ts";
 import { SESSION_COOKIE } from "./lib/session-middleware.ts";
-import { makeAccountsClientMock } from "./lib/test-helpers.ts";
+import {
+  makeAccountsClientMock,
+  makeConsoleSessionsFake,
+} from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
 import type { HogQLResult } from "./types.ts";
 
@@ -41,6 +44,7 @@ function buildAuthApp() {
   const deps: MetricsDeps = {
     provider: emptyProvider,
     sessionSecret: SECRET,
+    consoleSessions: makeConsoleSessionsFake(),
   };
   return createMetricsApp(
     parseApiKeys(`admin:${API_KEY}:*`),
