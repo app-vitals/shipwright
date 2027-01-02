@@ -185,8 +185,7 @@ Two entry points, meant to be used in sequence:
    task store (`$shipwright:plan-sesh` is an alias). This is what actually populates
    `?ready=true` work for `dev-task` to pick up. With a `ROADMAP.md`, each run plans one phase.
 
-You can also file a single task directly via the task-store API (`POST /tasks`) if you don't
-need a full planning pass — see "Filter tasks/PRs" below for the API shape.
+All new build work becomes tasks through `$shipwright:plan-session`, even a single small change.
 
 Full command reference: [`commands-reference.mdx`](../../../site/src/content/docs/commands-reference.mdx).
 

@@ -1,6 +1,6 @@
 ---
 name: plan-session
-description: Engineer planning pass — reads the product spec, explores the codebase, flags complexity, and produces a task queue
+description: Engineer planning pass — the way new work becomes tasks. Reads the product spec, explores the codebase, flags complexity, and produces a task queue
 ---
 
 # Plan Session: the arguments the user gave

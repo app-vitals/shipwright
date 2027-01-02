@@ -1,6 +1,6 @@
 ---
 name: plan-session
-description: Engineer planning pass — reads the product spec, explores the codebase, flags complexity, and produces a task queue
+description: Engineer planning pass — the way new work becomes tasks. Reads the product spec, explores the codebase, flags complexity, and produces a task queue
 arguments:
   - name: repo
     description: Optional, two-argument form only — the repo to plan work for, in org/repo format (e.g., app-vitals/shipwright). For a new session it is home and sole target; for an existing session it is added as a target.

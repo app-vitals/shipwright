@@ -325,11 +325,11 @@ describe("SKILL.md — frontmatter description triggers (SWOH-3.1)", () => {
     expect(d).toContain("instead of GET /tasks?hitl=true");
   });
 
-  it("keeps the ready-task / transition / append wording", () => {
+  it("keeps the ready-task / transition wording and does not invite appending build tasks", () => {
     const d = getDescription();
     expect(d).toContain("pick the next ready task");
     expect(d).toContain("mark status transitions");
-    expect(d).toContain("append new tasks");
+    expect(d).not.toContain("append new tasks");
   });
 });
 
