@@ -11,8 +11,8 @@ import {
 } from "./reason-code";
 
 describe("deriveReasonCode", () => {
-  it("has 44 pattern rows and 9 generic codes", () => {
-    expect(SEEDED_REASON_CODES.length).toBe(44);
+  it("has 45 pattern rows and 9 generic codes", () => {
+    expect(SEEDED_REASON_CODES.length).toBe(45);
     expect(Object.keys(GENERIC_REASON_CODES).length).toBe(9);
   });
 
@@ -187,6 +187,11 @@ describe("writer texts", () => {
     ],
     [
       "repo acme/widgets was removed from the agent because the agent App was uninstalled from its org",
+      "access_required",
+      "human",
+    ],
+    [
+      "needs access: a repository secret for the scan workflow",
       "access_required",
       "human",
     ],

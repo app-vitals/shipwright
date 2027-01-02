@@ -356,7 +356,7 @@ describe("SKILL.md — no local dependency scan (SSCR-1.3)", () => {
       .slice(content.indexOf("## Step 9:"))
       .replace(/\s+/g, " ");
     expect(step9).toContain(
-      "{If Step 3.7 read no dependency report and Step 5's proof was not `waived`: \"Dependencies were not checked ({no dependency-scan.yml | dependency report unreadable}).\"}",
+      '{If Step 3.7 read no dependency report and Step 5\'s proof was not `waived`: "Dependencies were not checked ({no dependency-scan.yml | dependency report unreadable})."}',
     );
     expect(step9).toContain("Tools run: {N} / 6 ");
   });
@@ -386,7 +386,7 @@ describe("SKILL.md — open grype-cve records are held or resolved (SSCR-1.3)", 
       step85.indexOf("```bash"),
     );
     expect(skipped).toContain(
-      "Step 3.7 (including no `dependency-scan.yml`) → `osv-cve`, `grype-cve`,",
+      "Step 3.7 (including no `dependency-scan.yml`) → `osv-cve`, `grype-cve`;",
     );
     expect(step85).toContain("never a claimed, in-progress or PR-open one");
   });
@@ -397,7 +397,7 @@ describe("SKILL.md — open grype-cve records are held or resolved (SSCR-1.3)", 
       "unless it prints exactly `0` (a blocked task exists, or the query failed), add `grype-cve` to `skipped` even though the report was read.",
     );
     expect(step85).toContain(
-      '--data-urlencode "repo=$REPO" -d idPrefix=security-grype-cve- -d status=blocked -d limit=1 | jq \'.tasks | arrays | length\'',
+      "--data-urlencode \"repo=$REPO\" -d idPrefix=security-grype-cve- -d status=blocked -d limit=1 | jq '.tasks | arrays | length'",
     );
   });
 });
@@ -745,11 +745,6 @@ describe("SKILL.md — image-scan posture rules", () => {
     expect(step5()).toContain("posture-image-scan-grype-pin");
   });
 
-  it("defines a 14-day staleness threshold and failed-run handling", () => {
-    expect(step5()).toContain("14 days");
-    expect(step5().toLowerCase()).toContain("failed");
-  });
-
   it("compares the workflow's GRYPE_VERSION to the template pin", () => {
     expect(step5()).toContain("GRYPE_VERSION");
     expect(step5()).toContain("image-scan-workflow-template.md");
@@ -759,6 +754,57 @@ describe("SKILL.md — image-scan posture rules", () => {
     const s = step5().toLowerCase();
     expect(s).toContain("publishes images");
     expect(s).toContain("publishes no images");
+  });
+});
+
+describe("SKILL.md — workflow staleness rule", () => {
+  const STALE_RULES = [
+    "posture-image-scan-stale",
+    "posture-cve-scan-stale",
+    "posture-sast-scan-stale",
+  ];
+  const between = (from: string, to: string) =>
+    content
+      .slice(content.indexOf(from), content.indexOf(to))
+      .replace(/\s+/g, " ");
+  const rule = () => between("### Workflow staleness check", "## Step 5.5:");
+
+  it("states the rule once and computes it with the script", () => {
+    expect(rule()).toContain('/scripts/workflow-staleness.ts" --workflow');
+    expect(rule()).toContain("latest completed default-branch run failed");
+    expect(rule()).toContain("3 days");
+    expect(rule()).toContain("14 days");
+    expect(content.match(/\b14 days\*?\*?/g)?.length).toBe(1);
+  });
+
+  it("lists the latest completed run and the latest success", () => {
+    expect(rule()).toContain("--status completed --limit 1");
+    expect(rule()).toContain("--status success --limit 1");
+    expect(rule()).toContain('--branch "$DEFAULT_BRANCH"');
+    expect(content).not.toContain("--limit 5");
+  });
+
+  for (const id of STALE_RULES) {
+    it(`${id} uses the shared check`, () => {
+      const at = content.indexOf(`- **\`${id}\`**`);
+      expect(at).toBeGreaterThan(-1);
+      expect(content.slice(at, at + 500)).toContain("Workflow staleness check");
+    });
+
+    it(`keeps an open ${id} record when the check is inconclusive`, () => {
+      expect(between("## Step 7:", "## Step 8:")).toContain(id);
+    });
+  }
+
+  it("does not close a stale task on the artifact read", () => {
+    const step85 = between("## Step 8.5:", "## Step 9:");
+    expect(step85).toContain("its `posture-*-scan-stale` rule");
+    expect(step85).not.toContain("`posture-sast-scan-*`");
+  });
+
+  it("does not treat a skipped artifact read as an unreadable listing", () => {
+    expect(rule()).toContain("artifact");
+    expect(rule()).toContain("only an `unknown`");
   });
 });
 
@@ -858,9 +904,8 @@ describe("SKILL.md — dependency-scan posture rules", () => {
     );
   });
 
-  it("defines posture-cve-scan-stale with the 14-day image-scan window", () => {
+  it("defines posture-cve-scan-stale", () => {
     expect(step5()).toContain("posture-cve-scan-stale");
-    expect(step5()).toContain("14 days");
   });
 
   it("applies only to repos with dependency manifests and notes inconclusive reads", () => {
@@ -1073,16 +1118,14 @@ describe("SKILL.md — scan report reads use default-branch runs only", () => {
     );
   });
 
-  it("Step 5 image-scan staleness lookup filters on the default branch", () => {
-    expect(step5()).toMatch(
-      /gh run list[^\n]*--workflow image-scan\.yml[^\n]*--branch "\$DEFAULT_BRANCH"/,
-    );
-  });
-
-  it("Step 5 dependency-scan staleness lookup filters on the default branch", () => {
-    expect(step5()).toMatch(
-      /gh run list[^\n]*--workflow dependency-scan\.yml[^\n]*--branch "\$DEFAULT_BRANCH"/,
-    );
+  it("Step 5 staleness lookups filter on the default branch", () => {
+    const lookups = step5().match(/gh run list --repo[^\n]*/g) ?? [];
+    expect(lookups).toHaveLength(2);
+    for (const lookup of lookups) {
+      expect(lookup).toContain(
+        '--workflow "$WORKFLOW" --branch "$DEFAULT_BRANCH"',
+      );
+    }
   });
 
   it("Step 3.6 and 3.7 treat no successful default-branch run as a skip that resolves nothing", () => {
@@ -1144,5 +1187,15 @@ describe("SKILL.md — missing CODEOWNERS posture rule", () => {
     expect(section("## Step 6:", "## Step 7:")).toContain(
       "posture-codeowners-missing",
     );
+  });
+});
+
+describe("workflow staleness listings", () => {
+  it("includes disabled workflows, which gh omits by default", () => {
+    const listings = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("gh run list") && l.includes('"$WORKFLOW"'));
+    expect(listings.length).toBe(2);
+    for (const line of listings) expect(line).toContain("--all");
   });
 });

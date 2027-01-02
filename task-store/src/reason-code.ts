@@ -167,6 +167,13 @@ export const SEEDED_REASON_CODES: readonly SeededReasonCode[] = [
     inUnblock: false,
   },
   {
+    code: "access_required",
+    resolver: "human",
+    prefix: "needs access:",
+    sample: "needs access: read permission on actions for the scan workflow",
+    inUnblock: false,
+  },
+  {
     code: "post_merge_ci_failed",
     resolver: "human",
     substring: "Post-merge CI failed",

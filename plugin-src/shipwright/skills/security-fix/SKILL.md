@@ -93,11 +93,12 @@ exception.
 | `posture-security-contract-missing` | true | never | review | false | No `.shipwright/security.yml`. Drafting a contract needs a human to confirm the auth model, so never `auto`. Fix: add a contract per `references/security-contract-schema.md` (relative to the plugin root). |
 | `posture-security-contract-incomplete` | true | never | review | false | A valid contract lacks a section a check depends on (for example `auth.public_routes`), which limits the access-control review. State which section is missing in `blockedReason`. |
 | `posture-sast-scan-missing` | true | never | review | false | CI runs no recognised SAST tool or uploads no named SARIF artifact. Choosing the tool is a judgment call, so never `auto`. |
-| `posture-sast-scan-stale` | false | n/a | none | false | Not filed — an existing SAST workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
+| `posture-sast-scan-stale` | true | never | auto | false | The SAST workflow is failing or has stopped succeeding. Agent task: diagnose the failed or missing run and fix the workflow (6.3). A person is needed only when the fix needs access or a secret. |
 | `sast-finding` | true | per-finding | auto, review or plan | false | A SAST result mapped to a catalog class (`sast-mapped`, or `sast-unmapped` when no mapping exists). The finding records only the class (the bracketed `[<class id>]` suffix), not a fix option, so route by the class's options in `references/security-class-catalog.yml`: `auto` only when every fix option of that class has catalog `route: auto`; `review` whenever the class has any non-auto option or no catalog options (`sast-unmapped`); `plan` when the fix spans many files. |
 | `posture-security-md-missing` | true | never | auto | false | Mechanical — add a `SECURITY.md` from a standard template (reporting process + supported versions), or add the missing sections to an existing one. The template must include `## Security model` (trust boundaries, authentication, where secrets live, allowed egress, threat assumptions) and `## Not vulnerabilities` (explicit non-bugs, pointing at `.shipwright/suppressions.yml`). Describe boundaries only: never write internal hostnames or credential locations into `SECURITY.md`, especially in public repos. |
 | `posture-cve-scan-missing` | true | never | auto | false | Mechanical — queue one task per repo to add `.github/workflows/dependency-scan.yml` from `references/dependency-scan-workflow-template.md` (relative to the plugin root); the task's fix guidance points the implementer at that template reference. When a scheduled CI job already scans the dependencies, do not add a second scanner: queue the Step 4.5 task instead. |
-| `posture-cve-scan-stale` | false | n/a | none | false | Not filed — a stale scan means an existing workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
+| `posture-cve-scan-stale` | true | never | auto | false | The dependency scan workflow is failing or has stopped succeeding. Agent task: diagnose the failed or missing run and fix the workflow (6.3). A person is needed only when the fix needs access or a secret. |
+| `posture-image-scan-stale` | true | never | auto | false | The image scan workflow is failing or has stopped succeeding. Agent task: diagnose the failed or missing run and fix the workflow (6.3). A person is needed only when the fix needs access or a secret. |
 | `posture-sbom-missing` | false | n/a | none | false | Not filed — SBOM generation is a CI/tooling decision, not a single mechanical code fix. Left for manual triage. |
 | `posture-branch-protection-missing` | false | n/a | none | false | Not filed — a GitHub repo settings change, not a code PR. Left for manual triage. |
 | `posture-codeowners-missing` | true | always | plan | false | No CODEOWNERS file. Choosing owners is a design choice that changes who approves what, so a person decides; never `auto`. Fix: add `.github/CODEOWNERS`. Propose owners from who has been committing to and reviewing each area (read recent history and merged PRs), and write `Recommendation: <paths and owner handles or teams> because <what the history shows>.` as a proposal the person confirms. Say that it is only enforced when branch protection is set to require code owner review. Never put an email address in the task. |
@@ -121,7 +122,7 @@ duplicate copy of this table elsewhere.
    "No open findings for rule `{rule_id}`. Nothing to queue." and stop.
 4. Sort critical → high → medium → low. If several open findings share a rule (a held finding
    from an earlier week), keep only the newest week's.
-5. If nothing survives, print `No PR-worthy findings to queue.` (posture-cve-scan-stale, posture-sast-scan-stale, posture-sbom-missing and
+5. If nothing survives, print `No PR-worthy findings to queue.` (posture-sbom-missing and
    posture-branch-protection-missing are left for manual triage) and stop.
 6. Run each survivor through `references/pre-filing-verification.md` (relative to the plugin
    root) — the store finding is a snapshot that may be stale. Drop findings whose file/line no
@@ -145,6 +146,22 @@ Apply this to an `image-cve` group before the Step 3 item 6 verification.
   publish workflow) and the lockfiles it installs from. Drop a result only when those already pin
   the fixed version or later. When you cannot identify the Dockerfile, keep the result and route
   `review`.
+
+---
+
+### Stale-scan groups: run the check again
+
+For `posture-image-scan-stale`, `posture-cve-scan-stale` and `posture-sast-scan-stale`, item 6 is a
+re-run of security-scan's
+[Workflow staleness check](../security-scan/SKILL.md#workflow-staleness-check) on the workflow named
+in the finding's `file` (its two `gh run list` calls, then `scripts/workflow-staleness.ts`), writing
+the listings to a temp dir outside the repo. That is a literal check:
+
+- `stale` → keep the group, with the script's current `reason` as the finding description.
+- `fresh` → drop it: the gap is already fixed.
+- `unknown` → drop it for this run and print `Skipping {rule} — {reason}`. A run that could not be
+  read, including an unresolved default branch, files nothing; the finding stays `open` with no
+  `taskId`.
 
 ---
 
@@ -516,6 +533,21 @@ For `access-control-*` and `sast-finding` only, also carry the catalog
 findings a human may accept as risk. `posture-security-contract-*` and `posture-sast-scan-missing`
 have no catalog class and are matched under `rule: posture`, so their hint is `rule: posture`,
 `match: {path}` — never `rule: contract`, which would never match and refile the finding each scan.
+
+For `posture-image-scan-stale`, `posture-cve-scan-stale` and `posture-sast-scan-stale`, the
+`Fix guidance:` line is this text, with the workflow path filled in:
+
+> Diagnose the failed or missing run of {workflow} on the default branch (`gh run list`,
+> `gh run view <id> --log-failed`; for a missing run, check the `schedule` trigger and whether the
+> workflow is disabled), then fix the workflow. Name the cause in the PR.
+> If the fix needs access or a secret you do not have (a repo or organization setting, a credential,
+> re-enabling a disabled workflow), do not work around it: block this task with `status: blocked`,
+> `blockedReason: "needs access: <what to grant or set> for {workflow}"` and
+> `reasonCode: access_required`.
+
+Their `acceptanceCriteria` are: the cause of the failed or missing run is stated in the PR with its
+evidence; the workflow is changed so that cause no longer stops it, shown by a run on the PR branch
+where the workflow can be dispatched; `Test decision: <as for any task>`.
 
 For review, open with the question; for plan, open with a draft problem statement.
 

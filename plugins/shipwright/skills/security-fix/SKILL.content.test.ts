@@ -310,15 +310,55 @@ describe("SKILL.md — embedded rule classification table", () => {
     expect(step).toContain("drop the group for this run");
   });
 
-  it("leaves posture-cve-scan-stale unfiled", () => {
-    const row = content
-      .split("\n")
-      .find((l) => l.startsWith("| `posture-cve-scan-stale`"));
-    expect(row).toContain("| false | n/a | none | false |");
-  });
-
   it("does not depend on references/principles.md (that's a different rule set)", () => {
     expect(content).not.toContain("references/principles.md");
+  });
+});
+
+describe("SKILL.md — stale and failed scan workflows are filed", () => {
+  const STALE_RULES = [
+    "posture-image-scan-stale",
+    "posture-cve-scan-stale",
+    "posture-sast-scan-stale",
+  ];
+  const rowOf = (id: string) =>
+    content.split("\n").find((l) => l.startsWith(`| \`${id}\` |`));
+  const section = (from: string, to: string) =>
+    content.slice(content.indexOf(from), content.indexOf(to));
+
+  for (const rule of STALE_RULES) {
+    it(`files ${rule} as an auto agent task`, () => {
+      expect(rowOf(rule)).toContain("| true | never | auto | false |");
+    });
+
+    it(`no longer leaves ${rule} for manual triage`, () => {
+      const step3 = section("## Step 3: Filter", "## Step 3.5:");
+      expect(step3).not.toMatch(
+        new RegExp(`${rule}[^.]*left for manual triage`),
+      );
+    });
+  }
+
+  it("re-runs the staleness script before filing and files nothing when unknown", () => {
+    const step = section("### Stale-scan groups", "## Step 3.5:").replace(
+      /\s+/g,
+      " ",
+    );
+    expect(step).toContain("workflow-staleness.ts");
+    expect(step).toContain("`fresh` → drop");
+    expect(step).toContain("`unknown` → drop");
+  });
+
+  it("tells the implementer to diagnose, fix, and block for access or a secret", () => {
+    const step = section("### 6.3", "### 6.4").replace(/\s+/g, " ");
+    expect(step).toContain("Diagnose the failed or missing run");
+    expect(step).toContain("fix the workflow");
+    expect(step).toContain("access or a secret");
+    expect(step).toContain("`reasonCode: access_required`");
+  });
+
+  it("keeps the staleness thresholds out of the fix skill", () => {
+    expect(content).not.toMatch(/\b3 days\b/);
   });
 });
 
@@ -479,7 +519,11 @@ describe("SKILL.md — contract-driven rules are routed and scanned", () => {
   }
 
   it("never routes a model-judged contract rule auto", () => {
-    for (const id of ids.filter((i) => i !== "sast-finding")) {
+    // The stale rule is decided by a script, not by a model (see below).
+    const judged = ids.filter(
+      (i) => i !== "sast-finding" && i !== "posture-sast-scan-stale",
+    );
+    for (const id of judged) {
       const row = content
         .split("\n")
         .find((l) => l.startsWith(`| \`${id}\` |`));
@@ -491,9 +535,6 @@ describe("SKILL.md — contract-driven rules are routed and scanned", () => {
   it("pins the exact columns of the new posture and SAST routing rows", () => {
     const rowOf = (id: string) =>
       content.split("\n").find((l) => l.startsWith(`| \`${id}\` |`));
-    expect(rowOf("posture-sast-scan-stale")).toContain(
-      "| false | n/a | none | false |",
-    );
     expect(rowOf("posture-sast-scan-missing")).toContain(
       "| true | never | review | false |",
     );
@@ -816,9 +857,7 @@ describe("security-fix — Critical image CVEs are filed", () => {
 
   it("files only the Critical results", () => {
     expect(filter()).toContain("`severity: critical`");
-    expect(filter()).toContain(
-      "out of the task's findings list and `{count}`",
-    );
+    expect(filter()).toContain("out of the task's findings list and `{count}`");
     expect(filter()).toContain("files no task");
     expect(filter()).toContain("is not marked resolved");
   });

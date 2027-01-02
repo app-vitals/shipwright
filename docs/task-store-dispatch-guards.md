@@ -102,7 +102,7 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 | `methodology_failed` | either | starts with `plan_session_methodology_` |
 | `needs_plan` | human | starts with `needs-plan:` |
 | `api_call_failed` | either | is a dev-task non-retryable failure: `{METHOD} {endpoint} returned {4xx or 5xx}`, or `{script} failed: {status or exit code}` with a script file or path |
-| `access_required` | human | is a repo-removal reason: `repo {repo} was removed from the agent's repos`, or `... from the agent because` its GitHub user lost push access or the agent App was uninstalled |
+| `access_required` | human | is a repo-removal reason: `repo {repo} was removed from the agent's repos`, or `... from the agent because` its GitHub user lost push access or the agent App was uninstalled; or starts with `needs access:` |
 | `post_merge_ci_failed` | human | contains `Post-merge CI failed` |
 | `squash_merge_failed` | either | contains `Squash merge failed` |
 | `branch_protection` | human | contains `Merge blocked by branch protection` |

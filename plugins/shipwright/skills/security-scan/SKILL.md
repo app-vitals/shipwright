@@ -345,8 +345,8 @@ by the workflow's pinned Grype).
 5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails
    (token lacks `actions: read`, 403/404, no successful default-branch run yet, artifact expired or missing
    `image-scan-report`, unparseable JSON, default branch unresolved), count it in `tools_skipped`, name it in the Step 9
-   skipped list (e.g. `image-scan artifact`), set an **inconclusive** note for Step 5's
-   image-scan posture check, and continue — never abort the scan. A skipped run produces no
+   skipped list (e.g. `image-scan artifact`), set an **inconclusive** note for the artifact
+   (Step 5's staleness check still runs), and continue — never abort the scan. A skipped run produces no
    `image-cve` findings and resolves no existing findings: when this step is skipped,
    carry the prior `image-cve` finding forward unchanged (omit it from the resolve set in Step 7).
 
@@ -397,8 +397,8 @@ add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that ta
 5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails (token lacks
    `actions: read`, 403/404, no successful default-branch run yet, artifact expired or missing
    `dependency-scan-report`, unparseable JSON, default branch unresolved), count it in `tools_skipped`, name it in the
-   Step 9 skipped list (`dependency-scan artifact`), set an **inconclusive** note for Step 5's
-   dependency-scan posture check, and continue. A skipped read produces no entries and must
+   Step 9 skipped list (`dependency-scan artifact`), set an **inconclusive** note for the artifact
+   (Step 5's staleness check still runs), and continue. A skipped read produces no entries and must
    **not** resolve existing `osv-cve` findings that only this step could confirm.
 
 ### 3.8 SAST artifact — static-analysis results (`sast-finding`)
@@ -441,8 +441,8 @@ else); this step and Step 5's `posture-sast-scan-missing` both use it.
 5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails (token lacks
    `actions: read`, 403/404, no successful run yet, artifact expired or missing, unparseable SARIF,
    `status: "skipped"` from the script), count it in `tools_skipped`, name it in the Step 9 skipped
-   list (`sast artifact`), set an **inconclusive** note for Step 5's SAST posture check, and
-   continue. A skipped read produces no `sast-finding` entries and must **not** resolve existing
+   list (`sast artifact`), set an **inconclusive** note for the artifact (Step 5's staleness check
+   still runs), and continue. A skipped read produces no `sast-finding` entries and must **not** resolve existing
    ones: carry the prior `sast-finding` record forward unchanged (omit it from the Step 7 resolve set).
 
 ---
@@ -585,14 +585,8 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
    rules below — no finding and no inconclusive note.
    - **`posture-image-scan-missing`**: the repo publishes images but
      `.github/workflows/image-scan.yml` does not exist.
-   - **`posture-image-scan-stale`**: the workflow exists but its latest run is stale or
-     failing (stale or failed). Judge all of these over default-branch runs only. Resolve
-     `DEFAULT_BRANCH` as in Step 3.6, then list them with `gh run list --repo "$REPO" --workflow image-scan.yml --branch "$DEFAULT_BRANCH" --limit 5 --json databaseId,createdAt,conclusion,status`:
-     record a finding if there is no completed successful default-branch run, if the most recent
-     successful run is older than **14 days**, or if the latest *completed* run's
-     conclusion is `failure` (even when an older success is fresh). Note which of the three
-     applied. If the listing fails (token/permission, as in Step 3.6), or the default branch cannot be
-     resolved (never run unfiltered), record an **inconclusive** posture note instead — never assert "stale" when you couldn't check.
+   - **`posture-image-scan-stale`**: the workflow exists and the **Workflow staleness check**
+     (end of this step) returns `stale` for `image-scan.yml`.
    - **`posture-image-scan-grype-pin`**: the workflow's `env` `GRYPE_VERSION` (read from
      `.github/workflows/image-scan.yml`) differs from the current pin in
      `references/image-scan-workflow-template.md` (its `GRYPE_VERSION=` line). Report both
@@ -620,13 +614,8 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      | `unknown` | CI status could not be read: file nothing. Record no finding, do not resolve an existing one (Step 7), list the rule in Step 8.5's `skipped`, and note `reason` as **inconclusive**. |
 
      A non-zero exit means the suppressions file is invalid: print the error and record the finding.
-   - **`posture-cve-scan-stale`**: the workflow exists but its latest successful run is older
-     than **14 days** (the image-scan staleness rule), or there is no completed successful
-     default-branch run. Judge over default-branch runs only: resolve `DEFAULT_BRANCH` as in Step 3.6,
-     then list them with `gh run list --repo "$REPO" --workflow dependency-scan.yml --branch "$DEFAULT_BRANCH" --limit 5 --json databaseId,createdAt,conclusion,status`.
-     Note which applied. If the listing fails, Step 3.7 was skipped as unreadable, or the default
-     branch cannot be resolved (never run unfiltered), record an **inconclusive** posture note instead —
-     never a confirmed finding when you couldn't check.
+   - **`posture-cve-scan-stale`**: the workflow exists and the **Workflow staleness check**
+     (end of this step) returns `stale` for `dependency-scan.yml`.
 
 6. **Security contract.** The assessor already ran at the top of Step 4 (read-only; the starter
    it proposes is text for the finding and is never written to the repo). Use its output here.
@@ -649,17 +638,47 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      SAST tool or runs one without uploading a named SARIF artifact. A repo that runs a tool but
      uploads no named SARIF artifact gets the same verdict as the readiness `sast-scan-ci` detector,
      which calls the same function.
-   - **`posture-sast-scan-stale`**: the predicate passes but the artifact workflow's latest successful
-     run is older than **14 days**, there is no completed successful run, or the latest completed run
-     failed. Use `gh run list --repo "$REPO" --workflow "$SAST_WORKFLOW" --branch "$DEFAULT_BRANCH" --limit 5 --json databaseId,createdAt,conclusion,status`.
-     If the listing fails or Step 3.8 was skipped as unreadable, record an **inconclusive** posture
-     note instead of a confirmed finding.
+   - **`posture-sast-scan-stale`**: the predicate passes and the **Workflow staleness check**
+     (end of this step) returns `stale` for `$SAST_WORKFLOW`, the Step 3.8 artifact workflow.
    `posture-security-md-missing` (item 1) is unchanged and independent of these rules.
 
 8. **CODEOWNERS present.** Check the tracked files for a `CODEOWNERS` file at the repo root, in
    `.github` or in the `docs` directory (the three locations the readiness `codeowners-present`
    check accepts). When none exists, record `posture-codeowners-missing` (severity `low`) with one entry,
    `file: ".github/CODEOWNERS"`, `line: 0`, which is the `path` a suppression matches.
+
+### Workflow staleness check
+
+The one rule behind `posture-image-scan-stale`, `posture-cve-scan-stale` and
+`posture-sast-scan-stale`. A workflow is stale when its latest completed default-branch run failed,
+or it has no success within 3 days for a daily schedule (14 days otherwise). The script decides;
+never judge it yourself.
+
+For each of the three rules that applies, resolve `DEFAULT_BRANCH` as in Step 3.6, set `WORKFLOW`
+to the workflow's file name, and run from the repo root:
+```bash
+LATEST="$TOOLS_DIR/$WORKFLOW.latest.json"
+SUCCESS="$TOOLS_DIR/$WORKFLOW.success.json"
+gh run list --repo "$REPO" --all --workflow "$WORKFLOW" --branch "$DEFAULT_BRANCH" --status completed --limit 1 --json databaseId,createdAt,conclusion,status > "$LATEST"
+gh run list --repo "$REPO" --all --workflow "$WORKFLOW" --branch "$DEFAULT_BRANCH" --status success --limit 1 --json databaseId,createdAt,conclusion,status > "$SUCCESS"
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/workflow-staleness.ts" --workflow ".github/workflows/$WORKFLOW" --runs "$LATEST" --runs "$SUCCESS"
+```
+
+It prints `{status, reason, thresholdDays}`:
+
+| `status` | Do |
+|---|---|
+| `stale` | Record the finding with one entry, `file: ".github/workflows/$WORKFLOW"`, `line: 0` (the `path` a suppression matches), and `reason` as its description. |
+| `fresh` | No finding. |
+| `unknown` | Record no finding, do not resolve an existing one (Step 7), list the rule in Step 8.5's `skipped`, and note `reason` as **inconclusive**. |
+
+When the default branch cannot be resolved, do not run the commands and treat the result as `unknown`
+(`gh run list --branch ""` applies no filter, so never run unfiltered).
+
+A skipped artifact read (Steps 3.6 to 3.8) does not decide this. A workflow that never succeeded or
+whose artifact expired has nothing to read and may well be stale, so run the check anyway; only an
+`unknown` result makes the rule inconclusive. A listing that fails for lack of token or permission
+gives `unknown`: never assert "stale" when you couldn't check.
 
 ---
 
@@ -774,7 +793,7 @@ cron. Classify each Step 6 record by its `fingerprint`:
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
   lands here too; so does an `image-cve` record whose CVEs have all vanished from a later
-  `image-scan-report`, but not when Step 3.6 was skipped; a `sast-finding` record is likewise kept when Step 3.8 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`; a `posture-cve-scan-missing` record is likewise kept when Step 5's proof check returned `unknown`). Re-send it with `status: "resolved"` so the next run can detect a regression.
+  `image-scan-report`, but not when Step 3.6 was skipped; a `sast-finding` record is likewise kept when Step 3.8 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`; a `posture-cve-scan-missing` record is likewise kept when Step 5's proof check returned `unknown`; a `posture-image-scan-stale`, `posture-cve-scan-stale` or `posture-sast-scan-stale` record is likewise kept when Step 5's Workflow staleness check returned `unknown`). Re-send it with `status: "resolved"` so the next run can detect a regression.
 
 **Open `grype-cve` records.** They come from the local Grype scan this skill used to run, so no
 run reports them again; the dependency report replaces them. Whatever the rule above says,
@@ -844,9 +863,10 @@ outside the repo:
   rotating after it is gone from the code), plus the rules of every check that did not run to
   completion this run, so their tasks stay open. A Tier 1 tool in `tools_skipped`: gitleaks → `gitleaks-secret`,
   zizmor → `zizmor-lint`, syft → `posture-sbom-missing`; a skipped or unreadable artifact: Step
-  3.6 → `image-cve`, `posture-image-scan-*`; Step 3.7 (including no `dependency-scan.yml`) →
-  `osv-cve`, `grype-cve`, `posture-cve-scan-stale`; Step 5's dependency-scan proof returning `unknown` →
-  `posture-cve-scan-missing`; Step 3.8 → `sast-finding`, `posture-sast-scan-*`. A Tier 2
+  3.6 → `image-cve`, `posture-image-scan-grype-pin`; Step 3.7 (including no `dependency-scan.yml`) →
+  `osv-cve`, `grype-cve`; Step 5's dependency-scan proof returning `unknown` →
+  `posture-cve-scan-missing`; Step 3.8 → `sast-finding`. An `unknown` Workflow staleness check →
+  its `posture-*-scan-stale` rule. A Tier 2
   check switched off by a principle or skipped by the contract assessor → its rules
   (`hardcoded-credential`, `authz-*`, `access-control-*`, or the entry's rule in the Step 4 item 3 table). Any posture
   check left **inconclusive** → its rule. When unsure whether a check ran fully, list its rule;
@@ -911,12 +931,12 @@ Tools run: {N} / 6 incl. image-scan, dependency-scan and sast artifacts (skipped
 - **No PR creation.** `security-scan` never creates PRs or tasks — routing findings into
   task-store tasks belongs to `/security-fix`.
 - **A failed image-scan artifact read never aborts the scan.** Missing run, missing artifact
-  or a permission failure is a skip (`tools_skipped`, inconclusive posture note) and must not
+  or a permission failure is a skip (`tools_skipped`, inconclusive artifact note) and must not
   resolve existing `image-cve` findings.
 - **A failed dependency-scan artifact read never aborts the scan.** Same rules as the image-scan
-  read: a skip, an inconclusive posture note, and no resolving of existing findings.
+  read: a skip, an inconclusive artifact note, and no resolving of existing findings.
 - **A failed SAST artifact read never aborts the scan.** Same rules as the other artifact reads: a
-  skip, an inconclusive posture note, and no resolving of existing `sast-finding` findings.
+  skip, an inconclusive artifact note, and no resolving of existing `sast-finding` findings.
 - **No tool aborts the scan.** Every Tier 1 tool has a per-tool fallback: a failed download or
   checksum skips only that tool's findings, notes the gap in the summary, and the scan
   continues.
