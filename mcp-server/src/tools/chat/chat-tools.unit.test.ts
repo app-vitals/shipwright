@@ -321,6 +321,13 @@ describe("real chat tools", () => {
     }
   });
 
+  // For clients that ignore the server's `instructions`.
+  it("chat_send's description says new build work starts with plan-session", () => {
+    expect(chatSend.description).toContain(
+      "New build work starts with the plan-session step: ask the agent to run it rather than to file tasks.",
+    );
+  });
+
   it("chat_threads_list pages with at most 50 rows and needs an agent", () => {
     expect(chatThreadsList.inputSchema.safeParse({}).success).toBe(false);
     expect(
