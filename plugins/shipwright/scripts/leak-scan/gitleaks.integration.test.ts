@@ -5,7 +5,10 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,6 +58,9 @@ function server() {
   return { fetchFn, posted };
 }
 
+/** Skipped only outside CI, where a missing gitleaks must fail the run. */
+const skipReal = !process.env.CI && gitleaksUnusable() !== undefined;
+
 describe("gitleaks sweep (default runner, stub binary)", () => {
   const path = process.env.PATH;
   afterEach(() => {
@@ -75,7 +81,7 @@ describe("gitleaks sweep (default runner, stub binary)", () => {
     chmodSync(join(bin, "gitleaks"), 0o755);
     process.env.PATH = `${bin}${delimiter}${path}`;
 
-    const r = sweepTranscripts(dir, [file]);
+    const r = sweepTranscripts([file]);
     expect(r.skipped).toBeUndefined();
     expect(r.findings).toMatchObject([
       { rule: "stub-rule", file, line: 2, value: FAKE },
@@ -84,7 +90,7 @@ describe("gitleaks sweep (default runner, stub binary)", () => {
 });
 
 describe("gitleaks sweep (real binary)", () => {
-  it.skipIf(gitleaksUnusable() !== undefined)(
+  it.skipIf(skipReal)(
     "reports a planted secret with rule, file, line, session and no value",
     async () => {
       const s = server();
@@ -113,7 +119,7 @@ describe("gitleaks sweep (real binary)", () => {
     },
   );
 
-  it.skipIf(gitleaksUnusable() !== undefined)(
+  it.skipIf(skipReal)(
     "numbers lines from 1 across a multi-line transcript",
     () => {
       const file = join(dir, "proj", "multi.jsonl");
@@ -123,7 +129,7 @@ describe("gitleaks sweep (real binary)", () => {
         file,
         `${[hit, filler, filler, hit, filler, hit].join("\n")}\n`,
       );
-      const r = sweepTranscripts(dir, [file]);
+      const r = sweepTranscripts([file]);
       expect(r.findings.map((f) => f.line).sort()).toEqual([1, 4, 6]);
       expect(r.findings.every((f) => f.value === FAKE)).toBe(true);
       expect(r.findings.every((f) => f.source === "other")).toBe(true);
@@ -143,6 +149,86 @@ describe("gitleaks sweep (real binary)", () => {
     expect(r.outcome).toBe("no_op");
     expect(logs.some((l) => l.includes("gitleaks not found"))).toBe(true);
   });
+});
+
+describe("gitleaks sweep reads only changed transcripts (real binary)", () => {
+  const SINCE = "2026-02-01T00:00:00Z";
+  const OLD = new Date("2026-01-01T00:00:00Z");
+  const NEW = new Date("2026-02-02T00:00:00Z");
+
+  function transcript(name: string, changed: Date, rows: object[]): string {
+    const file = join(dir, "real", "proj", name);
+    writeFileSync(file, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
+    utimesSync(file, changed, changed);
+    return realpathSync(file);
+  }
+  /** The transcripts folder, reached through a symlink. */
+  const linked = () => join(dir, "linked");
+  const hit = (timestamp?: Date) => ({
+    ...(timestamp ? { timestamp: timestamp.toISOString() } : {}),
+    message: `export GITHUB_TOKEN=${FAKE}`,
+  });
+
+  beforeEach(() => {
+    mkdirSync(join(dir, "real", "proj"), { recursive: true });
+    symlinkSync(join(dir, "real"), linked());
+  });
+
+  const patrol = (s: ReturnType<typeof server>, since?: string) =>
+    runPatrol({ env: ENV, fetchFn: s.fetchFn, projectsDir: linked(), since });
+  const places = (s: ReturnType<typeof server>) =>
+    (s.posted[0] as Record<string, any>[]).flatMap((p) =>
+      p.metadata.leakPatrol.locations.map(
+        (l: { file: string; line: number }) => `${l.file}:${l.line}`,
+      ),
+    );
+
+  it.skipIf(skipReal)(
+    "leaves out an unchanged file, scans a changed old one and reports real paths",
+    async () => {
+      // Without a timestamp: only leaving the file unread keeps it out.
+      transcript("unchanged.jsonl", OLD, [hit()]);
+      const changed = transcript("changed.jsonl", NEW, [hit(OLD), hit(NEW)]);
+      const s = server();
+      await patrol(s, SINCE);
+      expect(places(s)).toEqual([`${changed}:2`]);
+    },
+  );
+
+  it.skipIf(skipReal)("reads every file with no last run", async () => {
+    const a = transcript("a.jsonl", OLD, [hit()]);
+    const b = transcript("b.jsonl", NEW, [hit()]);
+    const s = server();
+    await patrol(s);
+    expect(places(s).sort()).toEqual([`${a}:1`, `${b}:1`]);
+  });
+
+  it.skipIf(skipReal)("reports nothing when no file changed", async () => {
+    transcript("unchanged.jsonl", OLD, [hit()]);
+    const s = server();
+    expect((await patrol(s, SINCE)).outcome).toBe("no_op");
+  });
+
+  it.skipIf(skipReal)("passes over a file that no longer exists", async () => {
+    const a = transcript("a.jsonl", NEW, [hit()]);
+    symlinkSync(join(dir, "gone"), join(dir, "real", "proj", "gone.jsonl"));
+    const s = server();
+    await patrol(s, SINCE);
+    expect(places(s)).toEqual([`${a}:1`]);
+  });
+
+  it.skipIf(skipReal)(
+    "fails, filing nothing, on a file that cannot be read",
+    async () => {
+      transcript("a.jsonl", NEW, [hit()]);
+      // Reading a directory fails for any user, unlike a mode-000 file.
+      mkdirSync(join(dir, "folder"));
+      symlinkSync(join(dir, "folder"), join(dir, "real", "proj", "b.jsonl"));
+      const s = server();
+      await expect(patrol(s)).rejects.toThrow(/cannot read transcript/);
+      expect(s.posted).toEqual([]);
+    },
+  );
 });
 
 describe("gitleaks sweep: matches whose format proves them fake", () => {

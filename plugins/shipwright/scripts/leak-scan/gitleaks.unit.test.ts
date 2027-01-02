@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { existsSync, readdirSync, readlinkSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { factsFrom, keyInUse, shapeOf, verdictOf } from "./facts.ts";
 import {
   filterSince,
@@ -80,14 +82,14 @@ const fake = (stdout: string, version = "8.27.2", status = 0) => {
 describe("sweepTranscripts", () => {
   it("reports skipped when gitleaks is absent", () => {
     const run = () => ({ status: null, error: new Error("ENOENT") });
-    expect(sweepTranscripts("/nowhere", [], run)).toEqual({
+    expect(sweepTranscripts([], run)).toEqual({
       skipped: "gitleaks not found on PATH",
       findings: [],
     });
   });
   it("reads the report from stdout, unredacted, and filters to window files", () => {
     const g = fake(JSON.stringify(report));
-    const r = sweepTranscripts("/p", ["/p/proj/sess-1.jsonl"], g.run);
+    const r = sweepTranscripts(["/p/proj/sess-1.jsonl"], g.run);
     const args = g.calls.find((a) => a[0] === "dir") as string[];
     expect(args).not.toContain("--redact");
     expect(args[args.indexOf("--report-path") + 1]).toBe("-");
@@ -97,23 +99,82 @@ describe("sweepTranscripts", () => {
   it("skips without running when the version would write `-` to a file", () => {
     for (const version of ["8.21.3", "8.19.0", "7.99.99", "version is set by build process", ""]) {
       const g = fake("[]", version);
-      const r = sweepTranscripts("/p", [], g.run);
+      const r = sweepTranscripts([], g.run);
       expect(r.skipped).toMatch(/8\.21\.4/);
       expect(g.calls.some((a) => a[0] === "dir")).toBe(false);
     }
   });
   it("accepts 8.21.4 and newer, with or without a v prefix", () => {
     for (const version of ["8.21.4", "v8.30.1", "9.0.0"])
-      expect(sweepTranscripts("/p", [], fake("[]", version).run).skipped).toBeUndefined();
+      expect(sweepTranscripts([], fake("[]", version).run).skipped).toBeUndefined();
   });
   it("throws on gitleaks failure without echoing its output", () => {
     const g = fake("token=leaky", "8.27.2", 2);
-    expect(() => sweepTranscripts("/p", [], g.run)).toThrow(/^gitleaks failed \(exit 2\)$/);
+    expect(() => sweepTranscripts([], g.run)).toThrow(/^gitleaks failed \(exit 2\)$/);
   });
   it("throws a fixed message on an unreadable report", () => {
-    expect(() => sweepTranscripts("/p", [], fake("{oops token=leaky").run)).toThrow(
+    expect(() => sweepTranscripts([], fake("{oops token=leaky").run)).toThrow(
       /^gitleaks report unreadable$/,
     );
+  });
+});
+
+describe("sweepTranscripts: what gitleaks is given", () => {
+  /** Records the scanned folder while it still exists. */
+  const inspect = (status = 0) => {
+    const seen = {
+      args: [] as string[],
+      mode: 0,
+      links: [] as [string, string][],
+    };
+    const run = (_c: string, args: string[]) => {
+      if (args[0] !== "dir") return { status: 0, stdout: "8.30.1" };
+      const root = args[1] as string;
+      seen.args = args;
+      seen.mode = statSync(root).mode & 0o777;
+      seen.links = readdirSync(root).map((name) => [
+        name,
+        readlinkSync(join(root, name)),
+      ]);
+      return { status, stdout: "[]" };
+    };
+    return { run, seen };
+  };
+  // Same base name in two projects.
+  const files = ["/p/a/s.jsonl", "/p/b/s.jsonl"];
+
+  it("is a private folder of one uniquely named link per file, then removed", () => {
+    const g = inspect();
+    sweepTranscripts(files, g.run);
+    expect(g.seen.args).toContain("--follow-symlinks");
+    expect(g.seen.mode).toBe(0o700);
+    expect(g.seen.links.map(([, target]) => target).sort()).toEqual(files);
+    for (const [name] of g.seen.links) expect(name).toMatch(/^\d+\.jsonl$/);
+    expect(existsSync(g.seen.args[1] as string)).toBe(false);
+  });
+
+  it("removes the folder when gitleaks fails", () => {
+    const g = inspect(2);
+    expect(() => sweepTranscripts(files, g.run)).toThrow(/exit 2/);
+    expect(existsSync(g.seen.args[1] as string)).toBe(false);
+  });
+
+  it("takes no argument per file", () => {
+    const one = inspect();
+    sweepTranscripts(files.slice(0, 1), one.run);
+    const many = inspect();
+    sweepTranscripts(
+      Array.from({ length: 2000 }, (_, i) => `/p/a/${i}.jsonl`),
+      many.run,
+    );
+    expect(many.seen.links).toHaveLength(2000);
+    expect(many.seen.args).toHaveLength(one.seen.args.length);
+  });
+
+  it("gives an empty folder when no file is selected", () => {
+    const g = inspect();
+    expect(sweepTranscripts([], g.run).findings).toEqual([]);
+    expect(g.seen.links).toEqual([]);
   });
 });
 

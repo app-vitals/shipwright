@@ -78,6 +78,7 @@ import {
   listTranscripts,
   MIN_SECRET_LENGTH,
   pieceFinder,
+  readableTranscripts,
   scanTranscripts,
 } from "./scanner.ts";
 
@@ -207,6 +208,26 @@ export function pickSince(runs: CronRun[]): string | undefined {
     if (!best || ms > best.ms) best = { at: r.startedAt, ms };
   }
   return best?.at;
+}
+
+/**
+ * The transcripts changed after `since`, and any whose date cannot be read; all
+ * of them without a `since`.
+ */
+export function selectTranscripts(
+  files: string[],
+  since: string | undefined,
+  mtimeMs: (file: string) => number = (file) => statSync(file).mtimeMs,
+): string[] {
+  const sinceMs = since ? Date.parse(since) : Number.NaN;
+  if (Number.isNaN(sinceMs)) return files;
+  return files.filter((file) => {
+    try {
+      return mtimeMs(file) > sinceMs;
+    } catch {
+      return true;
+    }
+  });
 }
 
 const CREDENTIAL_SEGMENTS = new Set(["TOKEN", "KEY", "SECRET"]);
@@ -1892,9 +1913,9 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const since =
     deps.since ??
     (await fetchSince(deps.fetchFn, apiUrl, agentId, apiKey, cronId, log));
-  const sinceMs = since ? Date.parse(since) : null;
-  const files = listTranscripts(deps.projectsDir).filter(
-    (f) => sinceMs === null || statSync(f).mtimeMs > sinceMs,
+  // Both scans read these. Checked here, where a failure ends the run.
+  const files = readableTranscripts(
+    selectTranscripts(listTranscripts(deps.projectsDir), since),
   );
   // Values found next to a name; like gitleaks matches, memory only.
   const named = new Set<string>();
@@ -1911,7 +1932,6 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   let dropped: Partial<Record<DropReason, number>> = {};
   try {
     const sweep = sweepTranscripts(
-      deps.projectsDir,
       files,
       deps.runCmd,
       since,
