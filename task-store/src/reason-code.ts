@@ -1,9 +1,8 @@
 /**
  * Block reason codes and expected resolvers (pipeline-friction Feature 1).
  *
- * Pure module, no database access. `SEEDED_REASON_CODES` is the source of truth for the
- * pattern table; `plugins/shipwright/skills/unblock/SKILL.md` stays hand-edited and a content
- * test fails when it stops listing a pattern marked `inUnblock`.
+ * Pure module, no database access. This is the only home of the codes. The tables in the
+ * unblock skill are generated from it (`bun run generate:unblock-table`).
  */
 
 export type Resolver = "human" | "automation" | "either";
@@ -23,7 +22,7 @@ export interface SeededReasonCode {
   pattern?: RegExp;
   /** Sample raw text that the row matches; used by tests. */
   sample: string;
-  /** True when the unblock command's pattern table lists this row. */
+  /** True when the unblock skill's pattern table lists this row. */
   inUnblock: boolean;
 }
 
@@ -359,6 +358,8 @@ export const GENERIC_REASON_CODES: Readonly<Record<string, Resolver>> = {
   waiting_on_dependency: "either",
   human_in_progress: "human",
   patrol_reopen: "either",
+  /** The free-form escape: a reason the table does not cover yet. */
+  other: "either",
 };
 
 const RESOLVER_BY_CODE: ReadonlyMap<string, Resolver> = new Map<
@@ -447,7 +448,7 @@ export const REASON_CATEGORIES = {
   tooling: ["pr_creation_failed", "api_call_failed", "methodology_failed"],
   housekeeping: ["superseded", "orphaned", "patrol_reopen"],
   dependency: ["waiting_on_dependency"],
-  unnamed: [UNCLASSIFIED, NONE],
+  unnamed: [UNCLASSIFIED, NONE, "other"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ReasonCategory = keyof typeof REASON_CATEGORIES;

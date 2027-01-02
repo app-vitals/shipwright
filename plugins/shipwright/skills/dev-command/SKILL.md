@@ -23,7 +23,7 @@ Fetch/claim mechanics are shared with dev-task:
 print and stop. Only `pending` or `in_progress` (already claimed) are workable; any other status →
 stop. A `pending` task whose dependencies are unsatisfied is deferred per the "Dependency check"
 section, without claiming. An empty `description` → PATCH `status: blocked`,
-`blockedReason: missing_command`, stop.
+`blockedReason: missing_command`, `reasonCode: invalid_task`, stop.
 
 ## Step 2: Claim
 
@@ -50,7 +50,8 @@ exits when this turn ends, so a background dispatch is never awaited.
 If a required call (a task-store endpoint, or any call a command in the description makes) fails
 non-retryably, apply the guard unchanged:
 [non-retryable-failures.md](${CLAUDE_PLUGIN_ROOT}/references/dev-task/non-retryable-failures.md).
-PATCH `status: blocked` with a `blockedReason` naming the endpoint and status, release the claim,
+PATCH `status: blocked` with a `blockedReason` naming the endpoint and status and `reasonCode`
+`api_call_failed`, release the claim,
 print `BLOCKED: {id} — {reason}` and stop. Retryable failures (timeouts, 408/429, 5xx) are
 retried, not blocked. Never leave the task `in_progress` with only a prose explanation.
 

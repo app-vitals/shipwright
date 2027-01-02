@@ -20,6 +20,7 @@
     "generate:admin-types": "bunx openapi-typescript@7.13.0 ./admin/src/coding/openapi.coding.json --output ./admin/src/coding/admin-types.ts",
     "generate:task-store-spec": "bun run scripts/generate-task-store-spec.ts",
     "generate:mcp-docs": "bun run scripts/generate-mcp-docs.ts",
+    "generate:unblock-table": "bun run scripts/generate-unblock-table.ts",
     "generate:plugin": "bun run scripts/generate-plugin.ts generate",
     "check:plugin": "bun run scripts/generate-plugin.ts check",
     "test:integration:env": "bun run scripts/test-integration-env.ts"

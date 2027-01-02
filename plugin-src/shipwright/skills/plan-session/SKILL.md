@@ -87,11 +87,11 @@ Runs before any planning work; within it only Step 0.5a writes planning files. U
 
 **0.1 Session read.** One call: `GET /sessions/{session}`. A `404` means a new session. For an existing session the response carries `homeRepo`, `ownerId` and `documents[]`; each document has `id`, `kind`, `number`, `path`, `repos`, `prUrl` and, for specs, `planned`. Everything below (home repo, the specs to plan, the spec ids) comes from this one response — there is no separate documents, session or `planned=false` list call.
 
-**0.1a Account.** Agent tokens never need it: the store always writes to the agent's own account. With an admin token the store picks the account: `?accountId=` when sent, else the deployment's only account, else the one account every repo of the write resolves to; otherwise it answers `422` (or `503` when its account lookup failed) with `error`, `reason` and `accountIds` and writes nothing. Take the account named by `--account` or the user, else the 0.1 response's `accountId` for an existing session, else none, and set `{account-query}` to `?accountId={account}` (empty when none) on the lock, any spec `POST /documents` and the plan POST. A `422` on the 0.1 read itself means several accounts hold the slug. On any `422` or `503` show the `error`, ask which of `accountIds` to use (or for an account id when the list is empty), set `{account-query}` and retry; under `--autonomous` block the originating task with `plan_session_account_unclear` instead of asking, and write nothing.
+**0.1a Account.** Agent tokens never need it: the store always writes to the agent's own account. With an admin token the store picks the account: `?accountId=` when sent, else the deployment's only account, else the one account every repo of the write resolves to; otherwise it answers `422` (or `503` when its account lookup failed) with `error`, `reason` and `accountIds` and writes nothing. Take the account named by `--account` or the user, else the 0.1 response's `accountId` for an existing session, else none, and set `{account-query}` to `?accountId={account}` (empty when none) on the lock, any spec `POST /documents` and the plan POST. A `422` on the 0.1 read itself means several accounts hold the slug. On any `422` or `503` show the `error`, ask which of `accountIds` to use (or for an account id when the list is empty), set `{account-query}` and retry; under `--autonomous` block the originating task with `plan_session_account_unclear` (`reasonCode` `precondition_missing`) instead of asking, and write nothing.
 
 **0.2 Home repo, specs and target repos.** For an existing session its stored `homeRepo` wins; in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo. The specs to plan are the `documents` with `kind: "spec"` and `planned: false`; read each one's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `{% cmd shipwright:prd %}` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. A session with a roadmap is the exception: ask nothing here, since Step 0.5a takes its next phase. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them. A repo outside the token's scope is rejected by the plan POST itself (`403`) — there is no separate scope check.
 
-**0.2a Session slug.** For a **new** session (the read in 0.1 returned 404), validate `session` against `^[a-z][a-z0-9-]{0,63}$` before anything else runs — in particular before the Step 0.5 lock is acquired. An invalid slug is never truncated or rewritten: stop, write nothing, and ask for a different name (`⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.`). Under `--autonomous` block the originating task with `plan_session_invalid_session_slug` instead of asking. Existing sessions are grandfathered and skip this check.
+**0.2a Session slug.** For a **new** session (the read in 0.1 returned 404), validate `session` against `^[a-z][a-z0-9-]{0,63}$` before anything else runs — in particular before the Step 0.5 lock is acquired. An invalid slug is never truncated or rewritten: stop, write nothing, and ask for a different name (`⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.`). Under `--autonomous` block the originating task with `plan_session_invalid_session_slug` (`reasonCode` `precondition_missing`) instead of asking. Existing sessions are grandfathered and skip this check.
 
 **0.3 Checkouts.** Each target repo is explored from its checkout under `${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}` (the current checkout counts for the repo it is). A missing checkout stops the run naming the repo — nothing is written.
 
@@ -235,7 +235,7 @@ When `--autonomous {task-id}` was passed, the spec arrives through the originati
    curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      -H "Content-Type: application/json" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-     -d '{"status": "blocked", "blockedReason": "plan_session_autonomous_no_spec: no planning/{session}/PRODUCT-SPEC.md in the worktree and the task description is empty"}' | jq .
+     -d '{"status": "blocked", "blockedReason": "plan_session_autonomous_no_spec: no planning/{session}/PRODUCT-SPEC.md in the worktree and the task description is empty", "reasonCode": "precondition_missing"}' | jq .
    ```
    Print `⚠ Task {task-id} has no spec to plan from — blocked for human triage (plan_session_autonomous_no_spec).` and stop. Do not continue to Step 2.
 
@@ -402,7 +402,7 @@ Apply a loose ambiguity bar with exactly two cases:
   curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-    -d '{"status": "blocked", "blockedReason": "plan_session_autonomous_hard_contradiction: {one-line description}"}' | jq .
+    -d '{"status": "blocked", "blockedReason": "plan_session_autonomous_hard_contradiction: {one-line description}", "reasonCode": "plan_contradiction"}' | jq .
   ```
   Then stop the command entirely — do not proceed to Step 5.
 
@@ -555,7 +555,7 @@ When `--autonomous {task-id}` was passed, apply the same loose ambiguity bar fro
   curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-    -d '{"status": "blocked", "blockedReason": "plan_session_autonomous_hard_contradiction: {one-line description}"}' | jq .
+    -d '{"status": "blocked", "blockedReason": "plan_session_autonomous_hard_contradiction: {one-line description}", "reasonCode": "plan_contradiction"}' | jq .
   ```
   Then stop the command entirely — do not proceed to Step 5.5.
 
@@ -705,12 +705,12 @@ The built-in decomposition is not itself a dispatchable subagent (see Step 1's r
 subsection), so there is nothing to hand off to; do not attempt to run Steps 2 through 5.5
 inline as a substitute for the configured methodology, and do not re-dispatch a third time.
 
-- **Under `--autonomous {task-id}`** — block the originating task and stop before Step 6:
+- **Under `--autonomous {task-id}`** — block the originating task with its `reasonCode` and stop before Step 6:
   ```bash
   curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-    -d '{"status": "blocked", "blockedReason": "plan_session_methodology_dispatch_failed: {{% include subagent-type %}} failed after retry"}' | jq .
+    -d '{"status": "blocked", "blockedReason": "plan_session_methodology_dispatch_failed: {{% include subagent-type %}} failed after retry", "reasonCode": "methodology_failed"}' | jq .
   ```
   Print `⚠ Task {task-id} blocked — configured plan-session methodology {{% include subagent-type %}} failed after retry (plan_session_methodology_dispatch_failed).` and stop.
 - **Interactive** — print a clear abort message naming the failed `{{% include subagent-type %}}` and stop.
@@ -727,7 +727,7 @@ resolve. `tasks[]`/`planMarkdown` are empty or omitted in that case — do not s
   curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-    -d '{"status": "blocked", "blockedReason": "plan_session_autonomous_hard_contradiction: {one-line description}"}' | jq .
+    -d '{"status": "blocked", "blockedReason": "plan_session_autonomous_hard_contradiction: {one-line description}", "reasonCode": "plan_contradiction"}' | jq .
   ```
 - **Interactive** — the contract states `hardContradiction` is always `null` outside
   `--autonomous`, so a non-null value here is the configured subagent violating its own
@@ -846,12 +846,12 @@ tasks — failed: {check}
 ...
 ```
 
-- **Under `--autonomous {task-id}`** — block the originating task and stop:
+- **Under `--autonomous {task-id}`** — block the originating task with its `reasonCode` and stop:
   ```bash
   curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-    -d '{"status": "blocked", "blockedReason": "plan_session_methodology_schema_invalid: {summary}"}' | jq .
+    -d '{"status": "blocked", "blockedReason": "plan_session_methodology_schema_invalid: {summary}", "reasonCode": "methodology_failed"}' | jq .
   ```
 - **Interactive** — print the error above and stop.
 

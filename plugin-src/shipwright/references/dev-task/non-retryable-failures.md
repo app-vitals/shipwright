@@ -29,7 +29,7 @@ mark it `pr_open`/done on prose alone, and do not skip the guard because there i
    ```bash
    curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      -H 'Content-Type: application/json' "$SHIPWRIGHT_TASK_STORE_URL/tasks/{id}" \
-     -d "$(jq -n --arg r "$REASON" '{status:"blocked", blockedReason:$r}')"
+     -d "$(jq -n --arg r "$REASON" '{status:"blocked", blockedReason:$r, reasonCode:"api_call_failed"}')"
    ```
    If the failing call was the task store itself and the PATCH cannot succeed, print the reason and stop.
 3. `POST /tasks/{id}/release` to drop the claim.

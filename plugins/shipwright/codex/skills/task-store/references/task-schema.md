@@ -48,6 +48,7 @@ contract: the same shape whether the backend is GitHub Issues, Jira, or the loca
 | `ciFixAttempts` | number | before `pr_open` → `approved` / `merged` |
 | `mergedAt` | ISO string | → `merged` |
 | `blockedAt` / `blockedReason` | ISO string / string | → `blocked` |
+| `reasonCode` | string | → `blocked`, with `blockedReason` (request field; read back as `blockedReasonCode`) |
 | `cancelledAt` / `deployedAt` / `releasedAt` / `completedAt` | ISO string | corresponding status |
 | `mergeCommit` | string | merge commit SHA |
 | `source` / `issue` | string | provenance ref; see conventions below. Filterable via `GET /tasks?source=...`. |

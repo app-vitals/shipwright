@@ -1039,7 +1039,7 @@ export interface TaskStoreClient {
    * yield, every page, read fresh.
    */
   listBlockEpisodePages(
-    params: BlockEpisodeQuery & { reasonCode?: string },
+    params: BlockEpisodeQuery & { category?: string },
   ): AsyncIterable<BlockEpisodeRecord[]>;
   /**
    * Tasks waiting on an earlier task right now (GET /blocked-summary's waiting
@@ -1706,7 +1706,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
   }
 
   async *listBlockEpisodePages(
-    params: BlockEpisodeQuery & { reasonCode?: string },
+    params: BlockEpisodeQuery & { category?: string },
   ): AsyncGenerator<BlockEpisodeRecord[], void, undefined> {
     if (isEmptyScope(params.repo)) return;
     // The list takes one repo, so several repos are walked one after another.
@@ -1724,7 +1724,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
           `/block-episodes${HttpTaskStoreClient.query({
             repo,
             subjectKind: params.subjectKind,
-            reasonCode: params.reasonCode,
+            category: params.category,
             from: params.from,
             to: params.to,
             accountId: this.account(params.accountId),

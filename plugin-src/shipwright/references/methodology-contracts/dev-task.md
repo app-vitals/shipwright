@@ -93,6 +93,7 @@ BLOCKER:  {if BLOCKED}
   model-escalation ladder (`implementation-dispatch.md` "Status handling": haiku → sonnet → opus, re-dispatching once per tier with
   the same prompt plus the blocker context appended) and, only after that ladder is exhausted,
   PATCHes the task `blocked` with `blockedReason: "implementation_blocked_after_model_escalation"`
+  and `reasonCode: "implementation_blocked"`
   — the same "caller performs the actual side effect, subagent only reports a verdict" pattern
   the patch- and merge-phase contracts use for their own escalation/status transitions.
 

@@ -193,29 +193,33 @@ subagent's own detail) after a fixed prefix.
   escalations write their strings to the PR record's `blockedReason` only.
 - **Tasks:** parse `.blockedReason`. No `.note` fallback is needed.
 
-| Origin phase | pattern (substring match) | field(s) to check |
-|---|---|---|
-| **dev-task** | `implementation_blocked_after_model_escalation` | task: `blockedReason` |
-| **dev-task** | `requirements_not_met` | task: `blockedReason` |
-| **dev-task** | `pr_creation_failed` | task: `blockedReason` |
-| **dev-task** | `ci_max_retries_exhausted` | task: `blockedReason` |
-| **dev-task** | `pattern_violations` (historic; dev-task no longer writes it) | task: `blockedReason` |
-| **patch** | `merge-conflict` (resolution blocked) | task: `blockedReason` |
-| **patch** | `second-round disagreement` (reviewer vs. automated fix, blocked) | task: `blockedReason` |
-| **patch** | `structurally unfixable` (finding requires a write under `.claude/**`, which the CLI blocks unconditionally — blocked on the first round) | task: `blockedReason` |
-| **patch** | `withheld for privacy` (a review finding was rewritten for privacy; patch never sees the original — see "Withheld-finding blocks" below) | task: `blockedReason`; PR: `blockedReason` |
-| **patch** | `review-finding fix blocked` | task: `blockedReason` |
-| **patch** | `main_red:` (the PR's CI failure is inherited from a red base branch — nothing for patch to fix on the PR; `blockedReason` is `main_red: {base} @ {main-sha} is failing {signature}`) | task: `blockedReason`; PR: `blockedReason` |
-| **patch** | `external_ci:` (the PR's CI failure has a cause outside the repo; `blockedReason` is `external_ci: {check} — {cause}`) | task: `blockedReason`; PR: `blockedReason` |
-| **patch** | `ci_flaky:` (a possibly intermittent failure was rerun once at this head commit and failed again; `blockedReason` says it was retried) | task: `blockedReason`; PR: `blockedReason` |
-| **patch** | `CI-fix blocked` | task: `blockedReason` |
-| **patch** | `ci_needs_human:` (repo-declared CI escalation from the base branch's `.shipwright/ci-escalations.json`; the text after the prefix is the repo's remedy — see "`ci_needs_human:` blocks (patch)" in Step 6b) | task: `blockedReason`; PR: `blockedReason` |
-| **merge** | `Post-merge CI failed` | task: `blockedReason`; PR: `blockedReason` |
-| **merge** | `Squash merge failed` | task: `blockedReason`; PR: `blockedReason` |
-| **merge** | `Merge blocked by branch protection` (a self-review APPROVE does not satisfy the required-review rule — a human adds a real approval or configures a ruleset bypass actor before retry) | task: `blockedReason`; PR: `blockedReason` |
-| **dispatch gate** | starts with `gate:` — exact format is `` gate: ${phase} missing ${types} (${n} consecutive misses; no further automatic attempt) `` — written by the required-dispatch gate in `enforce` mode on the second consecutive miss; `${phase}` is `review` or `dev-task`, `${types}` the comma-separated required dispatch types the run never made | task: `blockedReason`; PR: `blockedReason` |
-| **spin-detection — skip-count (`recordSkip`)** | starts with `Auto-blocked after` and contains `consecutive skips` — exact format is `` Auto-blocked after ${N} consecutive skips (dispatched but found nothing to do) `` — tracked via `skipCount`; **not task-only** — `Task` and `PullRequest` each carry their own `skipCount`/`lastSkippedAt` (`task-store/prisma/schema.prisma`) and `PullRequestService.recordSkip()` produces this identical blockedReason string on a PR-only record (no linked task), just like `TaskService.recordSkip()` does on a task — distinct from (though similarly named to) the PR CI-failure-streak variant below | task: `blockedReason`; PR: `blockedReason` |
-| **spin-detection — PR CI-failure streak (`patch()`/`ciFailureSignature`)** | starts with `Auto-blocked after` and contains `consecutive patch cycles hitting the same CI failure` — exact format is `` Auto-blocked after ${N} consecutive patch cycles hitting the same CI failure (${signature}) `` — PR-only, tracked via `consecutiveCiFailureCount` on the PR record (a distinct counter from task-side `skipCount`); `POST /prs/:id/unblock` (Step 6b) resets the streak counter and signature along with the block, so the next patch cycle starts a fresh streak | PR: `blockedReason` only |
+<!-- reason-codes:start (generated: bun run generate:unblock-table) -->
+| Origin phase | pattern (substring match) | code | field(s) to check |
+|---|---|---|---|
+| **dev-task** | `implementation_blocked_after_model_escalation` | `implementation_blocked` | task: `blockedReason` |
+| **dev-task** | `requirements_not_met` | `requirements_not_met` | task: `blockedReason` |
+| **dev-task** | `pr_creation_failed` | `pr_creation_failed` | task: `blockedReason` |
+| **dev-task** | `ci_max_retries_exhausted` | `ci_max_retries_exhausted` | task: `blockedReason` |
+| **dev-task** | `pattern_violations` (historic; dev-task no longer writes it) | `pattern_violations` | task: `blockedReason` |
+| **patch** | `merge-conflict` (resolution blocked) | `merge_conflict` | task: `blockedReason` |
+| **patch** | `second-round disagreement` (reviewer vs. automated fix, blocked) | `review_disagreement` | task: `blockedReason` |
+| **patch** | `structurally unfixable` (finding requires a write under `.claude/**`, which the CLI blocks unconditionally — blocked on the first round) | `structurally_unfixable` | task: `blockedReason` |
+| **patch** | `withheld for privacy` (a review finding was rewritten for privacy; patch never sees the original — see "Withheld-finding blocks" below) | `withheld_for_privacy` | task: `blockedReason`; PR: `blockedReason` |
+| **patch** | `review-finding fix blocked` | `review_finding_fix_blocked` | task: `blockedReason` |
+| **patch** | starts with `main_red:` (the PR's CI failure is inherited from a red base branch — nothing for patch to fix on the PR; `blockedReason` is `main_red: {base} @ {main-sha} is failing {signature}`) | `main_red` | task: `blockedReason`; PR: `blockedReason` |
+| **patch** | starts with `external_ci:` (the PR's CI failure has a cause outside the repo; `blockedReason` is `external_ci: {check} — {cause}`) | `external_ci` | task: `blockedReason`; PR: `blockedReason` |
+| **patch** | starts with `ci_flaky:` (a possibly intermittent failure was rerun once at this head commit and failed again; `blockedReason` says it was retried) | `ci_flaky` | task: `blockedReason`; PR: `blockedReason` |
+| **patch** | `CI-fix blocked` | `ci_fix_blocked` | task: `blockedReason` |
+| **patch** | starts with `ci_needs_human:` (repo-declared CI escalation from the base branch's `.shipwright/ci-escalations.json`; the text after the prefix is the repo's remedy — see "`ci_needs_human:` blocks (patch)" in Step 6b) | `ci_needs_human` | task: `blockedReason`; PR: `blockedReason` |
+| **merge** | `Post-merge CI failed` | `post_merge_ci_failed` | task: `blockedReason`; PR: `blockedReason` |
+| **merge** | `Squash merge failed` | `squash_merge_failed` | task: `blockedReason`; PR: `blockedReason` |
+| **merge** | `Merge blocked by branch protection` (a self-review APPROVE does not satisfy the required-review rule — a human adds a real approval or configures a ruleset bypass actor before retry) | `branch_protection` | task: `blockedReason`; PR: `blockedReason` |
+| **dispatch gate** | starts with `gate:` — exact format is `` gate: ${phase} missing ${types} (${n} consecutive misses; no further automatic attempt) `` — written by the required-dispatch gate in `enforce` mode on the second consecutive miss; `${phase}` is `review` or `dev-task`, `${types}` the comma-separated required dispatch types the run never made | `gate` | task: `blockedReason`; PR: `blockedReason` |
+| **spin-detection — skip-count (`recordSkip`)** | starts with `Auto-blocked after` and contains `consecutive skips` — exact format is `` Auto-blocked after ${N} consecutive skips (dispatched but found nothing to do) `` — tracked via `skipCount`; **not task-only** — `Task` and `PullRequest` each carry their own `skipCount`/`lastSkippedAt` (`task-store/prisma/schema.prisma`) and `PullRequestService.recordSkip()` produces this identical blockedReason string on a PR-only record (no linked task), just like `TaskService.recordSkip()` does on a task — distinct from (though similarly named to) the PR CI-failure-streak variant below | `skip_spin` | task: `blockedReason`; PR: `blockedReason` |
+| **spin-detection — PR CI-failure streak (`patch()`/`ciFailureSignature`)** | starts with `Auto-blocked after` and contains `consecutive patch cycles hitting the same CI failure` — exact format is `` Auto-blocked after ${N} consecutive patch cycles hitting the same CI failure (${signature}) `` — PR-only, tracked via `consecutiveCiFailureCount` on the PR record (a distinct counter from task-side `skipCount`); `POST /prs/:id/unblock` (Step 6b) resets the streak counter and signature along with the block, so the next patch cycle starts a fresh streak | `ci_streak` | PR: `blockedReason` only |
+
+Codes with no row above: `patch_no_progress`, `orphaned`, `invalid_task`, `precondition_missing`, `plan_contradiction`, `methodology_failed`, `needs_plan`, `api_call_failed`, `access_required`, `needs_review`, `post_merge_ci_pending`, `post_merge_deploy_failed`, `superseded`, `contract_change_gate`, `needs_decision`, `quality_gate_failed`, `policy_guard`, `waiting_on_dependency`, `human_in_progress`, `patrol_reopen`, `other`. `other` is for a reason no code covers.
+<!-- reason-codes:end -->
 
 If neither field matches any pattern above (both empty, or genuinely unrecognized text),
 present it as **unknown origin phase** — do not guess which phase set it. Never crash on an
