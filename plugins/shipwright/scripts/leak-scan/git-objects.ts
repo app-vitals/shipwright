@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 const TIMEOUT_MS = 10_000;
 
 /** Without the variables that would point git at another repository. */
-function gitEnv(): NodeJS.ProcessEnv {
+export function gitEnv(): NodeJS.ProcessEnv {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
   );

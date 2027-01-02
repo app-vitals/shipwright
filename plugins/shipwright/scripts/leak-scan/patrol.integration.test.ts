@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -2548,5 +2549,81 @@ describe("runPatrol evidence and verdict", () => {
     });
     const rule = s.posted.find((p) => meta(p).rule);
     expect(meta(rule).keys?.[0]?.facts?.inUse).toBe("not known");
+  });
+});
+
+describe("runPatrol pinned Action commits", () => {
+  const sha = (seed: string) => createHash("sha1").update(seed).digest("hex");
+  const pinned = sha("pinned");
+  const elsewhere = sha("elsewhere");
+  const historic = sha("historic");
+  const quoted = sha("quoted");
+  const sg = "sourcegraph-access-token";
+
+  it("drops a pinned commit id and files every other one", async () => {
+    const repo = join(dir, "repo");
+    const workflows = join(repo, ".github", "workflows");
+    mkdirSync(workflows, { recursive: true });
+    const git = (...args: string[]) =>
+      spawnSync("git", ["-C", repo, ...args], {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@example.com",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@example.com",
+        },
+      });
+    const ci = join(workflows, "ci.yml");
+    const workflow = (oid: string, extra = "") =>
+      `jobs:\n  x:\n    steps:\n      - uses: acme/setup@${oid} # v1\n${extra}`;
+    git("init", "-q");
+    writeFileSync(ci, workflow(historic));
+    git("add", ".");
+    git("commit", "-qm", "old pin");
+    writeFileSync(ci, workflow(pinned, `env:\n  REF: ${elsewhere}\n`));
+
+    const rows: [string, string, string][] = [
+      [sg, pinned, `sourcegraph ${pinned}`],
+      [sg, elsewhere, `sourcegraph ${elsewhere}`],
+      [sg, historic, `sourcegraph ${historic}`],
+      [sg, quoted, `uses: acme/setup@${quoted}`],
+      ["some-other-rule", pinned, `other ${pinned}`],
+    ];
+    const proj = join(dir, "pins");
+    mkdirSync(proj);
+    const file = join(proj, "pins.jsonl");
+    writeFileSync(
+      file,
+      rows.map((r) => j({ sessionId: "pins", message: r[2] })).join("\n"),
+    );
+    const s = fakeServer();
+    const logs: string[] = [];
+    const { runCmd, calls } = fakeGitleaks(() =>
+      rows.map(([RuleID, Secret], i) => ({
+        RuleID,
+        Secret,
+        File: file,
+        StartLine: i + 1,
+      })),
+    );
+    const r = await run(s.fetchFn, {
+      projectsDir: proj,
+      repoDirs: () => [repo],
+      runCmd,
+      log: (m: string) => logs.push(m),
+    });
+
+    expect(r.metrics).toMatchObject({ dropped: 1, dropped_git_object: 1 });
+    const filed = s.posted.flatMap((p) =>
+      (
+        p.metadata as { leakPatrol: { locations: { line: number }[] } }
+      ).leakPatrol.locations.map((l) => l.line),
+    );
+    // The other rule's match of the pinned value is on line 5.
+    expect(filed.sort()).toEqual([2, 3, 4, 5]);
+    const everything = JSON.stringify([s.posted, r, calls]) + logs.join("\n");
+    for (const v of [pinned, elsewhere, historic, quoted])
+      expect(everything).not.toContain(v);
   });
 });
