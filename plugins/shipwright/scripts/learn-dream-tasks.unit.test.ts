@@ -93,6 +93,7 @@ describe("routing", () => {
     expect(tasks[0]).toMatchObject({
       status: "blocked",
       blockedReason: "needs-review: Is this team-wide?",
+      reasonCode: "needs_review",
       hitl: false,
     });
   });

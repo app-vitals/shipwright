@@ -375,8 +375,30 @@ describe("planReopen — a self-closed error issue is reported again", () => {
     ]);
     expect(out).toEqual([
       { id: "error-101", blocked: false },
-      { id: "error-101-obs", blocked: true },
+      {
+        id: "error-101-obs",
+        blocked: true,
+        blockedReason: "needs-review: which level?",
+        reasonCode: "needs_review",
+      },
     ]);
+  });
+
+  test.each([
+    ["needs-plan: spans two services", undefined, "needs_plan"],
+    [
+      "needs-review: which level?",
+      "contract_change_gate",
+      "contract_change_gate",
+    ],
+  ])("keeps the stored reason %s and its code", (reason, stored, code) => {
+    const [out] = planReopen("error", REPO, report, [
+      closed("error-101", {
+        blockedReason: reason,
+        blockedReasonCode: stored,
+      }),
+    ]);
+    expect(out).toMatchObject({ blockedReason: reason, reasonCode: code });
   });
 
   test("reopens a cluster task when any member issue is reported", () => {

@@ -282,6 +282,7 @@ export interface PlannedTask {
   layer: "Shared";
   branch?: string;
   blockedReason?: string;
+  reasonCode?: "needs_review";
   acceptanceCriteria: string[];
   complexity: number;
   model: Model;
@@ -389,6 +390,7 @@ export function planTasks(
               status: "blocked",
               hitl: false,
               blockedReason: `needs-review: ${choices ? `choose one of ${choices.join(", ")}` : f.why}. ${recommendation}`,
+              reasonCode: "needs_review",
             }
           : {
               ...base,

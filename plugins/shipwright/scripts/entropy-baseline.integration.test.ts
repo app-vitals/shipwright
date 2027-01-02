@@ -116,6 +116,7 @@ describe("entropy baseline — stricter mode routes to review", () => {
     const [task] = planBaselineTasks(findings, "acme/widgets", week, []);
     expect(task.status).toBe("blocked");
     expect(task.blockedReason?.startsWith("needs-review:")).toBe(true);
+    expect(task.reasonCode).toBe("needs_review");
     expect(task.hitl).toBe(false);
   });
 

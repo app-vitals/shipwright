@@ -12,8 +12,10 @@
  * done/merged/deployed/released/cancelled work is never touched, and work that
  * is already blocked keeps its original reason.
  *
- * Blocking writes exactly `status`/`blockedReason` on a task and
- * `blocked`/`blockedReason` on a PR, through the task-store admin token.
+ * Blocking writes exactly `status`/`blockedReason`/`reasonCode` on a task and
+ * `blocked`/`blockedReason`/`reasonCode` on a PR, through the task-store admin
+ * token. Repo removal is the port's only caller, so the code is
+ * `access_required`.
  * Dependency-free (only `fetch`, injectable) like task-store-fetchers.ts.
  */
 
@@ -27,6 +29,7 @@ interface OpenWorkPortConfig {
 }
 
 const PAGE_SIZE = 100;
+const REASON_CODE = "access_required";
 const OPEN_TASK_STATUSES = ["pending", "in_progress", "pr_open", "approved"];
 
 interface TaskRow {
@@ -151,12 +154,14 @@ export function createTaskStoreOpenWorkPort(
         await patch(`/tasks/${encodeURIComponent(task.id)}`, {
           status: "blocked",
           blockedReason: reason,
+          reasonCode: REASON_CODE,
         });
       }
       for (const pr of prs) {
         await patch(`/prs/${encodeURIComponent(pr.id)}`, {
           blocked: true,
           blockedReason: reason,
+          reasonCode: REASON_CODE,
         });
       }
     },

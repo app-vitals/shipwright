@@ -137,6 +137,7 @@ describe("planTasks follows the patrol task standard", () => {
     for (const check of ["error-tracking", "structured-logging"]) {
       const t = of(check);
       expect(t.blockedReason).toStartWith("needs-review: ");
+      expect(t.reasonCode).toBe("needs_review");
       expect(t.blockedReason).toMatch(RECOMMENDATION);
       expect(t.description).not.toContain("\nRecommendation: ");
     }

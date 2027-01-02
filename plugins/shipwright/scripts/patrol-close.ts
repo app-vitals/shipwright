@@ -46,6 +46,7 @@ export interface CandidateTask {
   source?: string | null;
   repo?: string | null;
   blockedReason?: string | null;
+  blockedReasonCode?: string | null;
   note?: string | null;
   metadata?: unknown;
 }
@@ -253,13 +254,28 @@ export function planClose(
 /** Marks a note written by this rule; only such tasks are ever reopened. */
 const SELF_CLOSE_PREFIX = "patrol self-close:";
 
+/** The code of a review block; closing a task clears the stored one. */
+function reviewReasonCode(reason: string): string | undefined {
+  if (reason.startsWith("needs-review:")) return "needs_review";
+  if (reason.startsWith("needs-plan:")) return "needs_plan";
+  return undefined;
+}
+
+export interface Reopen {
+  id: string;
+  /** Closed while blocked: the task stays blocked, with this reason and code. */
+  blocked: boolean;
+  blockedReason?: string;
+  reasonCode?: string;
+}
+
 /** Self-closed tasks whose finding this successful scan reports again. Pure. */
 export function planReopen(
   patrolId: PatrolId,
   repo: string,
   report: ScanReport,
   tasks: CandidateTask[],
-): Array<{ id: string; blocked: boolean }> {
+): Reopen[] {
   const patrol = PATROLS[patrolId];
   if (!patrol.reopen || report.outcome !== "ok") return [];
   const reported = new Set(report.reported.map(patrol.normalizeKey));
@@ -273,7 +289,15 @@ export function planReopen(
         t.note?.startsWith(SELF_CLOSE_PREFIX) === true &&
         patrol.keysOf(t, slug).some((k) => reported.has(k)),
     )
-    .map((t) => ({ id: t.id, blocked: Boolean(t.blockedReason) }));
+    .map((t) => {
+      if (!t.blockedReason) return { id: t.id, blocked: false };
+      return {
+        id: t.id,
+        blocked: true,
+        blockedReason: t.blockedReason,
+        reasonCode: t.blockedReasonCode ?? reviewReasonCode(t.blockedReason),
+      };
+    });
 }
 
 // ─── Task-store I/O ───────────────────────────────────────────────────────────
@@ -319,6 +343,13 @@ async function fetchCandidates(
   return all;
 }
 
+/** Stays on a reopened pending task only when its unblock fails. */
+const REOPEN_HOLD = {
+  blockedReason:
+    "patrol reopen: the error is reported again; held as blocked while the task is restored to pending. Recommendation: unblock it because the restore did not finish.",
+  reasonCode: "patrol_reopen",
+};
+
 type CloseResult = "closed" | "started" | { status: number };
 
 async function closeTask(
@@ -346,11 +377,12 @@ async function closeTask(
 /**
  * Restores a self-closed task through routes agent tokens may call: PATCH to
  * blocked (they may not PATCH "pending"), then unblock unless it was closed
- * while blocked for review. Returns the failing status, or null.
+ * while blocked for review. A review block is written back with its own reason
+ * and code; a pending task gets REOPEN_HOLD until the unblock clears it.
+ * Returns the failing status, or null.
  */
 async function reopenTask(
-  id: string,
-  blocked: boolean,
+  { id, blocked, blockedReason, reasonCode }: Reopen,
   o: StoreOpts,
 ): Promise<number | null> {
   const fetchFn = o.fetchFn ?? fetch;
@@ -359,10 +391,17 @@ async function reopenTask(
     Authorization: `Bearer ${o.token}`,
     "Content-Type": "application/json",
   };
+  const hold = blocked ? { blockedReason, reasonCode } : REOPEN_HOLD;
   const patched = await fetchFn(url, {
     method: "PATCH",
     headers,
-    body: JSON.stringify({ status: "blocked", cancelledAt: null, note: null }),
+    body: JSON.stringify({
+      status: "blocked",
+      cancelledAt: null,
+      note: null,
+      blockedReason: hold.blockedReason,
+      reasonCode: hold.reasonCode,
+    }),
   });
   if (!patched.ok) return patched.status;
   if (blocked) return null;
@@ -436,7 +475,7 @@ export async function runPatrolClose(
     else summary.failed.push({ id: c.id, status: result.status });
   }
   for (const r of reopen) {
-    const status = await reopenTask(r.id, r.blocked, o);
+    const status = await reopenTask(r, o);
     if (status === null) summary.reopened.push(r.id);
     else summary.failed.push({ id: r.id, status });
   }

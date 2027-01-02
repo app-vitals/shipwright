@@ -52,6 +52,7 @@ export interface LearnDreamTask {
   status: "pending" | "blocked";
   hitl: false;
   blockedReason?: string;
+  reasonCode?: "needs_review";
   description: string;
 }
 
@@ -177,6 +178,7 @@ function buildTask(
         ...base,
         status: "blocked",
         blockedReason: `needs-review: ${(c.needs_review as string).trim()}`,
+        reasonCode: "needs_review",
       }
     : { ...base, status: "pending" };
 }

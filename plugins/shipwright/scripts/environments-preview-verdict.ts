@@ -125,6 +125,7 @@ export async function applyPreviewVerdict(
       ...task,
       status: "blocked",
       blockedReason: `needs-review: ${verdict.question} Recommendation: ${recommendation}`,
+      reasonCode: "needs_review",
       description: `${planned}\n\n**Question:** ${verdict.question}\n\n**Recommendation:** ${recommendation}`,
     };
   }
@@ -166,6 +167,7 @@ export async function applyPreviewVerdict(
     status: "blocked",
     hitl: false,
     blockedReason: `needs-review: Does job ${proof.job} in ${proof.workflow} meet the preview goal? If so, unblock to propose it as a met entry. Recommendation: unblock because it runs on pull requests, its latest run passed, and the patrol read that it starts ${noStop(verdict.starts)} and tests ${noStop(verdict.tests)}.`,
+    reasonCode: "needs_review",
     acceptanceCriteria: [
       `${SUPPRESSIONS_PATH} gains exactly the entry in the description and nothing else changes`,
       "The file passes the shipwright plugin's suppressions.ts check",
