@@ -25,6 +25,7 @@ task benchmark:report -- {run-id} --private
 - `run` prints the run id first. Use the one of the full run, not of the pilot.
 - No reviewer is publishable for now, so a report needs `--private`.
 - For the Python set, use `poc-python` in place of `poc-java`.
+- A full run takes hours as written. [A faster run](#a-faster-run) cuts that.
 
 Everything is written under the git-ignored `benchmark/local/` and `benchmark/results/`. Nothing prepares files for committing.
 
@@ -154,6 +155,41 @@ A finding matches a label when it names the same file and its line is within 3 l
 | `perRepetition` | Cost per case and false-alarm share of each repetition, which `compare` judges noise by. |
 
 A group's row is the plain union of its members: a case is caught when any of them caught it, its findings and spend are summed, and duplicate findings are not merged. Areas and `publishable` are read from the reviewers files as they are when scoring.
+
+### A faster run
+
+`run` works through its units one at a time, and each unit fetches its case's commits again. On an imported set, the two steps below shorten a full run at the same cost per unit: in one trial, 240 units took 44 minutes with both, against 174 minutes for a set of the same size with neither. Neither changes what a reviewer sees.
+
+**Mirror the set's repositories.** This copies the commits the set names into local repositories, without their history, and writes the map that sends every fetch to them. It fetches from the network and calls no model. Run it once per set, and again after the set changes.
+
+```bash
+task benchmark:mirror -- {set-id} [--sets-dir DIR] [--mirrors-dir DIR]
+export SHIPWRIGHT_BENCHMARK_REPO_OVERRIDES="$(cat benchmark/local/mirrors/{set-id}/overrides.json)"
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--sets-dir DIR` | `benchmark/sets` | Where the set is read. |
+| `--mirrors-dir DIR` | `benchmark/local/mirrors/{set-id}` | Where the mirrors and `overrides.json` are written. Inside a repository, git must ignore it. |
+
+The command prints the `export` line with the real path. Keep the variable set for `benchmark:score` too, which checks cases out again. A refresh of the same mirrors may run with it set: each mirror is then fetched from its repository URL.
+
+**Unset the variable before `benchmark:import`, and before mirroring another set.** Both read it, and a mirror holds only the commits of its own set. An import then skips bugs as "not in the public repository" and writes a different set, and a mirror of another set can fail to fetch.
+
+```bash
+unset SHIPWRIGHT_BENCHMARK_REPO_OVERRIDES
+```
+
+Mirrors hold other projects' code: keep them out of git.
+
+**Start one run per reviewer, side by side.** Each is a run of its own, in its own shell:
+
+```bash
+task benchmark:run -- {set-id} --reviewers code-reviewer [options]
+task benchmark:run -- {set-id} --reviewers baseline [options]
+```
+
+Each run has its own id, and is scored and reported by itself, so a `--group` row or a report that holds both reviewers needs one run with both. Your account's rate limits decide how many runs can go at once.
 
 ### The fixture set
 
