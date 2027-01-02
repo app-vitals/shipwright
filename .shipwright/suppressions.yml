@@ -35,6 +35,42 @@ suppressions:
     addedBy: dmcaulay
     date: 2026-12-25
     expires: 2027-03-25
+  # gitleaks binary
+  - rule: grype
+    match: { cve: CVE-2025-68121, package: stdlib }
+    status: accepted_risk
+    reason: >-
+      Inherited by the agent image in the gitleaks binary, so it is fixed only by a new gitleaks build. gitleaks is being replaced by Betterleaks. A person approved accepting this risk on 2027-01-01.
+    addedBy: shipwright-agent
+    date: 2027-01-01
+    expires: 2027-02-15
+  # gitleaks binary
+  - rule: grype
+    match: { cve: CVE-2026-78663, package: stdlib }
+    status: accepted_risk
+    reason: >-
+      Inherited by the agent image in the gitleaks binary, so it is fixed only by a new gitleaks build. gitleaks is being replaced by Betterleaks. A person approved accepting this risk on 2027-01-01.
+    addedBy: shipwright-agent
+    date: 2027-01-01
+    expires: 2027-02-15
+  # gitleaks binary
+  - rule: grype
+    match: { cve: CVE-2026-111497, package: github.com/andybalholm/brotli }
+    status: accepted_risk
+    reason: >-
+      Inherited by the agent image in the gitleaks binary, so it is fixed only by a new gitleaks build. gitleaks is being replaced by Betterleaks. A person approved accepting this risk on 2027-01-01.
+    addedBy: shipwright-agent
+    date: 2027-01-01
+    expires: 2027-02-15
+  # gitleaks binary. This is CVE-2026-111497: Grype reports it under the GHSA id with no CVE alias
+  - rule: grype
+    match: { cve: GHSA-c9gr-gmg4-2vqv, package: github.com/andybalholm/brotli }
+    status: accepted_risk
+    reason: >-
+      Inherited by the agent image in the gitleaks binary, so it is fixed only by a new gitleaks build. gitleaks is being replaced by Betterleaks. A person approved accepting this risk on 2027-01-01.
+    addedBy: shipwright-agent
+    date: 2027-01-01
+    expires: 2027-02-15
   # Migrated from the retired duplication decisions file.
   - rule: duplication
     match: { pattern: No abstraction layer over Claude Code }
