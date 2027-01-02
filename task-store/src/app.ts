@@ -253,7 +253,7 @@ const noopBlockEpisodeService: BlockEpisodeReadServiceLike = {
     return { episodes: [], total: 0, nextCursor: null };
   },
   async summary() {
-    return { byReasonCode: [], byResolver: [] };
+    return { byReasonCode: [], byResolver: [], byEndedBy: [] };
   },
 };
 

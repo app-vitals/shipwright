@@ -61,6 +61,16 @@ export interface BlockEpisodeRow {
   startTime: Date;
   endTime: Date | null;
   endedBy: BlockEndedBy | null;
+  /** Method and actor of the closing write; null while open or closed before they were stored. */
+  endedMethod: string | null;
+  endedActor: string | null;
+}
+
+/** What closed an episode. */
+export interface EpisodeClosing {
+  endedBy: BlockEndedBy;
+  method: string;
+  actor: string | null;
 }
 
 /** Group key for a `main_red` block: base commit plus failing check. */
@@ -142,6 +152,8 @@ export type BlockReasonSummaryGroup = BlockSummaryGroup & {
 export interface BlockSummary {
   byReasonCode: BlockReasonSummaryGroup[];
   byResolver: BlockSummaryGroup[];
+  /** Keys are the `endedBy` values, plus `open` for episodes not yet ended. */
+  byEndedBy: BlockSummaryGroup[];
 }
 
 export interface BlockEpisodeReadServiceLike {
@@ -375,7 +387,8 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
   }
 
   /**
-   * Summary over episodes started in the window, by reason code and by resolver.
+   * Summary over episodes started in the window, by reason code, by resolver and
+   * by how they ended.
    * Percentiles are computed in process over the window's rows (nearest rank for
    * p90); open episodes count elapsed time to the injected clock's now.
    */
@@ -384,7 +397,7 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
     scope: BlockEpisodeScope,
   ): Promise<BlockSummary> {
     const where = this.scopeWhere(query, scope);
-    if (!where) return { byReasonCode: [], byResolver: [] };
+    if (!where) return { byReasonCode: [], byResolver: [], byEndedBy: [] };
     const found = (await this.prisma.blockEpisode.findMany({
       where,
     })) as BlockEpisodeRow[];
@@ -398,6 +411,7 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
         category: categoryFor(g.key),
       })),
       byResolver: summarize(rows, (e) => e.resolver),
+      byEndedBy: summarize(rows, (e) => e.endedBy ?? "open"),
     };
   }
 
@@ -444,12 +458,17 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
     accountId: string,
     subjectKind: BlockSubjectKindName,
     subjectId: string,
-    endedBy: BlockEndedBy,
+    closing: EpisodeClosing,
     at: Date = new Date(),
   ): Promise<number> {
     const r = await this.prisma.blockEpisode.updateMany({
       where: { accountId, subjectKind, subjectId, endTime: null },
-      data: { endTime: at, endedBy },
+      data: {
+        endTime: at,
+        endedBy: closing.endedBy,
+        endedMethod: closing.method,
+        endedActor: closing.actor,
+      },
     });
     return r.count;
   }

@@ -4355,8 +4355,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Summarise block episodes by reason code and by resolver
-     * @description Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, and to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver }`. Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.
+     * Summarise block episodes by reason code, resolver and ending
+     * @description Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, and to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver, byEndedBy }` (`byEndedBy` keys are the `endedBy` values, plus `open` for episodes not yet ended). Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.
      */
     get: {
       parameters: {
@@ -7490,7 +7490,7 @@ export interface components {
       blockedHeadSha?: string | null;
       /** @description Id of the latest review-source finding known when recordSkip() auto-blocked this PR (PSL-3.1). Null if none existed. */
       blockedReviewId?: string | null;
-      /** @description ISO timestamp of the most recent skip auto-block (PSL-3.1). */
+      /** @description ISO timestamp of when the PR was most recently blocked: stamped by a skip auto-block (PSL-3.1), a dispatch-gate block, and `PATCH /prs/:id` with `blocked: true` on a PR that was not already blocked. */
       blockedAt?: string | null;
       /** @description blockedReason of the most recent skip auto-block; preserved across POST /prs/:id/skip/reset (PSL-3.1). */
       lastAutoBlockReason?: string | null;
@@ -9337,6 +9337,16 @@ export interface components {
       endTime: string | null;
       /** @enum {string|null} */
       endedBy: "auto" | "human" | "merged" | "cancelled" | null;
+      /**
+       * @description Method of the write that closed the episode; null while open, and on episodes closed before it was stored.
+       * @example unblock
+       */
+      endedMethod: string | null;
+      /**
+       * @description Actor recorded on the write that closed the episode; may be null.
+       * @example system
+       */
+      endedActor: string | null;
       /** @description End minus start; an open episode reports elapsed time to now. */
       durationMs: number;
     };
@@ -9344,6 +9354,8 @@ export interface components {
       byReasonCode: components["schemas"]["BlockReasonSummaryGroup"][];
       /** @description `either` and `unknown` are their own buckets. */
       byResolver: components["schemas"]["BlockSummaryGroup"][];
+      /** @description Keys are `auto`, `human`, `merged` and `cancelled`, plus `open` for episodes not yet ended. */
+      byEndedBy: components["schemas"]["BlockSummaryGroup"][];
     };
     BlockReasonSummaryGroup: components["schemas"]["BlockSummaryGroup"] & {
       /**

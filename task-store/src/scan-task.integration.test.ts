@@ -335,7 +335,7 @@ describeOrSkip("scan task failure notices (integration)", () => {
         record,
         undefined,
         undefined,
-        async (before, after, method, actor) => {
+        async (before, after, method, actor, write) => {
           transitions.push({
             id: after.id,
             from: before?.status ?? null,
@@ -343,7 +343,7 @@ describeOrSkip("scan task failure notices (integration)", () => {
             method,
             actor,
           });
-          await recorder.task(before, after, method, actor);
+          await recorder.task(before, after, method, actor, write);
         },
       );
       const older = await seed("old", { status: "pending", at: 1 });

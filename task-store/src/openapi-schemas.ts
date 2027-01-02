@@ -4868,6 +4868,16 @@ export const BlockEpisodeSchema = z
     startTime: z.string().openapi({ example: "2026-12-01T00:00:00.000Z" }),
     endTime: z.string().nullable(),
     endedBy: z.enum(["auto", "human", "merged", "cancelled"]).nullable(),
+    endedMethod: z.string().nullable().openapi({
+      example: "unblock",
+      description:
+        "Method of the write that closed the episode; null while open, and on episodes closed before it was stored.",
+    }),
+    endedActor: z.string().nullable().openapi({
+      example: "system",
+      description:
+        "Actor recorded on the write that closed the episode; may be null.",
+    }),
     durationMs: z.number().int().openapi({
       description:
         "End minus start; an open episode reports elapsed time to now.",
@@ -4910,6 +4920,10 @@ export const BlockSummaryResponseSchema = z
     byReasonCode: z.array(BlockReasonSummaryGroupSchema),
     byResolver: z.array(BlockSummaryGroupSchema).openapi({
       description: "`either` and `unknown` are their own buckets.",
+    }),
+    byEndedBy: z.array(BlockSummaryGroupSchema).openapi({
+      description:
+        "Keys are `auto`, `human`, `merged` and `cancelled`, plus `open` for episodes not yet ended.",
     }),
   })
   .openapi("BlockSummaryResponse");

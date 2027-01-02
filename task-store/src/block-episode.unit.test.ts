@@ -5,7 +5,12 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { episodeAction, isBlocked } from "./block-episode.ts";
+import {
+  blockWrite,
+  episodeAction,
+  isBlocked,
+  openingReason,
+} from "./block-episode.ts";
 
 const task = (status: string, blockedReason: string | null = null) => ({
   status,
@@ -86,19 +91,20 @@ describe("episodeAction: tasks", () => {
       });
     }
   });
-  it("blocked -> merged / cancelled closes with the terminal status, whatever the actor", () => {
+  it("a write that moves a blocked task into merged / cancelled closes with that status", () => {
     expect(
-      episodeAction(task("blocked"), task("merged"), "unblock", "a@b.co"),
-    ).toEqual({
-      action: "close",
-      endedBy: "merged",
-    });
+      episodeAction(task("blocked"), task("merged"), "update", "a@b.co"),
+    ).toEqual({ action: "close", endedBy: "merged" });
     expect(
       episodeAction(task("blocked"), task("cancelled"), "update", "system"),
-    ).toEqual({
-      action: "close",
-      endedBy: "cancelled",
-    });
+    ).toEqual({ action: "close", endedBy: "cancelled" });
+  });
+  it("unblock closes as human even when the task returns to a terminal status", () => {
+    for (const status of ["merged", "cancelled"]) {
+      expect(
+        episodeAction(task("blocked"), task(status), "unblock", "system"),
+      ).toEqual({ action: "close", endedBy: "human" });
+    }
   });
   it("block -> clear -> block opens, closes, opens again", () => {
     const a = task("pending");
@@ -146,19 +152,55 @@ describe("episodeAction: PRs", () => {
       endedBy: "auto",
     });
   });
-  it("merged or closed while still flagged blocked closes", () => {
+  it("a write that moves a blocked PR into merged or closed closes, flag left set or not", () => {
     expect(
       episodeAction(pr(true), pr(true, null, "merged"), "complete", "a"),
-    ).toEqual({
-      action: "close",
-      endedBy: "merged",
-    });
+    ).toEqual({ action: "close", endedBy: "merged" });
     expect(
       episodeAction(pr(true), pr(false, null, "closed"), "update", "system"),
-    ).toEqual({
-      action: "close",
-      endedBy: "cancelled",
-    });
+    ).toEqual({ action: "close", endedBy: "cancelled" });
+  });
+  it("a write that leaves an already-terminal PR blocked does nothing", () => {
+    for (const state of ["merged", "closed"]) {
+      expect(
+        episodeAction(
+          pr(true, "a", state),
+          pr(true, "a", state),
+          "update",
+          "system",
+        ),
+      ).toEqual({ action: "nothing" });
+    }
+  });
+  it("clearing the block of an already-terminal PR closes with that state", () => {
+    expect(
+      episodeAction(
+        pr(true, "a", "merged"),
+        pr(false, null, "merged"),
+        "update",
+        "a@b.co",
+      ),
+    ).toEqual({ action: "close", endedBy: "merged" });
+  });
+  it("unblock of a PR blocked after merge closes as human", () => {
+    expect(
+      episodeAction(
+        pr(true, "a", "merged"),
+        pr(false, null, "merged"),
+        "unblock",
+        "system",
+      ),
+    ).toEqual({ action: "close", endedBy: "human" });
+  });
+  it("blocking an already-merged PR opens", () => {
+    expect(
+      episodeAction(
+        pr(false, null, "merged"),
+        pr(true, "x", "merged"),
+        "update",
+        "system",
+      ),
+    ).toEqual({ action: "open" });
   });
   it("block -> clear -> block opens two episodes", () => {
     const a = pr(false);
@@ -177,6 +219,40 @@ describe("episodeAction: PRs", () => {
   it("create with blocked true opens", () => {
     expect(episodeAction(null, pr(true, "x"), "create", null)).toEqual({
       action: "open",
+    });
+  });
+});
+
+describe("the opening reason is only what the write set", () => {
+  const stored = { blockedReason: "old text", blockedReasonCode: "gate" };
+
+  it("blockWrite reads which block fields a write carries", () => {
+    expect(blockWrite({ status: "blocked" })).toEqual({
+      reason: false,
+      reasonCode: false,
+    });
+    expect(blockWrite({ blockedReason: "x" })).toEqual({
+      reason: true,
+      reasonCode: false,
+    });
+    expect(
+      blockWrite({ blockedReason: null, blockedReasonCode: null }),
+    ).toEqual({ reason: true, reasonCode: true });
+  });
+  it("leftover text and code are dropped", () => {
+    expect(openingReason(stored, blockWrite({}))).toEqual({
+      reasonText: null,
+      reasonCode: null,
+    });
+  });
+  it("written fields are kept, each on its own", () => {
+    expect(openingReason(stored, { reason: true, reasonCode: false })).toEqual({
+      reasonText: "old text",
+      reasonCode: null,
+    });
+    expect(openingReason(stored, { reason: false, reasonCode: true })).toEqual({
+      reasonText: null,
+      reasonCode: "gate",
     });
   });
 });

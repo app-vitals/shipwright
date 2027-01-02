@@ -9,15 +9,22 @@
  *
  * - A PR is blocked when its `blocked` boolean is true.
  * - A task has no `blocked` field; it is blocked when `status === "blocked"`.
- * - A terminal new state (task `merged` / `cancelled`; PR `merged` / `closed`) closes an
- *   open episode and decides `endedBy` (`merged` / `cancelled`), even if a PR's
- *   `blocked` flag was left set.
- * - Otherwise a close is `human` when the change was an `unblock`, or the actor is a
- *   person (an email address), else `auto`. The harness records agents by id, the
- *   reaper with a null actor, and everything else not attributed as `system`, so
- *   an email is the one reliable "a person did this" signal on the recorded actor.
- * - A reason-text change while still blocked does nothing: the reason on the episode
- *   is the one at open.
+ * How an open episode closes, first match wins:
+ * - The block is cleared by an `unblock`: `human`, even when the record goes back to a
+ *   terminal status.
+ * - The new state is terminal (task `merged` / `cancelled`; PR `merged` / `closed`) and
+ *   this write either moved the record into it (even if a PR's `blocked` flag was left
+ *   set) or cleared the block: `merged` / `cancelled`.
+ * - The block is cleared: `human` when the actor is a person (an email address), else
+ *   `auto`. The harness records agents by id, the reaper with a null actor, and
+ *   everything else not attributed as `system`, so an email is the one reliable
+ *   "a person did this" signal on the recorded actor.
+ * A write that leaves an already-terminal record blocked does nothing, so a block set
+ * after a merge stays open. A reason-text change while still blocked does nothing: the
+ * reason on the episode is the one at open.
+ *
+ * The opening reason is only what the entering write set (`openingReason`): a record can
+ * still hold the text of an earlier block.
  */
 
 export type BlockEndedBy = "auto" | "human" | "merged" | "cancelled";
@@ -42,8 +49,40 @@ export type EpisodeAction =
   | { action: "close"; endedBy: BlockEndedBy }
   | { action: "nothing" };
 
-/** Methods whose writes are a person clearing the block. */
-const HUMAN_METHODS: ReadonlySet<string> = new Set(["unblock"]);
+/**
+ * Which block fields a write set. Recorded per write rather than compared before and
+ * after: a re-block with identical text is not leftover text.
+ */
+export interface BlockWrite {
+  reason: boolean;
+  reasonCode: boolean;
+}
+
+/** A write that sets no block field. */
+export const NO_BLOCK_WRITE: BlockWrite = { reason: false, reasonCode: false };
+
+/** The `BlockWrite` of a write's data; `undefined` means the field is not written. */
+export function blockWrite(data: object): BlockWrite {
+  const d = data as { blockedReason?: unknown; blockedReasonCode?: unknown };
+  return {
+    reason: d.blockedReason !== undefined,
+    reasonCode: d.blockedReasonCode !== undefined,
+  };
+}
+
+/** The reason and code an episode opens with: what the entering write set, else null. */
+export function openingReason(
+  record: {
+    blockedReason: string | null;
+    blockedReasonCode: string | null;
+  },
+  write: BlockWrite,
+): { reasonText: string | null; reasonCode: string | null } {
+  return {
+    reasonText: write.reason ? record.blockedReason : null,
+    reasonCode: write.reasonCode ? record.blockedReasonCode : null,
+  };
+}
 
 function isPr(s: BlockSubjectState): s is PrBlockState {
   return typeof (s as PrBlockState).blocked === "boolean";
@@ -72,14 +111,21 @@ export function episodeAction(
   method: string,
   actor: string | null,
 ): EpisodeAction {
-  const wasBlocked = isBlocked(before);
-  const terminal = terminalEndedBy(after);
-  if (wasBlocked && terminal) return { action: "close", endedBy: terminal };
   const nowBlocked = isBlocked(after);
-  if (!wasBlocked && nowBlocked) return { action: "open" };
-  if (wasBlocked && !nowBlocked) {
-    const human = HUMAN_METHODS.has(method) || isPerson(actor);
-    return { action: "close", endedBy: human ? "human" : "auto" };
+  if (!isBlocked(before)) {
+    return nowBlocked ? { action: "open" } : { action: "nothing" };
+  }
+  const cleared = !nowBlocked;
+  if (cleared && method === "unblock") {
+    return { action: "close", endedBy: "human" };
+  }
+  const terminal = terminalEndedBy(after);
+  const moved = terminal !== terminalEndedBy(before as BlockSubjectState);
+  if (terminal && (moved || cleared)) {
+    return { action: "close", endedBy: terminal };
+  }
+  if (cleared) {
+    return { action: "close", endedBy: isPerson(actor) ? "human" : "auto" };
   }
   return { action: "nothing" };
 }
