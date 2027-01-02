@@ -23,6 +23,7 @@ import {
   parseMainRedGroupKey,
   REASON_CATEGORY_NAMES,
   type ReasonCategory,
+  type ResolverOrUnknown,
   resolverFor,
   UNCLASSIFIED,
 } from "./reason-code.ts";
@@ -147,6 +148,8 @@ export interface BlockSummaryGroup {
 
 export type BlockReasonSummaryGroup = BlockSummaryGroup & {
   category: ReasonCategory;
+  /** Who is expected to clear a block with this code. */
+  resolver: ResolverOrUnknown;
 };
 
 /** One week of the summary trend, Monday start in the reporting time zone. */
@@ -510,6 +513,7 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
       byReasonCode: summarize(rows, (e) => e.reasonCode).map((g) => ({
         ...g,
         category: categoryFor(g.key),
+        resolver: resolverFor(g.key),
       })),
       byResolver: summarize(rows, (e) => e.resolver),
       byEndedBy: summarize(rows, (e) => e.endedBy ?? "open"),

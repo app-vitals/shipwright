@@ -85,6 +85,8 @@ import {
   AdherenceTrendQuerySchema,
   AdherenceTrendResultSchema,
   BackToThePlanResultSchema,
+  BlockedWorkResultSchema,
+  BlocksQuerySchema,
   ComparableQuerySchema,
   CoverageResultSchema,
   DateRangeQuerySchema,
@@ -700,6 +702,37 @@ const reviewersRoute = createRoute({
     },
     501: {
       description: "Provider does not support the review-pass summary",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const blocksRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/blocks",
+  summary: "Quality tab: blocked work by category",
+  description:
+    "Over blocks started in the range, from the task store's block episodes: `headline` (`blocks`, `openNow` and `named` as count over total), `categories` with the reason `codes` inside each (episodes, open, total, median and 90th-percentile duration, and each code's expected resolver), the weekly `trend`, the ten most frequent `unnamedTexts` among `unclassified` blocks (digits and commit ids collapsed to `<n>`) and `waitingOnDependency`, the tasks waiting on an earlier task now (0 for `subjectKind=pull_request`). `subjectKind` narrows to tasks or PR records. Range is `preset` or `from`/`to` (the end day is included). Authenticated only, never public (raw reason text can hold private detail); 404 while the Quality tab is off.",
+  request: { query: BlocksQuerySchema },
+  responses: {
+    200: {
+      description: "Blocked work figures",
+      content: { "application/json": { schema: BlockedWorkResultSchema } },
+    },
+    400: {
+      description: "Invalid parameters",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    500: {
+      description: "Query error",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    501: {
+      description: "Provider does not support blocked work",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -1499,6 +1532,51 @@ function makeReviewersHandler(
             ...filtersMeta(repos),
           },
         ),
+        200,
+      );
+    } catch (err) {
+      return handleQueryError(c, err);
+    }
+  };
+}
+
+// ─── /metrics/quality/blocks (block-reasons 4.2) ──────────────────────────
+
+function makeBlocksHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof blocksRoute> {
+  return async (c) => {
+    const { preset, from, to, subjectKind } = c.req.valid("query");
+
+    if ((from && !to) || (!from && to)) {
+      return c.json({ error: "custom range requires both from and to" }, 400);
+    }
+    if (from && to) {
+      const rangeError = validateCustomRange(from, to);
+      if (rangeError) return c.json({ error: rangeError }, 400);
+    }
+    const repos = requestRepos(c);
+    const blockedWork = provider.blockedWork?.bind(provider);
+    const scope = readScope(c, repos);
+    if (!blockedWork) {
+      return c.json({ error: "blocked work not supported" }, 501);
+    }
+
+    const startMs = Date.now();
+    try {
+      const result = await blockedWork(
+        scope,
+        resolveDateRange(preset, from, to),
+        subjectKind,
+      );
+      return c.json(
+        wrapResponse(result, {
+          dateRange: resolveDateRangeForMeta(preset, from, to),
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: Date.now() - startMs,
+          ...accountMeta(c),
+          ...filtersMeta(repos),
+        }),
         200,
       );
     } catch (err) {
@@ -2411,6 +2489,7 @@ const DATA_ROUTES = new Set([
   "/metrics/quality/adherence/runs",
   "/metrics/quality/sibling-usefulness",
   "/metrics/quality/reviewers",
+  "/metrics/quality/blocks",
 ]);
 
 /**
@@ -2735,6 +2814,12 @@ export function createMetricsApp(
     );
     registerWithAuthz(
       app,
+      blocksRoute,
+      metricsPolicy,
+      makeBlocksHandler(provider),
+    );
+    registerWithAuthz(
+      app,
       adherenceRoute,
       metricsPolicy,
       makeAdherenceHandler(provider),
@@ -2775,7 +2860,10 @@ export function createMetricsApp(
   registerExportRoutes(app, {
     provider,
     accountsClient,
-    exportSessionGuard: createExportSessionGuard({ offlineMode, dashboardDevAuth }),
+    exportSessionGuard: createExportSessionGuard({
+      offlineMode,
+      dashboardDevAuth,
+    }),
     qualityTabEnabled,
   });
 

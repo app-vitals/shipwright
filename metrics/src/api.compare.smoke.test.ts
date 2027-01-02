@@ -437,6 +437,7 @@ describe("compare and groupBy with the fixture provider", () => {
     "/metrics/quality/adherence",
     "/metrics/quality/sibling-usefulness",
     "/metrics/quality/reviewers",
+    "/metrics/quality/blocks",
   ];
   const withParam = (path: string, kv: string) =>
     `${path}${path.includes("?") ? "&" : "?"}${kv}`;

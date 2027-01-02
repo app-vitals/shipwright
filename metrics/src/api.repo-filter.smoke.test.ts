@@ -58,6 +58,10 @@ function makeProvider(seen: Array<readonly string[] | undefined>) {
       seen.push(scope.repos);
       return { reviewers: [] };
     },
+    blockedWork: async (scope) => {
+      seen.push(scope.repos);
+      return {} as never;
+    },
     systemCrons: async () => ({}) as never,
     readiness: async () => ({}) as never,
     readinessCatalogue: async () => ({}) as never,
@@ -92,6 +96,7 @@ const FILTERED = [
   "/metrics/quality/perfect-pr",
   "/metrics/quality/sibling-usefulness",
   "/metrics/quality/reviewers",
+  "/metrics/quality/blocks",
 ];
 
 const NO_REPO_DIMENSION = [

@@ -679,6 +679,86 @@ export const ReviewersResultSchema = z
   .object({ reviewers: z.array(ReviewerRowSchema) })
   .openapi("ReviewersResult");
 
+// ─── Blocked work schema (block-reasons 4.2) ─────────────────────────────────
+
+export const BlocksQuerySchema = RepoDateRangeQuerySchema.extend({
+  subjectKind: z.enum(["task", "pull_request"]).optional().openapi({
+    description: "Only blocks of tasks or of PR records; omitted means both.",
+    example: "task",
+  }),
+});
+
+const blockGroupFields = {
+  episodes: z.number().int(),
+  open: z.number().int(),
+  totalDurationMs: z.number().int(),
+  medianDurationMs: z.number().int(),
+  p90DurationMs: z.number().int(),
+};
+
+export const BlockedWorkResultSchema = z
+  .object({
+    headline: z.object({
+      blocks: z.number().int().openapi({ example: 74 }),
+      openNow: z.number().int().openapi({
+        example: 3,
+        description: "Blocks started in the range that are still open.",
+      }),
+      named: z.object({
+        count: z.number().int().openapi({ example: 61 }),
+        total: z.number().int().openapi({ example: 74 }),
+        ratio: z.number().nullable().openapi({
+          example: 0.82,
+          description: "count / total; null when there are no blocks.",
+        }),
+      }),
+    }),
+    categories: z.array(
+      z.object({
+        category: z.string().openapi({ example: "ci" }),
+        ...blockGroupFields,
+        codes: z.array(
+          z.object({
+            code: z.string().openapi({ example: "main_red" }),
+            resolver: z.string().nullable().openapi({
+              example: "either",
+              description:
+                "Who is expected to clear it; null when the task store does not send it.",
+            }),
+            ...blockGroupFields,
+          }),
+        ),
+      }),
+    ),
+    trend: z.array(
+      z.object({
+        weekStart: z.string().openapi({ example: "2026-11-30" }),
+        blocks: z.number().int(),
+        unnamed: z.number().int(),
+        categories: z.array(
+          z.object({
+            category: z.string(),
+            episodes: z.number().int(),
+            totalDurationMs: z.number().int(),
+          }),
+        ),
+      }),
+    ),
+    unnamedTexts: z.array(
+      z.object({
+        text: z.string().openapi({
+          example: "patch dispatch made no progress at <n>",
+        }),
+        count: z.number().int(),
+      }),
+    ),
+    waitingOnDependency: z.number().int().openapi({
+      description:
+        "Tasks waiting on an earlier task now (not part of the range, and not blocked).",
+    }),
+  })
+  .openapi("BlockedWorkResult");
+
 // ─── Adherence schema (metrics-quality-tab 5.8) ──────────────────────────────
 
 const AdherenceStepSchema = z.object({
