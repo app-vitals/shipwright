@@ -1,9 +1,9 @@
 ---
 name: task-store
 description: >
-  Query and update the Shipwright task store — pick the next ready task, mark status
-  transitions, and append new tasks. Use whenever you need to read from or write to
-  the task queue. Also use for "what's waiting on me", "what sessions are waiting",
+  Query and update the Shipwright task store — pick the next ready task and mark status
+  transitions. Use whenever you need to read from or write to the task queue. Also
+  use for "what's waiting on me", "what sessions are waiting",
   "what's blocked" and "unblock <session>" questions: call GET /sessions?state=waiting
   (mine first by requester email, then unowned, skip other people's sessions) instead
   of GET /tasks?hitl=true. Calls the task store HTTP API directly via curl.
@@ -198,6 +198,10 @@ curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
 
 ### Append new tasks
 
+New build work does not start here. Run `/shipwright:plan-session`, which writes its
+tasks in one call. The API calls below are for records filed by patrols and other automation,
+and for a record a person asks to be filed that is not build work.
+
 Post each task individually. The service returns 409 if the `id` already exists — skip silently:
 
 ```bash
@@ -205,7 +209,7 @@ curl -sf -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks" \
-  -d '{"id": "TSS-X.1", "title": "...", "status": "pending", "repo": "...", "branch": "feat/tss-x-1-...", "originKind": "human"}' | jq .
+  -d '{"id": "TSS-X.1", "title": "...", "status": "pending", "repo": "...", "branch": "feat/tss-x-1-...", "originKind": "cron", "originRef": "<CRON_ID>"}' | jq .
 # 201 → inserted, 409 → already exists (skip)
 ```
 
@@ -219,8 +223,8 @@ curl -sf -X POST \
 | `repo` | Routes `dev-task` to the correct worktree |
 | `branch` | `dev-task` creates the worktree from this; absent → task is skipped |
 
-`originKind` is required in practice: a task created by hand (including from Slack) sends
-`originKind: "human"`; a skill sends `originKind: "skill"` with `originRef` = the skill name;
+`originKind` is required in practice: a record a person asks to be filed (not build work)
+sends `originKind: "human"`; a skill sends `originKind: "skill"` with `originRef` = the skill name;
 crons and plans stamp their own (below). A task sent with no origin reads `unknown` in metrics.
 
 `assignee` is optional — omit it to leave the task unassigned in the repo pool (claimable
