@@ -14,16 +14,18 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { githubToken } from "../../scripts/leak-scan/github-token.fixture.ts";
 
-// Runs the commands as the skills give them, against a throwaway repo.
+// Runs the commands as the skills and docs give them, against a throwaway repo.
 const SKILLS = join(import.meta.dir, "..");
 const ROOT = join(SKILLS, "../../..");
-/** The first bash block of a skill that holds every one of `marks`. */
-function command(skill: string, ...marks: string[]): string {
-  const text = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8");
+/** The first bash block of a markdown file that holds every one of `marks`. */
+function commandIn(path: string, ...marks: string[]): string {
+  const text = readFileSync(path, "utf8");
   for (const [, , block] of text.matchAll(/^( *)```bash\n([\s\S]*?)^ *```$/gm))
     if (block && marks.every((m) => block.includes(m))) return block;
-  throw new Error(`no such command in ${skill}`);
+  throw new Error(`no such command in ${path}`);
 }
+const command = (skill: string, ...marks: string[]) =>
+  commandIn(join(SKILLS, skill, "SKILL.md"), ...marks);
 
 // Assembled at runtime so no secret-shaped literal sits in the repo.
 const KEY = githubToken("aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0");
@@ -38,6 +40,11 @@ const isV2 =
 const triage = () =>
   command("system-cron-triage", "betterleaks fs").replaceAll(
     "{rule}",
+    "github-pat",
+  );
+const leakDoc = () =>
+  commandIn(join(ROOT, "docs/leak-patrol.md"), "betterleaks fs").replaceAll(
+    "RULE",
     "github-pat",
   );
 const hitl = (commit: string, file: string, line: number) =>
@@ -307,6 +314,7 @@ describe("secret scan commands on an unfinished scan", () => {
   const COMMANDS: [string, () => string, string][] = [
     ["security-scan", () => command("security-scan", "--output -"), ""],
     ["system-cron-triage", triage, "a.env:2\n"],
+    ["docs/leak-patrol.md", leakDoc, "a.env:2\n"],
     ["hitl", () => hitl("c1", "a.env", 2), "f00d github-pat\n"],
   ];
 

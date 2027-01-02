@@ -126,9 +126,14 @@ The sweep uses Betterleaks when version 2.0.3 or a later 2.x is on PATH, and git
 To list every match of a rule without its value:
 
 ```bash
+set -o pipefail
 betterleaks fs ~/.claude/projects --validate=false --analyze=false --allow-signature gitleaks:allow --silent --exit-code 0 --output - |
-  jq -r '.findings[] | select(.rule_id == "RULE") | "\(.location.path):\(.location.start_line)"' | sort -u
+  jq -nr 'input
+    | if .schema_version != "1" or .scan.state != "complete" then error("incomplete scan") else . end
+    | .findings[] | select(.rule_id == "RULE") | "\(.location.path):\(.location.start_line)"' | sort -u
 ```
+
+A non-zero exit means the check did not run. Only exit 0 with nothing printed means no matches.
 
 Where only gitleaks is installed, use `gitleaks dir --redact -v --enable-rule RULE ~/.claude/projects`.
 

@@ -11,7 +11,7 @@ const FILES = [
 ].filter((f) => !f.includes("node_modules") && !f.endsWith(".test.ts"));
 
 /** Each `betterleaks fs|git|stdin` command with its continuation lines. */
-const CALL = /betterleaks"? (?:fs|git|stdin|dir|detect)\b(?:[^\n`|]|\\\n)*/g;
+const CALL = /betterleaks"? (?:fs|git|stdin|dir|detect)\b(?:\\\n|[^\n`|])*/g;
 
 const calls = FILES.flatMap((file) =>
   [...readFileSync(join(ROOT, file), "utf8").matchAll(CALL)].map(
@@ -24,6 +24,11 @@ describe("Betterleaks commands never validate found secrets", () => {
     for (const name of ["security-scan", "hitl", "system-cron-triage"])
       expect(calls.some(([f]) => f.includes(`/skills/${name}/`))).toBe(true);
     expect(calls.some(([f]) => f.endsWith("leak-scan/patrol.ts"))).toBe(true);
+  });
+
+  it("reads a command to the end of its continuation lines", () => {
+    const text = "betterleaks fs . --silent \\\n  --exit-code 0 \\\n  -v | jq .";
+    expect(text.match(CALL)).toEqual([text.replace("| jq .", "")]);
   });
 
   it.each(calls)("%s: %s", (file, call) => {
