@@ -237,6 +237,7 @@ describe("GET /block-episodes/summary", () => {
     expect(body.byReasonCode.find((g) => g.key === "main_red")).toEqual({
       key: "main_red",
       category: "ci",
+      resolver: "either",
       episodes: 1,
       groupKeys: 1,
       open: 1,
