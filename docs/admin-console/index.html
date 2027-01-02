@@ -34,7 +34,7 @@ tabs, fields, and buttons. For plain-English definitions of individual terms, se
 checks the signed-in email against the <code>adminAllowedEmails</code> allowlist first, which makes the person a
 platform admin, and otherwise falls back to account membership (an account owner or member) and agent
 membership (an <code>AgentMember</code> row). Users who are none of these get a <code>403 Forbidden</code>. Session state lives in an <code>admin_session</code> httpOnly JWT cookie
-valid for 8 hours; <code>POST /admin/logout</code> clears it. A <code>GET /admin/dev-login</code> route exists for local
+valid for 7 days, renewed while in use; <code>POST /admin/logout</code> clears it. A <code>GET /admin/dev-login</code> route exists for local
 development only — it’s hard-blocked in production regardless of configuration, and even outside
 production it only works if <code>ADMIN_DEV_AUTH=true</code> is set (off by default).</p>
 <p>Every admin page shares one toolbar (top nav) with links to <strong>Agents</strong>, <strong>Tasks</strong>, <strong>Sessions</strong>,

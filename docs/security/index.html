@@ -213,7 +213,13 @@ any egress restriction on your behalf.</p>
 <p><code>google</code> and <code>okta</code> can be configured simultaneously — the login page shows both providers — and
 both gate on the same <code>SHIPWRIGHT_ADMIN_ALLOWED_EMAILS</code> allowlist, a comma-separated list of email
 addresses. Only listed emails may sign in, regardless of which provider they authenticate through.
-Session state is an <code>admin_session</code> httpOnly JWT cookie valid for 8 hours.</p>
+Session state is an <code>admin_session</code> httpOnly JWT cookie valid for 7 days, sliding: the admin
+service renews it while it is in use.</p>
+<p>The metrics dashboard and the metrics API accept the same cookie, and their session-cookie access
+depends on the admin console: the metrics service confirms each cookie request with it
+(<code>GET {METRICS_ADMIN_URL}/admin/session.json</code>). A session the console does not accept is sent back
+to sign in, and while the console is unreachable cookie requests get <code>503</code>. API keys and offline
+mode do not depend on the console.</p>
 <p>A human doesn’t need to be an admin to get scoped access: adding their email as an <code>AgentMember</code> on
 a specific agent grants them visibility into that one agent’s detail page and Slack access, without
 putting them on the admin allowlist or exposing any other agent.</p>
