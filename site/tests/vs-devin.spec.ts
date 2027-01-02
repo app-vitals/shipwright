@@ -35,6 +35,22 @@ test("page title targets the Shipwright vs Devin comparison query", async ({
   );
 });
 
+test("meta descriptions contrast spec-to-deploy with spec-to-merge, not spec-to-PR", async ({
+  page,
+}) => {
+  await page.goto("/vs/devin");
+  for (const selector of [
+    'meta[name="description"]',
+    'meta[property="og:description"]',
+    'meta[name="twitter:description"]',
+  ]) {
+    const description =
+      (await page.locator(selector).getAttribute("content")) ?? "";
+    expect(description).toContain("spec-to-deploy vs spec-to-merge");
+    expect(description).not.toContain("spec-to-PR");
+  }
+});
+
 test("page ships no runtime JS beyond the analytics tag", async ({ page }) => {
   await page.goto("/vs/devin");
   await expectNoRuntimeJsBeyondAnalytics(page);
