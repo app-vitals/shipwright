@@ -79,7 +79,7 @@ system may require a hosted external service.
 | Dashboard page-load budget (`metrics/e2e/page-load-budget.e2e.ts`) | Seeded loopback task-store stand-in (`metrics/src/fixtures/task-store-standin.ts`: keyset pagination, `fields` projection, `limit` ceiling) served over real HTTP behind the real `HttpTaskStoreClient`; the data set is a pure function of (seed, anchor), no artificial latency, never targets a deployed environment. Runs as its own Playwright project after the functional metrics specs so CPU contention does not skew the wall-clock ceilings (see `docs/testing.md`, Dashboard load-time budgets). | `metrics/src/fixtures/`, `metrics/e2e/test-server.ts` |
 | Deployed preview stack (`preview/canary/*`, `preview/e2e/*`) | None by design — these run against a live preview environment via `task preview:canary` / `task preview:e2e`, outside the default suite and outside `deploy_model: direct`'s deploy path. | `preview/` |
 | Platform release events (conductor `workflow_dispatch` into `bump-agent.yml`) | Synthetic event payloads against the pure validators (`scripts/platform-release-bump.ts`, `platform-bump-gate.sh`); workflow YAML shape pinned by `*.content.test.ts`. | root `*.content.test.ts` |
-| Review-benchmark model client and checkouts (`benchmark/src/{client-command,run-unit,checkout,git-command}.ts`: headless `claude`, `git`) | Injected `ClientRunner` and `GitRunner` doubles with a recorded event stream (`benchmark/src/fixtures/launch-response.jsonl`); `spawnClient` is exercised against small system commands, so no test makes a model call. The `benchmark:{plan,run,smoke,check-reviewer}` commands take the runner through `CommandDeps`, so their tests drive whole runs the same way. | `benchmark/src/fixtures/` |
+| Review-benchmark model client and checkouts (`benchmark/src/{client-command,run-unit,checkout,git-command,judge,mirror}.ts`: headless `claude`, `git`) | Injected `ClientRunner` and `GitRunner` doubles with a recorded event stream (`benchmark/src/fixtures/launch-response.jsonl`); `spawnClient` is exercised against small system commands, so no test makes a model call. The `benchmark:{plan,run,smoke,check-reviewer}` commands take the runner through `CommandDeps`, so their tests drive whole runs the same way. The judge (`judge.ts`) takes the same injected runner and `score` runs against a fake judge; `mirror` runs real `git` against throwaway temp repos. `benchmark:judge-check` makes a real model call by hand only. | `benchmark/src/fixtures/` |
 
 **Blockers (no clean local substitute):** none. Every external dependency named in the
 inventory has a viable local substitute in the table above.
@@ -194,10 +194,13 @@ PR opened / synchronized
   │                   CODEX_HOME and asserts the skill list (scripts/check-codex-package.ts); joins the `gate` job
   ├─▶ admin-docker-build / metrics-docker-build — build validation
   ├─▶ helm (path-filtered on charts/**) — helm lint + helm-unittest
+  ├─▶ cve-gate (PRs that change dependencies) — osv-scanner and Grype old-vs-new compare
   │
   ├─▶ e2e (needs: ci)         — Playwright, metrics dashboard journey + page-load budgets
   │
   └─▶ admin-e2e (needs: ci)   — Playwright, admin UI journey (*.e2e.ts)
+
+  CI (job `gate`) needs every job above; it is the one required check
 
 main branch merge
   │
@@ -234,7 +237,7 @@ main branch merge
 - **Budget:** <15 min total per PR (all jobs above, in parallel where the diagram shows
   parallel branches).
 - **Coverage toolchain:** `lcov` — Bun's native `bun test --coverage --coverage-reporter=lcov`,
-  parsed by `scripts/check-coverage.ts`'s `LcovParser` and gated in the `ci` job's step 8.
+  parsed by `scripts/check-coverage.ts`'s `LcovParser` and gated in the `ci` job's step 12.
 
 ### Per-workspace matrix sharding — explicit override, not the default
 
@@ -304,7 +307,7 @@ enforcement; the CI gate does not need a maintained criticality mapping.
 
 | Layer | Minimum CI floor | Notes |
 |---|---|---|
-| unit | ≥80% line, ≥80% branch | Critical-path files should reach ≥90%+ via team practice, not a separate CI gate. This repo's `scripts/check-coverage.ts` already enforces an aggregate 90%/89% lines/functions floor via `task test:coverage` — stricter than the 80% default, which is fine (never below the floor, no upper limit on tightening it). Keep the existing stricter gate rather than loosening it to exactly 80%. |
+| unit | ≥90% line, ≥80% branch | Measured over all layers (see `coverage-output.md`, "All-layer coverage"), not the unit report alone. This repo's `scripts/check-coverage.ts` enforces an aggregate 90%/89% lines/functions minimum on the merged lcov report inside the `ci` job. It has no branch gate: Bun's lcov reporter emits no branch data. |
 | integration | every named boundary covered | Measured by code path (every Prisma-service method, every external-client method), not line count. |
 | smoke | every public route 200/4xx covered | Route coverage across every Hono route table (metrics, task-store, mcp-server, admin coding extension), not code coverage. |
 | E2E | every top-5 journey covered | The inventory's 5 user journeys (dev-task→review→patch→merge/deploy, agent provisioning, Slack chat, marketing-site visitor, local HITL bootstrap) — journey coverage, not per-page coverage. |
@@ -397,13 +400,9 @@ Per the flat, repo-agnostic `repo-config` recommendation (this repo is on, or mo
 reviewer; a single-actor setup is an opt-in (see below):
 
 - **Required PR** — no direct pushes.
-- **Required status checks** — every layer-relevant job from the CI shape above:
-  `lint / typecheck / test` (job `ci`, which now also runs the shell layer), `site build /
-  brand-lint / smoke` (job `site`), `e2e (metrics dashboard)` (job `e2e`), `e2e (admin UI)` (job
-  `admin-e2e`), and `agent docker build` (job `agent-docker-build`, because it carries the
-  image-level contract smoke tests). `admin docker build` and `metrics docker build` are
-  build-validation, not test-layer jobs — include them if desired but they're out of this
-  blueprint's scope.
+- **Required status checks** — the single `CI` check (job `gate`), which needs every other
+  job in `ci.yml` and accepts only `success` or `skipped`. A new job joins its `needs` list
+  rather than branch protection.
 - **Require conversation resolution before merging** — **no.** `check-patch.ts`'s
   `hasUnaddressedFindings()` only re-checks unresolved threads when a qualifying review exists
   at the *current* HEAD commit; a later CI-only fix commit with no fresh review can leave a PR
