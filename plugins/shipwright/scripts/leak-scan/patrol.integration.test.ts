@@ -134,7 +134,7 @@ const noGitleaks: RunCmd = () => ({ status: null, error: new Error("ENOENT") });
 
 /**
  * Fake gitleaks: `version` succeeds and `dir` prints `report` (a function of
- * the scanned directory) to stdout. Never invokes a real binary.
+ * the transcripts directory) to stdout. Never invokes a real binary.
  */
 function fakeGitleaks(report: (root: string) => unknown[], dirStatus = 0) {
   const calls: string[][] = [];
@@ -143,7 +143,7 @@ function fakeGitleaks(report: (root: string) => unknown[], dirStatus = 0) {
     if (args[0] === "dir")
       return {
         status: dirStatus,
-        stdout: JSON.stringify(report(args[1] as string)),
+        stdout: JSON.stringify(report(dir)),
       };
     return { status: 0, stdout: "8.27.2\n" };
   };

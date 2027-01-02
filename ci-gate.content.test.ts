@@ -260,8 +260,9 @@ describe("ci.yml secret-scan job", () => {
   });
 
   it("pins gitleaks 8.30.1 with a sha256 verified before use", () => {
-    expect(String(job.env.GITLEAKS_VERSION)).toBe("8.30.1");
-    expect(String(job.env.GITLEAKS_SHA256)).toMatch(/^[0-9a-f]{64}$/);
+    const { env } = wf as unknown as { env: Record<string, unknown> };
+    expect(String(env.GITLEAKS_VERSION)).toBe("8.30.1");
+    expect(String(env.GITLEAKS_SHA256)).toMatch(/^[0-9a-f]{64}$/);
     expect(run).toContain("sha256sum -c");
     expect(run.indexOf("sha256sum -c")).toBeLessThan(
       run.indexOf("./gitleaks git"),
@@ -276,5 +277,21 @@ describe("ci.yml secret-scan job", () => {
     expect([wf.jobs[gateId as string].needs ?? []].flat()).toContain(
       "secret-scan",
     );
+  });
+});
+
+describe("ci.yml ci job", () => {
+  const steps = (wf.jobs.ci as Job & { steps: { name?: string; run?: string }[] })
+    .steps;
+
+  it("puts the pinned, verified gitleaks on PATH before the integration tests", () => {
+    const names = steps.map((s) => s.name);
+    const at = names.indexOf("Install gitleaks");
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(at).toBeLessThan(names.indexOf("Integration tests"));
+    const run = steps[at]?.run ?? "";
+    expect(run).toContain("${GITLEAKS_VERSION}");
+    expect(run).toContain("sha256sum -c");
+    expect(run).toContain("GITHUB_PATH");
   });
 });

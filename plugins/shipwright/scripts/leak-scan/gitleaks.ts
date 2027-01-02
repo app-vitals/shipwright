@@ -1,13 +1,20 @@
 /**
  * Gitleaks sweep for the leak patrol. When a recent enough `gitleaks` is on
- * PATH it is run over the transcripts directory and its report is read from
- * stdout, so the report is never written to disk. The matched value is kept in
+ * PATH it is run over a temporary folder of links to the selected transcripts
+ * and its report is read from stdout, so the report is never written to disk. The matched value is kept in
  * memory only, to classify and group matches; `Match` and the rest of the
  * report are never copied. Errors never carry output or parser messages.
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
 import { kindLabel, maskValue, normalizeValue } from "./classify.ts";
 import {
   type Commands,
@@ -379,34 +386,63 @@ export function filterSince(
   return out;
 }
 
+/** The path with symlinks resolved, or only absolute when it does not exist. */
+function realPath(file: string): string {
+  try {
+    return realpathSync(file);
+  } catch {
+    return resolve(file);
+  }
+}
+
 /**
- * Run gitleaks over `projectsDir`; keep findings in `onlyFiles` whose line is
- * newer than `since` (the same per-line window as the env-var scan). `skipped`
- * says why when gitleaks is absent or too old. A gitleaks failure throws with
- * the exit status only.
+ * Run gitleaks over `files` alone, through a private folder holding one link
+ * per file, removed afterwards. Links have numbered names, since base names
+ * repeat between projects. Without --follow-symlinks gitleaks reads no link and
+ * still exits 0.
+ */
+function runOverLinks(files: Iterable<string>, run: RunCmd): ReturnType<RunCmd> {
+  const dir = mkdtempSync(join(tmpdir(), "leak-sweep-"));
+  try {
+    let i = 0;
+    for (const file of files) symlinkSync(file, join(dir, `${i++}.jsonl`));
+    return run("gitleaks", [
+      "dir",
+      dir,
+      "--follow-symlinks",
+      "--report-format",
+      "json",
+      "--report-path",
+      "-",
+      "--no-banner",
+      "--exit-code",
+      "0",
+      "--log-level",
+      "error",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Run gitleaks over `files`, the transcripts to read; keep findings whose line
+ * is newer than `since` (the same per-line window as the env-var scan).
+ * Findings name a file by its real path. Gitleaks passes over a file it cannot
+ * read without failing, so the caller checks that first. `skipped` says why
+ * when gitleaks is absent or too old. A gitleaks failure throws with the exit
+ * status only.
  */
 export function sweepTranscripts(
-  projectsDir: string,
-  onlyFiles: string[],
+  files: string[],
   run: RunCmd = defaultRun,
   since?: string,
   credentialNames?: Set<string>,
 ): SweepResult {
   const unusable = gitleaksUnusable(run);
   if (unusable) return { skipped: unusable, findings: [] };
-  const r = run("gitleaks", [
-    "dir",
-    projectsDir,
-    "--report-format",
-    "json",
-    "--report-path",
-    "-",
-    "--no-banner",
-    "--exit-code",
-    "0",
-    "--log-level",
-    "error",
-  ]);
+  const selected = new Set(files.map(realPath));
+  const r = runOverLinks(selected, run);
   if (r.error || r.status !== 0)
     throw new Error(`gitleaks failed (exit ${r.status ?? "none"})`);
   let report: unknown;
@@ -416,10 +452,11 @@ export function sweepTranscripts(
     // Never echo the parser message: it can quote report text.
     throw new Error("gitleaks report unreadable");
   }
-  const keep = new Set(onlyFiles.map((f) => resolve(f)));
   return {
     findings: filterSince(
-      mapGitleaksReport(report).filter((f) => keep.has(resolve(f.file))),
+      mapGitleaksReport(report)
+        .map((f) => ({ ...f, file: realPath(f.file) }))
+        .filter((f) => selected.has(f.file)),
       since,
       undefined,
       credentialNames,

@@ -83,3 +83,13 @@ describe("scanTranscripts with output cut at 80 characters", () => {
     for (const v of [own.slice(0, 60), brokered.slice(0, 16)]) expect(out).not.toContain(v);
   });
 });
+
+describe("scanTranscripts: a file gone since it was listed", () => {
+  it("is passed over, and the others are still scanned", async () => {
+    const findings = await scanTranscripts(
+      [join(dir, "proj", "gone.jsonl"), join(dir, "proj", "sess-two.jsonl")],
+      { FAKE_A: SECRET_A },
+    );
+    expect(findings.map((f) => f.sessionId)).toEqual(["sess-two"]);
+  });
+});

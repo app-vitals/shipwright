@@ -6,7 +6,13 @@
  * of one or an encoding of it, except that `seen.hosts` is line text: it stays
  * in memory until destinationOf (facts.ts) has checked it.
  */
-import { createReadStream, readdirSync } from "node:fs";
+import {
+  closeSync,
+  createReadStream,
+  openSync,
+  readdirSync,
+  readSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { classify, maskValue, pieceSource } from "./classify.ts";
@@ -413,6 +419,35 @@ export function scanLines(text: string, opts: ScanLinesOptions): Finding[] {
   return scan.end();
 }
 
+/**
+ * A descriptor of a transcript that can be read, or undefined when the file no
+ * longer exists. Any other failure throws: a run must not complete with a
+ * transcript unread.
+ */
+function openTranscript(file: string): number | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, "r");
+    // At position 0, so the descriptor still reads from the start.
+    readSync(fd, Buffer.alloc(1), 0, 1, 0);
+    return fd;
+  } catch (e) {
+    if (fd !== undefined) closeSync(fd);
+    const { code } = e as NodeJS.ErrnoException;
+    if (code === "ENOENT") return undefined;
+    throw new Error(`cannot read transcript ${file} (${code ?? "unknown"})`);
+  }
+}
+
+/** The files that still exist; throws on one that cannot be read. */
+export function readableTranscripts(files: string[]): string[] {
+  return files.filter((file) => {
+    const fd = openTranscript(file);
+    if (fd !== undefined) closeSync(fd);
+    return fd !== undefined;
+  });
+}
+
 /** Scan transcript files (streamed line by line) for name->value secrets and `opts.names`. */
 export async function scanTranscripts(
   files: string[],
@@ -424,7 +459,9 @@ export async function scanTranscripts(
   const findings: Finding[] = [];
   for (const file of files) {
     const afterLine = opts.startLines?.[file] ?? 0;
-    const rl = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Number.POSITIVE_INFINITY });
+    const fd = openTranscript(file);
+    if (fd === undefined) continue;
+    const rl = createInterface({ input: createReadStream(file, { fd, encoding: "utf8" }), crlfDelay: Number.POSITIVE_INFINITY });
     const scan = fileScanner(file, prepared, opts.since);
     let lineNo = 0;
     for await (const text of rl) {

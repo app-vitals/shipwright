@@ -31,6 +31,7 @@ import {
   MAX_FINGERPRINTS,
   pickSince,
   secretNames,
+  selectTranscripts,
 } from "./patrol.ts";
 import {
   factsFrom,
@@ -2154,5 +2155,42 @@ describe("the size of a rule task with facts", () => {
     expect(metaOf(patch).keys?.map((k) => k.facts?.inUse)).toEqual(
       Array(20).fill("yes"),
     );
+  });
+});
+
+describe("selectTranscripts", () => {
+  const since = "2026-02-01T00:00:00Z";
+  const at = Date.parse(since);
+  const mtimes: Record<string, number> = {
+    "/p/old": at - 1,
+    "/p/same": at,
+    "/p/new": at + 1,
+  };
+  const files = Object.keys(mtimes);
+  const mtimeMs = (f: string) => {
+    const ms = mtimes[f];
+    if (ms === undefined) throw new Error("EACCES");
+    return ms;
+  };
+
+  it("keeps the files changed after the last completed run", () => {
+    expect(selectTranscripts(files, since, mtimeMs)).toEqual(["/p/new"]);
+  });
+
+  it("keeps a file whose date cannot be read", () => {
+    expect(
+      selectTranscripts([...files, "/p/unknown"], since, mtimeMs),
+    ).toEqual(["/p/new", "/p/unknown"]);
+  });
+
+  it("keeps every file with no last completed run, without reading dates", () => {
+    const never = () => {
+      throw new Error("not to be called");
+    };
+    expect(selectTranscripts(files, undefined, never)).toEqual(files);
+  });
+
+  it("keeps every file when the start time cannot be parsed", () => {
+    expect(selectTranscripts(files, "yesterday", mtimeMs)).toEqual(files);
   });
 });
