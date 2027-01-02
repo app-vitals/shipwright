@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,6 +16,7 @@ import { githubToken } from "../../scripts/leak-scan/github-token.fixture.ts";
 
 // Runs the commands as the skills give them, against a throwaway repo.
 const SKILLS = join(import.meta.dir, "..");
+const ROOT = join(SKILLS, "../../..");
 /** The first bash block of a skill that holds every one of `marks`. */
 function command(skill: string, ...marks: string[]): string {
   const text = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8");
@@ -31,6 +34,17 @@ const binary = Bun.which("betterleaks");
 const isV2 =
   binary !== null &&
   /^v?2\./.test(spawnSync(binary, ["version"], { encoding: "utf8" }).stdout);
+
+const triage = () =>
+  command("system-cron-triage", "betterleaks fs").replaceAll(
+    "{rule}",
+    "github-pat",
+  );
+const hitl = (commit: string, file: string, line: number) =>
+  command("hitl", ".match.fingerprint")
+    .replaceAll("{commit}", commit)
+    .replaceAll("{file}", file)
+    .replaceAll("{line}", String(line));
 
 type Row = { rule: string; file: string; line: number; commit: string };
 
@@ -68,11 +82,11 @@ describe.skipIf(!isV2 && !process.env.CI)(
       git("commit", "-qm", "x");
       return git("rev-parse", "HEAD");
     };
-    const sh = (script: string) =>
+    const sh = (script: string, env: Record<string, string> = {}) =>
       spawnSync("bash", ["-c", script], {
         cwd: repo,
         encoding: "utf8",
-        env: { ...process.env, TOOLS_DIR: tools },
+        env: { ...process.env, TOOLS_DIR: tools, ...env },
       });
     const SCAN = () => command("security-scan", "--output -");
     const scan = (): Row[] => {
@@ -97,12 +111,7 @@ describe.skipIf(!isV2 && !process.env.CI)(
       }
     };
     const fingerprint = (file: string, line: number, sha: string) =>
-      sh(
-        command("hitl", ".match.fingerprint")
-          .replaceAll("{commit}", sha)
-          .replaceAll("{file}", file)
-          .replaceAll("{line}", String(line)),
-      ).stdout.trim();
+      sh(hitl(sha, file, line)).stdout.trim();
 
     beforeAll(() => {
       if (!isV2) throw new Error("Betterleaks v2 is not on PATH");
@@ -184,10 +193,7 @@ describe.skipIf(!isV2 && !process.env.CI)(
     });
 
     it("allows what the migration guide's config carries over", () => {
-      const guide = readFileSync(
-        join(SKILLS, "../../../docs/migration.md"),
-        "utf8",
-      );
+      const guide = readFileSync(join(ROOT, "docs/migration.md"), "utf8");
       const example =
         /```toml\n(prefilter = [\s\S]*?)```/.exec(guide)?.[1] ?? "";
       const config = example
@@ -195,6 +201,55 @@ describe.skipIf(!isV2 && !process.env.CI)(
         .replace("{full commit sha}", git("rev-parse", "side"))
         .replace("^example_", `^${STRONG}$`);
       withFile(".betterleaks.toml", config, () => expect(places()).toEqual([]));
+    });
+
+    it("allows in this repo only what .gitleaks.toml allows", () => {
+      const { allowlist } = Bun.TOML.parse(
+        readFileSync(join(ROOT, ".gitleaks.toml"), "utf8"),
+      ) as { allowlist: { paths: string[]; regexes: string[] } };
+      const { privateKey } = generateKeyPairSync("rsa", {
+        modulusLength: 1024,
+        publicKeyEncoding: { type: "pkcs1", format: "pem" },
+        privateKeyEncoding: { type: "pkcs1", format: "pem" },
+      });
+      const main = git("rev-parse", "HEAD");
+      git("checkout", "-q", "--orphan", "fixtures");
+      git("rm", "-rqf", ".");
+      for (const path of allowlist.paths)
+        write(path.replaceAll("\\", ""), `A=${KEY}\n`);
+      write("admin/src/template.txt", privateKey.replaceAll("\n", "&#10;"));
+      write("admin/src/real.pem", privateKey);
+      write("admin/src/push.unit.test.ts", `A=${OTHER}\n`);
+      commit();
+      const added = () => places().filter((p) => p.startsWith("admin/"));
+      try {
+        expect(allowlist.regexes).toHaveLength(1);
+        expect(added()).toHaveLength(allowlist.paths.length + 3);
+        copyFileSync(
+          join(ROOT, ".betterleaks.toml"),
+          join(repo, ".betterleaks.toml"),
+        );
+        expect(added()).toEqual([
+          "admin/src/push.unit.test.ts:github-pat:1",
+          "admin/src/real.pem:private-key:1",
+        ]);
+      } finally {
+        rmSync(join(repo, ".betterleaks.toml"), { force: true });
+        git("checkout", "-qf", "main");
+        git("branch", "-qD", "fixtures");
+      }
+      expect(git("rev-parse", "HEAD")).toBe(main);
+    });
+
+    it("lists the places of a rule in the transcripts without the value", () => {
+      const dir = join(root, "home/.claude/projects/p");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "a.jsonl"), `{}\n{"text":"${KEY}"}\n`);
+      writeFileSync(join(dir, "b.jsonl"), `{"password":"${STRONG}"}\n`);
+      const r = sh(triage(), { HOME: join(root, "home") });
+      expect(r.stderr).not.toContain(KEY);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe(`${join(dir, "a.jsonl")}:2\n`);
     });
 
     it("fails on a scan that did not finish", () => {
@@ -207,3 +262,69 @@ describe.skipIf(!isV2 && !process.env.CI)(
     });
   },
 );
+
+// A stub scanner, so these run without the real one.
+describe("secret scan commands on an unfinished scan", () => {
+  let dir: string;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "bl-stub-"));
+    writeFileSync(
+      join(dir, "betterleaks"),
+      '#!/bin/sh\nif [ "$1" = version ]; then echo 2.0.3; exit; fi\nprintf %s "$REPORT"\nexit "$STATUS"\n',
+      { mode: 0o755 },
+    );
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const report = (version: string, state: string) =>
+    JSON.stringify({
+      schema_version: version,
+      scan: { state },
+      findings: [
+        {
+          rule_id: "github-pat",
+          location: { path: "a.env", start_line: 2 },
+          match: { entropy: 5, fingerprint: "f00d" },
+          attributes: { "git.sha": "c1" },
+        },
+      ],
+    });
+  const COMPLETE = report("1", "complete");
+  const run = (script: string, REPORT: string, STATUS = "0") =>
+    spawnSync("bash", ["-c", script], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        HOME: dir,
+        TOOLS_DIR: dir,
+        REPORT,
+        STATUS,
+      },
+    });
+
+  const COMMANDS: [string, () => string, string][] = [
+    ["security-scan", () => command("security-scan", "--output -"), ""],
+    ["system-cron-triage", triage, "a.env:2\n"],
+    ["hitl", () => hitl("c1", "a.env", 2), "f00d github-pat\n"],
+  ];
+
+  describe.each(COMMANDS)("%s", (_skill, script, printed) => {
+    it("passes on a complete report", () => {
+      const r = run(script(), COMPLETE);
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe(printed);
+    });
+
+    it.each([
+      ["an incomplete scan", report("1", "incomplete"), "0"],
+      ["another schema", report("2", "complete"), "0"],
+      ["no report", "", "0"],
+      ["a failed scanner", COMPLETE, "1"],
+    ])("fails on %s", (_case, text, status) => {
+      expect(run(script(), text, status).status).not.toBe(0);
+    });
+  });
+});

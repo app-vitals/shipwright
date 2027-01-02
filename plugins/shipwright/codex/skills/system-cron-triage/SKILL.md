@@ -82,13 +82,19 @@ match as a file and line with the value hidden:
 
 ```bash
 if betterleaks version 2>/dev/null | grep -q '^v\?2\.'; then
+  set -o pipefail
   betterleaks fs ~/.codex/sessions --validate=false --analyze=false \
     --allow-signature gitleaks:allow --silent --exit-code 0 --output - |
-    jq -r '.findings[] | select(.rule_id == "{rule}") | "\(.location.path):\(.location.start_line)"' | sort -u
+    jq -nr 'input
+      | if .schema_version != "1" or .scan.state != "complete" then error("incomplete scan") else . end
+      | .findings[] | select(.rule_id == "{rule}") | "\(.location.path):\(.location.start_line)"' | sort -u
 else
-  gitleaks dir --redact -v --enable-rule {rule} ~/.codex/sessions
+  gitleaks dir --redact -v --exit-code 0 --enable-rule {rule} ~/.codex/sessions
 fi
 ```
+
+A non-zero exit means the check did not run: say so and do not offer Close. Only exit 0 with nothing
+printed means no matches.
 
 Never give Betterleaks `-v`, `--validate` or `--analyze`: they send the found keys to their providers.
 Its raw report holds the values, so keep it in the pipe.

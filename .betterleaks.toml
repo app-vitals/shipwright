@@ -1,0 +1,21 @@
+# Betterleaks v2 config, read by the security-scan secret scan. Keep the
+# allowlist the same as in .gitleaks.toml, which CI and the pre-commit hook use.
+
+# Known-safe test fixtures. The push ones are RFC 8291 spec vectors and
+# synthetic VAPID keypairs, not real credentials.
+prefilter = '''
+matchesAny(attributes["path"], [
+  `admin/src/admin-ui\.smoke\.test\.ts`,
+  `admin/src/push-crypto\.unit\.test\.ts`,
+  `admin/src/push-sender\.unit\.test\.ts`,
+  `admin/src/push-service\.unit\.test\.ts`,
+])
+'''
+
+# Template placeholder.
+filter = '''
+matchesAny(finding["secret"], [`BEGIN RSA PRIVATE KEY-----&#10;`])
+'''
+
+[extend]
+useDefault = true

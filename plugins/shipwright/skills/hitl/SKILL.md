@@ -202,17 +202,21 @@ false positives to suppress), **skip suppression** and go straight to marking th
      v2; when `betterleaks` is not on PATH, download it as `security-scan` Step 3.1 does. Add
      `--config .betterleaks.toml` when the repo has that file:
      ```bash
+     set -o pipefail
      betterleaks git . --validate=false --analyze=false --max-archive-depth=0 \
        --silent --log-level error --exit-code 0 --output - |
-       jq -r --arg commit "{commit}" --arg file "{file}" --argjson line {line} '
-         .findings[]
+       jq -nr --arg commit "{commit}" --arg file "{file}" --argjson line {line} '
+         input
+         | if .schema_version != "1" or .scan.state != "complete" then error("incomplete scan") else . end
+         | .findings[]
          | select(.attributes["git.sha"] == $commit and .location.path == $file and .location.start_line == $line)
          | "\(.match.fingerprint) \(.rule_id)"' | sort -u
      ```
      The raw report holds secret values: keep it in the pipe, and never use `-v`, `--validate` or
-     `--analyze`, which send them to their providers. Nothing printed means v2 does not report the
-     finding, so it needs no entry. More than one line means several values on that line: ask the
-     human which rule is the false positive.
+     `--analyze`, which send them to their providers. A non-zero exit means the check did not run:
+     fix the cause and run it again before deciding. Exit 0 with nothing printed means v2 does not
+     report the finding, so it needs no entry. More than one line means several values on that line:
+     ask the human which rule is the false positive.
 
 2. **Create a worktree for the target repo**, following the standard convention. Use branch
    name `chore/betterleaksignore-suppress-{TASK_ID}` for this suppression PR (a new, distinct
