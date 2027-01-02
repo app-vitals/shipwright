@@ -769,7 +769,15 @@ describeOrSkip("block episodes through the services (integration)", () => {
     it("PR route: a miss opens a PR episode and a pass closes it", async () => {
       const pr = await seedPr(21);
       await prs.recordGate(SYSTEM_PRINCIPAL, pr.id, miss, "agent-a");
-      expect(await prEpisodes(pr.id)).toHaveLength(1);
+      const opened = await prEpisodes(pr.id);
+      expect(opened).toHaveLength(1);
+      expect(opened[0]).toMatchObject({
+        reasonCode: "gate",
+        reasonText: expect.stringContaining(
+          "shipwright:spec-compliance-reviewer",
+        ),
+        endTime: null,
+      });
       await prs.recordGate(SYSTEM_PRINCIPAL, pr.id, pass, "agent-a");
       expect((await prEpisodes(pr.id))[0]?.endTime).not.toBeNull();
     });
