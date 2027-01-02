@@ -93,7 +93,7 @@ test("every Factory claim carries a citation link, and the page shows a verified
 
 // Every dimension row that carries a citation in the page's source data
 // (comparisonRows), mapped to how many citation links that row's Factory
-// cell must render. Rows with no citation (License, Team visibility, Open
+// cell must render. Rows with no citation (License, Open
 // source) are intentionally excluded — they make no non-obvious Factory
 // claim. Kept in sync manually with site/src/pages/vs/factory.astro's
 // comparisonRows: a future edit that silently drops a citation from any of
@@ -102,9 +102,10 @@ const CITED_ROWS: Record<string, number> = {
   // Cites the Factory Private launch, network-and-deployment docs, and airgapped docs.
   Deployment: 3,
   Models: 1,
-  "Plan approval": 1,
-  "Tests-first": 1,
+  "Plan approval": 2,
+  "Tests-first": 2,
   Orchestration: 1,
+  "Team visibility": 1,
   // Bundles five distinct Factory claims (SCIM, SOC 2/ISO, Droid Shield,
   // OpenTelemetry, airgapped) — each cited at its own dedicated source.
   "Enterprise security": 5,
@@ -149,6 +150,15 @@ test("no Factory citation still points at the retired factory.ai domain", async 
 }) => {
   await page.goto("/vs/factory");
   await expect(page.locator('main a[href*="factory.ai"]')).toHaveCount(0);
+});
+
+test("page is verified as of January 2, 2027 and drops the deprecated Missions wording", async ({
+  page,
+}) => {
+  await page.goto("/vs/factory");
+  const main = page.locator("main");
+  await expect(main).toContainText("Facts verified as of January 2, 2027");
+  await expect(main).not.toContainText(/Missions|Mission Control/i);
 });
 
 test("page markets no pricing anywhere", async ({ page }) => {
