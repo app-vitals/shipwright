@@ -7263,6 +7263,53 @@ describe("task store unreachable", () => {
     expect(s.rec.skips.length).toBe(4);
   });
 
+  /** refused, refused, ok, refused, refused with one task phase enabled. */
+  async function runOutageTwice(
+    phase: string,
+    provider: "getCommandCandidates" | "getPlanCandidates",
+  ) {
+    const store = makeStore();
+    const s = setup({ [provider]: store.getDevTaskCandidates });
+    const jobs = [job(phase, true)];
+    await withCapturedWarnings(async () => {
+      for (const mode of [
+        "refused",
+        "refused",
+        "ok",
+        "refused",
+        "refused",
+      ] as const) {
+        store.state.mode = mode;
+        await s.tick(jobs);
+      }
+    });
+    expect(s.rec.skips.map((r) => r.skipReason)).toEqual([
+      "task-store:unreachable (1 in a row)",
+      "task-store:unreachable (2 in a row)",
+      "task-store:unreachable (1 in a row)",
+      "task-store:unreachable (2 in a row)",
+    ]);
+  }
+
+  test("with only the command phase on, an outage is skipped and a successful read resets the count", async () => {
+    await runOutageTwice("shipwright-command", "getCommandCandidates");
+  });
+
+  test("with only the plan phase on, an outage is skipped and a successful read resets the count", async () => {
+    const original =
+      process.env.SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED;
+    process.env.SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED = "true";
+    try {
+      await runOutageTwice("shipwright-plan", "getPlanCandidates");
+    } finally {
+      if (original === undefined) {
+        delete process.env.SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED;
+      } else {
+        process.env.SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED = original;
+      }
+    }
+  });
+
   test("a tick that reads nothing from the task store does not reset the count", async () => {
     const s = setup();
     await withCapturedWarnings(async () => {
@@ -7304,9 +7351,7 @@ describe("task store unreachable", () => {
     await withCapturedWarnings(() => s.tick());
     expect(s.rec.completes.length).toBe(1);
     expect(s.rec.skips.at(-1)?.skipReason).toContain("task-store:unreachable");
-    expect(s.skipTracker.recordCalls.map((c) => c.reason)).not.toContain(
-      "task-store:unreachable",
-    );
+    expect(s.skipTracker.recordCalls).toEqual([]);
     // GitHub may already have been used, so the tick is not reported as idle.
     expect(s.skippedSignals()).toBe(0);
   });
