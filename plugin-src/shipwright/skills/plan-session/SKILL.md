@@ -705,7 +705,7 @@ The built-in decomposition is not itself a dispatchable subagent (see Step 1's r
 subsection), so there is nothing to hand off to; do not attempt to run Steps 2 through 5.5
 inline as a substitute for the configured methodology, and do not re-dispatch a third time.
 
-- **Under `--autonomous {task-id}`** — block the originating task and stop before Step 6:
+- **Under `--autonomous {task-id}`** — block the originating task with its `reasonCode` and stop before Step 6:
   ```bash
   curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
@@ -846,7 +846,7 @@ tasks — failed: {check}
 ...
 ```
 
-- **Under `--autonomous {task-id}`** — block the originating task and stop:
+- **Under `--autonomous {task-id}`** — block the originating task with its `reasonCode` and stop:
   ```bash
   curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \

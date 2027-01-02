@@ -469,7 +469,7 @@ For each remaining rule group, build a task object using the shape for its route
 }
 ```
 
-**review** — same as auto, but created blocked with the question (never `hitl: true`):
+**review** — same as auto, but created blocked with the question and `reasonCode` `needs_review` (never `hitl: true`):
 ```json
 {
   "status": "blocked",

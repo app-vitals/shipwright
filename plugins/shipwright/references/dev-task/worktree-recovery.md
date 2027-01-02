@@ -39,7 +39,7 @@ The plan usually lives only on an unmerged docs branch of the session's home rep
    `git show origin/{docs-branch}:{source}` on each until one has the file.
    **Cross-repo tasks:** when `task.repo` is not the home repo, the task's own repo has no docs branch;
    read the plan from the home repo's clone, never from the task repo.
-3. **Neither:** PATCH `{"status":"blocked","blockedReason":"plan_source_not_found: {source} is on neither main nor any origin/docs/plan-{session}[-N] branch"}`, release the claim, and stop. Do not improvise another route.
+3. **Neither:** PATCH `{"status":"blocked","blockedReason":"plan_source_not_found: {source} is on neither main nor any origin/docs/plan-{session}[-N] branch","reasonCode":"precondition_missing"}`, release the claim, and stop. Do not improvise another route.
 
 Never read the plan through `GET /documents/{id}` (including `planDocumentId`): the task-store credential
 route policy rejects it with 403. Only `GET /documents` and `PATCH /documents/*` are allowed.

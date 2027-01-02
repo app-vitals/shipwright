@@ -124,7 +124,7 @@ A code is an open string. The seeded table maps raw `blockedReason` text to a co
 | `review_finding_fix_blocked` | either | contains `review-finding fix blocked` |
 | `ci_fix_blocked` | either | contains `CI-fix blocked` |
 
-Generic codes have no text pattern and are written only through an explicit `reasonCode`: `superseded` (automation), `contract_change_gate` (human), `needs_decision` (human), `quality_gate_failed` (human), `policy_guard` (human), `waiting_on_dependency` (either), `human_in_progress` (human).
+Generic codes have no text pattern and are written only through an explicit `reasonCode`: `superseded` (automation), `contract_change_gate` (human), `needs_decision` (human), `quality_gate_failed` (human), `policy_guard` (human), `waiting_on_dependency` (either), `human_in_progress` (human), `other` (either). `other` is the free-form escape for a reason the table does not cover: the instructions send it with reason text of at least 20 characters that says why. Nothing checks the length.
 
 Every code belongs to exactly one category:
 
@@ -141,11 +141,11 @@ Every code belongs to exactly one category:
 | `tooling` | `pr_creation_failed`, `api_call_failed`, `methodology_failed` |
 | `housekeeping` | `superseded`, `orphaned` |
 | `dependency` | `waiting_on_dependency` |
-| `unnamed` | `unclassified`, `none`, and any code not in the table |
+| `unnamed` | `unclassified`, `none`, `other`, and any code not in the table |
 
 `classifyBlockReason(storedCode, text)` is a pure helper in `reason-code.ts` that returns the code, resolver and category for a recorded block: a stored `unclassified` is derived again from the text with the current table, any other stored code is kept. The [block episode reads](./task-store-telemetry.md#block-episode-reads) and the [blocked summary](#blocked-summary) use it on read; stored rows are not changed.
 
-The table lives in `task-store/src/reason-code.ts` and is the source of truth; `plugins/shipwright/skills/unblock/SKILL.md` stays hand-edited and a content test fails when it stops listing a seeded pattern it lists today. `reason-code-writers.content.test.ts` fails when a block text written by the plugin, the agent or the repo-removal flow maps to `unclassified`.
+The table lives in `task-store/src/reason-code.ts` and is the source of truth; the tables in the `unblock` skill are generated from it (`bun run generate:unblock-table`, then `bun run generate:plugin`) and `scripts/generate-unblock-table.content.test.ts` fails when they differ. `reason-code-writers.content.test.ts` fails when a block text written by the plugin, the agent or the repo-removal flow maps to `unclassified`, and `reason-code-instructions.content.test.ts` fails when a plugin block instruction sends no `reasonCode`.
 
 ### The optional `reasonCode` field
 

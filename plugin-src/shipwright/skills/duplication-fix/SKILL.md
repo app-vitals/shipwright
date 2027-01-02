@@ -597,7 +597,7 @@ Stop after printing — this is the sole final output.
 - **No cascade** — only queue what is in the store's current `ready_to_propose`
   findings. Do not re-scan during a run.
 - **`hitl` only on the plan task** (this skill has no credential route) — under
-  review, the first task is blocked `needs-review:`.
+  review, the first task is blocked `needs-review:` (`reasonCode` `needs_review`).
 - **Findings are not edited here** — a queued task only means a fix is scheduled.
   `duplication-scan` owns finding status; this skill never rewrites it.
 - **`--repo org/repo` is required**; no agent-local state is read or written.

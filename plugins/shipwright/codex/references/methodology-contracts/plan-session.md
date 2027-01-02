@@ -167,7 +167,8 @@ A single JSON object:
 - **`hardContradiction`** — `null` on success. When the subagent hits a hard contradiction
   under `--autonomous`, this is a short, human-readable one-line description (e.g. the same
   text the reference implementation would use for
-  `blockedReason: "plan_session_autonomous_hard_contradiction: {...}"`) instead of `null`,
+  `blockedReason: "plan_session_autonomous_hard_contradiction: {...}"`, sent with
+  `reasonCode: "plan_contradiction"`) instead of `null`,
   and `tasks[]`/`planMarkdown` are empty/omitted. The caller uses this verbatim to PATCH the
   originating task to `blocked` and stops before Step 6 — mirroring the reference
   implementation's Step 4/5 escape hatch. Outside `--autonomous` this field is always `null`;

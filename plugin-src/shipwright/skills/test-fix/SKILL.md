@@ -754,7 +754,7 @@ and writes nothing. `capped` is the cap script's `heldCount` (0 on a standalone 
   the cross-boundary and audit-judgment triggers. No file-count, line-count, or
   milestone-number threshold ever forces a route on its own.
 - **Never `hitl: true` on a dev task** other than the branch-protection settings task — review
-  tasks are `blocked` with `needs-review:`, auto tasks are `hitl: false`; the only `hitl: true`
+  tasks are `blocked` with `needs-review:` and `reasonCode` `needs_review`, auto tasks are `hitl: false`; the only `hitl: true`
   writes are the plan route's `kind: "prd"` task and that human-only settings task.
 - **Repo-scoped task IDs** — every task ID carries the `{repo-slug}` suffix (Step 3) so
   the same `T-NNN` scanned in two different repos never collides.

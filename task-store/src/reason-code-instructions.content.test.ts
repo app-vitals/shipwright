@@ -23,7 +23,15 @@ const GENERATED =
  * Text that reads or describes a block and writes none. Each entry must still
  * match a detected segment, so a stale one fails.
  */
-const DESCRIPTIVE: readonly (readonly [file: string, snippet: string])[] = [];
+const DESCRIPTIVE: readonly (readonly [file: string, snippet: string])[] = [
+  ["agents/code-reviewer.md", "**Single blocking mechanism.**"],
+  ["agents/docs-refresher.md", "emit the `AUTO_DOCS_METRICS` block"],
+  ["skills/merge/SKILL.md", "**Do not PATCH the task to"],
+  ["skills/system-cron-triage/SKILL.md", "`status: blocked`: `POST"],
+  ["skills/unblock/SKILL.md", "Discover every `status: 'blocked'` task"],
+  ["skills/unblock/SKILL.md", "If its `status` is `blocked`"],
+  ["skills/unblock/SKILL.md", "`POST /tasks/:id/unblock`. With no body"],
+];
 
 // ─── Segments ────────────────────────────────────────────────────────────────
 
@@ -88,8 +96,9 @@ function segments(source: string): Segment[] {
 /** Patterns that each count one write per match. */
 const PAYLOAD_WRITES: readonly RegExp[] = [
   /\bblockedReason\\?["']?\s*:/g,
-  /\bstatus\\?["'`]*\s*[:=]\s*\\?["'`]*blocked\b/g,
-  /\bblocked\\?["'`]*\s*[:=]\s*true\b/g,
+  // A `?blocked=true` or `-d status=blocked` query filter reads; it writes nothing.
+  /(?<![?&]|-d )\bstatus\\?["'`]*\s*[:=]\s*\\?["'`]*blocked\b/g,
+  /(?<![?&]|-d )\bblocked\\?["'`]*\s*[:=]\s*true\b/g,
 ];
 
 /** Prose that tells the reader to block. */
@@ -132,7 +141,7 @@ const fill = (text: string): string =>
 const sentCodes = (text: string): string[] =>
   [
     ...text.matchAll(
-      /\breasonCode\\?["'`}]*\s*[:=]?\s*\\?["'`]+(?:<review route only: )?([a-z]+(?:_[a-z]+)*\b[^"'`\n]*)/g,
+      /\breasonCode\\?["'`}*]*(?:\s*[:=]\s*\\?["'`]*|\s*\\?["'`]+)(?:<review route only: )?([a-z]+(?:_[a-z]+)*\b[^"'`\n]*)/g,
     ),
   ].flatMap((m) =>
     (m[1] as string)
@@ -157,15 +166,18 @@ function namedReasons(text: string): { reason: string; code: string }[] {
   });
 }
 
+/** In a payload, `{reasonCode}` is the value to fill in, not the field. */
+const FIELD = /\breasonCode\b(?!\})/g;
+
 /** What is wrong with one segment; empty when it instructs no write or does so fully. */
-function problems({ text }: Segment): string[] {
+function problems({ text, fenced }: Segment): string[] {
   const out: string[] = [];
   const sent = sentCodes(text);
   for (const code of sent)
     if (resolverFor(code) === "unknown") out.push(`unknown code ${code}`);
   const writes = writeCount(text);
   if (writes === 0) return out;
-  const mentions = matches(/\breasonCode\b/, text);
+  const mentions = matches(fenced ? FIELD : /\breasonCode\b/, text);
   if (mentions < writes)
     out.push(`${writes} block write(s), ${mentions} reasonCode`);
   for (const { reason, code } of namedReasons(text))
@@ -246,7 +258,7 @@ describe("plugin block instructions", () => {
   it("fail when any one reasonCode in a fenced payload is removed", () => {
     let removed = 0;
     for (const { segment } of instructions.filter((i) => i.segment.fenced)) {
-      for (const m of segment.text.matchAll(/\breasonCode\b/g)) {
+      for (const m of segment.text.matchAll(FIELD)) {
         const text =
           segment.text.slice(0, m.index) +
           segment.text.slice(m.index + m[0].length);
@@ -304,7 +316,9 @@ describe("the block-instruction detector", () => {
       ),
     ).toEqual([]);
     expect(
-      check("PATCH `blockedReason: missing_branch`, `reasonCode` `invalid_task`"),
+      check(
+        "PATCH `blockedReason: missing_branch`, `reasonCode` `invalid_task`",
+      ),
     ).toEqual([]);
   });
 

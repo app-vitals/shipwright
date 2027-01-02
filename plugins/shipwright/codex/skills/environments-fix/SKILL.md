@@ -44,7 +44,7 @@ and stop. If the handoff's repo differs from `--repo`, stop with an error.
 | Route | Checks | Task shape |
 |---|---|---|
 | **auto** | lockfile, tool-versions | `kind: dev`, `pending`, `hitl: false` |
-| **review** | structured-logging, error-tracking | `kind: dev`, created `blocked`, `blockedReason` starting `needs-review:` with the choice (for error tracking, which provider) |
+| **review** | structured-logging, error-tracking | `kind: dev`, created `blocked`, `blockedReason` starting `needs-review:` with the choice (for error tracking, which provider), `reasonCode` `needs_review` |
 | **plan** | preview-environment, tracing-metrics, staged-canary | `kind: prd`, `hitl: true`, draft problem statement plus the finding |
 
 Every task is written with `"priority": "low"` (patrol work never outranks planned work), on all
@@ -107,7 +107,8 @@ Read the code behind each remaining task, as the standard's "Before filing" says
 - Add the repo pattern rules that apply to the task's files to `acceptanceCriteria`.
 - **`false alarm` or `rule weakness`:** file it for a person, never `auto`. Set `Verdict:`, make it
   `kind: dev`, `blocked`, `hitl: false` (dropping any `Recommendation:` line from the description)
-  with `blockedReason: "needs-review: <question> Recommendation: <what> because <why>."`, and replace
+  with `blockedReason: "needs-review: <question> Recommendation: <what> because <why>."` and
+  `reasonCode: "needs_review"`, and replace
   the criteria with the exemption: the exact waiver entry for `.shipwright/suppressions.yml` shown in
   the description (see the environments-scan skill, "Waiving a check"), nothing else changed, and
   `Test decision: no test changes, only a config entry`. Use `complexity: 1`, `model: haiku`.
@@ -135,7 +136,7 @@ Then pick one verdict by your own judgment:
   ```
 
 - **Met another way**: a job already does it, so the finding is a false alarm and goes to a person.
-  The task (`kind: dev`, `blocked`, `hitl: false`, `needs-review:` with a recommendation) adds a
+  The task (`kind: dev`, `blocked`, `hitl: false`, `needs-review:` with a recommendation, `reasonCode` `needs_review`) adds a
   `met` entry to `.shipwright/suppressions.yml`, with the job, what it starts and what it tests.
   `reason` says in one line how the goal is met.
 
@@ -143,7 +144,7 @@ Then pick one verdict by your own judgment:
   {"verdict": "met", "reason": "CI starts the server and sends it requests", "proof": {"workflow": ".github/workflows/ci.yml", "job": "job-id"}, "starts": "what the job starts", "tests": "what the job tests"}
   ```
 
-- **Unsure**: you cannot tell. The task is filed blocked (`needs-review:`) with one question, your
+- **Unsure**: you cannot tell. The task is filed blocked (`needs-review:`, `reasonCode` `needs_review`) with one question, your
   recommendation and why.
 
   ```json

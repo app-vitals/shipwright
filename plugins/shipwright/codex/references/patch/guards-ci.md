@@ -125,7 +125,7 @@ Having read the 6b logs, decide whether the failing check is caused by this PR.
 **Main-red path (MRB-1.1) — check first.** Before judging out of scope, check that the same failing
 jobs (`CI_FAILURE_SIGNATURE`) are failing on the latest completed CI run of the base branch
 (`gh run list --repo {org}/{repo} --branch {base} --status completed --limit 1`). If so, escalate via
-`references/escalation-pattern.md` (PR record `blocked: true`) with a `blockedReason` starting `main_red:` naming main's sha and the signature; post one PR
+`references/escalation-pattern.md` (PR record `blocked: true`) with a `blockedReason` starting `main_red:` naming main's sha and the signature (`reasonCode` `main_red`); post one PR
 comment saying the PR is waiting on main and how to resume (re-run CI or update the branch once main is
 green, then `$shipwright:unblock`); release the claim and skip 6c–6d.5. **Do NOT write the `ci:` ledger
 entry on this path** (an unblock at the same SHA would stay settled). This path ends blocked, so it never
@@ -142,7 +142,7 @@ gh api "repos/{org}/{repo}/contents/.shipwright/ci-escalations.json?ref={base}" 
 The file is a JSON list of `{check, logPattern, reason}` (schema:
 [ci-escalations-schema.md](../ci-escalations-schema.md)). An entry matches when a failing job named
 `check` has a 6b log matching `logPattern` (a regex). On the first match, escalate via
-`references/escalation-pattern.md` (PR record `blocked: true`) with `blockedReason` `ci_needs_human: {reason}` and temp-file slug `ci-needs-human`. Post ONE PR
+`references/escalation-pattern.md` (PR record `blocked: true`) with `blockedReason` `ci_needs_human: {reason}`, `reasonCode` `ci_needs_human` and temp-file slug `ci-needs-human`. Post ONE PR
 comment naming the failing check and the reason, and saying how to resume: a human or planning pass
 resolves it, then `$shipwright:unblock`. Release the claim and skip 6c–6d.5. **Do NOT write the `ci:` ledger
 entry on this path.** It runs before the external-CI and rerun judgments because a declared match is
@@ -169,7 +169,7 @@ blocks, so it never ends `[silent]`.
 ### External-CI block
 
 Escalate via `references/escalation-pattern.md` (PR record `blocked: true`) with `blockedReason`
-`external_ci: {failing check} — {cause outside this repo}` and temp-file slug `external-ci`. Post one PR
+`external_ci: {failing check} — {cause outside this repo}`, `reasonCode` `external_ci` and temp-file slug `external-ci`. Post one PR
 comment naming the failing check, the cause, and how to resume: fix the cause, rerun the failed check,
 then `$shipwright:unblock`. Release the claim and skip 6c–6d.5.
 
@@ -200,10 +200,10 @@ echo "ALREADY_RETRIED=$ALREADY_RETRIED FAILED_RUN_ID=$FAILED_RUN_ID RETRY_REF=$R
 
 - **`ALREADY_RETRIED` is true** (an earlier run retried this exact failure at this head, then an unblock
   brought patch back) → do not rerun. Record why by blocking again: `ci_flaky: {failing check} failed
-  again after it was already retried once at {HEAD_SHA}; no new commit since` with the comment below.
+  again after it was already retried once at {HEAD_SHA}; no new commit since` (`reasonCode` `ci_flaky`) with the comment below.
 - **Otherwise** POST the marker (`"ref": "$RETRY_REF"`, `"disposition": "rejected"`, `"source":
   "patch"`, `"evidence": "retrying possibly intermittent failure of {failing check}"`; if the POST fails,
-  block instead of rerunning):
+  block instead of rerunning, with `reasonCode` `ci_flaky`):
 
   ```bash
   PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
@@ -211,7 +211,7 @@ echo "ALREADY_RETRIED=$ALREADY_RETRIED FAILED_RUN_ID=$FAILED_RUN_ID RETRY_REF=$R
   curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/findings" \
     -d '{"ref": "{RETRY_REF}", "disposition": "rejected", "source": "patch", "evidence": "retrying possibly intermittent failure of {failing check}"}' \
-    > /dev/null || echo "⚠ retry marker POST failed — block instead of rerunning"
+    > /dev/null || echo "⚠ retry marker POST failed — block instead of rerunning (reasonCode 'ci_flaky')"
   ```
 
   Record the run's current attempt, then rerun:
@@ -235,9 +235,10 @@ echo "ALREADY_RETRIED=$ALREADY_RETRIED FAILED_RUN_ID=$FAILED_RUN_ID RETRY_REF=$R
     skip 6c, end the CI lane.
   - Counted terminal failure or `cancelled`, or the poll window runs out (including with only stale
     reads) → block with `blockedReason`
-    `ci_flaky: {failing check} failed again after one rerun (retried once at {HEAD_SHA})`.
+    `ci_flaky: {failing check} failed again after one rerun (retried once at {HEAD_SHA})` and `reasonCode`
+    `ci_flaky`.
 
-The `ci_flaky:` block uses the same escalation pattern (slug `ci-flaky`) and one PR comment naming the
+The `ci_flaky:` block uses the same escalation pattern (slug `ci-flaky`, `reasonCode` `ci_flaky`) and one PR comment naming the
 failing check, that it was retried once and failed again, and how to resume: fix it or rerun the check,
 then `$shipwright:unblock`. Release the claim and skip 6c–6d.5.
 

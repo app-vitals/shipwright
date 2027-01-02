@@ -64,7 +64,7 @@ Each finding's `fingerprint` is `security-{rule}-{repo-slug}-{YYYY-Www}` and its
 The rules below are a fixed, closed set defined by `security-scan`. This table is the single
 source of truth for classification. **Route** maps today's HITL column onto the three finding
 routes (see `/shipwright:task-store` "Finding routing"): `auto` = `kind: dev`, `pending`,
-`hitl: false`; `review` = `kind: dev`, created `blocked`, `blockedReason: "needs-review: <question>"`,
+`hitl: false`; `review` = `kind: dev`, created `blocked`, `blockedReason: "needs-review: <question>"` and `reasonCode: "needs_review"`,
 never `hitl: true`; `plan` = `kind: prd`, `hitl: true`. `credential` is the one human-only
 exception.
 
@@ -289,7 +289,7 @@ Decide the route per group using the Step 2 table:
   table routes `review or plan` (or any group failing pre-filing verification) where
   intent is unclear (public vs authenticated), there is no precedent, or you are unsure. State the
   specific question and your recommendation in `blockedReason`
-  (`needs-review: <question> Recommendation: <what> because <why>.`).
+  (`needs-review: <question> Recommendation: <what> because <why>.`), with `reasonCode` `needs_review`.
 - **plan** → `posture-codeowners-missing` always, and any group whose fix is bigger than one task: it would cross repo or service boundaries or
   needs a design decision first. `kind: prd`, `hitl: true`, description = draft problem
   statement plus the findings.
@@ -336,7 +336,8 @@ the job is neither accepted nor refused. Any other exit refuses the job. Print w
 
 - **A job is accepted:** queue the same task id, but propose the entry instead of a second scanner.
   Route `review`: `kind: dev`, `status: blocked`, `hitl: false`,
-  `blockedReason: "needs-review: Does job {job-id} in {workflow} scan all of this repo's dependencies? If so, unblock to propose it as a met entry. Recommendation: unblock because {how the job scans the dependencies}, so a second scanner would duplicate it."`
+  `blockedReason: "needs-review: Does job {job-id} in {workflow} scan all of this repo's dependencies? If so, unblock to propose it as a met entry. Recommendation: unblock because {how the job scans the dependencies}, so a second scanner would duplicate it."`,
+  `reasonCode: "needs_review"`.
   If your reading of the job shows it misses dependencies, recommend adding the workflow instead and
   say which it misses.
   Title: `Security fix: record the CI job that scans dependencies`. The description names the job and
@@ -354,7 +355,7 @@ the job is neither accepted nor refused. Any other exit refuses the job. Print w
   `Skipping {rule} — {the script's error}`. Queue neither task: the job may already cover the scan, and
   the next run checks it again.
 - **Every job is refused, or there is none:** queue the add-the-workflow task from the Step 2 table. If Step 3.5
-  returned `report` (an existing `met` entry no longer holds), route it `review` instead and ask in
+  returned `report` (an existing `met` entry no longer holds), route it `review` instead (`reasonCode` `needs_review`) and ask in
   `blockedReason` whether to repair that job or add the workflow, quoting the script's `reason`, then
   `Recommendation: {repair the job | add the workflow} because {why}.`
 
@@ -461,6 +462,7 @@ For each rule group:
   "priority": "low",
   "status": "pending | blocked",
   "blockedReason": "needs-review: <question> Recommendation: <what> because <why>.  (review route only)",
+  "reasonCode": "needs_review (review route only)",
   "hitl": false,
   "capSeverity": "<detail.severity: critical | high | medium | low>",
   "acceptanceCriteria": [
@@ -478,9 +480,9 @@ credential tasks included. Score them with the
 [plan-session table](../plan-session/SKILL.md#complexity-and-model-scoring).
 
 Route shapes: auto = `kind: dev`, `status: pending`, `hitl: false`; review = `kind: dev`,
-`status: blocked`, `blockedReason` set, `hitl: false` (a human unblocks with
+`status: blocked`, `blockedReason` set, `reasonCode: needs_review`, `hitl: false` (a human unblocks with
 `POST /tasks/{id}/unblock`); plan = `kind: prd`, `status: pending`, `hitl: true` (no branch);
-credential = `kind: dev`, `status: pending`, `hitl: true`. Omit `blockedReason` unless review.
+credential = `kind: dev`, `status: pending`, `hitl: true`. Omit `blockedReason` and `reasonCode` unless review.
 The id is the finding's fingerprint, reused unchanged. `short-description`: lowercase, hyphens,
 max 5 words.
 
