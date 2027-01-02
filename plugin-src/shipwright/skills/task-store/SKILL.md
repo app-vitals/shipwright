@@ -170,8 +170,13 @@ curl -sf -X PATCH \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks/{id}" \
-  -d "{\"status\": \"blocked\", \"blockedReason\": \"{reason}\", \"blockedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" | jq .
+  -d "{\"status\": \"blocked\", \"blockedReason\": \"{reason}\", \"reasonCode\": \"{code}\", \"blockedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" | jq .
 ```
+
+Every block sends `reasonCode` with its reason, here and on `POST /tasks/{id}/fail` (`reason` and
+`reasonCode`). Take `{code}` from the tables in the [unblock skill](../unblock/SKILL.md) (Step 4):
+the row whose pattern the reason text matches, else the code with no pattern that fits. Use `other`
+only when none fits, with reason text of at least 20 characters that says why.
 
 ### Mark merged / done
 
@@ -258,7 +263,7 @@ Fix skills create follow-on tasks one of three ways. Full contract: [docs/task-s
 | Route | How to create it |
 |---|---|
 | **auto** | `kind: "dev"`, `status: "pending"`, `hitl: false`. Agents execute it. |
-| **review** | `kind: "dev"`, `status: "blocked"`, `blockedReason: "needs-review: <the specific question>"`, never `hitl: true`. A human unblocks it with `POST /tasks/{id}/unblock`, then agents execute it. |
+| **review** | `kind: "dev"`, `status: "blocked"`, `blockedReason: "needs-review: <the specific question>"`, `reasonCode: "needs_review"`, never `hitl: true`. A human unblocks it with `POST /tasks/{id}/unblock`, then agents execute it. |
 | **plan** | `kind: "prd"`, `hitl: true`, description = draft problem statement plus the findings. A human runs it through `{% cmd shipwright:prd %}` or `{% cmd shipwright:plan-session %}`. |
 
 Human-only dev tasks are the exception and keep `hitl: true` (run via `{% cmd shipwright:hitl %}`): credential rotation/revocation (security-fix) and the branch-protection settings task (test-fix, `status: pending`, `## Human steps`, no coding). Other routes never use it on a dev task. Every routed task carries `originKind: "cron"`, `originRef` = the system-cron id, and `repo`; the run's metrics count auto/review/plan separately.
@@ -437,7 +442,7 @@ Example phrases that trigger these recipes:
 | `POST` | `/tasks/:id/release` | Unclaim (`in_progress` → `pending`) |
 | `POST` | `/tasks/:id/unblock` | Unblock a `blocked` task and reset skip counters. Optional body `{to}` (`pending`, `pr_open`, `merged`, `deployed`, `released`); omitted → inferred from `pr` and the PR record (no `pr` → `pending`, open → `pr_open`, merged → `merged`). Non-`pending` targets need a non-null `pr` (400). 409 if not blocked, or PR closed unmerged with no `to` |
 | `POST` | `/tasks/:id/complete` | Mark `done` |
-| `POST` | `/tasks/:id/fail` | Mark `blocked` |
+| `POST` | `/tasks/:id/fail` | Mark `blocked`; send `reason` and `reasonCode` |
 
 **PR tracking (`/prs`)**
 

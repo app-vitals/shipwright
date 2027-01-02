@@ -383,6 +383,7 @@ and `repo-slug` values detected in Step 3 — do not re-derive them:
   "kind": "<dev | prd — per the route in 5.2>",
   "status": "<pending | blocked — per the route in 5.2>",
   "blockedReason": "<review route only: needs-review: the specific question — omit otherwise>",
+  "reasonCode": "<review route only: needs_review — omit otherwise>",
   "hitl": <false for auto and review; true for the plan route and the branch-protection settings task — see 5.2>,
   "dependencies": ["test-{predecessor-t-nnn}-{repo-slug}", "..."],
   "acceptanceCriteria": ["...", "Verification command `{verify}` passes"],
@@ -443,7 +444,7 @@ count-based backstop ever forces a route). The route sets `kind`, `status`, `blo
 | Route | Task shape |
 |---|---|
 | **auto** (default) | `kind: "dev"`, `status: "pending"`, `hitl: false`. Agents execute it. |
-| **review** | `kind: "dev"`, `status: "blocked"`, `blockedReason: "needs-review: <the specific question>"`, `hitl: false` — never `hitl: true`. A human answers (optionally editing the description) and calls `POST /tasks/{id}/unblock`; the task then enters `?ready=true` and agents execute it. |
+| **review** | `kind: "dev"`, `status: "blocked"`, `blockedReason: "needs-review: <the specific question>"`, `reasonCode: "needs_review"`, `hitl: false` — never `hitl: true`. A human answers (optionally editing the description) and calls `POST /tasks/{id}/unblock`; the task then enters `?ready=true` and agents execute it. |
 | **plan** | `kind: "prd"`, `status: "pending"`, `hitl: true`, description = a draft problem statement plus the row's findings. A human runs it through `{% cmd shipwright:prd %}` or `{% cmd shipwright:plan-session %}`. |
 | **human-only** (branch-protection settings task only) | `kind: "dev"`, `status: "pending"`, `hitl: true`, no coding, description has `## Human steps`. A human runs it via `{% cmd shipwright:hitl %}`. |
 
@@ -455,7 +456,7 @@ protection. The description contains no coding and a `## Human steps` section: (
 passed, (2) change the required checks. It keeps its `depends_on` the task that adds `CI`.
 
 **Route to review** (the fix is a single task, but one question needs a human first) when any
-of these hold. Put the question in `blockedReason`:
+of these hold. Put the question in `blockedReason` and send `reasonCode` `needs_review`:
 
 - **(a) CI workflow secret scan** — the task creates or modifies a CI workflow file and its
   change would introduce a `${{ secrets.* }}` reference. Extract every reference and check

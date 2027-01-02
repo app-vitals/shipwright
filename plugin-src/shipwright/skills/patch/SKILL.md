@@ -93,13 +93,13 @@ Inputs, prompt, REJECT bookkeeping and ledger write: [lane-findings.md](../../re
 - **5a.6** Claim (skeleton 3). **Proof:** `POST /prs/claim` with `phase: "patch"` (or pre-claim marker validation).
 - **5a.6b** `{% include config-root %}/**` check (CDH-1.2). An unresolved List A thread whose first comment's `path` starts with `{% include config-root %}/` matches; a
   review body with a backticked `{% include config-root %}/` span → apply guards-escalation.md's body fallback (ambiguous → no match). Match → do not
-  dispatch, skip 5a.7 and 5b, escalate via escalation-pattern.md (slug `claude-dir`), resolve **all** unresolved inline threads,
+  dispatch, skip 5a.7 and 5b, escalate via escalation-pattern.md (slug `claude-dir`, `reasonCode` `structurally_unfixable`), resolve **all** unresolved inline threads,
   release the claim, print the `⏸ ... {% include config-root %}/** write` line. **Proof:** that `⏸` line, or print `5a.6b {% include config-root %}/** check: no match`. Closing message: `[step-ran:5a.6b] escalated` or `[step-ran:5a.6b] no match`.
-- **5a.6c** Withheld-finding check: an unresolved List A thread or qualifying review body containing `FIXED_TEXT` (from `check-review-disclosure.ts`) is withheld: never read review passes, no rebuttal, no resolve, no ledger entry for it. Other findings remain → work them through 5a.7–5c.5 without the withheld items, then escalate (slug `withheld`) for the withheld items only. Only withheld items → no dispatch, skip 5a.7 and 5b, escalate, release, print `⏸ ... withheld`. **Proof:** that line, or `5a.6c withheld-finding check: no match`.
+- **5a.6c** Withheld-finding check: an unresolved List A thread or qualifying review body containing `FIXED_TEXT` (from `check-review-disclosure.ts`) is withheld: never read review passes, no rebuttal, no resolve, no ledger entry for it. Other findings remain → work them through 5a.7–5c.5 without the withheld items, then escalate (slug `withheld`, `reasonCode` `withheld_for_privacy`) for the withheld items only. Only withheld items → no dispatch, skip 5a.7 and 5b, escalate with that `reasonCode`, release, print `⏸ ... withheld`. **Proof:** that line, or `5a.6c withheld-finding check: no match`.
 - **5a.7** Second-round check (RPF-1.3). Candidates: PR-level comments by `PR_AUTHOR` with `createdAt` before a qualifying review's
   `submittedAt`. For each, print the candidate/finding block with `Judgment: SAME_FINDING | DIFFERENT_FINDING` and `Justification:`.
   A timestamp alone never escalates. Any `SAME_FINDING` → no dispatch, no rebuttal, no `reviewState` reset; escalate (slug
-  `escalation`), resolve all unresolved inline threads except `WITHHELD_ITEMS` (whose withheld comment this one escalation also posts), release, print the `⏸ ... second-round disagreement` line.
+  `escalation`, `reasonCode` `review_disagreement`), resolve all unresolved inline threads except `WITHHELD_ITEMS` (whose withheld comment this one escalation also posts), release, print the `⏸ ... second-round disagreement` line.
   **Proof:** the printed `Judgment:` block(s), or print `5a.7 second-round check: no candidate replies`. Closing message: `[step-ran:5a.7] {n} candidate replies judged` or `[step-ran:5a.7] no candidate replies`.
 - **5b** Heartbeat, then dispatch the fix subagent (skeleton 4) with Instructions [A]–[F]; add the DEPENDENCY-RISK REMEDIATION
   PROTOCOL block only when `DEPENDENCY_RISK_FINDING` is set with `review`/`hold`. **Proof:** an Agent dispatch.
@@ -126,9 +126,9 @@ Logs, prompt and upsert body: [lane-ci.md](../../references/patch/lane-ci.md); g
   poll `gh run view` every 15 s up to 8 times, renewing the heartbeat each iteration. Terminal non-failure, non-cancelled → release,
   print the `✓ ... rerun succeeded` line, skip 6c. Rerun `cancelled`/`failure`/inconclusive → collect `{repeated-timeout-context}`.
   **Proof:** `gh run rerun` plus the poll, or the gate did not hold.
-- **6b.9** Out-of-scope CI judgment (SLS-2.2, ACM-11.2): failing jobs also failing on base's latest completed CI run → `main_red:` block (MRB-1.1).
-  Base-branch `.shipwright/ci-escalations.json` match (failing check + log regex) → `ci_needs_human:` block ([schema](../../references/ci-escalations-schema.md)). Cause outside this repo → `external_ci:` block. Possibly intermittent → one recorded rerun per head (`ci-retry:` marker, 6b.8 poll): pass →
-  release and skip 6c; fail again → `ci_flaky:` block. Blocks use escalation-pattern plus one resume comment; never write the `ci:` ledger entry.
+- **6b.9** Out-of-scope CI judgment (SLS-2.2, ACM-11.2): failing jobs also failing on base's latest completed CI run → `main_red:` block (MRB-1.1, `reasonCode` `main_red`).
+  Base-branch `.shipwright/ci-escalations.json` match (failing check + log regex) → `ci_needs_human:` block (`reasonCode` `ci_needs_human`, [schema](../../references/ci-escalations-schema.md)). Cause outside this repo → `external_ci:` block (`reasonCode` `external_ci`). Possibly intermittent → one recorded rerun per head (`ci-retry:` marker, 6b.8 poll): pass →
+  release and skip 6c; fail again → `ci_flaky:` block (`reasonCode` `ci_flaky`). Blocks use escalation-pattern plus one resume comment; never write the `ci:` ledger entry.
   Caused by this PR, or unsure → write nothing. **Proof:** the block PATCH and comment, the rerun result, or proceeding to 6c.
 - **6c** Heartbeat, then dispatch the CI-fix subagent (skeleton 4), plus the REPEATED TIMEOUT/HANG note after 6b.8. **Proof:** an Agent dispatch.
 - **6d** Status (skeleton 5); BLOCKED slug `blocked-6d`, reusing 6b.6's `PR_TASK_ID`.

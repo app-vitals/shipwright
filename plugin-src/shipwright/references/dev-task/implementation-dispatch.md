@@ -23,7 +23,7 @@ must fail); [D] GREEN: minimal code, all tests pass; [E] refactor green; [F] run
 - DONE → continue. DONE_WITH_CONCERNS → fix correctness/scope gaps, note observations.
 - NEEDS_CONTEXT → re-dispatch with the answer.
 - BLOCKED → upgrade the model once (haiku → sonnet → opus) with the blocker appended. Still blocked or already opus →
-  supply context / split / escalate; true dead end → PATCH `{"status":"blocked","blockedReason":"implementation_blocked_after_model_escalation"}`, stop.
+  supply context / split / escalate; true dead end → PATCH `{"status":"blocked","blockedReason":"implementation_blocked_after_model_escalation","reasonCode":"implementation_blocked"}`, stop.
 - Failed dispatch or no parseable STATUS: retry once. Still failing: with the built-in type, treat as BLOCKED; with a
   configured override, dispatch `general-purpose` with the same prompt (retry it once too), print a fallback note, and
   only then enter the BLOCKED ladder. Always end with a parsed response before Step 6.

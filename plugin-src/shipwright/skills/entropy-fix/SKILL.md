@@ -268,7 +268,7 @@ numeric backstop: no file-count or line-count threshold ever forces a route.
     replacement with matching behavior, or a trivial one-line move up into an **existing**
     service method.
 - **review** — the fix needs one human decision, then one agent PR: `kind: "dev"`, created
-  `status: "blocked"` with `blockedReason` starting `needs-review:` and holding the specific
+  `status: "blocked"` with `reasonCode` `needs_review` and `blockedReason` starting `needs-review:`, holding the specific
   question for the human. The existing per-finding HITL criteria map here:
   - `per-finding` rules where the fix is ambiguous or multi-approach: behavior differs
     between the local copy and the shared lib, or there are multiple reasonable ways to
@@ -295,7 +295,7 @@ never human-gated beyond the review route; only your judgment escalates a hit to
 - **auto** — adding a config that matches the detected toolchain (linter, formatter, type
   checker), adding the pre-commit standard below, or wiring existing lint/type-check commands into CI.
 - **review** — turning on a stricter mode that may break the build (e.g. TypeScript `strict`):
-  created blocked with `needs-review:` asking whether to enable it now and fix the fallout.
+  created blocked with `needs-review:` (`reasonCode` `needs_review`) asking whether to enable it now and fix the fallout.
 
 Tooling fixes are not exempt from the standard's "a new blocking check" trigger. It applies when the
 fix adds a CI check that can fail a pull request and CI does not run that check today. A local hook
@@ -474,6 +474,7 @@ For each remaining rule group, build a task object using the shape for its route
 {
   "status": "blocked",
   "blockedReason": "needs-review: <the specific question for the human> Recommendation: <what> because <why>.",
+  "reasonCode": "needs_review",
   "hitl": false
 }
 ```

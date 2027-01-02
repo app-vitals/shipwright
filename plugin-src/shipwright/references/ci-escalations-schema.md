@@ -21,7 +21,7 @@ resolve. `{% cmd shipwright:patch %}` (Step 6b.9, see [guards-ci.md](patch/guard
 | `reason` | string | Shown in the `ci_needs_human: {reason}` blockedReason and the PR comment. |
 
 When a failing job named `check` has a log matching `logPattern`, patch blocks the task (or PR record)
-with `blockedReason` `ci_needs_human: {reason}`, posts one PR comment, releases the claim, skips the
+with `blockedReason` `ci_needs_human: {reason}` and `reasonCode` `ci_needs_human`, posts one PR comment, releases the claim, skips the
 CI-fix dispatch, and writes no `ci:` ledger entry. Resume with `{% cmd shipwright:unblock %}` once resolved.
 
 Fail open: a missing, unreadable or invalid file, a non-list document, an entry missing any field, or an

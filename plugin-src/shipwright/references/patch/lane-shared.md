@@ -228,13 +228,13 @@ inline fixing in place of the dispatch counts as skipping the step — there is 
 **BLOCKED escalation.** A generic release with no escalation flag makes the PR immediately re-eligible
 for `check-patch.ts`'s `getPatchCandidates()` next tick (`claimedBy`/`blocked` are the only exclusions).
 Escalate first via [escalation-pattern.md](../escalation-pattern.md)'s shared
-PATCH/comment/release sequence (blocks the PR record, never the linked task), with the lane's values:
+PATCH/comment/release sequence (blocks the PR record, never the linked task), with the lane's values, `reasonCode` included:
 
-| `{lane}` | `{blockedReason}` | `{comment_body}` | `{temp_file_slug}` | `PR_TASK_ID` from |
-|---|---|---|---|---|
-| conflicts | `"merge-conflict resolution blocked — automated conflict resolution could not complete"` | "The merge-conflict resolution subagent reported BLOCKED and could not complete — flagging for a human decision instead of retrying indefinitely." | `blocked-4c` | Step 2.1 |
-| findings | `"review-finding fix blocked — automated fix subagent could not complete"` | "The review-finding fix subagent reported BLOCKED and could not complete — flagging for a human decision instead of retrying indefinitely." | `blocked-5c` | Step 2.1 |
-| ci | `"CI-fix blocked — automated CI-fix subagent could not complete"` | "The CI-fix subagent reported BLOCKED and could not complete — flagging for a human decision instead of retrying indefinitely." | `blocked-6d` | Step 6b.6 (first match) |
+| `{lane}` | `{blockedReason}` | `{reasonCode}` | `{comment_body}` | `{temp_file_slug}` | `PR_TASK_ID` from |
+|---|---|---|---|---|---|
+| conflicts | `"merge-conflict resolution blocked — automated conflict resolution could not complete"` | `merge_conflict` | "The merge-conflict resolution subagent reported BLOCKED and could not complete — flagging for a human decision instead of retrying indefinitely." | `blocked-4c` | Step 2.1 |
+| findings | `"review-finding fix blocked — automated fix subagent could not complete"` | `review_finding_fix_blocked` | "The review-finding fix subagent reported BLOCKED and could not complete — flagging for a human decision instead of retrying indefinitely." | `blocked-5c` | Step 2.1 |
+| ci | `"CI-fix blocked — automated CI-fix subagent could not complete"` | `ci_fix_blocked` | "The CI-fix subagent reported BLOCKED and could not complete — flagging for a human decision instead of retrying indefinitely." | `blocked-6d` | Step 6b.6 (first match) |
 
 Temp file: `/tmp/shipwright-patch-{temp_file_slug}-{pr}.txt`. Claim released: this lane's pre-work
 claim. Log the blocker and move on. For the ci lane this sets the same `blocked` flag 6b.6 reads
