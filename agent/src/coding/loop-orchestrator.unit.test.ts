@@ -29,6 +29,7 @@ import type {
   ModelBreakdownEntry,
 } from "@app-vitals/agent-runtime/cron-run-reporter";
 import type { RunTelemetry } from "@app-vitals/agent-runtime/run-telemetry";
+import { createTaskStoreClient } from "./check-helpers.ts";
 import type { CronJobLike } from "./loop-cron-classifier.ts";
 import {
   buildClaimPrRequest,
@@ -7116,5 +7117,197 @@ describe("system-cron blocked reporting", () => {
     });
     await withCapturedWarnings(() => loop(COMMAND_ON));
     expect(rec.completes.map((c) => c.outcome)).toEqual(["completed"]);
+  });
+});
+
+// ─── Task store outage ───────────────────────────────────────────────────────
+
+describe("task store unreachable", () => {
+  type StoreMode = "ok" | "refused" | "http500";
+
+  /** A real task-store client over an injected fetch and sleep. */
+  function makeStore() {
+    const state: { mode: StoreMode; sleeps: number[] } = {
+      mode: "refused",
+      sleeps: [],
+    };
+    const saved = {
+      url: process.env.SHIPWRIGHT_TASK_STORE_URL,
+      token: process.env.SHIPWRIGHT_TASK_STORE_TOKEN,
+    };
+    process.env.SHIPWRIGHT_TASK_STORE_URL = "https://task-store.example.com";
+    process.env.SHIPWRIGHT_TASK_STORE_TOKEN = "test-token";
+    const client = createTaskStoreClient({
+      fetchFn: async () => {
+        if (state.mode === "refused") {
+          throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), {
+            code: "ECONNREFUSED",
+          });
+        }
+        if (state.mode === "http500") {
+          return new Response("connect ECONNREFUSED 127.0.0.1:5432", {
+            status: 500,
+          });
+        }
+        return new Response(JSON.stringify({ tasks: [] }), { status: 200 });
+      },
+      sleepFn: async (ms) => {
+        state.sleeps.push(ms);
+      },
+    });
+    for (const [key, value] of [
+      ["SHIPWRIGHT_TASK_STORE_URL", saved.url],
+      ["SHIPWRIGHT_TASK_STORE_TOKEN", saved.token],
+    ] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    const getDevTaskCandidates = async (): Promise<WorkTaskCandidate[]> => {
+      await client.query(new URLSearchParams({ ready: "true" }));
+      return [];
+    };
+    return { state, getDevTaskCandidates };
+  }
+
+  function setup(overrides: Partial<LoopOrchestratorDeps> = {}) {
+    const store = makeStore();
+    const rec = makeRecordingReporter();
+    const skipTracker = makeRecordingSkipTracker();
+    const counts: string[] = [];
+    const captured: unknown[] = [];
+    const loop = createLoopOrchestrator({
+      ...makeDeps({
+        reporter: rec.reporter,
+        getDevTaskCandidates: store.getDevTaskCandidates,
+        recordSkip: skipTracker.recordSkip,
+        resetSkip: skipTracker.resetSkip,
+      }),
+      sentryClient: {
+        captureException: (err: unknown) => {
+          captured.push(err);
+        },
+        metrics: {
+          count: (name: string) => {
+            counts.push(name);
+          },
+        },
+      },
+      ...overrides,
+    });
+    let skippedSignals = 0;
+    const tick = (jobs: CronJobLike[] = ALL_PHASES_ON) =>
+      loop(jobs, () => {
+        skippedSignals += 1;
+      });
+    return {
+      store,
+      rec,
+      skipTracker,
+      counts,
+      captured,
+      tick,
+      skippedSignals: () => skippedSignals,
+    };
+  }
+
+  test("one and two failed ticks record a skipped run, warn and count, with no error", async () => {
+    const s = setup();
+    const warns = await withCapturedWarnings(async () => {
+      await s.tick();
+      await s.tick();
+    });
+    expect(s.store.state.sleeps).toEqual([1000, 3000, 1000, 3000]);
+    expect(s.rec.skips.map((r) => r.cronId)).toEqual([
+      "shipwright-loop",
+      "shipwright-loop",
+    ]);
+    expect(s.rec.skips[0]?.skipReason).toContain("task-store:unreachable");
+    expect(
+      warns.filter((w) => w.includes("task store unreachable")).length,
+    ).toBe(2);
+    expect(s.counts).toEqual([
+      "task_store_unreachable_tick",
+      "task_store_unreachable_tick",
+    ]);
+    expect(s.captured).toEqual([]);
+    expect(s.rec.completes).toEqual([]);
+    expect(s.skippedSignals()).toBe(2);
+  });
+
+  test("the third consecutive failed tick raises an error", async () => {
+    const s = setup();
+    await withCapturedWarnings(async () => {
+      await s.tick();
+      await s.tick();
+      await expect(s.tick()).rejects.toThrow(
+        /unreachable for 3 loop ticks in a row.*ECONNREFUSED/,
+      );
+      // The outage goes on: keep raising.
+      await expect(s.tick()).rejects.toThrow("4 loop ticks in a row");
+    });
+    expect(s.rec.skips.length).toBe(2);
+    expect(s.counts.length).toBe(4);
+  });
+
+  test("a successful read resets the count", async () => {
+    const s = setup();
+    await withCapturedWarnings(async () => {
+      await s.tick();
+      await s.tick();
+      s.store.state.mode = "ok";
+      await s.tick();
+      s.store.state.mode = "refused";
+      await s.tick();
+      await s.tick();
+    });
+    expect(s.rec.skips.length).toBe(4);
+  });
+
+  test("a tick that reads nothing from the task store does not reset the count", async () => {
+    const s = setup();
+    await withCapturedWarnings(async () => {
+      await s.tick();
+      await s.tick();
+      await s.tick([job("shipwright-review", true)]);
+      await expect(s.tick()).rejects.toThrow("3 loop ticks in a row");
+    });
+  });
+
+  test("never calls recordSkip", async () => {
+    const s = setup();
+    await withCapturedWarnings(async () => {
+      await s.tick();
+      await s.tick();
+      await s.tick().catch(() => {});
+    });
+    expect(s.skipTracker.recordCalls).toEqual([]);
+  });
+
+  test("an HTTP error response is still an error, even when its body mentions ECONNREFUSED", async () => {
+    const s = setup();
+    s.store.state.mode = "http500";
+    await expect(s.tick()).rejects.toThrow("500");
+    expect(s.rec.skips).toEqual([]);
+    expect(s.counts).toEqual([]);
+  });
+
+  test("a failure later in a drain, after a dispatch, is recorded without recordSkip", async () => {
+    let calls = 0;
+    const store = makeStore();
+    const s = setup({
+      getDevTaskCandidates: async () => {
+        calls += 1;
+        if (calls === 1) return [task("DEV-1", "2026-01-01T00:00:00Z")];
+        return store.getDevTaskCandidates();
+      },
+    });
+    await withCapturedWarnings(() => s.tick());
+    expect(s.rec.completes.length).toBe(1);
+    expect(s.rec.skips.at(-1)?.skipReason).toContain("task-store:unreachable");
+    expect(s.skipTracker.recordCalls.map((c) => c.reason)).not.toContain(
+      "task-store:unreachable",
+    );
+    // GitHub may already have been used, so the tick is not reported as idle.
+    expect(s.skippedSignals()).toBe(0);
   });
 });

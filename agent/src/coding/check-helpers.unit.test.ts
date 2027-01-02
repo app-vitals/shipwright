@@ -27,6 +27,7 @@ import {
   isCleanApproveBody,
   isPrRecordBlockedForDispatch,
   isTaskBlockedForDispatch,
+  isTaskStoreUnreachableError,
   isTerminalReviewLabel,
   parseCandidateId,
   readUnbundledBranches,
@@ -3213,6 +3214,48 @@ describe("createTaskStoreClient read retry on connection errors", () => {
     });
     expect(await client.getPr("p1")).toEqual({ id: "p1", state: "open" });
     expect(calls).toBe(2);
+  });
+
+  test("marks a connection error as unreachable only after retries fail", async () => {
+    const client = createTaskStoreClient({
+      fetchFn: async () => {
+        throw refused();
+      },
+      sleepFn: async () => {},
+    });
+    const caught = await client
+      .query(new URLSearchParams())
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+    expect(isTaskStoreUnreachableError(caught)).toBe(true);
+  });
+
+  test("does not mark an HTTP error whose body mentions ECONNREFUSED", async () => {
+    const client = createTaskStoreClient({
+      fetchFn: async () =>
+        new Response("connect ECONNREFUSED 127.0.0.1:5432", { status: 500 }),
+      sleepFn: async () => {},
+    });
+    const caught = await client
+      .query(new URLSearchParams())
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+    expect(String(caught)).toContain("ECONNREFUSED");
+    expect(isTaskStoreUnreachableError(caught)).toBe(false);
+  });
+
+  test("does not mark a non-connection transport error", async () => {
+    const client = createTaskStoreClient({
+      fetchFn: async () => {
+        throw new Error("other failure");
+      },
+      sleepFn: async () => {},
+    });
+    const caught = await client
+      .getTask("t1")
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+    expect(isTaskStoreUnreachableError(caught)).toBe(false);
   });
 
   test("does not retry writes (heartbeat)", async () => {
