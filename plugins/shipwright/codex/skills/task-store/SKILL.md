@@ -2,7 +2,8 @@
 name: task-store
 description: >
   Query and update the Shipwright task store — pick the next ready task and mark status
-  transitions. Use whenever you need to read from or write to the task queue. Also use for "what's waiting on me", "what sessions are waiting",
+  transitions. Use whenever you need to read from or write to the task queue. Also
+  use for "what's waiting on me", "what sessions are waiting",
   "what's blocked" and "unblock <session>" questions: call GET /sessions?state=waiting
   (mine first by requester email, then unowned, skip other people's sessions) instead
   of GET /tasks?hitl=true. Calls the task store HTTP API directly via curl.
@@ -208,7 +209,7 @@ curl -sf -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks" \
-  -d '{"id": "TSS-X.1", "title": "...", "status": "pending", "repo": "...", "branch": "feat/tss-x-1-...", "originKind": "human"}' | jq .
+  -d '{"id": "TSS-X.1", "title": "...", "status": "pending", "repo": "...", "branch": "feat/tss-x-1-...", "originKind": "skill", "originRef": "{skill-name}"}' | jq .
 # 201 → inserted, 409 → already exists (skip)
 ```
 
