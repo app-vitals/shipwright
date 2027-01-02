@@ -420,6 +420,18 @@ describe("planReopen — a self-closed error issue is reported again", () => {
     expect(planReopen("error", REPO, report, [task])).toEqual([]);
   });
 
+  test("a task left holding by a failed unblock is reopened as pending again", () => {
+    const [first] = planReopen("error", REPO, report, [closed("error-101")]);
+    expect(first).toEqual({ id: "error-101", blocked: false });
+    const [out] = planReopen("error", REPO, report, [
+      closed("error-101", {
+        blockedReason:
+          "patrol reopen: the error is reported again; held as blocked while the task is restored to pending. Recommendation: unblock it because the restore did not finish.",
+      }),
+    ]);
+    expect(out).toEqual({ id: "error-101", blocked: false });
+  });
+
   test("a failed scan reopens nothing", () => {
     expect(
       planReopen("error", REPO, { ...report, outcome: "failed" }, [

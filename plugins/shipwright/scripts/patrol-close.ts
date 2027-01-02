@@ -254,6 +254,13 @@ export function planClose(
 /** Marks a note written by this rule; only such tasks are ever reopened. */
 const SELF_CLOSE_PREFIX = "patrol self-close:";
 
+/** Stays on a reopened pending task only when its unblock fails. */
+const REOPEN_HOLD = {
+  blockedReason:
+    "patrol reopen: the error is reported again; held as blocked while the task is restored to pending. Recommendation: unblock it because the restore did not finish.",
+  reasonCode: "patrol_reopen",
+};
+
 /** The code of a review block; closing a task clears the stored one. */
 function reviewReasonCode(reason: string): string | undefined {
   if (reason.startsWith("needs-review:")) return "needs_review";
@@ -290,7 +297,10 @@ export function planReopen(
         patrol.keysOf(t, slug).some((k) => reported.has(k)),
     )
     .map((t) => {
-      if (!t.blockedReason) return { id: t.id, blocked: false };
+      // A hold left by a failed unblock is not a review block.
+      if (!t.blockedReason || t.blockedReason === REOPEN_HOLD.blockedReason) {
+        return { id: t.id, blocked: false };
+      }
       return {
         id: t.id,
         blocked: true,
@@ -342,13 +352,6 @@ async function fetchCandidates(
   } while (cursor);
   return all;
 }
-
-/** Stays on a reopened pending task only when its unblock fails. */
-const REOPEN_HOLD = {
-  blockedReason:
-    "patrol reopen: the error is reported again; held as blocked while the task is restored to pending. Recommendation: unblock it because the restore did not finish.",
-  reasonCode: "patrol_reopen",
-};
 
 type CloseResult = "closed" | "started" | { status: number };
 
