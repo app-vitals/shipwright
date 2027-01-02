@@ -125,7 +125,8 @@ All in app-vitals/shipwright, priority medium, no HITL, one PR each.
 - `plan-session` description says it is the way new work becomes tasks.
 - The user guide no longer suggests filing a single task with `POST /tasks` instead of planning.
 - Callers of the append path (skills that file tasks) still work: list them in the PR.
-- Tests: no new test (wording only); existing content and generator checks pass.
+- The two published pages that say "append new tasks" for `task-store` match the new description: `site/src/content/docs/agent-skills.mdx` and `site/src/content/docs/the-plugin.mdx`. Both are edited by hand, not generated.
+- Tests: no new test. In `plugins/shipwright/skills/task-store/SKILL.content.test.ts`, change the `append new tasks` description assertion to the new wording. Keep the `### Append new tasks` heading, which the same file slices on. Other content and generator checks pass.
 - Safe to deploy standalone: yes.
 
 ### 1.4
