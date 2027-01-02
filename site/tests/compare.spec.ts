@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { BOOKING_URL, INSTALL_CMD_LINES } from "../src/consts";
 import {
@@ -170,7 +171,7 @@ test("/compare links to the full /vs/openhands comparison", async ({
 // capability (not mere "Config-level" controls). The landscape row must
 // reflect these corrected, sourced values — see site/src/pages/vs/openhands.astro
 // for the cited detail.
-test("landscape table reflects corrected OpenHands values (re-verified 2026-12-02)", async ({
+test("landscape table reflects corrected OpenHands values (re-verified 2027-01-02)", async ({
   page,
 }) => {
   await page.goto("/compare");
@@ -225,7 +226,7 @@ test("CTA repeats the install command and links GitHub + a rollout conversation"
 // Cursor, GitHub Copilot Agent, Augment Code, and Devin (see MESSAGING.md
 // D10 verification pass). This test asserts one corrected cell per the
 // same row-locator pattern as the OpenHands correction test above.
-test("landscape table reflects corrected Cursor values (re-verified 2026-12-02)", async ({
+test("landscape table reflects corrected Cursor values (re-verified 2027-01-02)", async ({
   page,
 }) => {
   await page.goto("/compare");
@@ -235,7 +236,7 @@ test("landscape table reflects corrected Cursor values (re-verified 2026-12-02)"
   const rowText = (await row.textContent()) ?? "";
   expect(rowText).toContain("Team dashboard");
   expect(rowText).toContain("Model and MCP allowlists, repo blocklist, protected Git scopes");
-  expect(rowText).toContain("not a dependency-aware backlog");
+  expect(rowText).toContain("with no documented dependency edges");
   expect(rowText).toContain("PR review; plan review via opt-in Plan Mode");
   // Slack workflow cell (9th column, 0-indexed 8) must now read the
   // corrected value, not "No".
@@ -277,9 +278,9 @@ test("OpenHands head-to-head prose is current and cited", async ({ page }) => {
   const text = (await section.textContent()) ?? "";
   // Stale, uncited star count is gone; the re-verified figure is cited.
   expect(text).not.toContain("78K");
-  expect(text).toContain("~94.7k");
+  expect(text).toContain("~96.9k");
   await expect(
-    section.getByRole("link", { name: /94\.7k GitHub stars/i }),
+    section.getByRole("link", { name: /96\.9k GitHub stars/i }),
   ).toHaveAttribute("href", "https://github.com/OpenHands/OpenHands");
   // Decision-relevant context the corrected row already substantiates.
   expect(text).toContain("Agent Canvas");
@@ -293,8 +294,21 @@ test("OpenHands head-to-head prose is current and cited", async ({ page }) => {
 test("compare page shows a verified-date marker", async ({ page }) => {
   await page.goto("/compare");
   const text = (await page.locator("main").textContent()) ?? "";
-  expect(text).toContain("December 2, 2026");
-  expect(text.toLowerCase()).toContain("facts verified as of");
+  expect(text).toContain("Facts verified as of January 2, 2027");
+  expect(text).not.toContain("December 2, 2026");
+});
+
+// Row-level dates are not rendered, so check them in the page source.
+test("every landscape row carries the current verified date", () => {
+  const source = readFileSync(
+    new URL("../src/pages/compare.astro", import.meta.url),
+    "utf8",
+  );
+  const dates = [...source.matchAll(/verifiedDate(?::| =) "([^"]+)"/g)].map(
+    (m) => m[1],
+  );
+  // The page-level constant plus the seven landscape rows.
+  expect(dates).toEqual(Array(8).fill("January 2, 2027"));
 });
 
 // Every competitor row must link at least one primary source (MESSAGING.md
@@ -405,7 +419,8 @@ test("each pillar cites the competitors its own body names", async ({
   const testsPillar = card("Tests are enforced, not offered");
   for (const url of [
     "https://docs.openhands.dev/openhands/usage/use-cases/qa-changes",
-    "https://docs.factory.com/missions/overview",
+    "https://docs.factory.com/automations/automated-qa",
+    "https://docs.factory.com/automations/code-review-ci",
     "https://docs.augmentcode.com/using-augment/agent",
     "https://docs.grok.com/build/agents-window/guides/test-generation",
     "https://docs.openhands.dev/openhands/usage/use-cases/software-factory",
@@ -415,15 +430,16 @@ test("each pillar cites the competitors its own body names", async ({
 
   // Pillar 2 names OpenHands' trigger-to-PR flow (Plan Mode included) and its
   // issue-to-PR automations, plus the ownable-queue point naming
-  // Devin, Augment, and GitHub Copilot (MKT-PIPELINE-PARITY-1) — all need a
-  // primary source on this card. Factory is not named in this pillar's body,
-  // so its citation must not appear here. This pillar is about
-  // architecture/extensibility, not testing, so the QA-is-CI's-job link
-  // belongs on pillar 1 and must not appear here either.
+  // Devin, Augment, GitHub Copilot, Factory and Grok Build
+  // (MKT-PIPELINE-PARITY-1) — all need a primary source on this card. This
+  // pillar is about architecture/extensibility, not testing, so the
+  // QA-is-CI's-job link and Factory's QA links belong on pillar 1 and must not
+  // appear here.
   const loopPillar = card("An opinionated loop you can take apart");
   for (const url of [
     "https://docs.openhands.dev/openhands/usage/use-cases/qa-changes",
-    "https://docs.factory.com/missions/overview",
+    "https://docs.factory.com/automations/automated-qa",
+    "https://docs.factory.com/automations/code-review-ci",
   ]) {
     await expect(loopPillar.locator(`a[href="${url}"]`)).toHaveCount(0);
   }
@@ -434,6 +450,8 @@ test("each pillar cites the competitors its own body names", async ({
     "https://docs.devin.ai/integrations/jira",
     "https://docs.augmentcode.com/cosmos/experts-ticket-manager",
     "https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-on-github",
+    "https://docs.factory.com/workstreams/tasks",
+    "https://docs.grok.com/build/agents-window/agent/projects",
   ]) {
     await expect(loopPillar.locator(`a[href="${url}"]`)).toHaveCount(1);
   }
@@ -445,15 +463,18 @@ test("each pillar cites the competitors its own body names", async ({
   ).toHaveCount(1);
 });
 
-// Factory's Missions overview documents QA testing running automatically as a
-// mission works — so the pillar must not frame Factory's testing as opt-in.
+// Factory documents automated QA and code review on pull requests that a team
+// can make required checks — so the pillar must not frame Factory's testing as
+// opt-in test generation.
 test("pillar 1 does not claim Factory's test generation is opt-in", async ({
   page,
 }) => {
   await page.goto("/compare");
   const text = (await page.locator("main").textContent()) ?? "";
   expect(text).not.toMatch(/Factory, Augment and (Cursor|Grok Build)[^.]*offer test/);
-  expect(text).toMatch(/Factory's Missions do run QA/);
+  expect(text).toContain(
+    "Factory can run automated QA and code review on every pull request, and you can make them required checks, but that is something you wire into your own branch rules.",
+  );
 });
 
 test("retired pillar copy no longer appears anywhere on /compare", async ({
@@ -509,7 +530,10 @@ test("pillar 2 states the ownable-queue point", async ({ page }) => {
     "The difference that holds is not whether the backlog exists",
   );
   expect(text).toContain(
-    "For Devin, Augment and Copilot the queue is in their SaaS; for OpenHands it is a label convention in your issue tracker.",
+    "For Devin, Copilot, Factory and Grok Build the queue lives in their service or on GitHub; for OpenHands and Augment it is your issue tracker plus a delegation convention.",
+  );
+  expect(text).toContain(
+    "Factory's Workstreams and Grok Build's Projects keep shared task lists too.",
   );
   expect(text).toContain(
     "Shipwright's task store runs on infrastructure you operate, in the repo you forked.",
@@ -535,7 +559,7 @@ test("landscape intro strengthens the contested claim with per-vendor citations"
   for (const url of [
     "https://docs.devin.ai/release-notes/2026",
     "https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-on-github",
-    "https://docs.factory.com/missions/overview",
+    "https://docs.factory.com/workstreams/overview",
   ]) {
     const count = await section.locator(`a[href="${url}"]`).count();
     expect(count).toBeGreaterThan(0);
@@ -545,6 +569,99 @@ test("landscape intro strengthens the contested claim with per-vendor citations"
       'a[href="https://docs.augmentcode.com/cosmos/experts-ticket-manager"]',
     ),
   ).toHaveCount(1);
+});
+
+// Re-verified 2027-01-02: table cells, their citations, and prose.
+test("landscape table reflects the 2027-01-02 re-verified cells", async ({
+  page,
+}) => {
+  await page.goto("/compare");
+  const row = (tool: string) =>
+    page.locator("table tr").filter({
+      has: page.locator("td").first().getByText(tool, { exact: true }),
+    });
+  const cells = (tool: string) => row(tool).locator("td");
+
+  await expect(cells("Devin").nth(2)).toHaveText(
+    "Multi-model (Claude / GPT / Gemini / SpaceXAI / open models / in-house SWE)",
+  );
+  await expect(cells("Grok Build (formerly Cursor)").nth(3)).toHaveText(
+    "Partial — works Jira/Linear/GitHub issues by assignment or trigger; Projects keep a shared task list and board, with no documented dependency edges",
+  );
+  await expect(cells("Augment Code").nth(6)).toHaveText(
+    "Human merge; low-risk PRs can be auto-approved if configured; spec approval only when one is needed",
+  );
+  await expect(cells("Factory").nth(3)).toHaveText("Yes — workstream tasks");
+  await expect(cells("Factory").nth(4)).toHaveText(
+    "Workstream task list and PR view",
+  );
+  await expect(cells("Factory").nth(6)).toHaveText(
+    "Opt-in (Spec Mode, /migrate)",
+  );
+
+  for (const [tool, url] of [
+    ["Devin", "https://devin.ai/pricing"],
+    ["Augment Code", "https://docs.augmentcode.com/cosmos/experts-risk-analyzer"],
+    ["Augment Code", "https://docs.augmentcode.com/cosmos/software-factory/pr-to-merge"],
+    ["Factory", "https://docs.factory.com/workstreams/overview"],
+    ["Factory", "https://docs.factory.com/workstreams/tasks"],
+    ["Factory", "https://docs.factory.com/workstreams/steer"],
+    ["Factory", "https://docs.factory.com/autonomy-and-safety/specification-mode"],
+    ["GitHub Copilot Agent", "https://blog.github.com/changelog/2026-04-14-model-selection-for-claude-and-codex-agents-on-github-com/"],
+    ["GitHub Copilot Agent", "https://blog.github.com/changelog/2026-10-28-copilot-code-review-merge-with-confidence-with-max-and-approvals/"],
+  ]) {
+    await expect(cells(tool).first().locator(`a[href="${url}"]`)).toHaveCount(1);
+  }
+  await expect(page.locator('a[href*="github.blog/changelog"]')).toHaveCount(0);
+});
+
+test("no Factory Missions wording or URL remains on /compare", async ({
+  page,
+}) => {
+  await page.goto("/compare");
+  const text = (await page.locator("body").textContent()) ?? "";
+  expect(text).not.toMatch(/\bMissions?\b|Mission Control/);
+  await expect(page.locator('a[href*="/missions"]')).toHaveCount(0);
+});
+
+test("prose reflects the 2027-01-02 re-verification", async ({ page }) => {
+  await page.goto("/compare");
+  const text = ((await page.locator("main").textContent()) ?? "").replace(
+    /\s+/g,
+    " ",
+  );
+  for (const phrase of [
+    "Commercial-tier agents — the tools teams actually evaluate",
+    "Factory's Workstreams split a goal into tasks and hand them to agents that open PRs",
+    "Factory's Spec Mode asks you to approve a plan before it builds",
+    "plus a Slack app that answers codebase questions and can open PRs",
+    "It is built for teams and larger organizations, with real autonomous-agent chops.",
+    "not a managed control plane.",
+    "its Workstreams put an orchestrator and a fleet of agents behind one goal, track each piece as a task, and bring the work back as pull requests.",
+    "The difference is what you own: in the commercial tools your extensions sit on top of a proprietary pipeline. Shipwright's pipeline, gates, cron controls and task queue are MIT-licensed code you run, on top of Claude Code.",
+  ]) {
+    expect(text).toContain(phrase);
+  }
+  expect(text).not.toContain("mid-2026");
+  expect(text).not.toContain("removed Custom Modes");
+});
+
+test("cron customization copy says only the loop ships off", async ({
+  page,
+}) => {
+  await page.goto("/compare");
+  const section = page.locator("section").filter({
+    has: page.getByRole("heading", { name: /customiz/i }),
+  });
+  await expect(
+    section.getByRole("heading", { name: "Choose your crons" }),
+  ).toBeVisible();
+  const text = ((await section.textContent()) ?? "").replace(/\s+/g, " ");
+  expect(text).toContain(
+    "The loop that drives the built-in dev-task, review and patch phases ships off on new agents. Turn it on when you are ready, and switch off any phase you do not want. Running only the task queue and plan gate, with review done by hand, is a valid configuration.",
+  );
+  expect(text).not.toContain("ship disabled");
+  expect(text).not.toContain("disabled all the defaults");
 });
 
 // MKT-PIPELINE-PARITY-1 AC: the honest summary line must close out "What
