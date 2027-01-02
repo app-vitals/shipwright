@@ -97,7 +97,7 @@ describe("release.yml service matrix", () => {
       wf.jobs.filter.steps.find((s: Any) => s.id === "filter").with.filters,
     ) as Record<string, string[]>;
     expect(Object.keys(filters)).toEqual(SERVICES.map((s) => s.service));
-    for (const s of ["admin", "metrics", "task-store", "mcp-server"]) {
+    for (const s of ["admin", "metrics", "task-store"]) {
       expect(filters[s]).toEqual([
         `${s}/**`,
         "package.json",
@@ -105,6 +105,14 @@ describe("release.yml service matrix", () => {
         ".github/workflows/release.yml",
       ]);
     }
+    // mcp-server also reads the shared overview into its MCP instructions.
+    expect(filters["mcp-server"]).toEqual([
+      "mcp-server/**",
+      "plugins/shipwright/references/overview-loop.md",
+      "package.json",
+      "bun.lock",
+      ".github/workflows/release.yml",
+    ]);
     expect(filters.agent).toEqual([
       "agent/**",
       "plugins/**",

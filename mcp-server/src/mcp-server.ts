@@ -2,6 +2,9 @@
  * mcp-server.ts
  * Build an MCP server that exposes the hand-written read-only tool registry.
  *
+ * `instructions` (sent at initialize) is the Shipwright overview for the tools
+ * that connection is served (see instructions.ts).
+ *
  * `tools/list` returns the registry's tools (each `readOnlyHint: true`);
  * `tools/call` validates input against the tool's Zod schema and runs its
  * handler with GET-only upstream readers. The returned server is
@@ -24,6 +27,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import pkg from "../package.json" with { type: "json" };
+import { buildInstructions } from "./instructions.ts";
 import { chatRegistry } from "./tools/chat/chat-registry.ts";
 import {
   CHAT_NEEDS_PERSON,
@@ -87,6 +91,10 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
     options.chat && chatPersonFor(options.identity) ? chatTools : [];
   const member = isMember(options.identity);
   const listedTools = member ? [] : tools;
+  // Exactly the tools tools/list returns, so instructions name no others.
+  const servedNames = new Set(
+    [...listedTools, ...servedChatTools].map((t) => t.name),
+  );
   const resolveContext = (): ToolContext => {
     const { context } = options;
     if (typeof context === "function") return context();
@@ -95,7 +103,10 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): Server {
 
   const server = new Server(
     { name: SERVER_NAME, version: pkg.version },
-    { capabilities: { tools: {} } },
+    {
+      capabilities: { tools: {} },
+      instructions: buildInstructions(servedNames),
+    },
   );
 
   const listed = (

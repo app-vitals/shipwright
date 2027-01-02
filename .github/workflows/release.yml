@@ -119,6 +119,7 @@ jobs:
               - ".github/workflows/release.yml"
             mcp-server:
               - "mcp-server/**"
+              - "plugins/shipwright/references/overview-loop.md"
               - "package.json"
               - "bun.lock"
               - ".github/workflows/release.yml"
