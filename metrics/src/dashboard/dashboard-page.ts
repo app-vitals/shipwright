@@ -295,6 +295,7 @@ const EXPORT_BUTTON_LABELS = {
   readiness: "Export readiness as CSV",
   "system-crons": "Export system crons as CSV",
   "quality/perfect-pr": "Export perfect PRs as CSV",
+  "quality/blocks": "Export block episodes (tasks and PR records) as CSV",
   "quality/reviewers": "Export reviewer findings as CSV",
   "quality/plan": "Export back to the plan as CSV",
   "quality/adherence": "Export adherence as CSV",
@@ -793,6 +794,73 @@ ${adherenceBlocks}
         </div>
       </section>`;
 
+  const blockedWorkSection = `      <!-- Blocked work -->
+      <section id="blocked-work-section" class="section" aria-label="Blocked work" ${stagedAttrs("blockedWork", 640)}>
+        <div class="section-header">
+          <h2 class="section-title">Blocked work</h2>${exportButton("quality/blocks")}
+        </div>
+        ${stagedStatus("blocked work", "Blocked work: not available.")}
+        <div id="blocked-work-content">
+          <div class="bw-toggle" id="blocked-work-kind" role="group" aria-label="Kind of work">
+            <button type="button" data-kind="" aria-pressed="true">Both</button>
+            <button type="button" data-kind="task" aria-pressed="false">Tasks</button>
+            <button type="button" data-kind="pull_request" aria-pressed="false">PR records</button>
+          </div>
+          <p class="pp-headline"><span class="pp-headline-value" id="blocked-work-blocks" data-field="blocks">--</span> <span class="pp-headline-label">blocks started${infoIcon("Blocks that started in the selected range")}</span></p>
+          <ul class="pp-counts">
+            <li>Open now: <span id="blocked-work-open" data-field="openNow">--</span></li>
+            <li>Reason: <span id="blocked-work-named" data-field="named">--</span></li>
+          </ul>
+          <p class="pp-note" id="blocked-work-waiting-line"><span id="blocked-work-waiting"></span> Waiting is not blocked and is not counted here; the blocked-now read lists waiting tasks apart from blocked ones.</p>
+          <p id="blocked-work-empty" class="empty-state" style="display:none">No blocks started in this range</p>
+          <div id="blocked-work-data">
+            <h3 class="panel-title">Blocked work over time${infoIcon("Blocks started per week; the dashed series is those with no named reason")}</h3>
+            <div id="blocked-work-trend"></div>
+            <details class="pp-data">
+              <summary>Weekly data</summary>
+              <div class="features-table-wrapper">
+                <table class="features-table">
+                  <thead><tr><th>Week</th><th>Blocks started</th><th>Unnamed</th></tr></thead>
+                  <tbody id="blocked-work-trend-tbody"></tbody>
+                </table>
+              </div>
+            </details>
+            <h3 class="panel-title bw-title">Why, by category</h3>
+            <div class="bw-toggle" id="blocked-work-measure" role="group" aria-label="Measure">
+              <button type="button" data-measure="blocks" aria-pressed="true">Number of blocks</button>
+              <button type="button" data-measure="time" aria-pressed="false">Time blocked</button>
+            </div>
+            <div id="blocked-work-bars"></div>
+            <details class="pp-data">
+              <summary>Category data</summary>
+              <div class="features-table-wrapper">
+                <table class="features-table">
+                  <thead><tr><th>Category</th><th>Blocks</th><th>Time blocked</th></tr></thead>
+                  <tbody id="blocked-work-bars-tbody"></tbody>
+                </table>
+              </div>
+            </details>
+            <h3 class="panel-title bw-title">Categories and reason codes${infoIcon("Select a category to see its reason codes")}</h3>
+            <div class="features-table-wrapper bw-scroll">
+              <table class="features-table" id="blocked-work-categories">
+                <thead>
+                  <tr><th>Category</th><th>Blocks</th><th>Open now</th><th>Median</th><th>90th percentile</th><th>Total time blocked</th><th>Expected resolver</th></tr>
+                </thead>
+                <tbody id="blocked-work-categories-tbody"></tbody>
+              </table>
+            </div>
+            <h3 class="panel-title bw-title">Unnamed reasons${infoIcon("The ten most frequent texts with no named reason; digits and commit ids are collapsed")}</h3>
+            <p id="blocked-work-unnamed-empty" class="empty-state" style="display:none">No unnamed reasons in this range</p>
+            <div class="features-table-wrapper bw-scroll">
+              <table class="features-table">
+                <thead><tr><th>Reason text</th><th>Blocks</th></tr></thead>
+                <tbody id="blocked-work-unnamed-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>`;
+
   const qualityContent = `      <section class="section" id="quality-tab" aria-label="Quality">
         <div class="section-header">
           <h2 class="section-title">Quality</h2>
@@ -800,6 +868,8 @@ ${adherenceBlocks}
       </section>
 
 ${perfectPrSection}
+
+${blockedWorkSection}
 
 ${qualitySections}${stagesSection ? `\n\n${stagesSection}` : ""}
 

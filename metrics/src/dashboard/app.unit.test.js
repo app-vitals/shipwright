@@ -39,6 +39,9 @@ let buildQualityTrendSeries;
 let buildReviewerRows;
 let buildPerfectPrFigures;
 let buildPerfectPrTrend;
+let buildBlockedWorkModel;
+let buildBlockedWorkPath;
+let fmtDurationMs;
 let fmtStageNumber;
 let accountSearch;
 let bootAccount;
@@ -81,6 +84,9 @@ beforeAll(async () => {
     buildReviewerRows,
     buildPerfectPrFigures,
     buildPerfectPrTrend,
+    buildBlockedWorkModel,
+    buildBlockedWorkPath,
+    fmtDurationMs,
     fmtStageNumber,
     accountSearch,
     bootAccount,
@@ -2000,5 +2006,170 @@ describe("buildAdherenceModel", () => {
 
   test("missing data yields three empty commands", () => {
     expect(buildAdherenceModel(null)).toHaveLength(3);
+  });
+});
+
+describe("blocked-work chart model", () => {
+  const HOUR = 3_600_000;
+  const group = (episodes, open, total) => ({
+    episodes,
+    open,
+    totalDurationMs: total * HOUR,
+    medianDurationMs: 2 * HOUR,
+    p90DurationMs: 72 * HOUR,
+  });
+  const data = () => ({
+    headline: {
+      blocks: 10,
+      openNow: 3,
+      named: { count: 8, total: 10, ratio: 0.8 },
+    },
+    categories: [
+      { category: "unnamed", ...group(2, 1, 30), codes: [] },
+      {
+        category: "ci",
+        ...group(5, 2, 10),
+        codes: [{ code: "main_red", resolver: "either", ...group(5, 2, 10) }],
+      },
+      { category: "review", ...group(3, 0, 60), codes: [] },
+    ],
+    trend: [
+      { weekStart: "2026-11-02", blocks: 4, unnamed: 1, categories: [] },
+      { weekStart: "2026-11-09", blocks: 6, unnamed: 1, categories: [] },
+    ],
+    unnamedTexts: [{ text: "no progress at <n>", count: 2 }],
+    waitingOnDependency: 4,
+  });
+
+  test("headline figures show numerator and denominator", () => {
+    const m = buildBlockedWorkModel(data(), "blocks");
+    expect(m.empty).toBe(false);
+    expect(m.headline).toEqual({
+      blocks: "10",
+      openNow: "3",
+      named: "8/10 (80%) named",
+    });
+  });
+
+  test("chart 1 draws blocks per week with unnamed as a second, dashed series", () => {
+    const { trend } = buildBlockedWorkModel(data(), "blocks");
+    const [all, unnamed] = trend.series;
+    expect(all.label).toBe("All blocks");
+    expect(unnamed.label).toBe("Unnamed");
+    expect(all.dashed).toBe(false);
+    expect(unnamed.dashed).toBe(true);
+    expect(all.marker).not.toBe(unnamed.marker);
+    expect(all.points.map((p) => p.value)).toEqual([4, 6]);
+    expect(unnamed.points.map((p) => p.value)).toEqual([1, 1]);
+    expect(trend.rows).toEqual([
+      ["2026-11-02", "4", "1/4 (25%)"],
+      ["2026-11-09", "6", "1/6 (17%)"],
+    ]);
+  });
+
+  test("chart 2 has one bar per category, descending, with count and share", () => {
+    const { bars } = buildBlockedWorkModel(data(), "blocks");
+    expect(bars.items.map((b) => b.category)).toEqual([
+      "ci",
+      "review",
+      "unnamed",
+    ]);
+    expect(bars.items.map((b) => b.label)).toEqual([
+      "5/10 (50%)",
+      "3/10 (30%)",
+      "2/10 (20%)",
+    ]);
+    expect(bars.items[0].w).toBeGreaterThan(bars.items[1].w);
+    expect(bars.items[1].w).toBeGreaterThan(bars.items[2].w);
+    expect(bars.items[1].y).toBeGreaterThan(bars.items[0].y);
+    expect(bars.rows).toEqual([
+      ["ci", "5/10 (50%)", "10.0h/4.2d (10%)"],
+      ["review", "3/10 (30%)", "2.5d/4.2d (60%)"],
+      ["unnamed", "2/10 (20%)", "30.0h/4.2d (30%)"],
+    ]);
+  });
+
+  test("the time measure reorders the bars by total duration", () => {
+    const { bars } = buildBlockedWorkModel(data(), "time");
+    expect(bars.items.map((b) => b.category)).toEqual([
+      "review",
+      "unnamed",
+      "ci",
+    ]);
+    expect(bars.items[0].label).toBe("2.5d/4.2d (60%)");
+    expect(bars.items[0].w).toBeGreaterThan(bars.items[1].w);
+    expect(bars.rows.map((r) => r[0])).toEqual(["review", "unnamed", "ci"]);
+  });
+
+  test("the category table lists figures and expands to codes with their resolver", () => {
+    const { categories } = buildBlockedWorkModel(data(), "blocks");
+    expect(categories.map((c) => c.category)).toEqual([
+      "ci",
+      "review",
+      "unnamed",
+    ]);
+    expect(categories[0].cells).toEqual([
+      "5",
+      "2",
+      "2.0h",
+      "3.0d",
+      "10.0h",
+      "",
+    ]);
+    expect(categories[0].codes).toEqual([
+      {
+        code: "main_red",
+        cells: ["5", "2", "2.0h", "3.0d", "10.0h", "either"],
+      },
+    ]);
+  });
+
+  test("unnamed texts and the waiting line", () => {
+    const m = buildBlockedWorkModel(data(), "blocks");
+    expect(m.unnamed).toEqual([["no progress at <n>", "2"]]);
+    expect(m.waiting).toBe("4 tasks are waiting on an earlier task.");
+    expect(
+      buildBlockedWorkModel({ ...data(), waitingOnDependency: 1 }).waiting,
+    ).toBe("1 task is waiting on an earlier task.");
+    // Only tasks wait, so a PR-records-only view has no waiting line.
+    expect(
+      buildBlockedWorkModel(data(), "blocks", "pull_request").waiting,
+    ).toBe("");
+  });
+
+  test("an empty range is empty and shows 0/0", () => {
+    const m = buildBlockedWorkModel({
+      headline: {
+        blocks: 0,
+        openNow: 0,
+        named: { count: 0, total: 0, ratio: null },
+      },
+      categories: [],
+      trend: [],
+      unnamedTexts: [],
+      waitingOnDependency: 0,
+    });
+    expect(m.empty).toBe(true);
+    expect(m.headline.named).toBe("0/0 named");
+    expect(m.bars.items).toEqual([]);
+  });
+
+  test("durations read in minutes, hours or days", () => {
+    expect(fmtDurationMs(0)).toBe("0m");
+    expect(fmtDurationMs(45 * 60_000)).toBe("45m");
+    expect(fmtDurationMs(HOUR)).toBe("1.0h");
+    expect(fmtDurationMs(48 * HOUR)).toBe("2.0d");
+  });
+
+  test("the section reads both kinds by default and filters by query parameter", () => {
+    expect(buildSectionPath("blockedWork", "7d", "acct_1")).toBe(
+      "/quality/blocks?preset=7d&accountId=acct_1",
+    );
+    expect(buildBlockedWorkPath("preset=7d", "")).toBe(
+      "/quality/blocks?preset=7d",
+    );
+    expect(buildBlockedWorkPath("preset=7d", "task")).toBe(
+      "/quality/blocks?preset=7d&subjectKind=task",
+    );
   });
 });

@@ -33,6 +33,12 @@ describe("metric catalog shape", () => {
     for (const id of REQUIRED_FAMILIES) expect(ids.has(id)).toBe(true);
   });
 
+  it("lists category as a block-episodes bucket and marks it graphed", () => {
+    const entry = catalog.find((e) => e.id === "block-episodes");
+    expect(entry?.buckets).toContain("category");
+    expect(entry?.graphed).toBe(true);
+  });
+
   it("has unique kebab-case ids and unique upstream routes", () => {
     const ids = catalog.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);

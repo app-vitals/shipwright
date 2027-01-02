@@ -199,7 +199,7 @@ export const catalog: readonly MetricEntry[] = [
     route: "/metrics/quality/blocks",
     filters: REPO_RANGE,
     buckets: [],
-    graphed: false,
+    graphed: true,
     dependencies: QUALITY_TAB,
   },
   {
@@ -299,13 +299,13 @@ export const catalog: readonly MetricEntry[] = [
     id: "block-episodes",
     title: "Block episodes",
     meaning:
-      "How long work sat blocked, summarised by reason code and by who resolved it (human, automation, unknown).",
+      "How long work sat blocked, summarised by reason code, by category and by who resolved it (human, automation, unknown).",
     unit: "episodes and milliseconds blocked",
     upstream: "task-store",
     route: "/block-episodes/summary",
     filters: WINDOW,
-    buckets: ["reason code", "resolver"],
-    graphed: false,
+    buckets: ["reason code", "resolver", "category"],
+    graphed: true,
     dependencies: TASK_STORE,
   },
   {

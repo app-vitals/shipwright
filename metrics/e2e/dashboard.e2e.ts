@@ -348,6 +348,7 @@ async function mockMetricsAPIs(
     adherenceStatus?: number;
     perfectPr?: Record<string, unknown>;
     perfectPrStatus?: number;
+    blocksStatus?: number;
     stages?: Record<string, unknown>;
     stagesStatus?: number;
   } = {},
@@ -478,6 +479,23 @@ async function mockMetricsAPIs(
     });
   });
 
+  await page.route("**/metrics/quality/blocks**", (route) => {
+    if (options.blocksStatus && options.blocksStatus !== 200) {
+      route.fulfill({
+        status: options.blocksStatus,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "unavailable" }),
+      });
+      return;
+    }
+    const kind = new URL(route.request().url()).searchParams.get("subjectKind");
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(makeBlocksResponse(kind)),
+    });
+  });
+
   await page.route("**/metrics/quality/plan**", (route) => {
     route.fulfill({
       status: 200,
@@ -494,6 +512,63 @@ async function mockMetricsAPIs(
       body: "window.Chart = class Chart { constructor(ctx, config) { this.config = config; this.data = config && config.data; this.options = config && config.options; } destroy() {} update() {} }; Chart.defaults = {};",
     });
   });
+}
+
+function makeBlocksResponse(kind: string | null) {
+  const empty = kind === "pull_request";
+  const group = (episodes: number, totalDurationMs: number) => ({
+    episodes,
+    open: 1,
+    totalDurationMs,
+    medianDurationMs: 3_600_000,
+    p90DurationMs: 7_200_000,
+  });
+  return {
+    data: {
+      headline: {
+        blocks: empty ? 0 : 10,
+        openNow: empty ? 0 : 2,
+        named: {
+          count: empty ? 0 : 8,
+          total: empty ? 0 : 10,
+          ratio: empty ? null : 0.8,
+        },
+      },
+      categories: empty
+        ? []
+        : [
+            {
+              category: "ci",
+              ...group(8, 3_600_000),
+              codes: [
+                {
+                  code: "main_red",
+                  resolver: "either",
+                  ...group(8, 3_600_000),
+                },
+              ],
+            },
+            { category: "unnamed", ...group(2, 36_000_000), codes: [] },
+          ],
+      trend: empty
+        ? []
+        : [
+            {
+              weekStart: "2026-11-02",
+              blocks: 10,
+              unnamed: 2,
+              categories: [],
+            },
+          ],
+      unnamedTexts: empty ? [] : [{ text: "<img src=x> stalled", count: 2 }],
+      waitingOnDependency: empty ? 0 : 3,
+    },
+    meta: {
+      dateRange: "today",
+      generatedAt: new Date().toISOString(),
+      queryTimeMs: 1,
+    },
+  };
 }
 
 function makeTrendsResponseWithFullFields(rowCount = 7) {
@@ -2489,6 +2564,12 @@ test.describe("Dashboard — staged section loading", () => {
     await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
       waitUntil: "networkidle",
     });
+    // Let the feature table start loading before jumping past it.
+    await scrollToSection(page, "#features-section");
+    await expect(page.locator("#features-section")).not.toHaveAttribute(
+      "data-state",
+      "idle",
+    );
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 
     const features = page.locator("#features-section");
@@ -2922,6 +3003,12 @@ test.describe("Dashboard — back to the plan (Quality tab)", () => {
     await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
       waitUntil: "networkidle",
     });
+    // Let the feature table start loading before jumping past it.
+    await scrollToSection(page, "#features-section");
+    await expect(page.locator("#features-section")).not.toHaveAttribute(
+      "data-state",
+      "idle",
+    );
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await expect(page.locator("#plan-section")).toHaveAttribute(
       "data-state",
@@ -3478,5 +3565,79 @@ test.describe("Dashboard — stage cards (Quality tab)", () => {
       page.locator("#stages-section [data-section-error]"),
     ).toContainText("not available");
     await expect(page.locator("#features-section")).toBeVisible();
+  });
+});
+
+// ─── Dashboard — blocked-work section (Quality tab) ──────────────────────────
+
+test.describe("Dashboard — blocked-work section (Quality tab)", () => {
+  test("draws both charts, reorders by time, expands codes and filters by kind", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`);
+    await scrollToSection(page, "#blocked-work-section");
+
+    await expect(page.locator("#blocked-work-named")).toHaveText(
+      "8/10 (80%) named",
+    );
+    await expect(page.locator("#blocked-work-waiting")).toHaveText(
+      "3 tasks are waiting on an earlier task.",
+    );
+    await expect(page.locator("#blocked-work-trend [data-series]")).toHaveCount(
+      2,
+    );
+    const bars = page.locator("#blocked-work-bars [data-category]");
+    await expect(bars).toHaveCount(2);
+    await expect(bars.first()).toHaveAttribute("data-category", "ci");
+    await expect(page.locator("#blocked-work-trend-tbody td")).toHaveText([
+      "2026-11-02",
+      "10",
+      "2/10 (20%)",
+    ]);
+    await expect(page.locator("#blocked-work-bars-tbody td")).toHaveText([
+      "ci",
+      "8/10 (80%)",
+      "1.0h/11.0h (9%)",
+      "unnamed",
+      "2/10 (20%)",
+      "10.0h/11.0h (91%)",
+    ]);
+    await page.getByRole("button", { name: "Time blocked" }).click();
+    await expect(bars.first()).toHaveAttribute("data-category", "unnamed");
+
+    const codeRow = page.locator("#blocked-work-categories-tbody .bw-code-row");
+    await expect(codeRow).toBeHidden();
+    await page.locator("#blocked-work-categories .bw-expand").first().click();
+    await expect(codeRow).toContainText("main_red");
+
+    // Raw reason text is shown as text, never parsed as markup.
+    await expect(page.locator("#blocked-work-unnamed-tbody")).toContainText(
+      "<img src=x> stalled",
+    );
+    await expect(page.locator("#blocked-work-unnamed-tbody img")).toHaveCount(
+      0,
+    );
+
+    await page.getByRole("button", { name: "PR records", exact: true }).click();
+    await expect(page.locator("#blocked-work-blocks")).toHaveText("0");
+    await expect(page.locator("#blocked-work-empty")).toBeVisible();
+    await expect(page.locator("#blocked-work-data")).toBeHidden();
+    await expect(page.locator("#blocked-work-waiting-line")).toBeHidden();
+  });
+
+  test("a failed read shows not available and other sections still render", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { blocksStatus: 500 });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`);
+    await scrollToSection(page, "#blocked-work-section");
+    await expect(
+      page.locator("#blocked-work-section [data-section-error]"),
+    ).toContainText("Blocked work: not available.");
+    await scrollToSection(page, "#perfect-pr-section");
+    await expect(page.locator("#perfect-pr-headline")).toHaveText("6/10 (60%)");
   });
 });
