@@ -610,12 +610,14 @@ export function createTaskStoreClient(opts?: {
   /**
    * PHS-3.1 — flags a PR record blocked (PATCH /prs/{id}) with a specific
    * reason: the PR-level escalation patch.md Step 5a.7 uses when no task is
-   * linked. Throws on a non-ok status; `repo` is required in the body.
+   * linked. `reasonCode` is the block reason code for `reason`. Throws on a
+   * non-ok status; `repo` is required in the body.
    */
   blockPr(
     id: string,
     repo: string,
     reason: string,
+    reasonCode: string,
     blockedHeadSha?: string,
   ): Promise<void>;
   /**
@@ -891,6 +893,7 @@ export function createTaskStoreClient(opts?: {
       id: string,
       repo: string,
       reason: string,
+      reasonCode: string,
       blockedHeadSha?: string,
     ): Promise<void> {
       const res = await doFetch(`${baseUrl}/prs/${id}`, {
@@ -900,6 +903,7 @@ export function createTaskStoreClient(opts?: {
           repo,
           blocked: true,
           blockedReason: reason,
+          reasonCode,
           ...(blockedHeadSha ? { blockedHeadSha } : {}),
         }),
       });

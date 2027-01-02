@@ -3026,7 +3026,14 @@ async function createProductionLoopOrchestrator(
       escalate: (recordId, candidateId, reason, headSha) => {
         const parsed = parseCandidateId(candidateId);
         if (!parsed) return Promise.resolve();
-        return taskStoreClient.blockPr(recordId, parsed.repo, reason, headSha);
+        // The only escalation is the patch no-progress block.
+        return taskStoreClient.blockPr(
+          recordId,
+          parsed.repo,
+          reason,
+          "patch_no_progress",
+          headSha,
+        );
       },
     },
     getPrProgress: (id) =>

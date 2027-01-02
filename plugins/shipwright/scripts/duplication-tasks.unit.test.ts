@@ -88,6 +88,7 @@ describe("small candidate: one task", () => {
     );
     expect(t.blockedReason).toContain("cancel this task");
     expect(t.blockedReason).not.toContain("chain");
+    expect(t.reasonCode).toBe("needs_review");
   });
 
   it.each([
@@ -677,6 +678,7 @@ describe("patrol task standard", () => {
         model: "haiku",
       });
       expect(t.blockedReason).toStartWith("needs-review: ");
+      expect(t.reasonCode).toBe("needs_review");
       expect(t.blockedReason).toMatch(RECOMMENDATION);
       expect(t.description).toContain(`\nVerdict: ${verdict}\n`);
       expect(t.description).toContain("Route: review");

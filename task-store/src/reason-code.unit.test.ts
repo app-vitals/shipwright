@@ -11,9 +11,9 @@ import {
 } from "./reason-code";
 
 describe("deriveReasonCode", () => {
-  it("has 44 pattern rows and 8 generic codes", () => {
+  it("has 44 pattern rows and 9 generic codes", () => {
     expect(SEEDED_REASON_CODES.length).toBe(44);
-    expect(Object.keys(GENERIC_REASON_CODES).length).toBe(8);
+    expect(Object.keys(GENERIC_REASON_CODES).length).toBe(9);
   });
 
   for (const row of SEEDED_REASON_CODES) {
@@ -80,6 +80,8 @@ describe("resolverFor", () => {
     expect(resolverFor("external_ci")).toBe("human");
     expect(resolverFor("orphaned")).toBe("automation");
     expect(resolverFor("other")).toBe("either");
+    expect(resolverFor("patrol_reopen")).toBe("either");
+    expect(categoryFor("patrol_reopen")).toBe("housekeeping");
     for (const row of SEEDED_REASON_CODES)
       expect(resolverFor(row.code)).toBe(row.resolver);
     for (const [code, r] of Object.entries(GENERIC_REASON_CODES))

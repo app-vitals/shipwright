@@ -44,6 +44,7 @@ export interface PlannedTask {
   status: "pending" | "blocked";
   hitl: boolean;
   blockedReason?: string;
+  reasonCode?: "needs_review";
   acceptanceCriteria: string[];
   complexity: number;
   model: "haiku" | "sonnet" | "opus";
@@ -197,5 +198,6 @@ export function buildEntropyTask(spec: TaskSpec): PlannedTask {
     ...dev,
     status: "blocked",
     blockedReason: `needs-review: ${question} ${recommendation}`,
+    reasonCode: "needs_review",
   };
 }

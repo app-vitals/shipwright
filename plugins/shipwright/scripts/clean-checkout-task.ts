@@ -74,6 +74,7 @@ export interface CleanCheckoutTask {
   status: "pending" | "blocked";
   hitl: boolean;
   blockedReason?: string;
+  reasonCode?: "needs_review";
   complexity: number;
   model: "haiku" | "sonnet" | "opus";
   acceptanceCriteria: string[];
@@ -259,6 +260,7 @@ export function buildCleanCheckoutTask(
     ...(route === "review"
       ? {
           blockedReason: `needs-review: ${oneLine(j.question ?? "")} ${recommendation}`,
+          reasonCode: "needs_review" as const,
         }
       : {}),
     complexity: j.complexity,

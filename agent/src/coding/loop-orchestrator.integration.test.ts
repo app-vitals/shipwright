@@ -2318,7 +2318,13 @@ describe("loop-orchestrator + patch outcome check (PHS-3.1)", () => {
       patchOutcome: {
         snapshot: createPatchStateSnapshotter(patchDeps(opts.headSha)),
         escalate: (recordId, _candidateId, reason, headSha) =>
-          client.blockPr(recordId, "acme/x", reason, headSha),
+          client.blockPr(
+            recordId,
+            "acme/x",
+            reason,
+            "patch_no_progress",
+            headSha,
+          ),
       },
       runner: opts.result,
       cronRunReporter: {
