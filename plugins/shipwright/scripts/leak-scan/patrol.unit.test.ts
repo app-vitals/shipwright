@@ -558,13 +558,14 @@ const damaged = (() => {
 })();
 
 describe("dropIgnoredRules", () => {
-  it("drops generic-api-key matches, counts them and keeps specific rules", () => {
+  it("drops generic matches of either tool, counts them and keeps specific rules", () => {
     const r = dropIgnoredRules([
       finding("generic-api-key", "s1.jsonl", 1),
       finding("github-pat", "s1.jsonl", 2),
-      finding("generic-api-key", "s2.jsonl", 3),
+      finding("generic-password", "s2.jsonl", 3),
+      finding("generic-credential-uri", "s2.jsonl", 4),
     ]);
-    expect(r.ignored).toBe(2);
+    expect(r.ignored).toBe(3);
     expect(r.kept.map((f) => f.rule)).toEqual(["github-pat"]);
   });
 });

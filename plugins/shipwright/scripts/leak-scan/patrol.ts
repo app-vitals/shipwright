@@ -100,10 +100,14 @@ export const TERMINAL_STATUSES = new Set([
 const TASK_FIELDS = "status,createdAt,metadata";
 
 /**
- * Gitleaks rules this sweep does not file: `generic-api-key` matches most
- * transcripts. Its matches are only counted.
+ * Rules this sweep does not file, only counts: they match most transcripts.
+ * Betterleaks v2 has split passwords and URI credentials off `generic-api-key`.
  */
-export const IGNORED_RULES = new Set(["generic-api-key"]);
+export const IGNORED_RULES = new Set([
+  "generic-api-key",
+  "generic-password",
+  "generic-credential-uri",
+]);
 
 /** Most sessions, locations or keys a task lists, so its size stays bounded. */
 export const MAX_EXAMPLES = 20;
@@ -1369,7 +1373,7 @@ function ruleTaskContent(
     "",
     ...verdictLines(
       verdict,
-      `leak-scan ran gitleaks over the transcripts: rule \`${rule}\` matched at ${total} place(s)${example}; the facts of each key are under Keys.`,
+      `leak-scan ran its key sweep over the transcripts: rule \`${rule}\` matched at ${total} place(s)${example}; the facts of each key are under Keys.`,
       recommendation,
     ),
     "",
@@ -1391,7 +1395,7 @@ function ruleTaskContent(
         )
       : [
           "1. Open the example locations and identify each credential (do not paste it anywhere).",
-          `   Only examples are listed: run \`gitleaks dir --redact\` over the transcripts to find every \`${rule}\` match.`,
+          `   Only examples are listed: run \`betterleaks fs --redact --validate=false --analyze=false\` (or \`gitleaks dir --redact\` where only gitleaks is installed) over the transcripts to find every \`${rule}\` match.`,
           "2. Revoke each one at the provider and mint a replacement where it is still needed.",
           "   `rotate-leaked-key` does not apply: this is not a configured agent env var.",
           "3. Mark this task done, or cancel it for a false alarm. Its keys are then not filed again,",
@@ -1713,7 +1717,7 @@ export interface PatrolDeps {
   cronId?: string;
   now?: () => Date;
   log?: (msg: string) => void;
-  /** Command runner for the gitleaks sweep (tests inject a fake). */
+  /** Command runner for the key sweep (tests inject a fake). */
   runCmd?: RunCmd;
   /** Sign-in variables held by parent processes; `env` wins over them. */
   ancestorEnv?: () => Record<string, string>;

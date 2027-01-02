@@ -1,10 +1,11 @@
 /**
- * Gitleaks sweep for the leak patrol. When a recent enough `gitleaks` is on
- * PATH it is run over a temporary folder of links to the selected transcripts
- * and its report is read from stdout, so the report is never written to disk.
- * The matched value is kept in memory only, to classify and group matches;
- * `Match` and the rest of the report are never copied. Errors never carry output
- * or parser messages.
+ * Key sweep for the leak patrol: Betterleaks v2, or gitleaks where no such
+ * Betterleaks is on PATH. The scanner runs over a temporary folder of links to
+ * the selected transcripts and its report is read from stdout, so the report is
+ * never written to disk. The matched value is kept in memory only, to classify
+ * and group matches; the text around it and the rest of the report are never
+ * copied. Errors never carry output or parser messages. Betterleaks must never
+ * validate: that sends the found keys to their providers.
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -87,32 +88,134 @@ export type RunCmd = (
   args: string[],
 ) => { status: number | null; error?: Error; stdout?: string };
 
-/** Older releases treat `--report-path -` as a file name and write it to disk. */
-const MIN_VERSION = [8, 21, 4] as const;
 const MAX_BUFFER = 512 * 1024 * 1024;
 
-const defaultRun: RunCmd = (cmd, args) => {
+/** BETTERLEAKS_* settings could hide findings or turn validation on. */
+function scannerEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("BETTERLEAKS_")),
+  );
+}
+
+export const defaultRun: RunCmd = (cmd, args) => {
   const r = spawnSync(cmd, args, {
     stdio: ["ignore", "pipe", "ignore"],
     encoding: "utf8",
     maxBuffer: MAX_BUFFER,
+    env: scannerEnv(),
   });
   return { status: r.status, error: r.error, stdout: r.stdout ?? "" };
 };
 
-/** Why the sweep cannot run with this gitleaks, or undefined when it can. */
-export function gitleaksUnusable(run: RunCmd = defaultRun): string | undefined {
-  const r = run("gitleaks", ["version"]);
-  if (r.error || r.status !== 0) return "gitleaks not found on PATH";
+export interface Tool {
+  name: string;
+  minVersion: readonly [number, number, number];
+  /** Set when other major versions have another command line or report. */
+  sameMajor?: boolean;
+  /** Arguments to scan `dir`, following links, with the report on stdout. */
+  args: (dir: string) => string[];
+  /** Undefined when the report is not a complete one of a known form. */
+  map: (report: unknown) => GitleaksFinding[] | undefined;
+}
+
+/** In order of preference. */
+export const TOOLS: Tool[] = [
+  {
+    name: "betterleaks",
+    minVersion: [2, 0, 3],
+    sameMajor: true,
+    args: (dir) => [
+      "fs",
+      dir,
+      "--follow-symlinks",
+      "--validate=false",
+      "--analyze=false",
+      // The only marker gitleaks honors; the default adds `betterleaks:allow`.
+      "--allow-signature",
+      "gitleaks:allow",
+      "--output",
+      "-",
+      "--silent",
+      "--exit-code",
+      "0",
+      "--log-level",
+      "error",
+    ],
+    map: mapBetterleaksReport,
+  },
+  {
+    name: "gitleaks",
+    // Older releases treat `--report-path -` as a file name and write it to disk.
+    minVersion: [8, 21, 4],
+    args: (dir) => [
+      "dir",
+      dir,
+      "--follow-symlinks",
+      "--report-format",
+      "json",
+      "--report-path",
+      "-",
+      "--no-banner",
+      "--exit-code",
+      "0",
+      "--log-level",
+      "error",
+    ],
+    map: mapGitleaksReport,
+  },
+];
+
+/** Why the sweep cannot run with this tool, or undefined when it can. */
+export function unusable(tool: Tool, run: RunCmd): string | undefined {
+  const { name, minVersion, sameMajor } = tool;
+  const r = run(name, ["version"]);
+  if (r.error || r.status !== 0) return `${name} not found on PATH`;
   const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec((r.stdout ?? "").trim());
-  const need = MIN_VERSION.join(".");
-  if (!m) return `gitleaks version is unreadable (${need} or newer is needed)`;
+  const need = minVersion.join(".");
+  if (!m) return `${name} version is unreadable (${need} or newer is needed)`;
   const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const [a, b, c] = MIN_VERSION;
+  const [a, b, c] = minVersion;
+  const version = `${major}.${minor}.${patch}`;
+  if (sameMajor && major > a) return `${name} ${version} is not a v${a}`;
   const older = major !== a ? major < a : minor !== b ? minor < b : patch < c;
-  return older
-    ? `gitleaks ${major}.${minor}.${patch} is older than ${need}`
-    : undefined;
+  return older ? `${name} ${version} is older than ${need}` : undefined;
+}
+
+const sessionOf = (file: string) => basename(file).replace(/\.[^.]+$/, "");
+
+/**
+ * Map a Betterleaks v2 JSON report to findings. Only whitelisted fields are
+ * read. Undefined for a cut-off scan or another schema.
+ */
+export function mapBetterleaksReport(
+  report: unknown,
+): GitleaksFinding[] | undefined {
+  const r = report as {
+    schema_version?: unknown;
+    findings?: unknown;
+    scan?: { state?: unknown };
+  } | null;
+  if (
+    r?.schema_version !== "1" ||
+    r.scan?.state !== "complete" ||
+    !Array.isArray(r.findings)
+  )
+    return undefined;
+  const out: GitleaksFinding[] = [];
+  for (const f of r.findings) {
+    const file = f?.location?.path;
+    if (typeof f?.rule_id !== "string" || typeof file !== "string") continue;
+    const line = f.location.start_line;
+    const value = f.match?.value;
+    out.push({
+      rule: f.rule_id,
+      file,
+      line: typeof line === "number" ? line : 0,
+      sessionId: sessionOf(file),
+      ...(typeof value === "string" && value ? { value } : {}),
+    });
+  }
+  return out;
 }
 
 /** Map a gitleaks JSON report to findings. Only whitelisted fields are read. */
@@ -126,7 +229,7 @@ export function mapGitleaksReport(report: unknown): GitleaksFinding[] {
       rule: r.RuleID,
       file: r.File,
       line,
-      sessionId: basename(r.File).replace(/\.[^.]+$/, ""),
+      sessionId: sessionOf(r.File),
       ...(typeof r.Secret === "string" && r.Secret ? { value: r.Secret } : {}),
     });
   }
@@ -397,42 +500,33 @@ function realPath(file: string): string {
 }
 
 /**
- * Run gitleaks over `files` alone, through a private folder holding one link
- * per file, removed afterwards. Links have numbered names, since base names
- * repeat between projects. Without --follow-symlinks gitleaks reads no link and
- * still exits 0.
+ * Run `tool` over `files` alone, through a private folder holding one link per
+ * file, removed afterwards. Links have numbered names, since base names repeat
+ * between projects. Without --follow-symlinks neither tool reads a link, and
+ * both still exit 0.
  */
-function runOverLinks(files: Iterable<string>, run: RunCmd): ReturnType<RunCmd> {
+function runOverLinks(
+  files: Iterable<string>,
+  tool: Tool,
+  run: RunCmd,
+): ReturnType<RunCmd> {
   const dir = mkdtempSync(join(tmpdir(), "leak-sweep-"));
   try {
     let i = 0;
     for (const file of files) symlinkSync(file, join(dir, `${i++}.jsonl`));
-    return run("gitleaks", [
-      "dir",
-      dir,
-      "--follow-symlinks",
-      "--report-format",
-      "json",
-      "--report-path",
-      "-",
-      "--no-banner",
-      "--exit-code",
-      "0",
-      "--log-level",
-      "error",
-    ]);
+    return run(tool.name, tool.args(dir));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 /**
- * Run gitleaks over `files`, the transcripts to read; keep findings whose line
- * is newer than `since` (the same per-line window as the env-var scan).
- * Findings name a file by its real path. Gitleaks passes over a file it cannot
- * read without failing, so the caller checks that first. `skipped` says why
- * when gitleaks is absent or too old. A gitleaks failure throws with the exit
- * status only.
+ * Run the first usable tool over `files`, the transcripts to read; keep findings
+ * whose line is newer than `since` (the same per-line window as the env-var
+ * scan). Findings name a file by its real path. A file that cannot be read may
+ * be passed over without failing, so the caller checks that first. `skipped`
+ * says why no tool is usable. A failed scan throws with the exit status only,
+ * and the other tool is not tried.
  */
 export function sweepTranscripts(
   files: string[],
@@ -440,22 +534,27 @@ export function sweepTranscripts(
   since?: string,
   credentialNames?: Set<string>,
 ): SweepResult {
-  const unusable = gitleaksUnusable(run);
-  if (unusable) return { skipped: unusable, findings: [] };
+  const reasons: string[] = [];
+  const tool = TOOLS.find((t) => {
+    const reason = unusable(t, run);
+    if (reason) reasons.push(reason);
+    return !reason;
+  });
+  if (!tool) return { skipped: reasons.join("; "), findings: [] };
   const selected = new Set(files.map(realPath));
-  const r = runOverLinks(selected, run);
+  const r = runOverLinks(selected, tool, run);
   if (r.error || r.status !== 0)
-    throw new Error(`gitleaks failed (exit ${r.status ?? "none"})`);
-  let report: unknown;
+    throw new Error(`${tool.name} failed (exit ${r.status ?? "none"})`);
+  let found: GitleaksFinding[] | undefined;
   try {
-    report = JSON.parse(r.stdout ?? "");
+    found = tool.map(JSON.parse(r.stdout ?? ""));
   } catch {
     // Never echo the parser message: it can quote report text.
-    throw new Error("gitleaks report unreadable");
   }
+  if (!found) throw new Error(`${tool.name} report unreadable`);
   return {
     findings: filterSince(
-      mapGitleaksReport(report)
+      found
         .map((f) => ({ ...f, file: realPath(f.file) }))
         .filter((f) => selected.has(f.file)),
       since,

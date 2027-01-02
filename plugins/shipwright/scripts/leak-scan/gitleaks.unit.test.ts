@@ -5,7 +5,9 @@ import { factsFrom, keyInUse, shapeOf, verdictOf } from "./facts.ts";
 import {
   filterSince,
   groupByRule,
+  mapBetterleaksReport,
   mapGitleaksReport,
+  type RunCmd,
   sweepTranscripts,
 } from "./gitleaks.ts";
 
@@ -69,21 +71,118 @@ describe("groupByRule", () => {
   });
 });
 
-/** Fake gitleaks: `version` prints `version`, `dir` prints `stdout`. */
+const ABSENT = { status: null, error: new Error("ENOENT") };
+
+/** Only gitleaks is there: `version` prints `version`, `dir` prints `stdout`. */
 const fake = (stdout: string, version = "8.27.2", status = 0) => {
   const calls: string[][] = [];
-  const run = (_c: string, a: string[]) => {
+  const run = (c: string, a: string[]) => {
+    if (c !== "gitleaks") return ABSENT;
     calls.push(a);
     return a[0] === "dir" ? { status, stdout } : { status: 0, stdout: `${version}\n` };
   };
   return { run, calls };
 };
 
-describe("sweepTranscripts", () => {
-  it("reports skipped when gitleaks is absent", () => {
-    const run = () => ({ status: null, error: new Error("ENOENT") });
-    expect(sweepTranscripts([], run)).toEqual({
-      skipped: "gitleaks not found on PATH",
+/** A Betterleaks v2 JSON report. */
+const v2 = (findings: unknown[], state = "complete", schema = "1") =>
+  JSON.stringify({ schema_version: schema, findings, scan: { state } });
+const v2Finding = (rule: string, path: string, line: number, value: string) => ({
+  rule_id: rule,
+  match: { value, full: `token=${value}`, fingerprint: "fp-should-not-leak" },
+  attributes: { "fs.symlink": "/tmp/leak-sweep-x/0.jsonl" },
+  location: { path, start_line: line },
+});
+
+/** Both tools are there; `version` is that of Betterleaks. */
+const both = (stdout: string, { version = "2.0.3", status = 0 } = {}) => {
+  const calls: [string, string[]][] = [];
+  const run: RunCmd = (c, a) => {
+    calls.push([c, a]);
+    if (a[0] === "version")
+      return { status: 0, stdout: c === "betterleaks" ? version : "8.30.1" };
+    return c === "betterleaks" ? { status, stdout } : { status: 0, stdout: "[]" };
+  };
+  const scans = () => calls.filter(([, a]) => a[0] !== "version");
+  return { run, scans };
+};
+
+describe("mapBetterleaksReport", () => {
+  it("keeps only rule, file, line, session id and the matched value", () => {
+    const out = mapBetterleaksReport(
+      JSON.parse(v2([v2Finding("github-pat", "/p/sess-1.jsonl", 3, "V1"), {}])),
+    );
+    expect(out).toEqual([
+      {
+        rule: "github-pat",
+        file: "/p/sess-1.jsonl",
+        line: 3,
+        sessionId: "sess-1",
+        value: "V1",
+      },
+    ]);
+  });
+  it("rejects a report that is cut off or of another schema", () => {
+    for (const report of [v2([], "incomplete"), v2([], "complete", "2"), "[]", "null"])
+      expect(mapBetterleaksReport(JSON.parse(report))).toBeUndefined();
+  });
+});
+
+describe("sweepTranscripts with Betterleaks", () => {
+  const file = "/p/proj/sess-1.jsonl";
+
+  it("prefers Betterleaks when both tools are there", () => {
+    const t = both(v2([v2Finding("github-pat", file, 1, "V1")]));
+    const r = sweepTranscripts([file], t.run);
+    expect(t.scans().map(([c, a]) => [c, a[0]])).toEqual([["betterleaks", "fs"]]);
+    expect(r.findings).toMatchObject([{ rule: "github-pat", file, value: "V1" }]);
+  });
+
+  it("turns live validation off and never asks for it", () => {
+    const t = both(v2([]));
+    sweepTranscripts([file], t.run);
+    const [, args] = t.scans()[0] as [string, string[]];
+    expect(args).toContain("--validate=false");
+    expect(args).toContain("--analyze=false");
+    for (const arg of args) {
+      expect(arg).not.toMatch(/^-[a-z]*[va]/);
+      expect(arg).not.toMatch(/^--(validate|analyze)(?!=false$)/);
+    }
+  });
+
+  it("asks for an unredacted report on stdout only", () => {
+    const t = both(v2([]));
+    sweepTranscripts([file], t.run);
+    const [, args] = t.scans()[0] as [string, string[]];
+    expect(args[args.indexOf("--output") + 1]).toBe("-");
+    expect(args.some((a) => a.startsWith("--redact"))).toBe(false);
+  });
+
+  it("uses gitleaks when Betterleaks is not a v2 it knows", () => {
+    for (const version of ["1.10.1", "2.0.2", "3.0.0", "dev", ""]) {
+      const t = both("", { version });
+      expect(sweepTranscripts([file], t.run).skipped).toBeUndefined();
+      expect(t.scans().map(([c]) => c)).toEqual(["gitleaks"]);
+    }
+  });
+
+  it("throws on failure without echoing output, and does not try gitleaks", () => {
+    const failed = both("token=leaky", { status: 1 });
+    expect(() => sweepTranscripts([file], failed.run)).toThrow(
+      /^betterleaks failed \(exit 1\)$/,
+    );
+    expect(failed.scans()).toHaveLength(1);
+    for (const stdout of ["{oops token=leaky", v2([], "incomplete")])
+      expect(() => sweepTranscripts([file], both(stdout).run)).toThrow(
+        /^betterleaks report unreadable$/,
+      );
+  });
+});
+
+describe("sweepTranscripts with gitleaks only", () => {
+  it("reports skipped when neither tool is there", () => {
+    expect(sweepTranscripts([], () => ABSENT)).toEqual({
+      skipped: "betterleaks not found on PATH; gitleaks not found on PATH",
       findings: [],
     });
   });
@@ -119,7 +218,10 @@ describe("sweepTranscripts", () => {
   });
 });
 
-describe("sweepTranscripts: what gitleaks is given", () => {
+describe.each([
+  ["betterleaks", "2.0.3", v2([])],
+  ["gitleaks", "8.30.1", "[]"],
+])("sweepTranscripts: what %s is given", (tool, version, stdout) => {
   /** Records the scanned folder while it still exists. */
   const inspect = (status = 0) => {
     const seen = {
@@ -127,8 +229,9 @@ describe("sweepTranscripts: what gitleaks is given", () => {
       mode: 0,
       links: [] as [string, string][],
     };
-    const run = (_c: string, args: string[]) => {
-      if (args[0] !== "dir") return { status: 0, stdout: "8.30.1" };
+    const run = (c: string, args: string[]) => {
+      if (c !== tool) return ABSENT;
+      if (args[0] === "version") return { status: 0, stdout: version };
       const root = args[1] as string;
       seen.args = args;
       seen.mode = statSync(root).mode & 0o777;
@@ -136,7 +239,7 @@ describe("sweepTranscripts: what gitleaks is given", () => {
         name,
         readlinkSync(join(root, name)),
       ]);
-      return { status, stdout: "[]" };
+      return { status, stdout };
     };
     return { run, seen };
   };
@@ -153,7 +256,7 @@ describe("sweepTranscripts: what gitleaks is given", () => {
     expect(existsSync(g.seen.args[1] as string)).toBe(false);
   });
 
-  it("removes the folder when gitleaks fails", () => {
+  it("removes the folder when the tool fails", () => {
     const g = inspect(2);
     expect(() => sweepTranscripts(files, g.run)).toThrow(/exit 2/);
     expect(existsSync(g.seen.args[1] as string)).toBe(false);

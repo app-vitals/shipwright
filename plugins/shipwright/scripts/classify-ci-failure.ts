@@ -47,7 +47,7 @@ const BAD_CONCLUSIONS = new Set(["failure", "cancelled", "timed_out"]);
 const EARLY_STEP = /checkout|^set up job$|^(run )?actions\/setup-/i;
 const GIT_LOG_FLAKE = /Repository not found|exit code 128/i;
 const SHUTDOWN_LOG = /runner has received a shutdown signal|runner.*shutdown/i;
-const SCAN_JOB = /scan|secret|gitleaks|osv|grype|trivy|codeql|security/i;
+const SCAN_JOB = /scan|secret|gitleaks|betterleaks|osv|grype|trivy|codeql|security/i;
 
 const real = (reason: string): CiFailureResult => ({
   classification: "real-failure",

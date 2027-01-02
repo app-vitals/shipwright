@@ -74,7 +74,7 @@ const GENERATED = /(\.d\.ts|\.min\.js|\.pb\.go|_pb2\.py|\.generated\.\w+)$|(^|\/
 
 /** Secret-scanner names, shared by the CI secret-scanning and pre-commit detectors. */
 const SECRET_SCANNER =
-  /\b(gitleaks|trufflehog|detect-secrets|git-secrets|ggshield|secret[-_ ]?scan(ning)?|secretlint)\b/i;
+  /\b(gitleaks|betterleaks|trufflehog|detect-secrets|git-secrets|ggshield|secret[-_ ]?scan(ning)?|secretlint)\b/i;
 
 /** Sorted, de-duplicated, normalised file list with vendored/build dirs removed. */
 function files(r: ReadinessReader): string[] {
