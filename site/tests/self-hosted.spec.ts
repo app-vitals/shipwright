@@ -103,7 +103,26 @@ test("page names no competitor pricing tier", async ({ page }) => {
 
 test("facts carry a verified-as-of date", async ({ page }) => {
   await page.goto("/self-hosted");
-  await expect(page.getByText(/facts verified as of/i)).toBeVisible();
+  await expect(
+    page.getByText("Facts verified as of January 2, 2027"),
+  ).toBeVisible();
+});
+
+test("Grok Build row states opt-in plan review and vendor-hosted publishing, with citations", async ({
+  page,
+}) => {
+  await page.goto("/self-hosted");
+  const row = page.getByRole("row", { name: /grok build, formerly cursor/i });
+  await expect(row).toContainText(
+    "Plan review is opt-in, and app publishing goes to Grok Build's hosting rather than yours.",
+  );
+  await expect(row).not.toContainText("No spec phase, no deploy stage");
+  for (const url of [
+    "https://docs.grok.com/build/agents-window/agent/plan-mode",
+    "https://cursor.com/changelog/build-live-apps",
+  ]) {
+    await expect(row.locator(`a[href="${url}"]`)).toHaveCount(1);
+  }
 });
 
 test("CTA repeats the install command and links GitHub + a rollout conversation", async ({
