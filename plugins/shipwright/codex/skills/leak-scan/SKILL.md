@@ -22,7 +22,8 @@ fingerprints[] }`, or for a gitleaks task `{ agentId, rule, firstSeen,
 lastSeen, sessionCount, sessions[], locationCount, locations[], keyCount, keys[], fingerprints[] }`
 (plus `notReplaced[]`, `partialFingerprints`, `partialPlaces`, `missing` with the piece's `last4`, or `byName` when they apply), where each
 key is `{ kind, source, last4?, fingerprint?, count, example, facts? }` (`last4` and `fingerprint` only for
-values whose secret part, such as the password in `user:password`, can be isolated and has 16+ characters). An env-var task has `facts` too (see [Evidence and verdict](#evidence-and-verdict)). The lists hold at most 20 entries, newest first; the counts are totals. `fingerprints` holds at most 400. There are no PatrolFinding rows.
+values whose secret part, such as the password in `user:password`, can be isolated and has 16+ characters;
+a match with a private key header and 16+ characters beside its armor lines has a `fingerprint` either way). An env-var task has `facts` too (see [Evidence and verdict](#evidence-and-verdict)). The lists hold at most 20 entries, newest first; the counts are totals. `fingerprints` holds at most 400. There are no PatrolFinding rows.
 
 ## Patrol contract
 
@@ -113,8 +114,11 @@ following `nextCursor`. A failed or partial read stops the run before anything i
 - **Not replaced:** a key whose exact value is still in the agent's settings is filed again, and the
   task says it was not replaced. A complete or cut-off env-var match is always of such a value; a value
   found only next to its name is not, so a closed task settles it.
+- **Private key matches:** a match with a private key armor header and 16+ characters beside its
+  armor lines has a fingerprint, with no `last4` when the key cannot be isolated (encrypted with header
+  lines, diff output, two headers, or no key in it), so closing its task judges it.
 - **Unknown:** a different value is always reported. A key with no fingerprint (short, or its secret
-  cannot be isolated), one from a task filed without fingerprints, or one past the 400 limit is
+  cannot be isolated and it is not such a private key match), one from a task filed without fingerprints, or one past the 400 limit is
   unknown and reported again.
 
 ### Task shape

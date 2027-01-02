@@ -25,7 +25,10 @@ const REASON_ORDER: DropReason[] = [
   "fixture",
 ];
 
-/** Shorter secrets show no characters and get no fingerprint. */
+/**
+ * Shorter secrets show no characters and get no fingerprint. A private key
+ * match is measured whole; see maskValue.
+ */
 export const MIN_MASKABLE_LENGTH = 16;
 
 /** Vendor documentation values, assembled so no scanner flags this file. */
@@ -168,6 +171,11 @@ const PAIR = /^[^\s:;,@&=?#|"'/\\]*:([^:@]+)$/;
 const USERINFO =
   /^(?:[a-z][a-z\d+.-]*:\/\/)?[^\s:;,@&=?#|"'/\\]*:([^:@/?#]+)@[^@]+$/i;
 const PEM = /^-----BEGIN [^-]*-----([^-]*)-----END [^-]*-----$/;
+/** A private key armor line, as the gitleaks `private-key` rule reads it. */
+const PRIVATE_KEY_ARMOR =
+  /-----(?:BEGIN|END)[ A-Z0-9_-]{0,100}?PRIVATE KEY(?: BLOCK)?-----/gi;
+const PRIVATE_KEY_HEADER =
+  /-----BEGIN[ A-Z0-9_-]{0,100}?PRIVATE KEY(?: BLOCK)?-----/i;
 /** A URL with no userinfo, port or query, such as a webhook. */
 const PLAIN_URL = /^https?:\/\/([^:@?#]+)$/i;
 
@@ -221,7 +229,7 @@ function maskableSecret(value: string): string | undefined {
 /**
  * The part of a value whose cut-off pieces are worth finding: its secret as
  * written, without the host, user or path around it. Undefined when that cannot
- * be told apart, which covers every value maskValue shows nothing of.
+ * be told apart, which covers every value maskValue shows no characters of.
  */
 export function pieceSource(value: string): string | undefined {
   const secret = maskableSecret(value);
@@ -239,16 +247,21 @@ export function pieceSource(value: string): string | undefined {
 
 /**
  * What may be shown and stored for a value: nothing when its secret is short
- * or cannot be isolated.
+ * or cannot be isolated. A match with a private key header is the exception:
+ * it keeps its fingerprint, without last4, so that a judged key is recognised.
  */
 export function maskValue(value: string): {
   last4?: string;
   fingerprint?: string;
 } {
   const secret = maskableSecret(value);
-  if (secret === undefined) return {};
+  if (PRIVATE_KEY_HEADER.test(value)) {
+    // normalizeValue leaves some armor lines, which are not part of the body.
+    const body = normalizeValue(value.replace(PRIVATE_KEY_ARMOR, ""));
+    if (body.length < MIN_MASKABLE_LENGTH) return {};
+  } else if (secret === undefined) return {};
   return {
-    last4: secret.slice(-4),
+    ...(secret === undefined ? {} : { last4: secret.slice(-4) }),
     fingerprint: createHash("sha256")
       .update(normalizeValue(value))
       .digest("hex"),

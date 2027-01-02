@@ -52,7 +52,10 @@ export type FactsOf = (value: string, seen: (Seen | undefined)[]) => KeyFacts;
 export interface LeakKey {
   kind: string;
   source: string;
-  /** Neither is set when no characters can be shown safely (see maskValue). */
+  /**
+   * Neither is set when no characters can be shown safely, except that a
+   * private key match keeps its fingerprint (see maskValue).
+   */
   last4?: string;
   fingerprint?: string;
   /** Distinct file:line places. */

@@ -1340,6 +1340,54 @@ describe("runPatrol remembers judged keys", () => {
     }
   });
 
+  it("does not refile a closed private key that shows no characters", async () => {
+    const armor = (edge: string) =>
+      ["-----", edge, " PRIVATE KEY-----"].join("");
+    const body = "Q7w2E9r4T1y6U3i8".repeat(4);
+    const wrap = (inner: string) =>
+      `${armor("BEGIN")}\n${inner}\n${armor("END")}`;
+    for (const value of [
+      wrap(`Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,0F1E2D\n\n${body}`),
+      wrap(`-${body}\n+${body}`),
+      `${armor("BEGIN")} see ${wrap(body)}`,
+    ]) {
+      writeFileSync(
+        join(dir, "proj", "s1.jsonl"),
+        j({
+          sessionId: "s1",
+          timestamp: "2026-02-01T00:00:00Z",
+          message: value,
+        }),
+      );
+      const runCmd = fakeGitleaks((root) => [
+        {
+          RuleID: "private-key",
+          Secret: value,
+          File: join(root, "proj", "s1.jsonl"),
+          StartLine: 1,
+        },
+      ]).runCmd;
+      const s = store();
+      await run(s.fetchFn, { runCmd });
+      expect(s.rows).toHaveLength(1);
+      const [filed] = (
+        s.rows[0] as Row & { metadata: { leakPatrol: LeakMetadata } }
+      ).metadata.leakPatrol.keys as NonNullable<LeakMetadata["keys"]>;
+      expect(filed?.fingerprint).toBe(printOf(value));
+      expect(filed?.last4).toBeUndefined();
+      const text = s.bodies.join();
+      expect(text).toContain("no characters can be shown safely");
+      expect(text).not.toContain("undefined");
+      expect(text).not.toContain(body.slice(0, 16));
+      (s.rows[0] as Row).status = "done";
+
+      const again = await run(s.fetchFn, { runCmd, now: later });
+      expect(again.filed).toEqual([]);
+      expect(again.updated).toEqual([]);
+      expect(again.metrics).toMatchObject({ already_judged: 1, rules: 0 });
+    }
+  });
+
   it("refiles a closed env-var key still in settings and says so", async () => {
     const s = store(["VAR_A"]);
     await run(s.fetchFn);
