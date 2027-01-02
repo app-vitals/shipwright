@@ -9,7 +9,86 @@
 - The MCP image release path filter must include the shared file.
 
 ## Overview text
-See `overview-draft.md` in this folder.
+```
+=== full (read + chat) (1013)
+Shipwright has two concerns: the Shipwright loop, and agent operations.
+
+1. The Shipwright loop: how work gets built.
+- New features start with prd, which ends in a spec or a roadmap.
+- All new work goes through plan-session, which creates the tasks. Build tasks are not filed directly.
+- The loop then runs dev-task, review, patch and merge (merge is opt-in). Running plan-session inside the loop is experimental.
+- Each step is run by an agent or a person.
+
+2. Agent operations: how work is going and how to improve it.
+- Progress: sessions_list, session_get, tasks_list, task_get, prs_list, pr_get.
+- Blocked or stuck: blocked_overview.
+- Metrics and outcomes: metrics_catalog, metric_get, perfect_pr, review_findings, adherence_trend, adherence_explain, adherence_skipped, adherence_run.
+- Patrol tasks waiting for a person are handled by the system-cron-triage step.
+- Learnings are captured by the learn and learn-dream steps.
+To have a step run, ask an agent with chat_agents_list, chat_send and chat_wait.
+
+=== read only (1012)
+Shipwright has two concerns: the Shipwright loop, and agent operations.
+
+1. The Shipwright loop: how work gets built.
+- New features start with prd, which ends in a spec or a roadmap.
+- All new work goes through plan-session, which creates the tasks. Build tasks are not filed directly.
+- The loop then runs dev-task, review, patch and merge (merge is opt-in). Running plan-session inside the loop is experimental.
+- Each step is run by an agent or a person.
+
+2. Agent operations: how work is going and how to improve it.
+- Progress: sessions_list, session_get, tasks_list, task_get, prs_list, pr_get.
+- Blocked or stuck: blocked_overview.
+- Metrics and outcomes: metrics_catalog, metric_get, perfect_pr, review_findings, adherence_trend, adherence_explain, adherence_skipped, adherence_run.
+- Patrol tasks waiting for a person are handled by the system-cron-triage step.
+- Learnings are captured by the learn and learn-dream steps.
+This connection cannot message agents, so a person asks an agent to run a step.
+
+=== chat only (790)
+Shipwright has two concerns: the Shipwright loop, and agent operations.
+
+1. The Shipwright loop: how work gets built.
+- New features start with prd, which ends in a spec or a roadmap.
+- All new work goes through plan-session, which creates the tasks. Build tasks are not filed directly.
+- The loop then runs dev-task, review, patch and merge (merge is opt-in). Running plan-session inside the loop is experimental.
+- Each step is run by an agent or a person.
+
+2. Agent operations: how work is going and how to improve it.
+- Progress, blocks and outcomes: ask an agent.
+- Patrol tasks waiting for a person are handled by the system-cron-triage step.
+- Learnings are captured by the learn and learn-dream steps.
+To have a step run, ask an agent with chat_agents_list, chat_send and chat_wait.
+
+=== no tools (742)
+Shipwright has two concerns: the Shipwright loop, and agent operations.
+
+1. The Shipwright loop: how work gets built.
+- New features start with prd, which ends in a spec or a roadmap.
+- All new work goes through plan-session, which creates the tasks. Build tasks are not filed directly.
+- The loop then runs dev-task, review, patch and merge (merge is opt-in). Running plan-session inside the loop is experimental.
+- Each step is run by an agent or a person.
+
+2. Agent operations: how work is going and how to improve it.
+- Patrol tasks waiting for a person are handled by the system-cron-triage step.
+- Learnings are captured by the learn and learn-dream steps.
+This connection cannot message agents, so a person asks an agent to run a step.
+
+=== plugin (784)
+Shipwright has two concerns: the Shipwright loop, and agent operations.
+
+1. The Shipwright loop: how work gets built.
+- New features start with prd, which ends in a spec or a roadmap.
+- All new work goes through plan-session, which creates the tasks. Build tasks are not filed directly.
+- The loop then runs dev-task, review, patch and merge (merge is opt-in). Running plan-session inside the loop is experimental.
+- Each step is run by an agent or a person.
+
+2. Agent operations: how work is going and how to improve it.
+- Progress: task-store and pull-requests.
+- Blocked or stuck: unblock and investigate-stuck.
+- Patrol tasks waiting for a person: system-cron-triage.
+- Learnings: learn and learn-dream.
+The steps named here are skills in this plugin: run one, or ask an agent to.
+```
 
 ## Tasks
 
@@ -23,7 +102,7 @@ See `overview-draft.md` in this folder.
 All in app-vitals/shipwright, priority medium, no HITL, one PR each.
 
 ### 1.1
-- The shared and plugin source files hold the approved text in `overview-draft.md`; generated copies are committed and `check:plugin` passes.
+- The shared and plugin source files hold the text under Overview text; generated copies are committed and `check:plugin` passes.
 - The session-start text names no MCP tool, since the MCP server may not be connected.
 - A new Claude Code session receives the text, including a headless `claude -p` run. The PR records the evidence.
 - The PR records how Codex treats the hook (plugin hooks need the user's trust) and that the Codex package check passes.
@@ -31,7 +110,7 @@ All in app-vitals/shipwright, priority medium, no HITL, one PR each.
 - Safe to deploy standalone: yes. Reaches plugin users on merge.
 
 ### 1.2
-- `instructions` is built from the shared file and the tools the connection is served, matching `overview-draft.md`: read and chat, read only (service token, stdio, no chat grant), and chat only (account owner or member).
+- `instructions` is built from the shared file and the tools the connection is served, matching the text under Overview text: read and chat, read only (service token, stdio, no chat grant), and chat only (account owner or member).
 - A tool the connection does not have is not named, and no plugin skill is presented as something the reader can run.
 - `chat_send` description carries the one sentence; `docs/mcp-tools.md` is regenerated.
 - A change to the shared file releases a new MCP server image (`.github/workflows/release.yml` path filter).
