@@ -3582,12 +3582,28 @@ test.describe("Dashboard — blocked-work section (Quality tab)", () => {
     await expect(page.locator("#blocked-work-named")).toHaveText(
       "8/10 (80%) named",
     );
+    await expect(page.locator("#blocked-work-waiting")).toHaveText(
+      "3 tasks are waiting on an earlier task.",
+    );
     await expect(page.locator("#blocked-work-trend [data-series]")).toHaveCount(
       2,
     );
     const bars = page.locator("#blocked-work-bars [data-category]");
     await expect(bars).toHaveCount(2);
     await expect(bars.first()).toHaveAttribute("data-category", "ci");
+    await expect(page.locator("#blocked-work-trend-tbody td")).toHaveText([
+      "2026-11-02",
+      "10",
+      "2/10 (20%)",
+    ]);
+    await expect(page.locator("#blocked-work-bars-tbody td")).toHaveText([
+      "ci",
+      "8/10 (80%)",
+      "1.0h/11.0h (9%)",
+      "unnamed",
+      "2/10 (20%)",
+      "10.0h/11.0h (91%)",
+    ]);
     await page.getByRole("button", { name: "Time blocked" }).click();
     await expect(bars.first()).toHaveAttribute("data-category", "unnamed");
 
@@ -3608,6 +3624,7 @@ test.describe("Dashboard — blocked-work section (Quality tab)", () => {
     await expect(page.locator("#blocked-work-blocks")).toHaveText("0");
     await expect(page.locator("#blocked-work-empty")).toBeVisible();
     await expect(page.locator("#blocked-work-data")).toBeHidden();
+    await expect(page.locator("#blocked-work-waiting-line")).toBeHidden();
   });
 
   test("a failed read shows not available and other sections still render", async ({
