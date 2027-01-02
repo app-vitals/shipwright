@@ -209,7 +209,7 @@ curl -sf -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks" \
-  -d '{"id": "TSS-X.1", "title": "...", "status": "pending", "repo": "...", "branch": "feat/tss-x-1-...", "originKind": "skill", "originRef": "{skill-name}"}' | jq .
+  -d '{"id": "TSS-X.1", "title": "...", "status": "pending", "repo": "...", "branch": "feat/tss-x-1-...", "originKind": "cron", "originRef": "<CRON_ID>"}' | jq .
 # 201 → inserted, 409 → already exists (skip)
 ```
 
