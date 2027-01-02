@@ -904,14 +904,18 @@ describe("HttpTaskStoreClient block reads", () => {
     ]);
   });
 
-  test("getBlockSummary repeats repo and sends account and subject kind", async () => {
+  test("getBlockSummary repeats repo and sends account, subject kind and range", async () => {
     const { fetch, calls } = recordingFetch(() => ({}));
     await storeClient(fetch).getBlockSummary({
       accountId: "acct_1",
       repo: ["org/a", "org/b"],
       subjectKind: "pull_request",
+      from: "2026-06-01T07:00:00.000Z",
+      to: "2026-06-08T06:59:59.999Z",
     });
     expect(calls[0]?.pathname).toBe("/block-episodes/summary");
+    expect(calls[0]?.searchParams.get("from")).toBe("2026-06-01T07:00:00.000Z");
+    expect(calls[0]?.searchParams.get("to")).toBe("2026-06-08T06:59:59.999Z");
     expect(calls[0]?.searchParams.getAll("repo")).toEqual(["org/a", "org/b"]);
     expect(calls[0]?.searchParams.get("accountId")).toBe("acct_1");
     expect(calls[0]?.searchParams.get("subjectKind")).toBe("pull_request");

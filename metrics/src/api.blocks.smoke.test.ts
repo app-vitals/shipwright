@@ -111,9 +111,21 @@ const EPISODES = [
     durationMs: 120_000,
   }),
   episode("7", { accountId: ACC_B, reasonText: "other account only" }),
+  // Before the 7-day window.
+  episode("8", {
+    reasonText: "before the window",
+    startTime: "2026-05-01T10:00:00.000Z",
+    endTime: "2026-05-01T11:00:00.000Z",
+  }),
 ];
 
-function makeApp(opts: { quality?: boolean; provider?: MetricsProvider } = {}) {
+function makeApp(
+  opts: {
+    quality?: boolean;
+    provider?: MetricsProvider;
+    cacheTtlMs?: number;
+  } = {},
+) {
   const store = new CallCountingTaskStoreClient(
     new RecordedTaskStoreClient(
       [],
@@ -158,7 +170,7 @@ function makeApp(opts: { quality?: boolean; provider?: MetricsProvider } = {}) {
       }),
       FixedClock("2026-06-12T12:00:00.000Z"),
       undefined,
-      0,
+      opts.cacheTtlMs ?? 0,
     );
   const accounts = {
     ...makeAccountsClientMock(async () => []),
@@ -301,6 +313,28 @@ describe("GET /metrics/quality/blocks", () => {
     expect(store.count("getWaitingOnDependencyCount")).toBe(0);
   });
 
+  test("each subject kind is cached on its own", async () => {
+    const { app, store } = makeApp({ cacheTtlMs: 60_000 });
+    const read = async (kind: string) => {
+      const res = await app.request(
+        `${PATH}?preset=7d&subjectKind=${kind}&accountId=${ACC_A}`,
+        BEARER,
+      );
+      return (await res.json()).data;
+    };
+    const tasks = await read("task");
+    const prs = await read("pull_request");
+    expect(tasks.unnamedTexts).toEqual([
+      { text: "stuck at <n>", count: 2 },
+      { text: "other thing", count: 1 },
+    ]);
+    expect(prs.unnamedTexts).toEqual([{ text: "stuck at <n>", count: 1 }]);
+    expect(store.count("getBlockSummary")).toBe(2);
+    // The cache is live: a repeat of the first view reads nothing new.
+    expect(await read("task")).toEqual(tasks);
+    expect(store.count("getBlockSummary")).toBe(2);
+  });
+
   test("a bad subject kind, half-open range or compare is a 400", async () => {
     const { app } = makeApp();
     for (const q of [
@@ -350,6 +384,13 @@ describe("GET /metrics/export/quality/blocks", () => {
     expect(got[6]).toBe(
       `task,task-6,org/a,ci,main_red,either,2026-06-10T10:00:00.000Z,,120000,,"'=HYPERLINK(1), with a comma"`,
     );
+  });
+
+  test("an episode started before the range is not exported", async () => {
+    const res = await makeApp().app.request(EXPORT, await member());
+    const text = await res.text();
+    expect(text).toContain("task-1,");
+    expect(text).not.toContain("before the window");
   });
 
   test("a bearer token alone is refused, and the tab switch hides it", async () => {
