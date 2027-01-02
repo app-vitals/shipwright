@@ -110,14 +110,14 @@ All in app-vitals/shipwright, priority medium, no HITL, one PR each.
 - Safe to deploy standalone: yes. Reaches plugin users on merge.
 
 ### 1.2
-- `instructions` is built from the shared file and the tools the connection is served, matching the text under Overview text: read and chat, read only (service token, stdio, no chat grant), and chat only (account owner or member).
+- `instructions` is built from the shared file and the tools the connection is served, matching the text under Overview text: read and chat, read only (service token, stdio, no chat grant), chat only (account owner or member), and no tools (account owner or member who is served no chat tools).
 - A tool the connection does not have is not named, and no plugin skill is presented as something the reader can run.
 - `chat_send` description carries the one sentence; `docs/mcp-tools.md` is regenerated.
 - A change to the shared file releases a new MCP server image (`.github/workflows/release.yml` path filter).
 - Pattern mcp-tools-no-filter-or-page: MCP tools do not filter or page rows the task-store API already returned.
 - Pattern task-store-client-factory: do not construct a task-store client inline.
 - Pattern task-state-classify-single-home and task-column-bucket-single-home: do not redefine these. Canonical home: task-store/src/task-state.ts.
-- Tests: add a smoke test for each connection kind (read and chat; service token; stdio; signed in without chat grant; chat only; no tools) asserting every tool name in `instructions` is in that connection's `tools/list`, and the length limit. Nothing retired.
+- Tests: add a smoke test for each connection kind (read and chat; service token; stdio; signed in without chat grant; chat only; no tools) asserting that `client.getInstructions()` equals the matching variant under Overview text (written out as expected text in the test, not rebuilt with the production builder), that every tool name in it is in that connection's `tools/list`, and the length limit. In `release.content.test.ts`, give `mcp-server` its own expected path filter that includes the shared overview file, still asserted with `toEqual`; the other services keep their current one. Nothing retired.
 - Safe to deploy standalone: yes (additive).
 
 ### 1.3
