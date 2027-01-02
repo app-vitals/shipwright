@@ -35,6 +35,22 @@ test("page title targets the Shipwright vs Devin comparison query", async ({
   );
 });
 
+test("meta descriptions contrast spec-to-deploy with spec-to-merge, not spec-to-PR", async ({
+  page,
+}) => {
+  await page.goto("/vs/devin");
+  for (const selector of [
+    'meta[name="description"]',
+    'meta[property="og:description"]',
+    'meta[name="twitter:description"]',
+  ]) {
+    const description =
+      (await page.locator(selector).getAttribute("content")) ?? "";
+    expect(description).toContain("spec-to-deploy vs spec-to-merge");
+    expect(description).not.toContain("spec-to-PR");
+  }
+});
+
 test("page ships no runtime JS beyond the analytics tag", async ({ page }) => {
   await page.goto("/vs/devin");
   await expectNoRuntimeJsBeyondAnalytics(page);
@@ -69,14 +85,35 @@ test("deployment contrast uses the Cognition-hosted framing, never the refuted c
   expect(text).not.toContain("devin has no private deployment");
 });
 
-test("pipeline-depth row states Shipwright's deploy stage vs Devin stopping at PR", async ({
+test("pipeline-depth row states Shipwright's deploy stage vs Devin stopping at merge", async ({
   page,
 }) => {
   await page.goto("/vs/devin");
   const text = (await page.locator("main").textContent())?.toLowerCase() ?? "";
   expect(text).toMatch(/spec.*plan.*build.*test.*pr.*deploy/i);
+  expect(text).toContain("spec through pr review and merge.");
+  await expect(
+    page
+      .getByRole("row", { name: /Pipeline/ })
+      .locator(`a[href="https://docs.devin.ai/release-notes/2026"]`),
+  ).toHaveCount(1);
   expect(text).toContain("production deploys go through your existing ci/cd");
   expect(text).not.toContain("deploy step is not part of the agent's scope");
+});
+
+test("deployment and choose-when copy reflects the latest re-verification", async ({
+  page,
+}) => {
+  await page.goto("/vs/devin");
+  const text = ((await page.locator("main").textContent()) ?? "").replace(
+    /\s+/g,
+    " ",
+  );
+  expect(text).toContain("both of its deployment models are Cognition-hosted");
+  expect(text).toContain("not ending at a merged PR.");
+  expect(text).toContain(
+    "Claude, GPT, Gemini, SpaceXAI, open models and Cognition's own SWE models",
+  );
 });
 
 test("'Choose Devin when' section is present", async ({ page }) => {
@@ -92,7 +129,7 @@ test("every Devin claim carries a citation link, and the page shows a verified-a
   page,
 }) => {
   await page.goto("/vs/devin");
-  await expect(page.getByText(/facts verified as of December 2, 2026/i)).toBeVisible();
+  await expect(page.getByText(/facts verified as of January 2, 2027/i)).toBeVisible();
   // At least the deployment-overview and pricing sources are linked.
   await expect(
     page.locator('a[href*="docs.devin.ai"]').first(),
