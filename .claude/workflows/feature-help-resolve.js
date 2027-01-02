@@ -56,7 +56,7 @@ For each finding, open the source the reviewer cites and read the lines yourself
 
 Do not edit \`site/docs-source-map.json\`, the tests, the build script, the skill, or any other feature's files.
 
-If you changed the deck, rebuild from ${wt(it.id)}/site with \`SIZZLE_PLUGIN_DIR=${SIZZLE} bun scripts/build-reel.ts ${it.id}\` (if it stops on a voice mismatch, return status "blocked"). Then from the worktree run \`bun test scripts/reels.unit.test.ts scripts/system-crons-docs.unit.test.ts scripts/loop-cron-docs.unit.test.ts site/scripts\` and \`bunx biome lint . --diagnostic-level=error\`; both must pass. Restore any changed \`bun.lock\`.
+If you changed the deck, rebuild from ${wt(it.id)}/site with \`SIZZLE_PLUGIN_DIR=${SIZZLE} bun scripts/build-reel.ts ${it.id}\` (if the build stops on a missing tool or a voice file checksum, return status "blocked"). Then from the worktree run \`bun test scripts/reels.unit.test.ts scripts/system-crons-docs.unit.test.ts scripts/loop-cron-docs.unit.test.ts site/scripts\` and \`bunx biome lint . --diagnostic-level=error\`; both must pass. Restore any changed \`bun.lock\`.
 
 Commit with one signed commit, staging files by name: \`git commit -S -m "docs(site): resolve the open review findings on the ${it.id} help" -m "Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
 Claude-Session: ${SESSION}"\`. Do not push.

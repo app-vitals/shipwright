@@ -66,10 +66,12 @@ says where the header tooltip goes.
    [references/reel-outline.md](references/reel-outline.md).
 5. **Build.** From `site/`:
    `SIZZLE_PLUGIN_DIR=<sizzle plugin dir> bun scripts/build-reel.ts <id>`
-   Never pass `--final`. The build first checks that this machine's system voice matches the
-   reference in `site/reels/voice.json` and stops if it does not: reels are built on the
-   reference Mac only, and a mismatch is a reason to stop and report, never to work around.
-   The build also fails over five minutes; cut narration and rebuild.
+   It needs ffmpeg and the Python packages in `site/scripts/reel-requirements.txt`
+   (`site/reels/README.md` has the setup). Every reel is narrated in the one voice pinned in
+   `site/reels/voice.json`; do not change that file for a single reel. The build fails over
+   five minutes; cut narration and rebuild. Without the tools, push the deck anyway: on a pull
+   request from a branch of this repository the Reels workflow builds the reel and commits it
+   to the branch, and steps 6 and 7 wait for that commit (`git pull` it first).
 6. **Scripted checks.** All must pass:
    `bun test scripts/reels.unit.test.ts scripts/loop-cron-docs.unit.test.ts scripts/system-crons-docs.unit.test.ts scripts/help-catalogue-docs.unit.test.ts scripts/docs-source-map.unit.test.ts site/scripts`
    (for a console area, also the unit or smoke test file of the page you added the tooltip to),
@@ -98,8 +100,8 @@ worktree, one branch and one pull request each, without a person in the loop:
 | `feature-help` | Per feature: author (steps 1 to 7), independent claims review, one fix round, second review, a last correction of only the points still open with a check of only that correction, then the pull request. Still flagged after that: opened as a draft with **Needs a human**. |
 | `feature-help-resolve` | Per draft: fix only the findings still open, verify only those fixes, then mark the pull request ready or leave it a draft with what remains. |
 
-Start a Claude Code session in this repository on the reference Mac and ask it to run the
-workflow by name with these arguments:
+Start a Claude Code session in this repository on a machine that can build a reel (step 5)
+and ask it to run the workflow by name with these arguments:
 
 ```json
 {

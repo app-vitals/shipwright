@@ -1,9 +1,15 @@
 {
-  "$comment": "The reference voice for every reel. build-reel.ts speaks `sentence` with the building Mac's system voice and refuses to build unless the result matches one of `fingerprints` (see site/scripts/reel-voice.ts). The voice is a system voice that cannot be selected by name, so reels are built on the reference Mac. To change the voice on purpose, run `bun scripts/build-reel.ts --record-voice` from site/ and rebuild every reel.",
-  "sentence": "Shipwright Harness voice check: one task in, one pull request out.",
-  "fingerprints": [
-    "88aff72454fc368b579c2a065a4a66ac1badf4a6275dd7e26152a862a10ff403",
-    "bff75c4a26e2b6069fb96c620c5f79417e5b38e4ae76de06e38ef7e64da3147f",
-    "e16ba92a88526b153ffef83a537cbd069740aaa5b6db814c351c2f23db86f44a"
-  ]
+  "$comment": "The one voice every reel is narrated in. build-reel.ts downloads `model` and `voices` once, checks each against its sha256, and speaks every narration with `voice` (see site/scripts/reel-voice.ts and reel-narrate.py). The Kokoro model and its voices are Apache-2.0 licensed and run on a CPU on Linux or macOS, so a reel can be built in CI. Changing anything here makes every built reel stale: rebuild them all with `bun scripts/build-reel.ts --stale`.",
+  "engine": "kokoro-onnx",
+  "voice": "af_sarah",
+  "lang": "en-us",
+  "speed": 1,
+  "model": {
+    "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
+    "sha256": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
+  },
+  "voices": {
+    "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+    "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+  }
 }
