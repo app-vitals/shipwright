@@ -6,8 +6,8 @@ import {
   isBrokerPlaceholder,
   kindLabel,
   maskValue,
-  pieceSource,
   normalizeValue,
+  pieceSource,
 } from "./classify.ts";
 import { githubToken } from "./github-token.fixture.ts";
 
