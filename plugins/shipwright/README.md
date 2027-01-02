@@ -100,7 +100,7 @@ planning/workspace-switcher/
 
 ## Patrols
 
-Patrols are scheduled checks of one repo. Scans record what they find, and the matching fix skills queue tasks for the loop.
+Patrols are scheduled checks of one repo. Scans record what they find, and the matching fix skills queue tasks for the loop. `/leak-scan` works differently: it scans one agent's own transcripts rather than a repo, has no fix skill, and files rotation tasks for a person.
 
 | Area | Commands |
 |------|----------|
@@ -116,7 +116,7 @@ Pipeline analytics (cycle time, first-time quality, CI gate, cost) come from the
 
 ## Test Readiness Pipeline
 
-A five-phase pipeline that audits whether a codebase's tests can be trusted by an autonomous agent. Phases 1–4 are read-only on source; Phase 5 queues task-store tasks. `/test-readiness --repo org/repo` runs all five in order. Output lands in `docs/test-readiness/` — the same location `/research-docs` digests into `docs/testing.md`.
+A five-phase pipeline that audits whether a codebase's tests can be trusted by an autonomous agent. Phases 1–4 are read-only on source; Phase 5 queues task-store tasks. `/test-readiness --repo org/repo --full --publish` runs all five in order and queues the tasks; without `--full` it starts at the first stale phase, and without `--publish` Phase 5 is a dry run. Output lands in `docs/test-readiness/` — the same location `/research-docs` digests into `docs/testing.md`.
 
 | Command | Phase | Description |
 |---------|-------|-------------|
