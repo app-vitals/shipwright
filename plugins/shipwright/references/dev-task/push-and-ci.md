@@ -44,4 +44,4 @@ print a cleanup summary, PATCH `{"status":"blocked","blockedReason":"pr_creation
 4. Fix loop: max 6 attempts; each a fresh `general-purpose` subagent (`run_in_background: false`) given the logs, the PR diff,
    and numbered prior attempts ("try a different approach"); it fixes, validates, commits `fix: ...`, pushes. Re-check merge
    state and CI after each.
-5. Exhausted → print `CI GATE FAILED`, run PR failure cleanup, PATCH `{"status":"blocked","blockedReason":"ci_max_retries_exhausted","reasonCode":"ci_max_retries_exhausted","pr":N}`.
+5. Exhausted → print `CI GATE FAILED`, run PR failure cleanup, PATCH `{"status":"blocked","blockedReason":"ci_max_retries_exhausted","pr":N,"reasonCode":"ci_max_retries_exhausted"}`.

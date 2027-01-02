@@ -260,6 +260,7 @@ describe("merge failure reason", () => {
         expect(JSON.parse(body)).toEqual({
           blocked: true,
           blockedReason: `Squash merge failed — ${error}`,
+          reasonCode: "squash_merge_failed",
         });
       });
     },
