@@ -659,8 +659,8 @@ to the workflow's file name, and run from the repo root:
 ```bash
 LATEST="$TOOLS_DIR/$WORKFLOW.latest.json"
 SUCCESS="$TOOLS_DIR/$WORKFLOW.success.json"
-gh run list --repo "$REPO" --workflow "$WORKFLOW" --branch "$DEFAULT_BRANCH" --status completed --limit 1 --json databaseId,createdAt,conclusion,status > "$LATEST"
-gh run list --repo "$REPO" --workflow "$WORKFLOW" --branch "$DEFAULT_BRANCH" --status success --limit 1 --json databaseId,createdAt,conclusion,status > "$SUCCESS"
+gh run list --repo "$REPO" --all --workflow "$WORKFLOW" --branch "$DEFAULT_BRANCH" --status completed --limit 1 --json databaseId,createdAt,conclusion,status > "$LATEST"
+gh run list --repo "$REPO" --all --workflow "$WORKFLOW" --branch "$DEFAULT_BRANCH" --status success --limit 1 --json databaseId,createdAt,conclusion,status > "$SUCCESS"
 bun "{% plugin_root %}/scripts/workflow-staleness.ts" --workflow ".github/workflows/$WORKFLOW" --runs "$LATEST" --runs "$SUCCESS"
 ```
 

@@ -770,9 +770,7 @@ describe("SKILL.md — workflow staleness rule", () => {
   const rule = () => between("### Workflow staleness check", "## Step 5.5:");
 
   it("states the rule once and computes it with the script", () => {
-    expect(rule()).toContain(
-      '/scripts/workflow-staleness.ts" --workflow',
-    );
+    expect(rule()).toContain('/scripts/workflow-staleness.ts" --workflow');
     expect(rule()).toContain("latest completed default-branch run failed");
     expect(rule()).toContain("3 days");
     expect(rule()).toContain("14 days");
@@ -1189,5 +1187,15 @@ describe("SKILL.md — missing CODEOWNERS posture rule", () => {
     expect(section("## Step 6:", "## Step 7:")).toContain(
       "posture-codeowners-missing",
     );
+  });
+});
+
+describe("workflow staleness listings", () => {
+  it("includes disabled workflows, which gh omits by default", () => {
+    const listings = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("gh run list") && l.includes('"$WORKFLOW"'));
+    expect(listings.length).toBe(2);
+    for (const line of listings) expect(line).toContain("--all");
   });
 });
