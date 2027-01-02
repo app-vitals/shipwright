@@ -11,13 +11,19 @@
  * update has committed, never inside the database transaction, and swallows (and
  * logs as a warning) anything the callback throws, so the update path never
  * depends on it.
+ *
+ * Each opened episode stores the writing method, and in `report` mode how its
+ * reason arrived (`reasonSource`); `off` stores no source (block-reasons 5.1).
+ * Neither mode refuses a write.
  */
 
 import {
+  type BlockReasonRequiredMode,
   type BlockWrite,
   type EpisodeAction,
   episodeAction,
   openingReason,
+  reasonSourceFor,
 } from "./block-episode.ts";
 import {
   BlockEpisodeService,
@@ -69,28 +75,38 @@ async function record(
   kind: BlockSubjectKindName,
   subject: BlockSubject,
   decision: EpisodeAction,
-  closing: { method: string; actor: string | null },
+  writer: { method: string; actor: string | null },
   write: BlockWrite,
+  mode: BlockReasonRequiredMode,
 ): Promise<void> {
   if (decision.action === "open") {
+    const reason = openingReason(subject, write);
     await svc.open({
       accountId: subject.accountId,
       subjectKind: kind,
       subjectId: subject.id,
       repo: subject.repo ?? "",
-      ...openingReason(subject, write),
+      ...reason,
+      reasonSource:
+        mode === "off"
+          ? null
+          : reasonSourceFor(reason.reasonText, reason.reasonCode),
+      startedMethod: writer.method,
       hitl: subject.hitl ?? false,
     });
   } else if (decision.action === "close") {
     await svc.close(subject.accountId, kind, subject.id, {
       endedBy: decision.endedBy,
-      ...closing,
+      ...writer,
     });
   }
 }
 
 /** The episode recorder: one callback per service, both backed by the same table. */
-export function createBlockEpisodeRecorder(prisma: PrismaClient): {
+export function createBlockEpisodeRecorder(
+  prisma: PrismaClient,
+  blockReasonRequired: BlockReasonRequiredMode = "report",
+): {
   task: TransitionCallback<Task>;
   pr: TransitionCallback<PullRequest>;
 } {
@@ -104,6 +120,7 @@ export function createBlockEpisodeRecorder(prisma: PrismaClient): {
         episodeAction(before, after, method, actor),
         { method, actor },
         write,
+        blockReasonRequired,
       ),
     pr: (before, after, method, actor, write) =>
       record(
@@ -113,6 +130,7 @@ export function createBlockEpisodeRecorder(prisma: PrismaClient): {
         episodeAction(before, after, method, actor),
         { method, actor },
         write,
+        blockReasonRequired,
       ),
   };
 }

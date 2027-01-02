@@ -1,0 +1,37 @@
+suite: task-store block reason switch
+tests:
+  - it: renders SHIPWRIGHT_BLOCK_REASON_REQUIRED as report by default
+    template: templates/task-store-deployment.yaml
+    set:
+      taskStore.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_BLOCK_REASON_REQUIRED
+            value: "report"
+
+  - it: passes off through
+    template: templates/task-store-deployment.yaml
+    set:
+      taskStore.enabled: true
+      taskStore.blockReasonRequired: "off"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_BLOCK_REASON_REQUIRED
+            value: "off"
+
+  # YAML 1.1 reads an unquoted `off` as boolean false.
+  - it: renders an unquoted off (boolean false) as off
+    template: templates/task-store-deployment.yaml
+    set:
+      taskStore.enabled: true
+      taskStore.blockReasonRequired: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_BLOCK_REASON_REQUIRED
+            value: "off"

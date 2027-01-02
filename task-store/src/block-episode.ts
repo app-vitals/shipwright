@@ -1,7 +1,8 @@
 /**
  * task-store/src/block-episode.ts
  *
- * Pure open/close decision for block episodes (pipeline-friction Feature 1). No I/O.
+ * Pure open/close decision for block episodes (pipeline-friction Feature 1), and how
+ * an opening reason arrived (block-reasons 5.1). No I/O.
  *
  * An episode opens when a task or PR record becomes blocked and closes when it stops
  * being blocked. The decision is made from the combined before/after change, never
@@ -26,6 +27,8 @@
  * The opening reason is only what the entering write set (`openingReason`): a record can
  * still hold the text of an earlier block.
  */
+
+import { deriveReasonCode, NONE, UNCLASSIFIED } from "./reason-code.ts";
 
 export type BlockEndedBy = "auto" | "human" | "merged" | "cancelled";
 
@@ -82,6 +85,43 @@ export function openingReason(
     reasonText: write.reason ? record.blockedReason : null,
     reasonCode: write.reasonCode ? record.blockedReasonCode : null,
   };
+}
+
+/**
+ * How an opening reason arrived: `sent` when the entering write set a code, `parsed`
+ * when the code came from the text, `missing` when the text was blank or matched
+ * nothing.
+ */
+export type ReasonSource = "sent" | "parsed" | "missing";
+
+/** Takes the reason and code of `openingReason`, so a leftover code is never `sent`. */
+export function reasonSourceFor(
+  reasonText: string | null,
+  reasonCode: string | null,
+): ReasonSource {
+  if (reasonCode?.trim()) return "sent";
+  const derived = deriveReasonCode(reasonText);
+  return derived === NONE || derived === UNCLASSIFIED ? "missing" : "parsed";
+}
+
+export const BLOCK_REASON_REQUIRED_ENV = "SHIPWRIGHT_BLOCK_REASON_REQUIRED";
+
+/** Report only: neither mode refuses a write. */
+export type BlockReasonRequiredMode = "off" | "report";
+
+/** Unset or blank is `report`; any other unknown value warns and is `report`. */
+export function resolveBlockReasonRequired(
+  raw: string | undefined,
+  warn: (message: string) => void = console.warn,
+): BlockReasonRequiredMode {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "off" || v === "report") return v;
+  if (v !== "") {
+    warn(
+      `[task-store] ${BLOCK_REASON_REQUIRED_ENV}="${raw}" is not "off" or "report"; using "report"`,
+    );
+  }
+  return "report";
 }
 
 function isPr(s: BlockSubjectState): s is PrBlockState {

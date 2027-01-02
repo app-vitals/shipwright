@@ -76,7 +76,7 @@ A block episode is one row recording one stretch of time a task or PR record was
 
 ### The record
 
-`BlockEpisode` (pipeline-friction 1.2) stores one row each time a task or PR record is blocked, added by the additive migration `20261212030000_add_block_episode`. Fields: `id`, `accountId` (required, no default), `subjectKind` (`task` | `pull_request`), `subjectId` (a plain string, not a foreign key, so the episode outlives its subject), `repo`, `reasonCode`, `reasonText` (raw text at open), `checkName` (when the text names one), `resolver` (`human` | `automation` | `either` | `unknown`, stored at open), `hitl` (the record's flag when it blocked), `groupKey`, `startTime`, `endTime` (`null` while open), `endedBy` (`auto` | `human` | `merged` | `cancelled`, `null` while open), `endedMethod` and `endedActor` (the method and recorded actor of the closing write; nullable, added by the additive migration `20270101000000_add_block_episode_end_method`, so `null` on earlier episodes), `createdAt`. Duration is `endTime - startTime`, computed on read and never stored. Indexes: `(accountId, subjectKind, subjectId, endTime)`, `(groupKey)`, `(accountId, repo, startTime)`.
+`BlockEpisode` (pipeline-friction 1.2) stores one row each time a task or PR record is blocked, added by the additive migration `20261212030000_add_block_episode`. Fields: `id`, `accountId` (required, no default), `subjectKind` (`task` | `pull_request`), `subjectId` (a plain string, not a foreign key, so the episode outlives its subject), `repo`, `reasonCode`, `reasonText` (raw text at open), `checkName` (when the text names one), `resolver` (`human` | `automation` | `either` | `unknown`, stored at open), `hitl` (the record's flag when it blocked), `groupKey`, `startTime`, `endTime` (`null` while open), `endedBy` (`auto` | `human` | `merged` | `cancelled`, `null` while open), `endedMethod` and `endedActor` (the method and recorded actor of the closing write; nullable, added by the additive migration `20270101000000_add_block_episode_end_method`, so `null` on earlier episodes), `reasonSource` and `startedMethod` (see [How the reason arrived](#how-the-reason-arrived); nullable, added by the additive migration `20270102000000_add_block_episode_reason_source`), `createdAt`. Duration is `endTime - startTime`, computed on read and never stored. Indexes: `(accountId, subjectKind, subjectId, endTime)`, `(groupKey)`, `(accountId, repo, startTime)`.
 
 - Code, resolver and group key come from `task-store/src/reason-code.ts`. A `main_red` block's `groupKey` is `main_red:{base commit}:{check}`, so two PRs blocked by the same base commit and check share it.
 - `episodeAction(before, after, method, actor)` (`block-episode.ts`, pure) returns `open`, `close` (with `endedBy`) or `nothing`. A PR is blocked when `blocked` is true, a task when `status` is `blocked`. Re-blocking opens a new episode; a reason-text change while blocked does nothing.
@@ -155,6 +155,14 @@ The table lives in `task-store/src/reason-code.ts` and is the source of truth; `
 - Omitting it changes nothing, so an older plugin keeps working: the code is then parsed from the reason text. On `PATCH /tasks/:id`, `POST /tasks`, `/tasks/bulk` and `PATCH /prs/:id` a non-string value is a `400`; `POST /tasks/:id/fail` ignores a non-string value and parses the reason text instead.
 - The code is dropped when the block lifts: `POST /tasks/:id/unblock`, a task `PATCH` that moves `status` off `blocked`, a PR `PATCH` with `blocked: false`, `POST /prs/:id/unblock`, `POST /prs/:id/skip/reset`, and a closed or merged PR clearing its block. A gate block never carries a code.
 - Auto-blocks (the skip threshold, the stale-claim reaper, the CI-failure streak) write no code; their code comes from parsing the reason text they write.
+
+### How the reason arrived
+
+`SHIPWRIGHT_BLOCK_REASON_REQUIRED` on the task store takes `off` or `report` (the default, also when unset; any other value logs a startup warning and is `report`). It only records: no mode refuses, blocks or changes a write.
+
+- `report` stores `reasonSource` on each episode as it opens: `sent` when the entering write set a non-blank code, `parsed` when the code came from that write's reason text, `missing` when the text was blank or matched nothing. A code left on the record by an earlier block is not `sent`.
+- `off` stores `reasonSource` as `null`.
+- `startedMethod`, the method of the opening write (`create`, `update`, `fail`, `patch`, `recordSkip`, `reap`, `recordGate` and so on), is stored in both modes.
 
 ### How episodes are recorded
 

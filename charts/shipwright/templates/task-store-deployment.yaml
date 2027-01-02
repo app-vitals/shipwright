@@ -103,6 +103,9 @@ spec:
             - name: SHIPWRIGHT_TASK_STORE_POOL_MAX
               value: {{ . | toString | quote }}
             {{- end }}
+            # An unquoted `off` in values is YAML boolean false.
+            - name: SHIPWRIGHT_BLOCK_REASON_REQUIRED
+              value: {{ if eq (toString .Values.taskStore.blockReasonRequired) "false" }}"off"{{ else }}{{ .Values.taskStore.blockReasonRequired | default "report" | quote }}{{ end }}
             {{- if .Values.taskStore.sentry.dsn.existingSecret }}
             - name: SENTRY_DSN
               valueFrom:
