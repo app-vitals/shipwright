@@ -19,7 +19,7 @@ The hard architectural rule: **no new coupling.** The plugin stays repo-agnostic
 
 The plugin drives the delivery loop: **spec → plan → execute → review → merge**. It is repo-agnostic — it runs its commands against *any* repository, and this repo is both its source and a codebase it ships against.
 
-Key surfaces (see `plugins/shipwright/README.md` and `plugins/shipwright/CLAUDE.md` for the full command/skill catalog):
+Key surfaces (see `plugins/shipwright/README.md` for the overview and command tables, and `plugins/shipwright/CLAUDE.md` for the design rules; each skill's `SKILL.md` is the full reference):
 
 - **Commands** — there is no `commands/` directory. Its entry points (`prd`, `plan-session`, `hitl`, `unblock`, `research-docs`, `dev-task`, `review`, `patch`, `merge`, `research`, and more) are now skills, each under `skills/<name>/SKILL.md`, and are still invoked as `/shipwright:<name>`.
 - **Skills** (`skills/`) — autonomous behaviors including `prd`, `plan-session`, `hitl`, `unblock`, `system-cron-triage`, `research-docs`, `pull-requests`, `review-staged`, `duplication-scan`, `duplication-fix`, `entropy-scan`, `entropy-fix`, `environments-scan`, `environments-fix`, `agent-readiness`, `security-scan`, `security-fix`, `investigate-stuck`, `learning-capture`, `task-store`, `test-readiness`, and `test-debt`. The five-phase test-readiness pipeline (`test-inventory` → `test-design` → `test-migration` → `test-roadmap` → `test-fix`) is also skills, each with its own `skills/<name>/SKILL.md`; the former command wrappers were merged into these skills and deleted.
