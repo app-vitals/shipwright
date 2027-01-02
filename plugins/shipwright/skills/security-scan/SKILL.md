@@ -13,7 +13,7 @@ on the findings.
 
 The three tiers are:
 
-- **Tier 1 — real binaries.** Pinned-version, sha256-verified downloads of `gitleaks` (secret
+- **Tier 1 — real binaries.** Pinned-version, sha256-verified downloads of `betterleaks` (secret
   scan, full history), `syft` (SBOM generation), and `zizmor` (GitHub Actions workflow lint). Two further Tier 1 inputs are
   not binaries: Step 3.6 reads the Grype reports the repo's own `image-scan.yml` workflow
   publishes as the `image-scan-report` artifact (published-image CVEs), and Step 3.7 reads the
@@ -132,7 +132,7 @@ full, else the plugin default `references/principles.yml`.
 ## Step 3: Tier 1 — Real Binary Tools (pinned + sha256-verified)
 
 Each tool below follows the **exact same pinned-version + sha256sum-verify + extract pattern**
-as `.github/workflows/ci.yml`'s existing gitleaks step:
+as `.github/workflows/ci.yml`'s existing secret-scan step:
 
 ```
 curl -sSfL "<pinned release asset URL>" -o <archive>
@@ -147,13 +147,13 @@ verification fails for a specific tool, do **not** abort the scan. Instead:
 
 1. Skip only that tool's findings.
 2. Count it in `tools_skipped` and note it in the summary, e.g.
-   `gitleaks: download failed, skipped — see error above`.
+   `betterleaks: download failed, skipped — see error above`.
 3. Continue with the remaining tools.
 
 The overall scan must **never fail** just because one tool's binary couldn't be fetched or
 verified.
 
-**Stage tool binaries outside the scan target.** Before Step 3.1's gitleaks download, create
+**Stage tool binaries outside the scan target.** Before Step 3.1's betterleaks download, create
 one staging directory for all three tools' downloads and reuse it for the rest of Step 3:
 
 ```bash
@@ -167,13 +167,13 @@ archive/binary is sitting in the repo root when `dir:.` runs, syft's binary clas
 that binary's own embedded Go module info and lists those modules in the SBOM as if they were
 repo code (self-pollution). Staging every tool's download in `$TOOLS_DIR` (outside the repo
 root, and never itself a scan target) fixes this for all three tools at once, including
-gitleaks' and zizmor's binaries. The `--exclude './node_modules/**' --exclude './worktrees/**'`
+betterleaks' and zizmor's binaries. The `--exclude './node_modules/**' --exclude './worktrees/**'`
 flags on syft (Step 3.0) are an unrelated environment-noise fix — syft still scans `.` (the
 real repo root); only the tool binaries' own location moves.
 
 > **Checksum provenance.** All three checksums below were independently verified — downloaded
 > and hashed locally, then cross-checked against each vendor's published manifest
-> (`gitleaks`: `ci.yml`'s existing value;
+> (`betterleaks`: the release's `checksums.txt`;
 > `syft`: `syft_{version}_checksums.txt`; `zizmor`: no vendor checksums.txt is published for
 > this release, so its digest is GitHub's own release-asset SHA256, confirmed by an
 > independent local download+hash). Whenever a pinned version is bumped, the new checksum
@@ -199,31 +199,62 @@ staleness never masquerades as a new/regressed finding:
   ```
   --exclude './node_modules/**' --exclude './worktrees/**'
   ```
-- **gitleaks** is unaffected: its full-history scan (Step 3.1) walks committed git objects,
+- **betterleaks** is unaffected: its full-history scan (Step 3.1) walks committed git objects,
   not the working tree, so untracked `node_modules/`/`worktrees/` directories never appear
   in its results.
 
-### 3.1 gitleaks — secret scan (full history)
+### 3.1 betterleaks — secret scan (full history)
 
-Unlike `ci.yml` (which runs `--no-git` on the working tree), this skill runs a **full-history**
-secret scan so secrets committed and later removed are still caught.
+Walks the commits of every ref, so secrets committed and later removed are still caught. Findings
+are recorded under the rule `gitleaks-secret`; the name is kept so that open tasks and records
+still match.
 
 ```bash
-curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.27.2/gitleaks_8.27.2_linux_x64.tar.gz" -o "$TOOLS_DIR/gitleaks.tar.gz"
-echo "141c3b2dede46d8b3a53b47116da756bd223decc0374797559a6b50ecba5590c  $TOOLS_DIR/gitleaks.tar.gz" | sha256sum -c
-tar -xz -f "$TOOLS_DIR/gitleaks.tar.gz" -C "$TOOLS_DIR" gitleaks
-"$TOOLS_DIR/gitleaks" detect --source . --redact --report-format json --report-path "$TOOLS_DIR/gitleaks-report.json"
+curl -sSfL "https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz" -o "$TOOLS_DIR/betterleaks.tar.gz"
+echo "08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac  $TOOLS_DIR/betterleaks.tar.gz" | sha256sum -c
+tar -xz -f "$TOOLS_DIR/betterleaks.tar.gz" -C "$TOOLS_DIR" betterleaks
 ```
 
-(Full-history mode: run `gitleaks detect` **without** `--no-git` so it walks the git log.)
-Record each finding in the common finding-record shape (Step 6).
+```bash
+set -o pipefail
+set -- --validate=false --analyze=false --max-archive-depth=0
+if [ -f .betterleaks.toml ]; then set -- "$@" --config .betterleaks.toml; fi
+if [ -f .betterleaksignore ]; then set -- "$@" --ignore-file .betterleaksignore; fi
+"$TOOLS_DIR/betterleaks" git . "$@" --silent --log-level error --exit-code 0 --output - |
+  jq -n --rawfile old <(cat .gitleaksignore 2>/dev/null) '
+    ($old | split("\n") | map(gsub("^\\s+|\\s+$"; ""))) as $old
+    | input
+    | if .schema_version != "1" or .scan.state != "complete" then error("incomplete scan") else . end
+    | [ .findings[]
+        # Passwords need the entropy that generic-api-key asks for.
+        | select((.rule_id | IN("generic-password", "generic-credential-uri") | not) or .match.entropy > 3.5)
+        | { rule: .rule_id, file: .location.path, line: .location.start_line, commit: .attributes["git.sha"] }
+        # gitleaks reported passwords as generic-api-key.
+        | (if .rule == "generic-password" then .rule, "generic-api-key" else .rule end) as $rule
+        | . + { old: "\(.file):\($rule):\(.line)" } ]
+    | group_by([.commit, .file, .line, .rule])
+    | map(select(any(.[]; (.old, "\(.commit):\(.old)") | IN($old[])) | not) | .[0] | del(.old))
+  ' > "$TOOLS_DIR/secrets-report.json"
+```
 
-> **Suppression via `.gitleaksignore`.** This invocation auto-discovers and respects a
-> `.gitleaksignore` file at the scan source root (gitleaks natively defaults
-> `-i`/`--gitleaks-ignore-path` to `.` — no flag change is needed). Entries in
-> `.gitleaksignore` use the fingerprint format `commit:file:rule:startLine`. Suppression
-> entries are only added when a human confirms a false-positive finding while closing a HITL
-> task via `/shipwright:hitl` (see GLB-2.2), never automatically.
+`secrets-report.json` is a list of `{rule, file, line, commit}`. Record each as a finding (Step 6)
+with the description `<rule> (commit <commit>)`. A non-zero exit means the scan did not finish:
+treat betterleaks as skipped (`tools_skipped`), never as a clean result.
+
+- **Never validate.** `-v`, `--validate` and `--analyze` send the found secrets to their providers.
+  Keep both `=false` flags on every call; they also override the environment.
+- **The raw report holds secret values**, so it only goes through the pipe: never write, print or
+  log it. Do not use `--redact` instead: it also replaces a short secret inside file paths and rule
+  names.
+- **Suppressions.** `.betterleaksignore` holds the SHA-256 of a confirmed false positive, one per
+  line with comments on their own lines, and hides that value in every commit, file and rule.
+  Nothing is loaded from the repo unless it is passed. Existing `.gitleaksignore` entries
+  (`commit:file:rule:startLine`) are still honored, but new ones are not added. Entries are only
+  added when a human confirms a false positive while closing a HITL task via `/shipwright:hitl`
+  (see GLB-2.2), never automatically.
+- **Config.** `.betterleaks.toml` is used when the repo has one. `.gitleaks.toml` is not read:
+  Betterleaks v2 rejects its allowlist format, so a repo that relies on it must carry the
+  allowlist over to a `.betterleaks.toml`.
 
 ### 3.4 syft — SBOM generation
 
@@ -532,7 +563,7 @@ lenient on decrypt failure). Never abort on contract content.
    suppressions keyed on it keep working, `security-fix` still routes it, and new access-control findings
    use the `access-control-*` ids above. Do not record new `authz-missing-check` findings.
 2. **Hardcoded credentials.** Ask `hardcoded_secrets` and record `hardcoded-credential`. Drop what
-   gitleaks already reported (`already_reported`).
+   betterleaks already reported (`already_reported`).
 3. **Every other security entry.** Ask each remaining entry and record its problems under one rule:
 
    | Entry | `rule` |
@@ -687,8 +718,8 @@ gives `unknown`: never assert "stale" when you couldn't check.
 Runs once, after Tier 1-3 have produced their raw findings and before any of them becomes a
 Step 6 record. Suppressions are human-reviewed entries in `.shipwright/suppressions.yml` in
 the **scanned repo** (schema: `references/suppressions-schema.md`). This is in addition to,
-not a replacement for, the tool-native handling that already ran: `.gitleaksignore`
-(gitleaks) and `.github/zizmor.yml` (Step 3.5a) are unchanged.
+not a replacement for, the tool-native handling that already ran: `.betterleaksignore`
+(betterleaks) and `.github/zizmor.yml` (Step 3.5a) are unchanged.
 
 1. **Build the candidate list.** For each finding from the image-scan artifact (Step 3.6), the dependency-scan artifact (Step 3.7), the Tier 2
    access-control and item 3 findings (Step 4), the Step 3.8 SAST results and the Tier 3
@@ -717,7 +748,7 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
    an open `grype-cve` record that `/security-fix` re-checks. Each deduped image-cve entry (one per CVE + package + image) is its own candidate,
    so suppressing one package never hides the same CVE in another package.
 
-   Findings from rules with no suppression schema (gitleaks, zizmor,
+   Findings from rules with no suppression schema (betterleaks, zizmor,
    hardcoded-credential) are not candidates and pass through unchanged.
 2. **Filter.** Write the candidates to a temp JSON array and run the shared script from the
    repo being scanned:
@@ -861,7 +892,7 @@ outside the repo:
   are gone its task has nothing left to fix. The record itself stays `open` (Step 7).
 - `skipped`: always `gitleaks-secret` and `hardcoded-credential` (a leaked credential still needs
   rotating after it is gone from the code), plus the rules of every check that did not run to
-  completion this run, so their tasks stay open. A Tier 1 tool in `tools_skipped`: gitleaks → `gitleaks-secret`,
+  completion this run, so their tasks stay open. A Tier 1 tool in `tools_skipped`: betterleaks → `gitleaks-secret`,
   zizmor → `zizmor-lint`, syft → `posture-sbom-missing`; a skipped or unreadable artifact: Step
   3.6 → `image-cve`, `posture-image-scan-grype-pin`; Step 3.7 (including no `dependency-scan.yml`) →
   `osv-cve`, `grype-cve`; Step 5's dependency-scan proof returning `unknown` →
@@ -922,7 +953,7 @@ Tools run: {N} / 6 incl. image-scan, dependency-scan and sast artifacts (skipped
 - **No code changes.** This skill reads, runs read-only scanners, and records to the task
   store only. It writes **no finding to any repo path** — no report file, nothing under the
   project tree. The only local files are transient tool artifacts staged under `$TOOLS_DIR` /
-  a temp dir (`gitleaks-report.json`,
+  a temp dir (`secrets-report.json`, which holds no secret value,
   `sbom.cyclonedx.json`, `zizmor-report.json`, the downloaded `image-scan-report` artifact
   (`$TOOLS_DIR/image-scan-report/`) and `dependency-scan-report` artifact (`$TOOLS_DIR/dependency-scan-report/`), never in the repo, the Step 8 result file), never committed.
 - **Findings live in the store.** All finding detail is held in `PatrolFinding`; the

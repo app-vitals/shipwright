@@ -67,7 +67,7 @@ describe("SKILL.md — three-tier structure", () => {
 });
 
 describe("SKILL.md — Tier 1 pinned-version + sha256 download steps", () => {
-  const tools = ["gitleaks", "syft", "zizmor"];
+  const tools = ["betterleaks", "syft", "zizmor"];
 
   for (const tool of tools) {
     it(`documents a download step for ${tool}`, () => {
@@ -75,7 +75,7 @@ describe("SKILL.md — Tier 1 pinned-version + sha256 download steps", () => {
     });
   }
 
-  it("uses sha256sum -c checksum verification (matching ci.yml gitleaks pattern)", () => {
+  it("uses sha256sum -c checksum verification (matching the ci.yml pattern)", () => {
     expect(content).toContain("sha256sum -c");
   });
 
@@ -83,23 +83,23 @@ describe("SKILL.md — Tier 1 pinned-version + sha256 download steps", () => {
     expect(content).toContain("curl -sSfL");
   });
 
-  it("pins the gitleaks version matching ci.yml (v8.27.2)", () => {
-    expect(content).toContain("v8.27.2");
+  it("pins the Betterleaks version", () => {
+    expect(content).toContain("v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz");
   });
 
   it("references pinned release download URLs for each tool", () => {
-    expect(content).toContain("github.com/gitleaks/gitleaks/releases/download");
+    expect(content).toContain("github.com/betterleaks/betterleaks/releases/download");
     expect(content).toContain("github.com/anchore/syft/releases/download");
     expect(content).toContain("github.com/zizmorcore/zizmor/releases/download");
   });
 });
 
-describe("SKILL.md — Step 3.1 gitleaks .gitleaksignore auto-discovery", () => {
-  it("documents that .gitleaksignore is auto-discovered at the scan source root", () => {
-    expect(content).toContain(".gitleaksignore");
+describe("SKILL.md — Step 3.1 ignore files", () => {
+  it("passes the v2 ignore file", () => {
+    expect(content).toContain("--ignore-file .betterleaksignore");
   });
 
-  it("documents the fingerprint format commit:file:rule:startLine", () => {
+  it("still honors entries of the old format commit:file:rule:startLine", () => {
     expect(content).toContain("commit:file:rule:startLine");
   });
 
@@ -273,21 +273,21 @@ describe("SKILL.md — environment-artifact noise filtering (Tier 1 scan targets
 });
 
 describe("SKILL.md — Tier 1 tool binaries staged outside the scan target", () => {
-  it("establishes a mktemp -d staging directory before Step 3.1's gitleaks download", () => {
+  it("establishes a mktemp -d staging directory before Step 3.1's betterleaks download", () => {
     const mktempIndex = content.indexOf("mktemp -d");
-    const gitleaksStepIndex = content.indexOf("### 3.1 gitleaks");
+    const secretStepIndex = content.indexOf("### 3.1 betterleaks");
     expect(mktempIndex).toBeGreaterThan(-1);
-    expect(gitleaksStepIndex).toBeGreaterThan(-1);
-    expect(mktempIndex).toBeLessThan(gitleaksStepIndex);
+    expect(secretStepIndex).toBeGreaterThan(-1);
+    expect(mktempIndex).toBeLessThan(secretStepIndex);
   });
 
   it("stores the staging directory in a reusable shell variable", () => {
     expect(content).toMatch(/TOOLS_DIR=.*mktemp -d/);
   });
 
-  for (const tool of ["gitleaks", "syft", "zizmor"]) {
+  for (const tool of ["betterleaks", "syft", "zizmor"]) {
     it(`downloads ${tool} into the staging directory, not the repo root`, () => {
-      const sectionHeader = `### 3.${{ gitleaks: 1, syft: 4, zizmor: 5 }[tool]} ${tool}`;
+      const sectionHeader = `### 3.${{ betterleaks: 1, syft: 4, zizmor: 5 }[tool]} ${tool}`;
       const startIndex = content.indexOf(sectionHeader);
       expect(startIndex).toBeGreaterThan(-1);
       const nextHeaderMatch = content
@@ -631,9 +631,9 @@ describe("SKILL.md — suppressions (.shipwright/suppressions.yml)", () => {
     expect(content).toContain("Expired suppressions: {N}");
   });
 
-  it("keeps the existing zizmor/.gitleaksignore handling", () => {
+  it("keeps the existing zizmor/.betterleaksignore handling", () => {
     expect(content).toContain("3.5a");
-    expect(content).toContain(".gitleaksignore");
+    expect(content).toContain("`.betterleaksignore`");
   });
 });
 

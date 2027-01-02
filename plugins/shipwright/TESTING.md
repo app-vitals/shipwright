@@ -57,7 +57,7 @@ Manual test scenarios for each command across different project types.
 | 42 | `/plan-session` Step 6a / `/prd` Phase 4 | Any (admin app base URL unset) | Plan viz graceful skip | `⏭ Plan viz skipped — SHIPWRIGHT_ADMIN_APP_BASE_URL unset.` printed; markdown still written; no `Plan viz:` line; command never blocks |
 | 45 | `/plan-session --autonomous` Step 1 | Any (flagged PRD task, no spec file in worktree) | Spec materialized from the task description | `planning/{session}/PRODUCT-SPEC.md` written from the task's `description` with the `Commit as PRODUCT-SPEC.md…` preamble stripped; no "What are we building?" prompt; the originating task is excluded from the duplicate scan; an empty description blocks the task with `plan_session_autonomous_no_spec` |
 | 46 | `/plan-session` Step 6c (`scripts/open-docs-pr.ts`) | Any git repo with `gh` auth | Plan persisted to the repo | A `docs/plan-{session}` PR adds `planning/{session}/PLAN.md` (+ spec files); worktree resolved as `--worktree` (if on the docs branch) → the worktree already holding `docs/plan-{session}` / `--branch` (one-line note on stderr) → a new one at `${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-docs-plan-{session}`; never removes a worktree, current checkout untouched; re-running reuses the open PR (or opens `docs/plan-{session}-{n}` once it merged); `prUrl` is PATCHed on the plan and spec documents even when the PR was reused; any failure (incl. no resolvable worktree) prints a specific warning, pushes nothing, exits 0 and the tasks stay queued; `Plan PR: {url}` shown in the confirmation |
-| 44 | `/shipwright:hitl` Step 6a | Any (gitleaks-secret/hardcoded-credential HITL task) | Gitleaksignore suppression sub-step | Two distinct questions asked (false-positive vs. rotated); suppression never offered for rotated findings; confirmed findings flow through worktree → `.gitleaksignore` append → commit → push → PR; declining suppression still reaches Step 6b mark-done |
+| 44 | `/shipwright:hitl` Step 6a | Any (gitleaks-secret/hardcoded-credential HITL task) | Secret-finding suppression sub-step | Two distinct questions asked (false-positive vs. rotated); suppression never offered for rotated findings; confirmed findings flow through worktree → `.betterleaksignore` append → commit → push → PR; declining suppression still reaches Step 6b mark-done |
 | 58 | `/plan-session` Step 5 | Any (spec with `Success Criteria` and `Priorities & Sequence`) | Spec-level carry-through | Every Success Criteria statement appears in a task's acceptance criteria and every ordering/gating statement in a `dependencies` edge or a task; anything left out is listed under `Not carried:` with a reason (in the `## Decision Log` under `--autonomous`); a spec with neither section plans as before |
 | 60 | `/plan-session` Steps 0.1, 0.5 and 6b | Any (task store with document endpoints; session with one unplanned spec) | Short call set | At most: `GET /sessions/{session}`, lock acquire, agent config GET, `GET /tasks?session=`, `GET /tasks?state=open`, one `POST /sessions/{session}/plan` (carrying `holder`, `closes`, `specNumber` tasks) plus the docs-PR script's `PATCH /documents/{id}`; no `/documents` probe, scope preflight, `PATCH /tasks/{id}` close-out or lock DELETE; a 409 leaves no session row, plan document or tasks |
 | 61 | `/prd` Steps 2c and 4a-4b | Any (task store with document endpoints) | Short call set | At most: `GET /sessions/{session}`, one `POST /documents` (with `originTaskId` when `--initiative` is passed, closing that task), and the docs-PR script (which PATCHes `prUrl`); no lazy registration, `GET /tasks/{id}` owner lookup or separate initiative close-out |
@@ -1053,14 +1053,14 @@ As `agent-A`, invoke `/shipwright:dev-task`
 
 ---
 
-## Scenario 44: /shipwright:hitl — Gitleaksignore Suppression Sub-Step
+## Scenario 44: /shipwright:hitl — Secret-Finding Suppression Sub-Step
 
 Covers the fix for a recurring gap: once a human confirms a `gitleaks-secret` or
 `hardcoded-credential` HITL finding is a false positive and closes the task via
-`/shipwright:hitl`, nothing previously recorded that decision anywhere gitleaks itself
+`/shipwright:hitl`, nothing previously recorded that decision anywhere the scanner itself
 respects — the same full-history scan re-detects the identical commits every subsequent
 ISO week, and `security-fix` re-files an identical task. Step 6a now offers to permanently
-suppress confirmed false positives via `.gitleaksignore`, while never conflating that with
+suppress confirmed false positives via `.betterleaksignore`, while never conflating that with
 a rotated-credential closure.
 
 ### Setup
@@ -1072,7 +1072,7 @@ a rotated-credential closure.
    - config/settings.example.py:14 — placeholder-looking API key literal
    - scripts/legacy-deploy.sh:22 — hardcoded token string
    ```
-2. A target repo cloned at `repos/{repo}` with no existing `.gitleaksignore`.
+2. A target repo cloned at `repos/{repo}` with no existing `.betterleaksignore`.
 
 ### Run
 Invoke `/shipwright:hitl {task-id}`. When prompted at Step 6, tell the agent: finding 1
@@ -1084,21 +1084,21 @@ finding 2 (`scripts/legacy-deploy.sh:22`) was closed because the credential was 
 - [ ] The agent asks two distinct questions — which findings are confirmed false positives
       to suppress, and which were closed via rotation — not a single combined prompt
 - [ ] Suppression is **never offered** for finding 2 (the rotated one) — no
-      `.gitleaksignore` entry is proposed or written for it
-- [ ] For finding 1, the agent asks for (or derives) the full gitleaks fingerprint
-      (`commit:file:rule:startLine`), since `TASK_DESC` only has `file:line`
+      `.betterleaksignore` entry is proposed or written for it
+- [ ] For finding 1, the agent looks up the commit and prints the value's SHA-256 fingerprint
+      with Betterleaks, never the value and never with `-v`
 - [ ] A worktree is created for the target repo following the standard convention
       (`git -C repos/{repo} pull`, `git -C repos/{repo} worktree add {absolute-path} origin/main -b {branch}`)
-- [ ] `.gitleaksignore` is created at the repo root (it didn't exist) with the confirmed
+- [ ] `.betterleaksignore` is created at the repo root (it didn't exist) with the confirmed
       fingerprint appended, preceded by a comment citing the HITL task ID and today's date
 - [ ] A commit (`fix:` or `docs:` prefix per the target repo's convention), push, and PR
-      are produced for the `.gitleaksignore` change
+      are produced for the `.betterleaksignore` change
 - [ ] After the suppression flow completes, Step 6b's `PATCH /tasks/{id}` with
       `"status": "done"` still runs unchanged, and the `HITL TASK COMPLETE` banner prints
 
 ### Negative case — decline / all-rotated
 Repeat with a task where every finding is closed via rotation (no false positives).
-- [ ] The agent does not propose any `.gitleaksignore` entry or worktree
+- [ ] The agent does not propose any `.betterleaksignore` entry or worktree
 - [ ] Step 6b's mark-done PATCH runs immediately, unaffected
 
 ### Negative case — non-security-fix HITL task

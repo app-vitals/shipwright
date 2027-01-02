@@ -13,8 +13,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { githubToken } from "./github-token.fixture.ts";
 import { KIND_LABELS } from "./classify.ts";
+import { githubToken } from "./github-token.fixture.ts";
 import {
   defaultRun,
   type RunCmd,
@@ -249,111 +249,127 @@ describe("the same keys with both tools (real binaries)", () => {
       );
       process.env.BETTERLEAKS_CONFIG = config;
       try {
-        expect(sweepTranscripts([file], only(betterleaks)).findings).toHaveLength(1);
+        expect(
+          sweepTranscripts([file], only(betterleaks)).findings,
+        ).toHaveLength(1);
       } finally {
         delete process.env.BETTERLEAKS_CONFIG;
       }
     },
   );
 
-  it.skipIf(skipReal(betterleaks))("has every rule id this patrol names", () => {
-    const ids = (defaultRun("betterleaks", ["config", "show", "ids"]).stdout ?? "")
-      .split("\n")
-      .map((l) => l.trim());
-    for (const rule of [
-      ...Object.keys(KIND_LABELS),
-      ...IGNORED_RULES,
-      "sourcegraph-access-token",
-    ])
-      expect(ids).toContain(rule);
-  });
+  it.skipIf(skipReal(betterleaks))(
+    "has every rule id this patrol names",
+    () => {
+      const ids = (
+        defaultRun("betterleaks", ["config", "show", "ids"]).stdout ?? ""
+      )
+        .split("\n")
+        .map((l) => l.trim());
+      for (const rule of [
+        ...Object.keys(KIND_LABELS),
+        ...IGNORED_RULES,
+        "sourcegraph-access-token",
+      ])
+        expect(ids).toContain(rule);
+    },
+  );
 });
 
-describe.each(eachTool)("sweep of only changed transcripts (real %s)", (_name, tool) => {
-  const SINCE = "2026-02-01T00:00:00Z";
-  const OLD = new Date("2026-01-01T00:00:00Z");
-  const NEW = new Date("2026-02-02T00:00:00Z");
+describe.each(eachTool)(
+  "sweep of only changed transcripts (real %s)",
+  (_name, tool) => {
+    const SINCE = "2026-02-01T00:00:00Z";
+    const OLD = new Date("2026-01-01T00:00:00Z");
+    const NEW = new Date("2026-02-02T00:00:00Z");
 
-  function transcript(name: string, changed: Date, rows: object[]): string {
-    const file = join(dir, "real", "proj", name);
-    writeFileSync(file, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
-    utimesSync(file, changed, changed);
-    return realpathSync(file);
-  }
-  /** The transcripts folder, reached through a symlink. */
-  const linked = () => join(dir, "linked");
-  const hit = (timestamp?: Date) => ({
-    ...(timestamp ? { timestamp: timestamp.toISOString() } : {}),
-    message: `export GITHUB_TOKEN=${FAKE}`,
-  });
-
-  beforeEach(() => {
-    mkdirSync(join(dir, "real", "proj"), { recursive: true });
-    symlinkSync(join(dir, "real"), linked());
-  });
-
-  const patrol = (s: ReturnType<typeof server>, since?: string) =>
-    runPatrol({
-      env: ENV,
-      fetchFn: s.fetchFn,
-      projectsDir: linked(),
-      runCmd: only(tool),
-      since,
+    function transcript(name: string, changed: Date, rows: object[]): string {
+      const file = join(dir, "real", "proj", name);
+      writeFileSync(file, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
+      utimesSync(file, changed, changed);
+      return realpathSync(file);
+    }
+    /** The transcripts folder, reached through a symlink. */
+    const linked = () => join(dir, "linked");
+    const hit = (timestamp?: Date) => ({
+      ...(timestamp ? { timestamp: timestamp.toISOString() } : {}),
+      message: `export GITHUB_TOKEN=${FAKE}`,
     });
-  const places = (s: ReturnType<typeof server>) =>
-    (s.posted[0] as Record<string, any>[]).flatMap((p) =>
-      p.metadata.leakPatrol.locations.map(
-        (l: { file: string; line: number }) => `${l.file}:${l.line}`,
-      ),
+
+    beforeEach(() => {
+      mkdirSync(join(dir, "real", "proj"), { recursive: true });
+      symlinkSync(join(dir, "real"), linked());
+    });
+
+    const patrol = (s: ReturnType<typeof server>, since?: string) =>
+      runPatrol({
+        env: ENV,
+        fetchFn: s.fetchFn,
+        projectsDir: linked(),
+        runCmd: only(tool),
+        since,
+      });
+    const places = (s: ReturnType<typeof server>) =>
+      (s.posted[0] as Record<string, any>[]).flatMap((p) =>
+        p.metadata.leakPatrol.locations.map(
+          (l: { file: string; line: number }) => `${l.file}:${l.line}`,
+        ),
+      );
+
+    it.skipIf(skipReal(tool))(
+      "leaves out an unchanged file, scans a changed old one and reports real paths",
+      async () => {
+        // Without a timestamp: only leaving the file unread keeps it out.
+        transcript("unchanged.jsonl", OLD, [hit()]);
+        const changed = transcript("changed.jsonl", NEW, [hit(OLD), hit(NEW)]);
+        const s = server();
+        await patrol(s, SINCE);
+        expect(places(s)).toEqual([`${changed}:2`]);
+      },
     );
 
-  it.skipIf(skipReal(tool))(
-    "leaves out an unchanged file, scans a changed old one and reports real paths",
-    async () => {
-      // Without a timestamp: only leaving the file unread keeps it out.
-      transcript("unchanged.jsonl", OLD, [hit()]);
-      const changed = transcript("changed.jsonl", NEW, [hit(OLD), hit(NEW)]);
+    it.skipIf(skipReal(tool))("reads every file with no last run", async () => {
+      const a = transcript("a.jsonl", OLD, [hit()]);
+      const b = transcript("b.jsonl", NEW, [hit()]);
       const s = server();
-      await patrol(s, SINCE);
-      expect(places(s)).toEqual([`${changed}:2`]);
-    },
-  );
+      await patrol(s);
+      expect(places(s).sort()).toEqual([`${a}:1`, `${b}:1`]);
+    });
 
-  it.skipIf(skipReal(tool))("reads every file with no last run", async () => {
-    const a = transcript("a.jsonl", OLD, [hit()]);
-    const b = transcript("b.jsonl", NEW, [hit()]);
-    const s = server();
-    await patrol(s);
-    expect(places(s).sort()).toEqual([`${a}:1`, `${b}:1`]);
-  });
+    it.skipIf(skipReal(tool))(
+      "reports nothing when no file changed",
+      async () => {
+        transcript("unchanged.jsonl", OLD, [hit()]);
+        const s = server();
+        expect((await patrol(s, SINCE)).outcome).toBe("no_op");
+      },
+    );
 
-  it.skipIf(skipReal(tool))("reports nothing when no file changed", async () => {
-    transcript("unchanged.jsonl", OLD, [hit()]);
-    const s = server();
-    expect((await patrol(s, SINCE)).outcome).toBe("no_op");
-  });
+    it.skipIf(skipReal(tool))(
+      "passes over a file that no longer exists",
+      async () => {
+        const a = transcript("a.jsonl", NEW, [hit()]);
+        symlinkSync(join(dir, "gone"), join(dir, "real", "proj", "gone.jsonl"));
+        const s = server();
+        await patrol(s, SINCE);
+        expect(places(s)).toEqual([`${a}:1`]);
+      },
+    );
 
-  it.skipIf(skipReal(tool))("passes over a file that no longer exists", async () => {
-    const a = transcript("a.jsonl", NEW, [hit()]);
-    symlinkSync(join(dir, "gone"), join(dir, "real", "proj", "gone.jsonl"));
-    const s = server();
-    await patrol(s, SINCE);
-    expect(places(s)).toEqual([`${a}:1`]);
-  });
-
-  it.skipIf(skipReal(tool))(
-    "fails, filing nothing, on a file that cannot be read",
-    async () => {
-      transcript("a.jsonl", NEW, [hit()]);
-      // Reading a directory fails for any user, unlike a mode-000 file.
-      mkdirSync(join(dir, "folder"));
-      symlinkSync(join(dir, "folder"), join(dir, "real", "proj", "b.jsonl"));
-      const s = server();
-      await expect(patrol(s)).rejects.toThrow(/cannot read transcript/);
-      expect(s.posted).toEqual([]);
-    },
-  );
-});
+    it.skipIf(skipReal(tool))(
+      "fails, filing nothing, on a file that cannot be read",
+      async () => {
+        transcript("a.jsonl", NEW, [hit()]);
+        // Reading a directory fails for any user, unlike a mode-000 file.
+        mkdirSync(join(dir, "folder"));
+        symlinkSync(join(dir, "folder"), join(dir, "real", "proj", "b.jsonl"));
+        const s = server();
+        await expect(patrol(s)).rejects.toThrow(/cannot read transcript/);
+        expect(s.posted).toEqual([]);
+      },
+    );
+  },
+);
 
 describe("gitleaks sweep: matches whose format proves them fake", () => {
   const git = (cwd: string, args: string[], input?: string) =>

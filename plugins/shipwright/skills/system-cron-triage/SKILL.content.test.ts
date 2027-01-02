@@ -125,6 +125,7 @@ describe("SKILL.md — release and close", () => {
     const check = section("2. Check before asking");
     expect(check).toMatch(/jq '[^']*\bkeyCount\b/);
     expect(check).toContain("do not offer Close until the rest are checked");
+    expect(check).toContain("betterleaks fs");
     expect(check).toContain("gitleaks dir --redact");
   });
 });
