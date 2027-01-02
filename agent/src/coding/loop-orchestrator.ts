@@ -105,6 +105,7 @@ import {
   ghGraphql,
   ghJson,
   ghRun,
+  isTaskStoreUnreachableError,
   parseCandidateId,
   readCleanupMergedWorktrees,
   resolveWorkspacePath,
@@ -718,6 +719,9 @@ function buildPlanCommandArgs(task: WorkTaskCandidate): string | null {
  */
 const SPIN_DETECTION_THRESHOLD = 3;
 
+/** Consecutive unreachable-task-store ticks at which the tick raises. */
+const TASK_STORE_UNREACHABLE_ERROR_THRESHOLD = 3;
+
 /** ErrorCapturingClient plus the optional metrics surface used for quota episodes. */
 export type QuotaSentryClient = ErrorCapturingClient &
   Pick<RateLimitMetricsClient, "metrics">;
@@ -1009,6 +1013,11 @@ export function createLoopOrchestrator(deps: LoopOrchestratorDeps): LoopTick {
   // persistence needed since a process restart naturally clears any backoff.
   let consecutiveEmptyTicks = 0;
   let backoffUntil: Date | null = null;
+
+  // Ticks in a row whose task-store reads failed with a connection error.
+  // Only a successful task-store read resets it; a tick that reads nothing
+  // (busy, backoff, no task phase enabled) leaves it alone.
+  let consecutiveUnreachableTicks = 0;
 
   // Claude weekly-quota backoff: set when a dispatch fails with the 429
   // weekly-limit signature; ticks are skipped before candidate collection
@@ -2237,6 +2246,41 @@ export function createLoopOrchestrator(deps: LoopOrchestratorDeps): LoopTick {
   }
 
   /**
+   * Records a tick whose task-store reads could not connect. Below the
+   * threshold it is a skipped cron run; from the threshold on it throws, so
+   * the caller reports a failed run. Both warn and count. No work item is
+   * involved, so recordSkip is never called.
+   */
+  async function recordStoreUnreachable(err: Error): Promise<void> {
+    consecutiveUnreachableTicks += 1;
+    const inARow = consecutiveUnreachableTicks;
+    console.warn(
+      `[loop-orchestrator] task store unreachable (${inARow} in a row): ${err.message}`,
+    );
+    try {
+      sentryClient?.metrics?.count("task_store_unreachable_tick", 1, {
+        attributes: { agent_id: agentId ?? "unknown" },
+      });
+    } catch {}
+    if (inARow >= TASK_STORE_UNREACHABLE_ERROR_THRESHOLD) {
+      throw new Error(
+        `task store unreachable for ${inARow} loop ticks in a row: ${err.message}`,
+        { cause: err },
+      );
+    }
+    try {
+      const now = clock.now();
+      const runId = await cronRunReporter.createRun(loopCronId, now);
+      await cronRunReporter.skipRun(
+        loopCronId,
+        runId,
+        now,
+        `task-store:unreachable (${inARow} in a row)`,
+      );
+    } catch {}
+  }
+
+  /**
    * PRL-1.3 — after a silent patch dispatch, releases the pre-claim only if it
    * is still held by this agent (a completed run releases via /patch; a claim
    * held by a sibling is not ours to release). Best-effort: never throws.
@@ -2360,6 +2404,9 @@ export function createLoopOrchestrator(deps: LoopOrchestratorDeps): LoopTick {
     // collect zero candidates" — collection, not dispatch, is what backoff
     // is measuring.
     let candidatesSeenThisTick = false;
+    // A tick cut short by an unreachable task store is not an empty one.
+    let storeUnreachable = false;
+    let collectedThisTick = false;
 
     // Per-tick guard (CBD-2.1): task ids whose pre-claim threw (e.g. a 5xx
     // from task-store) during this tick. Unlike a 409 conflict, a throw means
@@ -2433,11 +2480,33 @@ export function createLoopOrchestrator(deps: LoopOrchestratorDeps): LoopTick {
           );
         }
 
-        const devTaskCandidates: WorkTaskCandidate[] = toggles.devTask
-          ? (await getDevTaskCandidates()).filter(
-              (t) => !failedPreClaimTaskIds.has(t.id),
-            )
-          : [];
+        const planEnabled =
+          toggles.plan && readBooleanEnv(AUTONOMOUS_PLAN_SESSION_ENV);
+        const readsPlan = planEnabled && getPlanCandidates;
+        const readsCommand = toggles.command && getCommandCandidates;
+
+        let devTaskPool: WorkTaskCandidate[];
+        let planPool: WorkTaskCandidate[];
+        let commandPool: WorkTaskCandidate[];
+        try {
+          devTaskPool = toggles.devTask ? await getDevTaskCandidates() : [];
+          planPool = readsPlan ? await getPlanCandidates() : [];
+          commandPool = readsCommand ? await getCommandCandidates() : [];
+        } catch (err) {
+          if (!isTaskStoreUnreachableError(err)) throw err;
+          await recordStoreUnreachable(err);
+          storeUnreachable = true;
+          // Nothing was collected, so this tick proves nothing about GitHub.
+          if (!collectedThisTick) onSkipped?.();
+          break;
+        }
+        if (toggles.devTask || readsPlan || readsCommand) {
+          consecutiveUnreachableTicks = 0;
+        }
+
+        const devTaskCandidates = devTaskPool.filter(
+          (t) => !failedPreClaimTaskIds.has(t.id),
+        );
 
         // PDR-4.1: the autonomous plan-session phase's candidates join the
         // SAME merged task pool dev-task's do — no phase-priority bias, the
@@ -2448,14 +2517,9 @@ export function createLoopOrchestrator(deps: LoopOrchestratorDeps): LoopTick {
         // lands on the very next tick). With the env var unset this
         // condition is always false, so zero new candidates ever enter the
         // pool and every pre-PDR-4.1 code path below is untouched.
-        const planEnabled =
-          toggles.plan && readBooleanEnv(AUTONOMOUS_PLAN_SESSION_ENV);
-        const planCandidates: WorkTaskCandidate[] =
-          planEnabled && getPlanCandidates
-            ? (await getPlanCandidates()).filter(
-                (t) => !failedPreClaimTaskIds.has(t.id),
-              )
-            : [];
+        const planCandidates = planPool.filter(
+          (t) => !failedPreClaimTaskIds.has(t.id),
+        );
 
         // Dedupe by id, plan-tagged copy winning — a defensive backstop, not
         // a workaround. The two providers' pools are already disjoint in
@@ -2486,12 +2550,9 @@ export function createLoopOrchestrator(deps: LoopOrchestratorDeps): LoopTick {
         // `?ready=true` pool server-side the same way prd is, but the same
         // defensive dedupe applies: a command-tagged copy beats an untagged
         // dev-task one (and a plan one) so it dispatches /shipwright:dev-command.
-        const commandCandidates: WorkTaskCandidate[] =
-          toggles.command && getCommandCandidates
-            ? (await getCommandCandidates()).filter(
-                (t) => !failedPreClaimTaskIds.has(t.id),
-              )
-            : [];
+        const commandCandidates = commandPool.filter(
+          (t) => !failedPreClaimTaskIds.has(t.id),
+        );
 
         const commandTaskIds = new Set(commandCandidates.map((t) => t.id));
         const planTaskIds = new Set(
@@ -2512,6 +2573,7 @@ export function createLoopOrchestrator(deps: LoopOrchestratorDeps): LoopTick {
         if (toggles.patch) allPrs.push(...(await getPatchCandidates()));
         if (toggles.merge && getMergeCandidates)
           allPrs.push(...(await getMergeCandidates()));
+        collectedThisTick = true;
         const nowMs = clock.now().getTime();
         const prs: WorkPrCandidate[] = allPrs.filter(
           (p) =>
@@ -2748,7 +2810,7 @@ export function createLoopOrchestrator(deps: LoopOrchestratorDeps): LoopTick {
       if (candidatesSeenThisTick) {
         consecutiveEmptyTicks = 0;
         backoffUntil = null;
-      } else {
+      } else if (!storeUnreachable) {
         consecutiveEmptyTicks += 1;
         // LTO-1.1: a genuinely-empty tick (drained fully, saw zero
         // candidates on every iteration) — distinguishable from both early

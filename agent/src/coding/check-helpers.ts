@@ -443,6 +443,18 @@ function isConnectionError(err: unknown): boolean {
   return false;
 }
 
+/** Transport errors that outlived every read retry; see readFetch. */
+const unreachableErrors = new WeakSet<object>();
+
+/**
+ * True when `err` is a task-store read that never got an HTTP response: a
+ * connection error on every attempt. Never true for an HTTP error response,
+ * even one whose body mentions ECONNREFUSED.
+ */
+export function isTaskStoreUnreachableError(err: unknown): err is Error {
+  return err instanceof Error && unreachableErrors.has(err);
+}
+
 /**
  * Max chars of a non-ok response body scanned when redacting. Deliberately
  * larger than the emitted snippet so a secret straddling the emit cut is still
@@ -657,8 +669,11 @@ export function createTaskStoreClient(opts?: {
       try {
         return await doFetch(url, init);
       } catch (err) {
-        if (attempt >= READ_RETRY_BACKOFF_MS.length || !isConnectionError(err))
+        if (!isConnectionError(err)) throw err;
+        if (attempt >= READ_RETRY_BACKOFF_MS.length) {
+          unreachableErrors.add(err as object);
           throw err;
+        }
         await sleep(READ_RETRY_BACKOFF_MS[attempt] as number);
       }
     }
