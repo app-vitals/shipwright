@@ -7,17 +7,22 @@
 // this page operates under. Last re-verified 2026-11-02 (Deployment, Plan
 // approval, Tests-first, Orchestration and Droid Shield claims corrected against
 // Factory's current docs; moved doc URLs updated). Earlier: 2026-10-02.
+// Re-verified 2027-01-02 (Missions is deprecated, replaced by Workstreams;
+// Plan approval, Tests-first, Orchestration and Team visibility claims updated).
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import ChooseWhenGrid from "../../components/ChooseWhenGrid.astro";
 import ComparisonTable from "../../components/ComparisonTable.astro";
 import TryItCta from "../../components/TryItCta.astro";
 import { escapeHtml } from "../../lib/html-escape";
 
-const verifiedDate = "December 2, 2026";
+const verifiedDate = "January 2, 2027";
 
 // Sources.
 const src = {
-  missionsDocs: "https://docs.factory.com/missions/overview",
+  workstreamsDocs: "https://docs.factory.com/workstreams/overview",
+  workstreamsTasks: "https://docs.factory.com/workstreams/tasks",
+  automatedQa: "https://docs.factory.com/automations/automated-qa",
+  codeReviewCi: "https://docs.factory.com/automations/code-review-ci",
   slack: "https://docs.factory.com/delegations/slack",
   // Dedicated trust/security sources for the Enterprise-security row's
   // bundled claims — mirrors vs/devin.astro's `src.trust` pattern (a
@@ -33,7 +38,7 @@ const src = {
   llmSafety: "https://docs.factory.com/enterprise/llm-safety-and-agent-controls",
   networkAndDeployment: "https://docs.factory.com/enterprise/network-and-deployment",
   byok: "https://docs.factory.com/model-independence/byok",
-  missionsPlanning: "https://docs.factory.com/missions/planning",
+  llmsFull: "https://docs.factory.com/llms-full.txt",
 };
 
 const comparisonRows = [
@@ -64,29 +69,38 @@ const comparisonRows = [
   {
     dimension: "Plan approval",
     shipwright: "Default, on every task.",
-    factory: "Opt-in — Spec Mode or Missions; the default mode has no plan gate.",
-    citation: src.specMode,
+    factory:
+      "Opt-in — Spec Mode, which can be set as the session default; out of the box there is no plan gate.",
+    citation: null,
+    citations: [
+      { label: "Spec Mode", url: src.specMode },
+      { label: "default mode", url: src.llmsFull },
+    ],
   },
   {
     dimension: "Tests-first",
     shipwright:
       "Enforced: tests land in the same PR, written first, CI-green to merge.",
     factory:
-      "No — validation workers QA each milestone after the code is written, can be turned off, and do not gate merge.",
-    citation: src.missionsPlanning,
+      "No — no test-first requirement. Automated QA and code review gate merges only if you make them required checks in your branch rules.",
+    citation: null,
+    citations: [
+      { label: "Automated QA", url: src.automatedQa },
+      { label: "code review", url: src.codeReviewCi },
+    ],
   },
   {
     dimension: "Orchestration",
     shipwright: "Shared, assignable task-store queue, cron-native.",
     factory:
-      "An orchestrator coordinates worker droids, Mission Control view.",
-    citation: src.missionsDocs,
+      "A workstream orchestrator splits the goal into tasks and coordinates agents.",
+    citation: src.workstreamsDocs,
   },
   {
     dimension: "Team visibility",
     shipwright: "Slack plus the PR trail.",
-    factory: "Mission Control dashboard.",
-    citation: null,
+    factory: "Workstream task list and PR view.",
+    citation: src.workstreamsTasks,
   },
   {
     dimension: "Enterprise security",
@@ -141,8 +155,8 @@ const dimensionColumns = [
 ];
 
 const dimensionRows = comparisonRows.map((row) => {
-  // Rows with several bundled, non-obvious claims (currently only
-  // "Enterprise security") carry a `citations` array so each sub-claim
+  // Rows with several bundled, non-obvious claims (e.g. "Enterprise
+  // security") carry a `citations` array so each sub-claim
   // links its own dedicated source, instead of one link for the whole row.
   const citationsHtml = row.citations
     ? row.citations
@@ -186,9 +200,9 @@ const dimensionRows = comparisonRows.map((row) => {
     <p class="sw-label">Comparison</p>
     <h1 class="sw-h1 mt-4 max-w-3xl">Shipwright vs Factory</h1>
     <p class="mt-5 max-w-2xl text-lg">
-      Factory and Shipwright agree on the shape of the problem. Both decompose
-      a goal into a plan, put a human in front of that plan, then let agents
-      execute and open reviewable PRs. They disagree on almost everything
+      Factory and Shipwright agree on the shape of the problem. Both split a
+      goal into tasks, let agents execute and open reviewable PRs, and both can
+      put a human in front of a plan. They disagree on almost everything
       about how you own and operate it. Factory is a managed,
       enterprise-hardened, model-agnostic platform. Shipwright is an MIT
       harness tuned for one runtime that you run on your own infrastructure.
@@ -211,13 +225,11 @@ const dimensionRows = comparisonRows.map((row) => {
   <section class="relative z-10 pb-16" style="border-top: 1px solid var(--sw-color-border-subtle); padding-top: 3rem;">
     <h2>The architectural contrast</h2>
     <p class="mt-3 max-w-2xl">
-      The resemblance is real. Factory Missions takes a business outcome in
-      natural language, plans it, waits for you to approve the plan, then runs
-      multiple droids that build, review, document, and test, with Git as the
-      source of truth and a Mission Control view over the whole run. If you
-      sketched Shipwright's loop on a whiteboard, it would look similar: plan,
-      approve, a shared queue of work, agents that open PRs, review across the
-      queue.
+      The resemblance is real. A Factory workstream takes a goal, splits it
+      into tasks, and runs agents that open PRs, with a shared task list and PR
+      view over the whole run. If you sketched Shipwright's loop on a
+      whiteboard, it would look similar: plan, a shared queue of work, agents
+      that open PRs, review across the queue.
     </p>
     <p class="mt-4 max-w-2xl">
       The differences are about ownership and defaults, and they are not
@@ -236,17 +248,17 @@ const dimensionRows = comparisonRows.map((row) => {
       Shipwright does not. We are not going to pretend otherwise.
     </p>
     <p class="mt-4 max-w-2xl">
-      Where Shipwright is ahead. Two things Factory does not do. First, tests
+      Where Shipwright is ahead. Two things Factory does not do by default. First, tests
       are not optional or a droid you opt into: every task ships its tests,
       written before the implementation, and CI must be green before merge.
       Second, plan approval is the default path for all work, not
-      an opt-in mode you switch on per task. And underneath both,
+      something you have to opt into. And underneath both,
       Shipwright is MIT: you can fork it, read every line, and run it with
       nothing between your repository and the agent. Factory's plan approval
       and orchestration live inside a managed product you do not control.
     </p>
     <p class="mt-4 max-w-2xl">
-      So the choice is not "which one plans and approves." Both do. It is
+      So the choice is not which one can plan and approve. Both can. It is
       whether you want a managed enterprise platform with the compliance
       layer built, or an open harness that enforces tests-first and
       plan-approval by default and runs entirely on infrastructure you own.
@@ -263,9 +275,9 @@ const dimensionRows = comparisonRows.map((row) => {
           labelColor: "var(--sw-color-support-patriot-bright)",
           items: [
             { text: "You are buying for an enterprise that needs SCIM auto-provisioning, compliance certifications (SOC 2, ISO), and commit-time secret-scanning in place today." },
-            { text: "You need an airgapped or VPC-sandboxed deployment and want the vendor to run it for you." },
+            { text: "You need a VPC-sandboxed or airgapped deployment with vendor support." },
             { text: "You want model flexibility across Claude, GPT, and Gemini, or BYOK." },
-            { text: "A multi-droid coordinator with a dedicated Mission Control dashboard is the operating model your team wants." },
+            { text: "A workstream orchestrator with a shared task board is the operating model your team wants." },
           ],
         },
         {
@@ -286,7 +298,7 @@ const dimensionRows = comparisonRows.map((row) => {
   <section class="relative z-10 pb-16" style="border-top: 1px solid var(--sw-color-border-subtle); padding-top: 3rem;">
     <h2>Economics</h2>
     <p class="mt-3 max-w-2xl">
-      Factory's Missions are part of their commercial managed platform.
+      Factory's Workstreams are part of their commercial managed platform.
       Shipwright is MIT: no
       seat fees and no platform charge for the harness itself. You bring your
       own Claude Code credentials and run it on your own Docker or Kubernetes,
