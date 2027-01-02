@@ -4840,6 +4840,10 @@ export const BlockEpisodeSummaryQuerySchema = z
   .object({
     ...blockEpisodeWindowQuery,
     category: blockCategoryParam,
+    subjectKind: z.string().optional().openapi({
+      example: "task",
+      description: "`task` or `pull_request`; only that subject kind.",
+    }),
     repo: z
       .union([z.string(), z.array(z.string())])
       .optional()
@@ -4915,6 +4919,27 @@ export const BlockReasonSummaryGroupSchema = BlockSummaryGroupSchema.extend({
   category: blockCategoryField,
 }).openapi("BlockReasonSummaryGroup");
 
+export const BlockTrendWeekSchema = z
+  .object({
+    weekStart: z.string().openapi({
+      example: "2026-11-30",
+      description: "Monday of the week, America/Los_Angeles.",
+    }),
+    categories: z
+      .array(
+        z.object({
+          category: blockCategoryField,
+          episodes: z.number().int(),
+          totalDurationMs: z.number().int(),
+        }),
+      )
+      .openapi({
+        description:
+          "Categories with an episode started that week; empty for a quiet week.",
+      }),
+  })
+  .openapi("BlockTrendWeek");
+
 export const BlockSummaryResponseSchema = z
   .object({
     byReasonCode: z.array(BlockReasonSummaryGroupSchema),
@@ -4924,6 +4949,13 @@ export const BlockSummaryResponseSchema = z
     byEndedBy: z.array(BlockSummaryGroupSchema).openapi({
       description:
         "Keys are `auto`, `human`, `merged` and `cancelled`, plus `open` for episodes not yet ended.",
+    }),
+    byCategory: z
+      .array(BlockSummaryGroupSchema)
+      .openapi({ description: "Keys are reason categories." }),
+    trend: z.array(BlockTrendWeekSchema).openapi({
+      description:
+        "One entry per week of the window, oldest first, quiet weeks included.",
     }),
   })
   .openapi("BlockSummaryResponse");

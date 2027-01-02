@@ -284,6 +284,48 @@ describe("GET /block-episodes/summary", () => {
     expect((await get("repo=org/b")).byReasonCode).toEqual([]);
   });
 
+  it("returns byCategory and a weekly trend", async () => {
+    const res = await makeApp(seeded()).request(
+      "/block-episodes/summary?accountId=acct-1",
+      { headers: admin },
+    );
+    const body = (await res.json()) as {
+      byCategory: { key: string; episodes: number }[];
+      trend: unknown[];
+    };
+    expect(body.byCategory.map((g) => [g.key, g.episodes])).toEqual([
+      ["adherence", 1],
+      ["ci", 1],
+    ]);
+    // 2026-12-01T00:00Z is Monday 11-30 in Los Angeles.
+    expect(body.trend).toEqual([
+      {
+        weekStart: "2026-11-30",
+        categories: [
+          { category: "ci", episodes: 1, totalDurationMs: 3_600_000 },
+          { category: "adherence", episodes: 1, totalDurationMs: 600_000 },
+        ],
+      },
+    ]);
+  });
+
+  it("narrows by subjectKind, and 400s on a bad kind", async () => {
+    const app = makeApp([
+      ep({ id: "a" }),
+      ep({ id: "b", subjectKind: "pull_request" }),
+    ]);
+    const res = await app.request(
+      "/block-episodes/summary?accountId=acct-1&subjectKind=pull_request",
+      { headers: admin },
+    );
+    const body = (await res.json()) as { byCategory: { episodes: number }[] };
+    expect(body.byCategory.map((g) => g.episodes)).toEqual([1]);
+    const bad = await app.request("/block-episodes/summary?subjectKind=nope", {
+      headers: admin,
+    });
+    expect(bad.status).toBe(400);
+  });
+
   it("400s on a bad window", async () => {
     const res = await makeApp([]).request("/block-episodes/summary?to=x", {
       headers: admin,

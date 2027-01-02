@@ -16,6 +16,7 @@ import {
 } from "./block-episode-service.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+import type { ReasonCategory } from "./reason-code.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -720,5 +721,160 @@ describeOrSkip("BlockEpisodeService re-read and filters (integration)", () => {
     expect(
       Object.fromEntries(s.byResolver.map((g) => [g.key, g.episodes])),
     ).toEqual({ human: 1, either: 2 });
+  });
+});
+
+// ─── Summary by category and week (block-reasons 4.1) ────────────────────────
+
+describeOrSkip("BlockEpisodeService category and trend (integration)", () => {
+  let prisma: PrismaClient;
+  const now = new Date("2026-03-25T12:00:00Z");
+  const scope = { agentId: null, accountId: DEFAULT_ACCOUNT_ID, repos: null };
+  const HOUR = 60 * MIN;
+  const summary = (
+    q: Parameters<BlockEpisodeService["summary"]>[0] = {},
+    clock = now,
+  ) =>
+    new BlockEpisodeService(prisma, { now: () => new Date(clock) }).summary(
+      q,
+      scope,
+    );
+
+  async function seed(
+    subjectId: string,
+    reasonText: string,
+    start: string,
+    mins: number | null,
+    subjectKind: "task" | "pull_request" = "task",
+  ) {
+    const writer = new BlockEpisodeService(prisma);
+    const at = new Date(start);
+    await writer.open({
+      accountId: DEFAULT_ACCOUNT_ID,
+      subjectKind,
+      subjectId,
+      repo: "org/r",
+      reasonText,
+      hitl: false,
+      at,
+    });
+    if (mins !== null) {
+      await writer.close(
+        DEFAULT_ACCOUNT_ID,
+        subjectKind,
+        subjectId,
+        byPatch,
+        new Date(at.getTime() + mins * MIN),
+      );
+    }
+  }
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    await prisma.blockEpisode.deleteMany();
+    // Sunday 18:00 in Los Angeles, already Monday in UTC: week of 02-23.
+    await seed("a", "gate: a", "2026-03-02T02:00:00Z", 10);
+    // DST starts Sunday 03-08. Sunday 23:59 PDT, then Monday 00:00 PDT.
+    await seed("b", "gate: b", "2026-03-09T06:59:00Z", 20);
+    await seed("c", MAIN_RED_A, "2026-03-09T07:00:00Z", 30, "pull_request");
+    // A week with nothing (03-16), then an open episode in the current week.
+    await seed("d", "gate: d", "2026-03-25T10:00:00Z", null);
+  });
+  afterEach(async () => {
+    await prisma.blockEpisode.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  const week = (
+    weekStart: string,
+    ...categories: [ReasonCategory, number, number][]
+  ) => ({
+    weekStart,
+    categories: categories.map(([category, episodes, totalDurationMs]) => ({
+      category,
+      episodes,
+      totalDurationMs,
+    })),
+  });
+
+  it("groups by category with counts and total time", async () => {
+    const s = await summary();
+    expect(
+      s.byCategory.map((g) => [g.key, g.episodes, g.open, g.totalDurationMs]),
+    ).toEqual([
+      ["adherence", 3, 1, 150 * MIN],
+      ["ci", 1, 0, 30 * MIN],
+    ]);
+  });
+
+  it("buckets by Los Angeles Monday week, across DST, keeping empty weeks", async () => {
+    expect((await summary()).trend).toEqual([
+      week("2026-02-23", ["adherence", 1, 10 * MIN]),
+      week("2026-03-02", ["adherence", 1, 20 * MIN]),
+      week("2026-03-09", ["ci", 1, 30 * MIN]),
+      week("2026-03-16"),
+      week("2026-03-23", ["adherence", 1, 2 * HOUR]),
+    ]);
+  });
+
+  it("counts an open episode to the injected clock, in its start week", async () => {
+    const s = await summary({}, new Date("2026-03-30T10:00:00Z"));
+    expect(s.trend.slice(-2)).toEqual([
+      week("2026-03-23", ["adherence", 1, 120 * HOUR]),
+      week("2026-03-30"),
+    ]);
+  });
+
+  it("runs the window from `from` to `to`, and applies category and subjectKind", async () => {
+    const window = await summary({
+      from: new Date("2026-03-09T07:00:00Z"),
+      to: new Date("2026-03-17T00:00:00Z"),
+    });
+    expect(window.trend).toEqual([
+      week("2026-03-09", ["ci", 1, 30 * MIN]),
+      week("2026-03-16"),
+    ]);
+
+    const ci = await summary({ category: "ci" });
+    expect(ci.byCategory.map((g) => g.key)).toEqual(["ci"]);
+    expect(ci.trend.map((w) => w.weekStart)).toEqual([
+      "2026-03-09",
+      "2026-03-16",
+      "2026-03-23",
+    ]);
+
+    const prs = await summary({ subjectKind: "pull_request" });
+    expect(prs.byCategory.map((g) => [g.key, g.episodes])).toEqual([["ci", 1]]);
+    expect(prs.byReasonCode.map((g) => g.key)).toEqual(["main_red"]);
+    expect(prs.trend[0]).toEqual(week("2026-03-09", ["ci", 1, 30 * MIN]));
+  });
+
+  it("has no trend without episodes unless `from` opens the window", async () => {
+    expect((await summary({ category: "plan" })).trend).toEqual([]);
+    expect(
+      (
+        await summary({
+          category: "plan",
+          from: new Date("2026-03-20T00:00:00Z"),
+        })
+      ).trend,
+    ).toEqual([week("2026-03-16"), week("2026-03-23")]);
+    expect(
+      (await summary({ from: new Date("2026-04-01T00:00:00Z") })).trend,
+    ).toEqual([]);
+  });
+
+  it("rejects a window too large to bucket", async () => {
+    for (const q of [
+      { from: new Date("0001-01-01T00:00:00Z") },
+      { from: new Date("2000-01-01T00:00:00Z") },
+      { to: new Date("9999-01-01T00:00:00Z") },
+      {
+        from: new Date("0001-01-01T00:00:00Z"),
+        to: new Date("0001-01-02T00:00:00Z"),
+      },
+    ]) {
+      await expect(summary(q)).rejects.toThrow("trend window");
+    }
   });
 });
