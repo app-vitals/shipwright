@@ -1,9 +1,10 @@
 /**
  * Gitleaks sweep for the leak patrol. When a recent enough `gitleaks` is on
  * PATH it is run over a temporary folder of links to the selected transcripts
- * and its report is read from stdout, so the report is never written to disk. The matched value is kept in
- * memory only, to classify and group matches; `Match` and the rest of the
- * report are never copied. Errors never carry output or parser messages.
+ * and its report is read from stdout, so the report is never written to disk.
+ * The matched value is kept in memory only, to classify and group matches;
+ * `Match` and the rest of the report are never copied. Errors never carry output
+ * or parser messages.
  */
 import { spawnSync } from "node:child_process";
 import {
