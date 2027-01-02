@@ -358,6 +358,7 @@ export const GENERIC_REASON_CODES: Readonly<Record<string, Resolver>> = {
   policy_guard: "human",
   waiting_on_dependency: "either",
   human_in_progress: "human",
+  patrol_reopen: "either",
 };
 
 const RESOLVER_BY_CODE: ReadonlyMap<string, Resolver> = new Map<
@@ -444,7 +445,7 @@ export const REASON_CATEGORIES = {
   no_progress: ["skip_spin", "patch_no_progress"],
   adherence: ["gate"],
   tooling: ["pr_creation_failed", "api_call_failed", "methodology_failed"],
-  housekeeping: ["superseded", "orphaned"],
+  housekeeping: ["superseded", "orphaned", "patrol_reopen"],
   dependency: ["waiting_on_dependency"],
   unnamed: [UNCLASSIFIED, NONE],
 } as const satisfies Record<string, readonly string[]>;

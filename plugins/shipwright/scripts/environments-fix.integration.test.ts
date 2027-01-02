@@ -25,6 +25,7 @@ import {
   createPrismaClient,
   type PrismaClient,
 } from "../../../task-store/src/prisma-client.ts";
+import { moveReasonCode } from "../../../task-store/src/routes/reason-code-field.ts";
 import { TaskService } from "../../../task-store/src/task-service.ts";
 import { TEST_PRINCIPAL } from "../../../task-store/src/test-principal.ts";
 
@@ -81,7 +82,13 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
     const tasks = planTasks(findings, REPO, active, { now: () => NOW });
     const planned = judge ? await Promise.all(tasks.map(judge)) : tasks;
     if (planned.length) {
-      await service.bulk(TEST_PRINCIPAL, planned, undefined, {
+      // As POST /tasks/bulk does: `reasonCode` is stored as `blockedReasonCode`.
+      const bodies = planned.map((t) => {
+        const body: Record<string, unknown> = { ...t };
+        moveReasonCode(body);
+        return body as unknown as PlannedTask;
+      });
+      await service.bulk(TEST_PRINCIPAL, bodies, undefined, {
         accountOverride: ACCOUNT_ID,
       });
     }
@@ -105,6 +112,7 @@ describeOrSkip("environments-fix routing (integration, RDY-3.3)", () => {
     const errors = get("error-tracking");
     expect(errors?.status).toBe("blocked");
     expect(errors?.blockedReason).toStartWith("needs-review:");
+    expect(errors?.blockedReasonCode).toBe("needs_review");
 
     const lock = get("lockfile");
     expect(lock?.status).toBe("pending");

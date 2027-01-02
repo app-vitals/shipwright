@@ -1267,17 +1267,29 @@ describe("createTaskStoreClient query()", () => {
     }) as unknown as typeof fetch;
 
     const client = createTaskStoreClient({ fetchFn: fakeFetch });
-    await client.blockPr("rec-1", "acme/x", "why", "sha-A");
-    await client.blockPr("rec-1", "acme/x", "why");
+    await client.blockPr(
+      "rec-1",
+      "acme/x",
+      "why",
+      "patch_no_progress",
+      "sha-A",
+    );
+    await client.blockPr("rec-1", "acme/x", "why", "patch_no_progress");
 
     expect(bodies).toEqual([
       {
         repo: "acme/x",
         blocked: true,
         blockedReason: "why",
+        reasonCode: "patch_no_progress",
         blockedHeadSha: "sha-A",
       },
-      { repo: "acme/x", blocked: true, blockedReason: "why" },
+      {
+        repo: "acme/x",
+        blocked: true,
+        blockedReason: "why",
+        reasonCode: "patch_no_progress",
+      },
     ]);
   });
 

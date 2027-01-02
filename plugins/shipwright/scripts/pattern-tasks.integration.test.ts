@@ -124,6 +124,7 @@ describe("pattern tasks — task shape per route", () => {
       });
       expect(task.blockedReason).toStartWith("needs-review:");
       expect(task.blockedReason).toContain("Fix the listed violations now");
+      expect(task.reasonCode).toBe("needs_review");
       expectBaselineCriteria(task.acceptanceCriteria);
     }
   });

@@ -28,7 +28,11 @@ interface StoredTask {
 /** A fake task store answering GET /tasks and POST /tasks/:id/close-unstarted. */
 function fakeStore(
   tasks: StoredTask[],
-  opts: { pageSize?: number; listStatus?: number } = {},
+  opts: {
+    pageSize?: number;
+    listStatus?: number;
+    unblockStatus?: number;
+  } = {},
 ) {
   const requests: Array<{
     method: string;
@@ -100,7 +104,11 @@ function fakeStore(
       const task = tasks.find((t) => t.id === decodeURIComponent(unblock[1]));
       if (task?.status !== "blocked")
         return Response.json({ error: "not blocked" }, { status: 409 });
+      if (opts.unblockStatus)
+        return new Response("{}", { status: opts.unblockStatus });
+      // The real route clears the reason and code.
       task.status = "pending";
+      task.blockedReason = null;
       return Response.json(task);
     }
     return new Response("unexpected", { status: 500 });
@@ -285,17 +293,49 @@ describe("runPatrolClose — reopening a regressed error issue", () => {
       selfClosed("error-101"),
       selfClosed("error-102", { blockedReason: "needs-review: which fix?" }),
     ];
-    const { fetchFn } = fakeStore(tasks);
+    const { fetchFn, requests } = fakeStore(tasks);
     const out = await runPatrolClose(
       { patrol: "error", repo: REPO, report },
       { baseUrl: "http://store.test", token: TOKEN, fetchFn },
     );
     expect(out.reopened).toEqual(["error-101", "error-102"]);
+    expect(
+      requests.filter((r) => r.method === "PATCH").map((r) => r.body),
+    ).toEqual([
+      {
+        status: "blocked",
+        cancelledAt: null,
+        note: null,
+        blockedReason: expect.stringMatching(/^patrol reopen: /),
+        reasonCode: "patrol_reopen",
+      },
+      {
+        status: "blocked",
+        cancelledAt: null,
+        note: null,
+        blockedReason: "needs-review: which fix?",
+        reasonCode: "needs_review",
+      },
+    ]);
     expect(out.failed).toEqual([]);
     expect(tasks.map((t) => [t.status, t.note])).toEqual([
       ["pending", null],
       ["blocked", null],
     ]);
+  });
+
+  test("a failed unblock leaves the task blocked with a reason that says why", async () => {
+    const tasks: StoredTask[] = [selfClosed("error-101")];
+    const { fetchFn } = fakeStore(tasks, { unblockStatus: 500 });
+    const out = await runPatrolClose(
+      { patrol: "error", repo: REPO, report },
+      { baseUrl: "http://store.test", token: TOKEN, fetchFn },
+    );
+    expect(out.failed).toEqual([{ id: "error-101", status: 500 }]);
+    expect(tasks[0].status).toBe("blocked");
+    expect(tasks[0].blockedReason).toMatch(
+      /^patrol reopen: .+ Recommendation: unblock it because /,
+    );
   });
 
   test("dry run lists what would reopen and writes nothing", async () => {
