@@ -10,6 +10,8 @@ import {
   episodeAction,
   isBlocked,
   openingReason,
+  reasonSourceFor,
+  resolveBlockReasonRequired,
 } from "./block-episode.ts";
 
 const task = (status: string, blockedReason: string | null = null) => ({
@@ -254,5 +256,55 @@ describe("the opening reason is only what the write set", () => {
       reasonText: null,
       reasonCode: "gate",
     });
+  });
+});
+
+describe("reasonSourceFor", () => {
+  it("is sent when the entering write set a code, whatever the text", () => {
+    expect(reasonSourceFor(null, "needs_decision")).toBe("sent");
+    expect(reasonSourceFor("pr_creation_failed", "brand_new_code")).toBe(
+      "sent",
+    );
+  });
+
+  it("is parsed when the code comes from the text", () => {
+    expect(reasonSourceFor("pr_creation_failed", null)).toBe("parsed");
+    expect(reasonSourceFor("pr_creation_failed", "  ")).toBe("parsed");
+  });
+
+  it("is missing for blank text or text that matches nothing", () => {
+    expect(reasonSourceFor(null, null)).toBe("missing");
+    expect(reasonSourceFor("   ", null)).toBe("missing");
+    expect(reasonSourceFor("the widget is purple", null)).toBe("missing");
+  });
+});
+
+describe("resolveBlockReasonRequired", () => {
+  const resolve = (raw: string | undefined) => {
+    const warnings: string[] = [];
+    const mode = resolveBlockReasonRequired(raw, (m) => warnings.push(m));
+    return { mode, warnings };
+  };
+
+  it("is report when unset or blank, without a warning", () => {
+    for (const raw of [undefined, "", "  "]) {
+      expect(resolve(raw)).toEqual({ mode: "report", warnings: [] });
+    }
+  });
+
+  it("accepts off and report, ignoring case and spaces", () => {
+    expect(resolve("off")).toEqual({ mode: "off", warnings: [] });
+    expect(resolve(" Report ")).toEqual({ mode: "report", warnings: [] });
+    expect(resolve("OFF")).toEqual({ mode: "off", warnings: [] });
+  });
+
+  it("warns and falls back to report for anything else, enforce included", () => {
+    for (const raw of ["enforce", "false", "on"]) {
+      const { mode, warnings } = resolve(raw);
+      expect(mode).toBe("report");
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("SHIPWRIGHT_BLOCK_REASON_REQUIRED");
+      expect(warnings[0]).toContain(raw);
+    }
   });
 });

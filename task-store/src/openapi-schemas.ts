@@ -4869,6 +4869,15 @@ export const BlockEpisodeSchema = z
     category: blockCategoryField,
     hitl: z.boolean(),
     groupKey: z.string().nullable(),
+    reasonSource: z.enum(["sent", "parsed", "missing"]).nullable().openapi({
+      description:
+        "How the reason arrived; null with SHIPWRIGHT_BLOCK_REASON_REQUIRED=off, and on episodes opened before it was stored.",
+    }),
+    startedMethod: z.string().nullable().openapi({
+      example: "fail",
+      description:
+        "Method of the write that opened the episode; null on episodes opened before it was stored.",
+    }),
     startTime: z.string().openapi({ example: "2026-12-01T00:00:00.000Z" }),
     endTime: z.string().nullable(),
     endedBy: z.enum(["auto", "human", "merged", "cancelled"]).nullable(),

@@ -1065,6 +1065,10 @@ taskStore:
   # existing behaviour (the URL's connection_limit, else pg's default of 10).
   pool:
     max: ""
+  # -- Rendered as SHIPWRIGHT_BLOCK_REASON_REQUIRED. `report` stores how each
+  # block reason arrived (sent, parsed or missing); `off` stores no source.
+  # Neither refuses a write.
+  blockReasonRequired: report
   # -- Compute resources for the task-store container. Small-cluster defaults.
   resources:
     requests:

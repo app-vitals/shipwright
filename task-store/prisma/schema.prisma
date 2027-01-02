@@ -1196,6 +1196,9 @@ model BlockEpisode {
   hitl       Boolean // the record's hitl flag when it blocked
   groupKey   String? // main_red: base commit + check, shared by every PR it blocks
 
+  reasonSource  String? // sent | parsed | missing; null with the switch off
+  startedMethod String? // method of the opening write
+
   startTime DateTime
   endTime   DateTime? // null while open
   endedBy   BlockEpisodeEndedBy? // null while open

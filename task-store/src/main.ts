@@ -20,6 +20,10 @@ import { AdherenceFactReadService } from "./adherence-fact-read-service.ts";
 import { AdvisorySiblingFindingReadService } from "./advisory-sibling-finding-read-service.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
+import {
+  BLOCK_REASON_REQUIRED_ENV,
+  resolveBlockReasonRequired,
+} from "./block-episode.ts";
 import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { BlockEpisodeService } from "./block-episode-service.ts";
 import { CachedBlockedSummaryService } from "./blocked-summary-cache.ts";
@@ -274,7 +278,11 @@ async function startServer(): Promise<void> {
       : undefined;
 
   // Pipeline-friction 1.3: block episodes, recorded after each update commits.
-  const episodes = createBlockEpisodeRecorder(prisma);
+  // block-reasons 5.1: `off` stores no reasonSource; neither mode refuses a write.
+  const episodes = createBlockEpisodeRecorder(
+    prisma,
+    resolveBlockReasonRequired(process.env[BLOCK_REASON_REQUIRED_ENV]),
+  );
   const pullRequestService = new PullRequestService(
     prisma,
     undefined,

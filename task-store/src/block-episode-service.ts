@@ -11,7 +11,7 @@
  */
 
 import type { Principal } from "./access-policy.ts";
-import type { BlockEndedBy } from "./block-episode.ts";
+import type { BlockEndedBy, ReasonSource } from "./block-episode.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import type { PrismaClient } from "./prisma-client.ts";
@@ -45,6 +45,10 @@ export interface OpenEpisodeInput {
   checkName?: string | null;
   /** The record's `hitl` flag at the moment it blocked. */
   hitl: boolean;
+  /** How the reason arrived; null or omitted when the switch is off. */
+  reasonSource?: ReasonSource | null;
+  /** Method of the write that opened the episode. */
+  startedMethod?: string | null;
   at?: Date;
 }
 
@@ -60,6 +64,10 @@ export interface BlockEpisodeRow {
   resolver: string;
   hitl: boolean;
   groupKey: string | null;
+  /** Null with the switch off, and on episodes opened before it was stored. */
+  reasonSource: ReasonSource | null;
+  /** Method of the opening write; null on episodes opened before it was stored. */
+  startedMethod: string | null;
   startTime: Date;
   endTime: Date | null;
   endedBy: BlockEndedBy | null;
@@ -551,6 +559,8 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
         groupKey: mainRed
           ? mainRedGroupKey(mainRed.baseCommit, mainRed.check)
           : null,
+        reasonSource: input.reasonSource ?? null,
+        startedMethod: input.startedMethod ?? null,
         startTime: input.at ?? new Date(),
       },
     });

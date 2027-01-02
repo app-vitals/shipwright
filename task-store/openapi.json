@@ -14450,6 +14450,27 @@
               "null"
             ]
           },
+          "reasonSource": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "sent",
+              "parsed",
+              "missing",
+              null
+            ],
+            "description": "How the reason arrived; null with SHIPWRIGHT_BLOCK_REASON_REQUIRED=off, and on episodes opened before it was stored."
+          },
+          "startedMethod": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "fail",
+            "description": "Method of the write that opened the episode; null on episodes opened before it was stored."
+          },
           "startTime": {
             "type": "string",
             "example": "2026-12-01T00:00:00.000Z"
@@ -14507,6 +14528,8 @@
           "category",
           "hitl",
           "groupKey",
+          "reasonSource",
+          "startedMethod",
           "startTime",
           "endTime",
           "endedBy",
