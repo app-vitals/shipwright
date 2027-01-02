@@ -1301,6 +1301,19 @@ describe("renderDashboardPage — blocked-work section", () => {
     }
   });
 
+  test("has slots for how the reasons arrived, with data tables", () => {
+    for (const id of [
+      "blocked-work-sources",
+      "blocked-work-sources-tbody",
+      "blocked-work-sources-note",
+      "blocked-work-methods",
+      "blocked-work-methods-tbody",
+    ]) {
+      expect(section).toContain(`id="${id}"`);
+    }
+    expect(section).toContain("How reasons arrived");
+  });
+
   test("offers the kind filter with both selected and the measure switch", () => {
     expect(section).toContain('data-kind="" aria-pressed="true">Both<');
     expect(section).toContain('data-kind="task" aria-pressed="false">');

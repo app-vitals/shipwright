@@ -849,6 +849,20 @@ ${adherenceBlocks}
                 <tbody id="blocked-work-categories-tbody"></tbody>
               </table>
             </div>
+            <h3 class="panel-title bw-title">How reasons arrived${infoIcon("Whether the writer sent a reason code, it was read from the text, or there was none; shares are of blocks with a recorded source")}</h3>
+            <p class="pp-note" id="blocked-work-sources-note"></p>
+            <div class="features-table-wrapper bw-scroll" id="blocked-work-sources">
+              <table class="features-table">
+                <thead><tr><th>Reason arrived</th><th>Blocks</th></tr></thead>
+                <tbody id="blocked-work-sources-tbody"></tbody>
+              </table>
+            </div>
+            <div class="features-table-wrapper bw-scroll" id="blocked-work-methods">
+              <table class="features-table">
+                <thead><tr><th>Writing method</th><th>Missing reasons</th></tr></thead>
+                <tbody id="blocked-work-methods-tbody"></tbody>
+              </table>
+            </div>
             <h3 class="panel-title bw-title">Unnamed reasons${infoIcon("The ten most frequent texts with no named reason; digits and commit ids are collapsed")}</h3>
             <p id="blocked-work-unnamed-empty" class="empty-state" style="display:none">No unnamed reasons in this range</p>
             <div class="features-table-wrapper bw-scroll">

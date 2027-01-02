@@ -2137,6 +2137,62 @@ describe("blocked-work chart model", () => {
     ).toBe("");
   });
 
+  const share = (count, total) => ({
+    count,
+    total,
+    ratio: total > 0 ? count / total : null,
+  });
+  const sources = (over = {}) => ({
+    sent: share(5, 8),
+    parsed: share(1, 8),
+    missing: share(2, 8),
+    notRecorded: 2,
+    missingByMethod: [{ method: "update", ...share(2, 2) }],
+    ...over,
+  });
+
+  test("reason sources show each share with numerator and denominator", () => {
+    const m = buildBlockedWorkModel({ ...data(), reasonSources: sources() });
+    expect(m.sources.rows).toEqual([
+      ["Sent by the writer", "5/8 (63%)"],
+      ["Parsed from the text", "1/8 (13%)"],
+      ["Missing", "2/8 (25%)"],
+    ]);
+    expect(m.sources.note).toBe(
+      "2 blocks have no recorded source and are left out of these shares.",
+    );
+    expect(m.sources.methods).toEqual([["update", "2/2 (100%)"]]);
+  });
+
+  test("a zero denominator shows no percentage", () => {
+    const m = buildBlockedWorkModel({
+      ...data(),
+      reasonSources: sources({
+        sent: share(0, 0),
+        parsed: share(0, 0),
+        missing: share(0, 0),
+        notRecorded: 1,
+        missingByMethod: [],
+      }),
+    });
+    expect(m.sources.rows.map((r) => r[1])).toEqual(["0/0", "0/0", "0/0"]);
+    expect(m.sources.note).toBe(
+      "1 block has no recorded source and is left out of these shares.",
+    );
+    expect(m.sources.methods).toEqual([]);
+  });
+
+  test("no reason sources in the response shows not available, not zeros", () => {
+    for (const reasonSources of [null, undefined]) {
+      const m = buildBlockedWorkModel({ ...data(), reasonSources });
+      expect(m.sources.rows).toEqual([]);
+      expect(m.sources.methods).toEqual([]);
+      expect(m.sources.note).toBe(
+        "Not available: the task store does not report how reasons arrived.",
+      );
+    }
+  });
+
   test("an empty range is empty and shows 0/0", () => {
     const m = buildBlockedWorkModel({
       headline: {

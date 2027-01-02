@@ -56,6 +56,16 @@ const SUMMARY: BlockSummaryRecord = {
   ],
   byResolver: [],
   byEndedBy: [],
+  reasonSources: {
+    sent: 40,
+    parsed: 15,
+    missing: 5,
+    notRecorded: 14,
+    missingByMethod: [
+      { method: "update", episodes: 4 },
+      { method: "unknown", episodes: 1 },
+    ],
+  },
   byCategory: [group("ci", 61, 2), group("unnamed", 13, 1)],
   trend: [
     {
@@ -96,7 +106,11 @@ function episode(
 }
 
 const EPISODES = [
-  episode("1", { reasonText: "stuck at abc1234" }),
+  episode("1", {
+    reasonText: "stuck at abc1234",
+    reasonSource: "parsed",
+    startedMethod: "fail",
+  }),
   episode("2", { reasonText: "stuck at def5678", repo: "org/b" }),
   episode("3", { reasonText: "stuck at 0a1b2c3", subjectKind: "pull_request" }),
   episode("4", { reasonText: "other thing" }),
@@ -124,6 +138,7 @@ function makeApp(
     quality?: boolean;
     provider?: MetricsProvider;
     cacheTtlMs?: number;
+    summary?: BlockSummaryRecord;
   } = {},
 ) {
   const store = new CallCountingTaskStoreClient(
@@ -149,7 +164,7 @@ function makeApp(
       [],
       {},
       {
-        summary: SUMMARY,
+        summary: opts.summary ?? SUMMARY,
         episodes: EPISODES,
         waitingOnDependency: 5,
       },
@@ -361,9 +376,40 @@ describe("GET /metrics/quality/blocks", () => {
   });
 });
 
+describe("GET /metrics/quality/blocks reason sources", () => {
+  const read = async (summary?: BlockSummaryRecord) => {
+    const res = await makeApp({ summary }).app.request(
+      `${PATH}?preset=7d&accountId=${ACC_A}`,
+      BEARER,
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(() => BlockedWorkResultSchema.parse(body.data)).not.toThrow();
+    return body.data;
+  };
+
+  test("sent, parsed and missing with shares, and missing by method", async () => {
+    expect((await read()).reasonSources).toEqual({
+      sent: { count: 40, total: 60, ratio: 40 / 60 },
+      parsed: { count: 15, total: 60, ratio: 15 / 60 },
+      missing: { count: 5, total: 60, ratio: 5 / 60 },
+      notRecorded: 14,
+      missingByMethod: [
+        { method: "update", count: 4, total: 5, ratio: 4 / 5 },
+        { method: "unknown", count: 1, total: 5, ratio: 1 / 5 },
+      ],
+    });
+  });
+
+  test("a task store without the field gives null", async () => {
+    const { reasonSources: _omitted, ...older } = SUMMARY;
+    expect((await read(older)).reasonSources).toBeNull();
+  });
+});
+
 const EXPORT = "/metrics/export/quality/blocks?preset=7d";
 const HEADER =
-  "subject_kind,subject_id,repo,category,code,resolver,start,end,duration_ms,ended_by,reason";
+  "subject_kind,subject_id,repo,category,code,resolver,start,end,duration_ms,ended_by,reason,reason_source,started_method";
 
 describe("GET /metrics/export/quality/blocks", () => {
   const lines = (text: string) => text.split("\r\n").filter((l) => l !== "");
@@ -378,11 +424,11 @@ describe("GET /metrics/export/quality/blocks", () => {
     expect(got.at(-1)).toBe(`${CSV_END_MARKER},6`);
     expect(got.join("\n")).not.toContain("other account only");
     expect(got[1]).toBe(
-      "task,task-1,org/a,unnamed,unclassified,unknown,2026-06-10T10:00:00.000Z,2026-06-10T11:00:00.000Z,3600000,human,stuck at abc1234",
+      "task,task-1,org/a,unnamed,unclassified,unknown,2026-06-10T10:00:00.000Z,2026-06-10T11:00:00.000Z,3600000,human,stuck at abc1234,parsed,fail",
     );
     // Open: no end or ended_by; formula text is neutralised and quoted.
     expect(got[6]).toBe(
-      `task,task-6,org/a,ci,main_red,either,2026-06-10T10:00:00.000Z,,120000,,"'=HYPERLINK(1), with a comma"`,
+      `task,task-6,org/a,ci,main_red,either,2026-06-10T10:00:00.000Z,,120000,,"'=HYPERLINK(1), with a comma",,`,
     );
   });
 

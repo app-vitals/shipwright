@@ -333,6 +333,8 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "duration_ms",
     "ended_by",
     "reason",
+    "reason_source",
+    "started_method",
   ],
 };
 

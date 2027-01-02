@@ -562,6 +562,15 @@ function makeBlocksResponse(kind: string | null) {
           ],
       unnamedTexts: empty ? [] : [{ text: "<img src=x> stalled", count: 2 }],
       waitingOnDependency: empty ? 0 : 3,
+      reasonSources: {
+        sent: { count: 5, total: 8, ratio: 0.625 },
+        parsed: { count: 1, total: 8, ratio: 0.125 },
+        missing: { count: 2, total: 8, ratio: 0.25 },
+        notRecorded: 2,
+        missingByMethod: [
+          { method: "update", count: 2, total: 2, ratio: 1 },
+        ],
+      },
     },
     meta: {
       dateRange: "today",
@@ -3604,6 +3613,21 @@ test.describe("Dashboard — blocked-work section (Quality tab)", () => {
       "2/10 (20%)",
       "10.0h/11.0h (91%)",
     ]);
+    await expect(page.locator("#blocked-work-sources-tbody td")).toHaveText([
+      "Sent by the writer",
+      "5/8 (63%)",
+      "Parsed from the text",
+      "1/8 (13%)",
+      "Missing",
+      "2/8 (25%)",
+    ]);
+    await expect(page.locator("#blocked-work-methods-tbody td")).toHaveText([
+      "update",
+      "2/2 (100%)",
+    ]);
+    await expect(page.locator("#blocked-work-sources-note")).toContainText(
+      "2 blocks have no recorded source",
+    );
     await page.getByRole("button", { name: "Time blocked" }).click();
     await expect(bars.first()).toHaveAttribute("data-category", "unnamed");
 

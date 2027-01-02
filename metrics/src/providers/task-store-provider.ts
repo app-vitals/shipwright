@@ -660,6 +660,8 @@ export class TaskStoreProvider implements MetricsProvider {
           e.durationMs,
           e.endedBy,
           e.reasonText,
+          e.reasonSource,
+          e.startedMethod,
         ];
       }
     }
