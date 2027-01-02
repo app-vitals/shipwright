@@ -1,0 +1,5 @@
+# PyAV whose manylinux wheels bundle ffmpeg 9.1, replacing the parent's 19.0.2 (ffmpeg 9.0.2).
+# Hashes are the cp312-abi3 manylinux_2_28 wheels from https://pypi.org/pypi/av/19.2.0/json.
+av==19.2.0 \
+    --hash=sha256:404fbc7d2aae83dc42a7120ec8b1f75e37d97fb39dcf3cb86ee29d712a6cff59 \
+    --hash=sha256:84f539b59dbf12637aa80740ce5f9e266a87755563921200f60344f4d069defd

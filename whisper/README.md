@@ -5,12 +5,26 @@ while updating Debian 13 (trixie) Brotli packages for CVE-2026-111497. The build
 its parent is not trixie or an installed Brotli package is older than
 `1.0.9-2+deb12u1` (the Debian security fix).
 
+It also replaces the parent's PyAV 19.0.2, which bundles ffmpeg 9.0.2
+(CVE-2026-135734, CVE-2026-135736, CVE-2026-135743), with PyAV 19.2.0, which
+bundles ffmpeg 9.1. The wheel is hash-pinned in `requirements-av.txt` for amd64
+and arm64 and installed into `/app/.venv` using the pip wheel bundled with
+Python, so pip itself is not added to the image.
+
 Build and check locally:
 
 ```sh
 docker build --platform linux/amd64 -f whisper/Dockerfile -t shipwright-whisper:security .
-docker run --rm --entrypoint dpkg-query shipwright-whisper:security -W libbrotli1 libbrotli-dev
+bash whisper/verify-image.sh shipwright-whisper:security
 ```
+
+`verify-image.sh IMAGE [PLATFORM]` (default `linux/amd64`) checks the Brotli,
+PyAV and ffmpeg versions, the launch contract and non-root user, then starts the
+container with `ASR_MODEL=tiny` and transcribes `testdata/jfk.mp3` (an 11 second
+clip of President Kennedy's 1961 inaugural address, public domain) through
+`/asr`. It needs network access to download the model. Pull requests run it on
+amd64 (`whisper validate`) and arm64 (`whisper validate arm64`); only amd64 is
+published.
 
 ## Non-root runtime
 

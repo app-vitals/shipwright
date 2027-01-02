@@ -1,4 +1,5 @@
-# Keep the existing application and API contract; refresh its Debian Brotli libraries.
+# Keep the existing application and API contract; refresh its Debian Brotli libraries
+# and the PyAV wheel that bundles ffmpeg.
 FROM ghcr.io/app-vitals/mirror/onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
 
 RUN . /etc/os-release \
@@ -11,6 +12,14 @@ RUN . /etc/os-release \
          fi; \
        done \
     && rm -rf /var/lib/apt/lists/*
+
+# The parent's PyAV bundles a vulnerable ffmpeg. Its venv has no pip, so run the
+# pip wheel that ships with ensurepip, without installing pip into the image.
+COPY whisper/requirements-av.txt /tmp/requirements-av.txt
+RUN PYTHONPATH="$(echo /usr/local/lib/python3.12/ensurepip/_bundled/pip-*.whl)" \
+       /app/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
+       --no-deps --only-binary=:all: --require-hashes -r /tmp/requirements-av.txt \
+    && rm /tmp/requirements-av.txt
 
 # Run as a fixed numeric non-root user so Kubernetes runAsNonRoot can verify it.
 # The parent runs as root with caches under /root/.cache; relocate them.

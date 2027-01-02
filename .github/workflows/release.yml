@@ -325,6 +325,24 @@ jobs:
           docker build --platform linux/amd64 -f whisper/Dockerfile -t shipwright-whisper:ci .
           bash whisper/verify-image.sh shipwright-whisper:ci
 
+  # The parent is multi-arch; check the arm64 variant on a native runner too.
+  whisper-validate-arm64:
+    name: whisper validate arm64
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    concurrency:
+      group: whisper-arm64-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify patched image
+        run: |
+          docker build --platform linux/arm64 -f whisper/Dockerfile -t shipwright-whisper:ci .
+          bash whisper/verify-image.sh shipwright-whisper:ci linux/arm64
+
   whisper-changes:
     name: whisper changes
     if: >-
