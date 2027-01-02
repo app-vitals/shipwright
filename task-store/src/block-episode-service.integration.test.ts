@@ -16,7 +16,7 @@ import {
 } from "./block-episode-service.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
-import type { ReasonCategory } from "./reason-code.ts";
+import { type ReasonCategory, resolverFor } from "./reason-code.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -357,6 +357,7 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     expect(gate).toEqual({
       key: "gate",
       category: "adherence",
+      resolver: "human",
       episodes: 4,
       groupKeys: 0,
       open: 1,
@@ -368,6 +369,7 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     expect(mr).toEqual({
       key: "main_red",
       category: "ci",
+      resolver: "either",
       episodes: 3,
       groupKeys: 2,
       open: 0,
@@ -417,6 +419,15 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     expect(by.either?.episodes).toBe(3);
     expect(by.unknown?.episodes).toBe(1);
     expect(by.unknown?.totalDurationMs).toBe(2 * MIN);
+  });
+
+  it("each reason-code group carries the code's expected resolver", async () => {
+    const s = await svc.summary({ repo: "org/r" }, scope);
+    expect(s.byReasonCode.length).toBeGreaterThan(0);
+    for (const g of s.byReasonCode) {
+      expect(g.resolver).toBe(resolverFor(g.key));
+    }
+    expect(s.byReasonCode.find((g) => g.key === "gate")?.resolver).toBeDefined();
   });
 
   it("summary by endedBy reports counts and durations, with open ones apart", async () => {

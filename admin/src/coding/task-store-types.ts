@@ -4356,7 +4356,7 @@ export interface paths {
     };
     /**
      * Summarise block episodes by reason code, resolver, ending, category and week
-     * @description Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, a `subjectKind` (`task` or `pull_request`), and one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver, byEndedBy, byCategory, trend }` (`byEndedBy` keys are the `endedBy` values, plus `open` for episodes not yet ended). Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category`, and `byCategory` is keyed by category. `trend` has one entry per week (Monday start, `weekStart` as a date in America/Los_Angeles) from `from` (else the earliest matching episode) to `to` (else now, and never past now), quiet weeks included, with episodes started and total time blocked per category in the week each episode started; it is empty with no `from` and no episodes. The trend is held to 1970 onwards and to the latest 520 weeks of the window; the other groups are not cut. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list. `400` on a bad timestamp, `category` or `subjectKind`.
+     * @description Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, a `subjectKind` (`task` or `pull_request`), and one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver, byEndedBy, byCategory, trend }` (`byEndedBy` keys are the `endedBy` values, plus `open` for episodes not yet ended). Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category` and expected `resolver`, and `byCategory` is keyed by category. `trend` has one entry per week (Monday start, `weekStart` as a date in America/Los_Angeles) from `from` (else the earliest matching episode) to `to` (else now, and never past now), quiet weeks included, with episodes started and total time blocked per category in the week each episode started; it is empty with no `from` and no episodes. The trend is held to 1970 onwards and to the latest 520 weeks of the window; the other groups are not cut. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list. `400` on a bad timestamp, `category` or `subjectKind`.
      */
     get: {
       parameters: {
@@ -9381,6 +9381,11 @@ export interface components {
         | "housekeeping"
         | "dependency"
         | "unnamed";
+      /**
+       * @description Who is expected to clear a block with this code.
+       * @example either
+       */
+      resolver: string;
     };
     BlockSummaryGroup: {
       /** @example main_red */

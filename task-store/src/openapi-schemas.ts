@@ -4917,6 +4917,10 @@ export const BlockSummaryGroupSchema = z
 
 export const BlockReasonSummaryGroupSchema = BlockSummaryGroupSchema.extend({
   category: blockCategoryField,
+  resolver: z.string().openapi({
+    example: "either",
+    description: "Who is expected to clear a block with this code.",
+  }),
 }).openapi("BlockReasonSummaryGroup");
 
 export const BlockTrendWeekSchema = z
