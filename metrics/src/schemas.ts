@@ -696,6 +696,15 @@ const blockGroupFields = {
   p90DurationMs: z.number().int(),
 };
 
+const blockShareSchema = z.object({
+  count: z.number().int().openapi({ example: 5 }),
+  total: z.number().int().openapi({ example: 60 }),
+  ratio: z.number().nullable().openapi({
+    example: 0.083,
+    description: "count / total; null when the total is zero.",
+  }),
+});
+
 export const BlockedWorkResultSchema = z
   .object({
     headline: z.object({
@@ -756,6 +765,31 @@ export const BlockedWorkResultSchema = z
       description:
         "Tasks waiting on an earlier task now (not part of the range, and not blocked).",
     }),
+    reasonSources: z
+      .object({
+        sent: blockShareSchema,
+        parsed: blockShareSchema,
+        missing: blockShareSchema,
+        notRecorded: z.number().int().openapi({
+          example: 14,
+          description:
+            "Blocks with no recorded source; left out of every total here.",
+        }),
+        missingByMethod: z.array(
+          blockShareSchema.extend({
+            method: z.string().openapi({
+              example: "update",
+              description:
+                "Writing method; `unknown` when none was stored. `total` is all `missing` blocks.",
+            }),
+          }),
+        ),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "How the reasons of the same blocks arrived: a code the writer `sent`, one `parsed` from the text, or `missing`. Each share is out of the blocks with a recorded source. Null when the task store does not report it.",
+      }),
   })
   .openapi("BlockedWorkResult");
 

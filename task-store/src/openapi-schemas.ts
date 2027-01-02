@@ -4953,6 +4953,35 @@ export const BlockTrendWeekSchema = z
   })
   .openapi("BlockTrendWeek");
 
+export const BlockReasonSourcesSchema = z
+  .object({
+    sent: z.number().int().openapi({
+      description: "Episodes whose writer sent a reason code.",
+    }),
+    parsed: z.number().int().openapi({
+      description: "Episodes whose code was read from the reason text.",
+    }),
+    missing: z.number().int().openapi({
+      description: "Episodes whose reason text was blank or matched nothing.",
+    }),
+    notRecorded: z.number().int().openapi({
+      description:
+        "Episodes with no recorded source (switch off, or opened before it was stored); in none of the other counts.",
+    }),
+    missingByMethod: z
+      .array(
+        z.object({
+          method: z.string().openapi({ example: "update" }),
+          episodes: z.number().int(),
+        }),
+      )
+      .openapi({
+        description:
+          "`missing` episodes by writing method, most first; `unknown` when no method was stored.",
+      }),
+  })
+  .openapi("BlockReasonSources");
+
 export const BlockSummaryResponseSchema = z
   .object({
     byReasonCode: z.array(BlockReasonSummaryGroupSchema),
@@ -4970,6 +4999,7 @@ export const BlockSummaryResponseSchema = z
       description:
         "One entry per week of the window, oldest first, quiet weeks included.",
     }),
+    reasonSources: BlockReasonSourcesSchema,
   })
   .openapi("BlockSummaryResponse");
 

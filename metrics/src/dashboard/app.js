@@ -3132,6 +3132,32 @@
     ];
   }
 
+  // Pure: how the reasons arrived. A null value means the task store does not
+  // report it, which reads as not available rather than as zeros.
+  function buildBlockedWorkSources(sources) {
+    if (!sources) {
+      return {
+        rows: [],
+        methods: [],
+        note: "Not available: the task store does not report how reasons arrived.",
+      };
+    }
+    const text = (s) => fmtPlanRate({ pass: s.count, known: s.total });
+    const left = sources.notRecorded;
+    return {
+      rows: [
+        ["Sent by the writer", text(sources.sent)],
+        ["Parsed from the text", text(sources.parsed)],
+        ["Missing", text(sources.missing)],
+      ],
+      methods: sources.missingByMethod.map((m) => [m.method, text(m)]),
+      note:
+        left === 0
+          ? ""
+          : `${left} ${left === 1 ? "block has no recorded source and is" : "blocks have no recorded source and are"} left out of these shares.`,
+    };
+  }
+
   // Pure: every figure of the section as text and chart geometry.
   function buildBlockedWorkModel(data, measure = "blocks", kind = "") {
     const h = data.headline;
@@ -3178,6 +3204,7 @@
           })),
         })),
       unnamed: (data.unnamedTexts ?? []).map((u) => [u.text, String(u.count)]),
+      sources: buildBlockedWorkSources(data.reasonSources),
       // Only tasks wait, so a PR-records-only view has no waiting line.
       waiting:
         kind === "pull_request"
@@ -3306,6 +3333,17 @@
     if (bars) renderBlockedWorkBars(bars, m.bars);
     fillRows("blocked-work-bars-tbody", m.bars.rows);
     fillBlockedCategories(m.categories);
+    set("blocked-work-sources-note", m.sources.note);
+    const note = $("blocked-work-sources-note");
+    if (note) note.style.display = m.sources.note ? "" : "none";
+    for (const [id, rows] of [
+      ["blocked-work-sources", m.sources.rows],
+      ["blocked-work-methods", m.sources.methods],
+    ]) {
+      const table = $(id);
+      if (table) table.style.display = rows.length ? "" : "none";
+      fillRows(`${id}-tbody`, rows);
+    }
     fillRows("blocked-work-unnamed-tbody", m.unnamed);
     const none = $("blocked-work-unnamed-empty");
     if (none) none.style.display = m.unnamed.length === 0 ? "" : "none";

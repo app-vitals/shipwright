@@ -103,6 +103,13 @@ const EMPTY_BLOCK_SUMMARY: BlockSummaryRecord = {
   byEndedBy: [],
   byCategory: [],
   trend: [],
+  reasonSources: {
+    sent: 0,
+    parsed: 0,
+    missing: 0,
+    notRecorded: 0,
+    missingByMethod: [],
+  },
 };
 
 // ─── Task store double ────────────────────────────────────────────────────────

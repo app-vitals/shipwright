@@ -59,6 +59,24 @@ interface GroupFigures {
   p90DurationMs: number;
 }
 
+interface Share {
+  count: number;
+  total: number;
+  /** count / total; null when the total is zero. */
+  ratio: number | null;
+}
+
+export interface ReasonSources {
+  /** Each is out of the blocks with a recorded source. */
+  sent: Share;
+  parsed: Share;
+  missing: Share;
+  /** Blocks with no recorded source; in none of the totals. */
+  notRecorded: number;
+  /** Each method's share of the `missing` blocks. */
+  missingByMethod: (Share & { method: string })[];
+}
+
 export interface BlockedWork {
   headline: {
     blocks: number;
@@ -78,6 +96,29 @@ export interface BlockedWork {
   }[];
   unnamedTexts: UnnamedText[];
   waitingOnDependency: number;
+  /** Null when the task store does not report it. */
+  reasonSources: ReasonSources | null;
+}
+
+function share(count: number, total: number): Share {
+  return { count, total, ratio: total > 0 ? count / total : null };
+}
+
+function reasonSources(
+  s: BlockSummaryRecord["reasonSources"],
+): ReasonSources | null {
+  if (!s) return null;
+  const recorded = s.sent + s.parsed + s.missing;
+  return {
+    sent: share(s.sent, recorded),
+    parsed: share(s.parsed, recorded),
+    missing: share(s.missing, recorded),
+    notRecorded: s.notRecorded,
+    missingByMethod: s.missingByMethod.map((m) => ({
+      method: m.method,
+      ...share(m.episodes, s.missing),
+    })),
+  };
 }
 
 function figures(g: BlockGroupRecord): GroupFigures {
@@ -138,5 +179,6 @@ export function buildBlockedWork(
     })),
     unnamedTexts,
     waitingOnDependency,
+    reasonSources: reasonSources(summary.reasonSources),
   };
 }

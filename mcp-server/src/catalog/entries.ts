@@ -193,7 +193,7 @@ export const catalog: readonly MetricEntry[] = [
     id: "quality-blocks",
     title: "Blocked work",
     meaning:
-      "Blocks started in the range: how many are still open, the share with a named reason (named over total), categories with their reason codes and time blocked, a weekly trend, the most frequent unnamed reason texts and the tasks waiting on an earlier task now.",
+      "Blocks started in the range: how many are still open, the share with a named reason (named over total), categories with their reason codes and time blocked, a weekly trend, the most frequent unnamed reason texts, how reasons arrived (sent, parsed and missing shares, missing by writing method) and the tasks waiting on an earlier task now.",
     unit: "blocks and milliseconds blocked",
     upstream: "metrics",
     route: "/metrics/quality/blocks",

@@ -140,7 +140,14 @@ A task could have `ci_fix_attempts == 0` (a clean pre-open CI run) and still end
       "categories": [{ "category": "ci", "episodes": 10, "totalDurationMs": 36000000 }] }
   ],
   "unnamedTexts": [{ "text": "dispatch stopped at <n>", "count": 4 }],
-  "waitingOnDependency": 7
+  "waitingOnDependency": 7,
+  "reasonSources": {
+    "sent": { "count": 40, "total": 60, "ratio": 0.667 },
+    "parsed": { "count": 15, "total": 60, "ratio": 0.25 },
+    "missing": { "count": 5, "total": 60, "ratio": 0.083 },
+    "notRecorded": 14,
+    "missingByMethod": [{ "method": "update", "count": 5, "total": 5, "ratio": 1 }]
+  }
 }
 ```
 
@@ -148,5 +155,6 @@ A task could have `ci_fix_attempts == 0` (a clean pre-open CI run) and still end
 - `named` is the blocks outside the `unnamed` category over all blocks; `ratio` is null with no blocks. `trend[].unnamed` is the `unnamed` category's count for that week.
 - `trend` weeks start on Monday in America/Los_Angeles, quiet weeks included.
 - `unnamedTexts` is the ten most frequent texts among episodes in the `unnamed` category (`unclassified`, `other` and any code outside the table), with digits and commit ids replaced by `<n>`. Blank texts are not listed.
+- `reasonSources` says how the reasons of the same blocks arrived: a code the writer `sent`, one `parsed` from the reason text, or `missing` (blank text, or text that matched nothing). Each share is out of the blocks with a recorded source; `notRecorded` counts the rest (block-reason switch off, or opened before the source was stored). In `missingByMethod`, `total` is all `missing` blocks and `method` is `unknown` when none was stored. `ratio` is null when `total` is zero, and `reasonSources` is null when the task store does not report it.
 - `resolver` is null when the task store does not send it.
 - `waitingOnDependency` is a current count, not bound to the range, and waiting is not blocked. It follows `accountId` and `repo`, and is 0 for `subjectKind=pull_request`.

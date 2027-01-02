@@ -141,3 +141,67 @@ describe("buildBlockedWork", () => {
     ).toBeNull();
   });
 });
+
+describe("buildBlockedWork reason sources", () => {
+  const base: BlockSummaryRecord = {
+    byReasonCode: [],
+    byResolver: [],
+    byEndedBy: [],
+    byCategory: [],
+    trend: [],
+  };
+  const sources = (
+    reasonSources: BlockSummaryRecord["reasonSources"],
+  ): BlockSummaryRecord => ({ ...base, reasonSources });
+
+  test("shares are over episodes with a recorded source", () => {
+    const out = buildBlockedWork(
+      sources({
+        sent: 5,
+        parsed: 3,
+        missing: 2,
+        notRecorded: 7,
+        missingByMethod: [
+          { method: "update", episodes: 1 },
+          { method: "unknown", episodes: 1 },
+        ],
+      }),
+      [],
+      0,
+    );
+    expect(out.reasonSources).toEqual({
+      sent: { count: 5, total: 10, ratio: 0.5 },
+      parsed: { count: 3, total: 10, ratio: 0.3 },
+      missing: { count: 2, total: 10, ratio: 0.2 },
+      notRecorded: 7,
+      missingByMethod: [
+        { method: "update", count: 1, total: 2, ratio: 0.5 },
+        { method: "unknown", count: 1, total: 2, ratio: 0.5 },
+      ],
+    });
+  });
+
+  test("no recorded source gives null ratios, not NaN", () => {
+    const out = buildBlockedWork(
+      sources({
+        sent: 0,
+        parsed: 0,
+        missing: 0,
+        notRecorded: 4,
+        missingByMethod: [],
+      }),
+      [],
+      0,
+    );
+    expect(out.reasonSources?.sent).toEqual({
+      count: 0,
+      total: 0,
+      ratio: null,
+    });
+    expect(out.reasonSources?.notRecorded).toBe(4);
+  });
+
+  test("an older task store sends nothing, which is null and not zeros", () => {
+    expect(buildBlockedWork(base, [], 0).reasonSources).toBeNull();
+  });
+});

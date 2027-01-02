@@ -411,14 +411,23 @@ export const EXPORT_PR_FIELDS = Object.keys(
 
 // ─── Block-episode reads (Quality tab: blocked work) ─────────────────────────
 
+type BlockEpisodeSchema = components["schemas"]["BlockEpisode"];
+/** Fields an older task store does not send. */
+type ArrivalFields = "reasonSource" | "startedMethod";
+
 /** One episode of GET /block-episodes. */
-export type BlockEpisodeRecord = components["schemas"]["BlockEpisode"];
+export type BlockEpisodeRecord = Omit<BlockEpisodeSchema, ArrivalFields> &
+  Partial<Pick<BlockEpisodeSchema, ArrivalFields>>;
 
 /** One group of the summary; `key` is a category or a reason code. */
 export type BlockGroupRecord = components["schemas"]["BlockSummaryGroup"];
 
-/** GET /block-episodes/summary. */
-export type BlockSummaryRecord = BlockSummarySchema;
+/**
+ * GET /block-episodes/summary. A task store older than `reasonSources` sends
+ * none.
+ */
+export type BlockSummaryRecord = Omit<BlockSummarySchema, "reasonSources"> &
+  Partial<Pick<BlockSummarySchema, "reasonSources">>;
 
 export type BlockSubjectKind = BlockEpisodeRecord["subjectKind"];
 
