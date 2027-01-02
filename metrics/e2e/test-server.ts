@@ -16,13 +16,18 @@ import type {
 } from "../src/lib/admin-metrics-client.ts";
 import { parseApiKeys } from "../src/lib/api-auth.ts";
 import { HttpTaskStoreClient } from "../src/lib/task-store-client.ts";
-import { makeAccountsClientMock } from "../src/lib/test-helpers.ts";
+import {
+  makeAccountsClientMock,
+  makeConsoleSessionsFake,
+} from "../src/lib/test-helpers.ts";
 import { TaskStoreProvider } from "../src/providers/task-store-provider.ts";
 
 const port = Number.parseInt(process.env.METRICS_E2E_PORT ?? "3461", 10);
 const apiKeys = parseApiKeys("e2e:sk_e2e_test_key:*");
 const sessionSecret =
   process.env.SHIPWRIGHT_SESSION_SECRET ?? "e2e-test-session-secret-32b";
+// Stands in for the console: every signed session cookie is live.
+const consoleSessions = makeConsoleSessionsFake();
 // The /metrics/* account middleware resolves non-admin sessions (the e2e
 // cookie has no isAdmin claim) through lookupPrincipal; the shared mock's
 // default null would 403 every panel. Resolve the e2e user as an account owner.
@@ -41,6 +46,7 @@ const noopAccountsClient = {
 };
 const app = createMetricsApp(apiKeys, noopAccountsClient, {
   sessionSecret,
+  consoleSessions,
   provider: createFixtureTaskStoreProvider(),
 });
 
@@ -92,6 +98,7 @@ const emptyAdmin: AdminMetricsClient = {
 };
 const budgetApp = createMetricsApp(apiKeys, noopAccountsClient, {
   sessionSecret,
+  consoleSessions,
   provider: new TaskStoreProvider(
     new HttpTaskStoreClient(standIn.url, standIn.token),
     emptyAdmin,
@@ -114,6 +121,7 @@ const longPort = Number.parseInt(
 );
 const longApp = createMetricsApp(apiKeys, noopAccountsClient, {
   sessionSecret,
+  consoleSessions,
   provider: createFixtureTaskStoreProvider(undefined, { longTables: true }),
 });
 longApp.get("/health", (c) => c.json({ status: "ok" }, 200));
@@ -129,6 +137,7 @@ const qualityPort = Number.parseInt(
 );
 const qualityApp = createMetricsApp(apiKeys, noopAccountsClient, {
   sessionSecret,
+  consoleSessions,
   provider: createFixtureTaskStoreProvider(),
   qualityTabEnabled: true,
 });

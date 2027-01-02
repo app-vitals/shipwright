@@ -55,10 +55,20 @@ In taskstore mode, `server.ts` wires a `TaskStoreProvider` over an `HttpTaskStor
 The `/metrics/*` endpoints accept **either** credential:
 
 - **Bearer API key** — tokens parsed from `METRICS_API_KEYS`, a comma-separated `name:token:scope` registry (same format as the admin's `SHIPWRIGHT_ADMIN_API_KEYS`; scope `*` = admin). On a chart deploy it is only set when `metrics.apiKeys.existingSecret` is configured — point it at the Secret the admin reads its registry from so the admin bearer works on both services; unset, only session-cookie access works and bearers get `401`. Scoped tokens (scope `!== "*"`) are rejected with `403` on metrics routes.
-- **Session cookie** (`admin_session`) — when `METRICS_REQUIRE_OWNER_ROLE=true` and an accounts client is configured, the caller's role is resolved through `POST /principals/lookup` on that client (lowercase `owner` / `member`) and non-`owner` users get `403`.
+- **Session cookie** (`admin_session`) — when `METRICS_REQUIRE_OWNER_ROLE=true` and an accounts client is configured, the caller's role is resolved through `POST /principals/lookup` on that client (lowercase `owner` / `member`) and non-`owner` users get `403`. Each cookie request is also confirmed with the console (see below).
 - **Account scope** — both credentials are further limited to the accounts the caller may see; see "Account selection" under [API Endpoints](./metrics-api.md#api-endpoints).
 
 The **dashboard** is protected by the session cookie middleware; an invalid/absent session redirects to `/admin/login`. In offline mode (`METRICS_OFFLINE=true`), session auth is skipped entirely and `/dashboard` is served as "Offline User".
+
+**Console confirmation.** The metrics service has no database, so after checking a session cookie's signature and fields it asks the console (admin service) whether the session is still live: `GET {METRICS_ADMIN_URL}/admin/session.json`, sending only the `admin_session` cookie, without following redirects, with a 5-second timeout and no caching. This applies to both `/dashboard` and cookie-authenticated `/metrics/*` requests.
+
+| Console answer | `/dashboard` | `/metrics/*` |
+|---|---|---|
+| `200` | served | served |
+| `401`, `403` or a redirect | redirect to `/admin/login` | `401` |
+| other status, network error or timeout | `503` | `503` |
+
+API-key requests, offline mode and `METRICS_DASHBOARD_DEV_AUTH` make no console call.
 
 ### Public routes (`/public/*`)
 
@@ -81,7 +91,7 @@ The `/public/*` endpoints require **no authentication**. Access is controlled by
 | `METRICS_API_KEYS` | | — | Bearer API key registry for `/metrics/*`: comma-separated `name:token:scope` (scope `*` = admin). Chart: `metrics.apiKeys.existingSecret` / `existingSecretKey`; share the admin's registry Secret to accept the admin bearer. |
 | `SHIPWRIGHT_SESSION_SECRET` | | — | HS256 secret for verifying the `admin_session` cookie. |
 | `METRICS_REQUIRE_OWNER_ROLE` | | `false` | When `true`, gate dashboard/API on the `owner` role, resolved via `POST /principals/lookup` on the accounts client. |
-| `METRICS_ADMIN_URL` | ✅ (taskstore mode) | `http://localhost:3000` | Shipwright admin service base URL (agent name lookups + cron-run stats). With `METRICS_TASK_STORE_URL` also set to http(s), selects taskstore mode. |
+| `METRICS_ADMIN_URL` | ✅ (taskstore mode) | `http://localhost:3000` | Shipwright admin service base URL (agent name lookups, cron-run stats and confirming session cookies). With `METRICS_TASK_STORE_URL` also set to http(s), selects taskstore mode. |
 | `METRICS_INTERNAL_API_KEY` | | — | Platform key for the accounts and admin-stats clients. `*` works; `platform.read` is sufficient from platform 1.207.0. See the service key scope note under taskstore mode. |
 | `METRICS_DASHBOARD_DEV_AUTH` | | `false` | Bypasses `/dashboard` and `/metrics/*` auth for local dev (no login flow in `task stack`). Must not be enabled in production. |
 | `SENTRY_DSN` | | — | Optional Sentry error reporting DSN. When set, the metrics service initializes Sentry and mounts error-capture middleware that reports 5xx and unhandled exceptions. When unset, Sentry is disabled (zero telemetry overhead). Env-var-only (secret). |

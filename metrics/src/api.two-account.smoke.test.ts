@@ -26,7 +26,11 @@ import type {
   CronRunTokenStats,
 } from "./lib/admin-metrics-client.ts";
 import { HttpTaskStoreClient } from "./lib/task-store-client.ts";
-import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
+import {
+  FixedClock,
+  makeAccountsClientMock,
+  makeConsoleSessionsFake,
+} from "./lib/test-helpers.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 import { RecordedTaskStoreClient } from "./providers/task-store-recorded.ts";
 
@@ -87,7 +91,11 @@ function buildApp(
   return createMetricsApp(
     new Map([[BEARER, { name: "svc", scope: "*" }]]),
     accounts,
-    { provider, sessionSecret: SECRET },
+    {
+      provider,
+      sessionSecret: SECRET,
+      consoleSessions: makeConsoleSessionsFake(),
+    },
   );
 }
 

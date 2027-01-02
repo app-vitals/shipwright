@@ -54,6 +54,10 @@ import {
   compareFigures,
   previousPeriod,
 } from "./lib/compare.ts";
+import {
+  type ConsoleSessionClient,
+  unconfiguredConsoleSessions,
+} from "./lib/console-session.ts";
 import { ApiError, ForbiddenError, makeOnError } from "./lib/errors.ts";
 import { createExportSessionGuard } from "./lib/export-guard.ts";
 import {
@@ -121,6 +125,11 @@ export interface MetricsDeps {
   provider?: MetricsProvider;
   dashboardDir?: string;
   sessionSecret?: string;
+  /**
+   * Confirms session cookies with the console. Without one, cookie requests
+   * answer 503 (API keys, offlineMode and dashboardDevAuth do not use it).
+   */
+  consoleSessions?: ConsoleSessionClient;
   /** Owner-gate: require OWNER role for session-cookie auth. Default false. */
   requireOwnerRole?: boolean;
   /** Offline mode: skip session auth and serve /dashboard as a default local user. Default false. */
@@ -2536,6 +2545,7 @@ export function createMetricsApp(
 
   const sessionSecret =
     deps?.sessionSecret ?? process.env.SHIPWRIGHT_SESSION_SECRET ?? "";
+  const consoleSessions = deps?.consoleSessions ?? unconfiguredConsoleSessions;
   const requireOwnerRole = deps?.requireOwnerRole ?? false;
   if (requireOwnerRole) {
     console.warn(
@@ -2586,6 +2596,7 @@ export function createMetricsApp(
       : createCombinedAuthMiddleware(
           apiKeys,
           sessionSecret,
+          consoleSessions,
           accountsClient,
           requireOwnerRole,
         ),
@@ -2888,8 +2899,12 @@ export function createMetricsApp(
   };
 
   if (!offlineMode && !dashboardDevAuth) {
-    app.use("/dashboard", createSessionMiddleware(sessionSecret));
-    app.use("/dashboard/*", createSessionMiddleware(sessionSecret));
+    // `/dashboard/*` also matches `/dashboard`: one registration gates both
+    // and asks the console once per request.
+    app.use(
+      "/dashboard/*",
+      createSessionMiddleware(sessionSecret, consoleSessions),
+    );
   }
 
   app.get("/dashboard", async (c) => {
@@ -3045,8 +3060,10 @@ export function createMetricsApp(
 /**
  * Combined auth middleware for /metrics/* routes.
  * Accepts either a valid Bearer token (service-to-service) OR a valid
- * admin_session cookie (browser dashboard). Returns 401 JSON on failure
- * so API clients get a machine-readable error rather than a redirect.
+ * admin_session cookie (browser dashboard). A cookie is confirmed with the
+ * console on every request. Returns 401 JSON on failure (503 when the console
+ * cannot answer) so API clients get a machine-readable error rather than a
+ * redirect.
  */
 function assertMetricsCaller(c: Context<AuthEnv>): void {
   const caller = c.get("caller");
@@ -3057,6 +3074,7 @@ function assertMetricsCaller(c: Context<AuthEnv>): void {
 function createCombinedAuthMiddleware(
   apiKeys: Map<string, Caller>,
   sessionSecret: string,
+  consoleSessions: ConsoleSessionClient,
   accountsClient?: AccountsClient,
   requireOwnerRole = false,
 ) {
@@ -3090,6 +3108,16 @@ function createCombinedAuthMiddleware(
             typeof email === "string" &&
             email
           ) {
+            const status = await consoleSessions.check(sessionToken);
+            if (status === "refused") {
+              return c.json({ error: "Unauthorized" }, 401);
+            }
+            if (status === "unavailable") {
+              return c.json(
+                { error: "Cannot confirm the session with the console" },
+                503,
+              );
+            }
             if (requireOwnerRole && accountsClient) {
               const principal = await accountsClient.lookupPrincipal(userId);
               if (!mayUseOwnerGatedApi(principal)) {

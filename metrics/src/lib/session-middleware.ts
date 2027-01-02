@@ -3,12 +3,14 @@
  * Shared Hono middleware factory for session cookie verification.
  *
  * Usage:
- *   app.use('*', createSessionMiddleware(process.env.SHIPWRIGHT_SESSION_SECRET ?? ''))
+ *   app.use('*', createSessionMiddleware(secret, consoleSessions))
  *
  * On success: sets c.get('session') with { userId, email, name } and calls next().
  * On missing/invalid/expired session: redirects to /admin/login?returnTo=<encoded-path>.
  *   Only the session cookie is considered; an Authorization header never bypasses
  *   this check.
+ * A cookie that passes is then confirmed with the console on every request:
+ *   refused → the same login redirect; unavailable → 503.
  * On missing secret: returns 500 Internal Server Error (not a redirect).
  *
  * The session cookie is "admin_session" — the JWT issued by the admin service on
@@ -20,6 +22,7 @@
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { verify } from "hono/jwt";
+import type { ConsoleSessionClient } from "./console-session.ts";
 
 // The session cookie + login path are owned by the admin service — metrics
 // consumes the admin's session rather than issuing its own.
@@ -44,8 +47,12 @@ type SessionEnv = { Variables: { session: SessionPayload } };
  *
  * @param secret - The JWT signing secret (SHIPWRIGHT_SESSION_SECRET). Pass empty string to
  *                 trigger a 500 response (guards against missing env var at call site).
+ * @param consoleSessions - Asks the console whether the session is still live.
  */
-export function createSessionMiddleware(secret: string) {
+export function createSessionMiddleware(
+  secret: string,
+  consoleSessions: ConsoleSessionClient,
+) {
   return createMiddleware<SessionEnv>(async (c, next) => {
     // Missing secret is a server misconfiguration — return 500, not a login redirect
     if (!secret) {
@@ -90,6 +97,14 @@ export function createSessionMiddleware(secret: string) {
     ) {
       console.debug("[session-middleware] JWT missing required fields");
       return c.redirect(loginRedirect, 302);
+    }
+
+    const status = await consoleSessions.check(token);
+    if (status === "refused") {
+      return c.redirect(loginRedirect, 302);
+    }
+    if (status === "unavailable") {
+      return c.text("Service Unavailable", 503);
     }
 
     const displayName = typeof name === "string" && name ? name : email;

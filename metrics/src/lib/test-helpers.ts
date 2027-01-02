@@ -6,6 +6,10 @@
 
 import type { AccountsClient, AgentRecord } from "./accounts-client.ts";
 import type { Clock } from "./clock.ts";
+import type {
+  ConsoleSessionClient,
+  ConsoleSessionStatus,
+} from "./console-session.ts";
 
 // ─── FixedClock ───────────────────────────────────────────────────────────────
 
@@ -79,6 +83,25 @@ export function makeAccountsClientMock(
     setAgentCronJobEnabled: notImplemented,
     reconcileSystemCrons: async () => ({ created: 0, updated: 0, deleted: 0 }),
     validateAgentToken: async () => null,
+  };
+}
+
+// ─── makeConsoleSessionsFake ─────────────────────────────────────────────────
+
+/**
+ * ConsoleSessionClient stub: answers every check with `status` (live by
+ * default) and records the tokens it was asked about.
+ */
+export function makeConsoleSessionsFake(
+  status: ConsoleSessionStatus = "live",
+): ConsoleSessionClient & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    async check(token: string): Promise<ConsoleSessionStatus> {
+      calls.push(token);
+      return status;
+    },
   };
 }
 

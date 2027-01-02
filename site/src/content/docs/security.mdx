@@ -116,7 +116,14 @@ The admin service supports three authentication modes, set via `auth.mode`:
 `google` and `okta` can be configured simultaneously — the login page shows both providers — and
 both gate on the same `SHIPWRIGHT_ADMIN_ALLOWED_EMAILS` allowlist, a comma-separated list of email
 addresses. Only listed emails may sign in, regardless of which provider they authenticate through.
-Session state is an `admin_session` httpOnly JWT cookie valid for 8 hours.
+Session state is an `admin_session` httpOnly JWT cookie valid for 7 days, sliding: the admin
+service renews it while it is in use.
+
+The metrics dashboard and the metrics API accept the same cookie, and their session-cookie access
+depends on the admin console: the metrics service confirms each cookie request with it
+(`GET {METRICS_ADMIN_URL}/admin/session.json`). A session the console does not accept is sent back
+to sign in, and while the console is unreachable cookie requests get `503`. API keys and offline
+mode do not depend on the console.
 
 A human doesn't need to be an admin to get scoped access: adding their email as an `AgentMember` on
 a specific agent grants them visibility into that one agent's detail page and Slack access, without

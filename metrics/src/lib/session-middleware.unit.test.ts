@@ -14,14 +14,18 @@ import {
   createSessionMiddleware,
   SESSION_COOKIE,
 } from "./session-middleware.ts";
+import { makeConsoleSessionsFake } from "./test-helpers.ts";
 
 const SECRET = "session-mw-test-secret-32-bytes-min";
 const LOGIN_PREFIX = "/admin/login?returnTo=";
 
-function buildApp(secret: string = SECRET) {
+function buildApp(
+  secret: string = SECRET,
+  consoleSessions = makeConsoleSessionsFake(),
+) {
   const app = new Hono();
-  app.use("/dashboard", createSessionMiddleware(secret));
-  app.use("/dashboard/*", createSessionMiddleware(secret));
+  // `/dashboard/*` also matches `/dashboard`.
+  app.use("/dashboard/*", createSessionMiddleware(secret, consoleSessions));
   app.get("/dashboard", (c) => c.text("SHELL"));
   app.get("/dashboard/app.js", (c) => c.text("ASSET"));
   return app;
@@ -125,7 +129,10 @@ describe("createSessionMiddleware — valid cookie", () => {
     const app = new Hono<{
       Variables: { session: { userId: string; email: string; name: string } };
     }>();
-    app.use("/dashboard", createSessionMiddleware(SECRET));
+    app.use(
+      "/dashboard",
+      createSessionMiddleware(SECRET, makeConsoleSessionsFake()),
+    );
     app.get("/dashboard", (c) => c.json(c.get("session")));
     const token = await sessionCookie({ name: "Dana" });
     const res = await app.request("/dashboard", {
@@ -158,5 +165,38 @@ describe("createSessionMiddleware — valid cookie", () => {
     });
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("SHELL");
+  });
+});
+
+describe("createSessionMiddleware — console confirmation", () => {
+  async function request(status: "live" | "refused" | "unavailable") {
+    const consoleSessions = makeConsoleSessionsFake(status);
+    const token = await sessionCookie();
+    const res = await buildApp(SECRET, consoleSessions).request("/dashboard", {
+      headers: { Cookie: `${SESSION_COOKIE}=${token}` },
+    });
+    return { res, token, calls: consoleSessions.calls };
+  }
+
+  test("live → shell served after one check of the cookie token", async () => {
+    const { res, token, calls } = await request("live");
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([token]);
+  });
+
+  test("refused → 302 to login with returnTo", async () => {
+    expectLoginRedirect((await request("refused")).res, "/dashboard");
+  });
+
+  test("unavailable → 503 text", async () => {
+    const { res } = await request("unavailable");
+    expect(res.status).toBe(503);
+    expect(res.headers.get("content-type")).toContain("text/plain");
+  });
+
+  test("no cookie → no check", async () => {
+    const consoleSessions = makeConsoleSessionsFake();
+    await buildApp(SECRET, consoleSessions).request("/dashboard");
+    expect(consoleSessions.calls).toEqual([]);
   });
 });
