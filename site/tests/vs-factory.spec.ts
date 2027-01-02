@@ -161,6 +161,61 @@ test("page is verified as of January 2, 2027 and drops the deprecated Missions w
   await expect(main).not.toContainText(/Missions|Mission Control/i);
 });
 
+// Exact Factory-side copy and citation hrefs for the rows rewritten when
+// Workstreams replaced Missions. CITED_ROWS only counts factory.com links, so
+// a wrong Factory page or stale copy would still pass there.
+const WORKSTREAMS_ROWS: Record<string, { copy: string; hrefs: string[] }> = {
+  "Plan approval": {
+    copy: "Opt-in — Spec Mode, which can be set as the session default; out of the box there is no plan gate.",
+    hrefs: [
+      "https://docs.factory.com/autonomy-and-safety/specification-mode",
+      "https://docs.factory.com/llms-full.txt",
+    ],
+  },
+  "Tests-first": {
+    copy: "No — no test-first requirement. Automated QA and code review gate merges only if you make them required checks in your branch rules.",
+    hrefs: [
+      "https://docs.factory.com/automations/automated-qa",
+      "https://docs.factory.com/automations/code-review-ci",
+    ],
+  },
+  Orchestration: {
+    copy: "A workstream orchestrator splits the goal into tasks and coordinates agents.",
+    hrefs: ["https://docs.factory.com/workstreams/overview"],
+  },
+  "Team visibility": {
+    copy: "Workstream task list and PR view.",
+    hrefs: ["https://docs.factory.com/workstreams/tasks"],
+  },
+};
+
+for (const [dimension, { copy, hrefs }] of Object.entries(WORKSTREAMS_ROWS)) {
+  test(`${dimension} row carries the current Factory copy and cites the exact Factory docs pages`, async ({
+    page,
+  }) => {
+    await page.goto("/vs/factory");
+    const factoryCell = page
+      .locator("table tr")
+      .filter({
+        has: page.locator("td").first().getByText(dimension, { exact: true }),
+      })
+      .locator("td")
+      .nth(2);
+    await expect(factoryCell).toContainText(copy);
+    const actualHrefs = await factoryCell
+      .locator("a")
+      .evaluateAll((links) => links.map((a) => a.getAttribute("href")));
+    expect(actualHrefs).toEqual(hrefs);
+  });
+}
+
+test("no citation still points at Factory's deprecated Missions docs", async ({
+  page,
+}) => {
+  await page.goto("/vs/factory");
+  await expect(page.locator('main a[href*="/missions/"]')).toHaveCount(0);
+});
+
 test("page markets no pricing anywhere", async ({ page }) => {
   await page.goto("/vs/factory");
   await expectBannedPhrasesAbsent(page, [
