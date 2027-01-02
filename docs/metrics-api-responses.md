@@ -117,3 +117,36 @@ A task could have `ci_fix_attempts == 0` (a clean pre-open CI run) and still end
 - [metrics-api.md](./metrics-api.md) — routes, params and derivation rules.
 - [metrics-dashboard.md](./metrics-dashboard.md#dashboard-panels) — the panels that render these responses.
 - [metrics.md](./metrics.md) — overview, auth and environment.
+
+## Blocked work
+
+`GET /metrics/quality/blocks` reads three things from the task store: the block-episode summary (`GET /block-episodes/summary`), every page of the `unclassified` episodes (`GET /block-episodes?reasonCode=unclassified`) and the waiting split of `GET /blocked-summary`. The usual `{ data, meta }` envelope carries:
+
+```json
+{
+  "headline": { "blocks": 74, "openNow": 3, "named": { "count": 61, "total": 74, "ratio": 0.82 } },
+  "categories": [
+    {
+      "category": "ci", "episodes": 20, "open": 1,
+      "totalDurationMs": 72000000, "medianDurationMs": 1800000, "p90DurationMs": 14400000,
+      "codes": [
+        { "code": "main_red", "resolver": "either", "episodes": 20, "open": 1,
+          "totalDurationMs": 72000000, "medianDurationMs": 1800000, "p90DurationMs": 14400000 }
+      ]
+    }
+  ],
+  "trend": [
+    { "weekStart": "2026-11-30", "blocks": 12, "unnamed": 2,
+      "categories": [{ "category": "ci", "episodes": 10, "totalDurationMs": 36000000 }] }
+  ],
+  "unnamedTexts": [{ "text": "dispatch stopped at <n>", "count": 4 }],
+  "waitingOnDependency": 7
+}
+```
+
+- The range selects episodes by start time. `openNow` (and each `open`) counts those of them that are still open; an open episode's duration is its elapsed time.
+- `named` is the blocks outside the `unnamed` category over all blocks; `ratio` is null with no blocks. `trend[].unnamed` is the `unnamed` category's count for that week.
+- `trend` weeks start on Monday in America/Los_Angeles, quiet weeks included.
+- `unnamedTexts` is the ten most frequent texts among `unclassified` episodes, with digits and commit ids replaced by `<n>`. Blank texts are not listed.
+- `resolver` is null when the task store does not send it.
+- `waitingOnDependency` is a current count, not bound to the range, and waiting is not blocked. It follows `accountId` and `repo`, and is 0 for `subjectKind=pull_request`.
