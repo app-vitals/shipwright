@@ -155,6 +155,7 @@ The table lives in `task-store/src/reason-code.ts` and is the source of truth; `
 - Omitting it changes nothing, so an older plugin keeps working: the code is then parsed from the reason text. On `PATCH /tasks/:id`, `POST /tasks`, `/tasks/bulk` and `PATCH /prs/:id` a non-string value is a `400`; `POST /tasks/:id/fail` ignores a non-string value and parses the reason text instead.
 - The code is dropped when the block lifts: `POST /tasks/:id/unblock`, a task `PATCH` that moves `status` off `blocked`, a PR `PATCH` with `blocked: false`, `POST /prs/:id/unblock`, `POST /prs/:id/skip/reset`, and a closed or merged PR clearing its block. A gate block never carries a code.
 - Auto-blocks (the skip threshold, the stale-claim reaper, the CI-failure streak) write no code; their code comes from parsing the reason text they write.
+- The code writers in this repo send a code with every block they set: the agent's patch no-progress block (`patch_no_progress`), the orphaned-work reconciler in `agent/src/coding/pr-state-reconciler.ts` (`orphaned`), the admin repo-removal block in `admin/src/coding/reconcile-open-work.ts` (`access_required`), the plugin scripts that block tasks for review or planning (`needs_review`, and `patrol_reopen` when `patrol-close.ts` holds a task it is reopening). `plugins/shipwright/scripts/block-reason-code.content.test.ts` fails when a block write in `plugins/shipwright/scripts/` has no `reasonCode`; the API still accepts a write without one.
 
 ### How the reason arrived
 
