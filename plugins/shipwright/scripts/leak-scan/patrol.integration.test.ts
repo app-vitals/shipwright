@@ -1350,25 +1350,26 @@ describe("runPatrol remembers judged keys", () => {
       wrap(`Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,0F1E2D\n\n${body}`),
       wrap(`-${body}\n+${body}`),
       `${armor("BEGIN")} see ${wrap(body)}`,
+      `${armor("BEGIN")} is the marker we look for - no key here`,
     ]) {
-      writeFileSync(
-        join(dir, "proj", "s1.jsonl"),
-        j({
-          sessionId: "s1",
-          timestamp: "2026-02-01T00:00:00Z",
-          message: value,
-        }),
-      );
-      const runCmd = fakeGitleaks((root) => [
-        {
-          RuleID: "private-key",
-          Secret: value,
-          File: join(root, "proj", "s1.jsonl"),
-          StartLine: 1,
-        },
-      ]).runCmd;
+      const scanOf = (sessionId: string, timestamp: string) => {
+        writeFileSync(
+          join(dir, "proj", `${sessionId}.jsonl`),
+          j({ sessionId, timestamp, message: value }),
+        );
+        return fakeGitleaks((root) => [
+          {
+            RuleID: "private-key",
+            Secret: value,
+            File: join(root, "proj", `${sessionId}.jsonl`),
+            StartLine: 1,
+          },
+        ]).runCmd;
+      };
       const s = store();
-      await run(s.fetchFn, { runCmd });
+      await run(s.fetchFn, {
+        runCmd: scanOf("s1", "2026-02-01T00:00:00Z"),
+      });
       expect(s.rows).toHaveLength(1);
       const [filed] = (
         s.rows[0] as Row & { metadata: { leakPatrol: LeakMetadata } }
@@ -1381,7 +1382,10 @@ describe("runPatrol remembers judged keys", () => {
       expect(text).not.toContain(body.slice(0, 16));
       (s.rows[0] as Row).status = "done";
 
-      const again = await run(s.fetchFn, { runCmd, now: later });
+      const again = await run(s.fetchFn, {
+        runCmd: scanOf("s2", "2026-03-01T00:00:00Z"),
+        now: later,
+      });
       expect(again.filed).toEqual([]);
       expect(again.updated).toEqual([]);
       expect(again.metrics).toMatchObject({ already_judged: 1, rules: 0 });
