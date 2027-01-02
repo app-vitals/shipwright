@@ -8,7 +8,7 @@ All metric endpoints are `GET`, return JSON, and accept the same date-window que
 
 ### Authenticated routes (`/metrics/*`)
 
-Require a bearer token (scope `"*"`) or session cookie (with `OWNER` role if required).
+Require a bearer token (scope `"*"`) or session cookie (with `OWNER` role if required). A session cookie is also confirmed with the console on each request; a refused session gets `401` and an unreachable console gets `503` (see [metrics.md](./metrics.md#auth)).
 
 **Account selection.** Every `/metrics/*` read is scoped to an account. `?account=<id>` selects one account (`?accountId=<id>` is a legacy alias and wins when both are sent); empty or `all` means every account the caller may see. With neither param, a platform admin's browser session falls back to the navbar selector cookie (`shipwright_account`) when it names a known account; bearer callers never read the cookie. Who sees which accounts:
 
