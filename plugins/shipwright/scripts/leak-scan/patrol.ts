@@ -14,7 +14,8 @@
  * fingerprint and not filed again, unless its value is still in the agent's
  * settings. Agent-scoped: tasks carry no repo and
  * are assigned to the agent. Gitleaks matches that are examples, placeholders,
- * masked, fixtures or API feature names, or whose format proves them fake, are
+ * masked, fixtures or API feature names, or whose format proves them fake (a
+ * git object or pinned Action commit id among them), are
  * dropped and counted, unless they hold a piece of a searched value. Never prints,
  * logs or persists a secret value: matched values live in memory only and are
  * cut out of any text a task quotes, and every task body is checked against them
@@ -69,6 +70,7 @@ import {
   sweepTranscripts,
 } from "./gitleaks.ts";
 import { managedPlace } from "./managed-names.ts";
+import { pinnedCommitLookup } from "./pinned-actions.ts";
 import {
   buildForms,
   type Finding,
@@ -1584,6 +1586,13 @@ function holdsValueOf(secrets: string[]): (match: string) => boolean {
   };
 }
 
+/** A git object of a checked-out repo, or an Action commit one of them pins. */
+function commitLookup(repos: string[]): (hex: string) => boolean {
+  const isObject = gitObjectLookup(repos);
+  const isPinned = pinnedCommitLookup(repos);
+  return (hex) => isObject(hex) || isPinned(hex);
+}
+
 /**
  * Drop matches whose value is not a leaked key, counting them by reason. A value
  * that holds a piece of one of `secrets` is never dropped.
@@ -1687,7 +1696,7 @@ export interface PatrolDeps {
   runCmd?: RunCmd;
   /** Sign-in variables held by parent processes; `env` wins over them. */
   ancestorEnv?: () => Record<string, string>;
-  /** Directories of the checked-out repos, for the git object check. */
+  /** Directories of the checked-out repos, for the git object and pinned Action checks. */
   repoDirs?: () => string[];
 }
 
@@ -1912,12 +1921,12 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     swept = sweep.findings.flatMap((f) =>
       f.value === undefined ? [] : [f.value],
     );
-    let objects: ((hex: string) => boolean) | undefined;
+    let commits: ((hex: string) => boolean) | undefined;
     const real = dropFalseMatches(sweep.findings, {
       secrets: Object.values(secrets),
       isGitObject: (hex) => {
-        objects ??= gitObjectLookup(deps.repoDirs?.() ?? []);
-        return objects(hex);
+        commits ??= commitLookup(deps.repoDirs?.() ?? []);
+        return commits(hex);
       },
     });
     dropped = real.dropped;
