@@ -29,19 +29,28 @@
 // false and is now cited. "100+ providers" (uncited) became the LiteLLM wording
 // from the LLM docs; VCS hosts are cited to pages that name them; the policy
 // row says RBAC, SSO and multi-user organizations are commercial.
+//
+// Re-verified 2027-01-02: Task queue and Team visibility reworded and re-cited;
+// Azure DevOps is a commercial-offering event integration; the benchmark link
+// points at the benchmark index.
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import ChooseWhenGrid from "../../components/ChooseWhenGrid.astro";
 import ComparisonTable from "../../components/ComparisonTable.astro";
 import TryItCta from "../../components/TryItCta.astro";
 import { escapeHtml } from "../../lib/html-escape";
 
-const verifiedDate = "December 2, 2026";
+const verifiedDate = "January 2, 2027";
 
-// Sources — the 8 primary URLs fetched and verified for this page.
+// Sources — the 14 primary URLs fetched and verified for this page.
 const src = {
   repo: "https://github.com/OpenHands/OpenHands",
-  site: "https://www.openhands.dev/",
   automations: "https://docs.openhands.dev/openhands/usage/automations/overview",
+  dockerExecution:
+    "https://docs.openhands.dev/openhands/usage/agent-canvas/backend-setup/docker-execution",
+  customizeSettings:
+    "https://docs.openhands.dev/openhands/usage/agent-canvas/customize-and-settings",
+  managingAutomations:
+    "https://docs.openhands.dev/openhands/usage/agent-canvas/managing-automations",
   qa: "https://docs.openhands.dev/openhands/usage/use-cases/qa-changes",
   ossVsCommercial: "https://docs.openhands.dev/enterprise/enterprise-vs-oss",
   acp: "https://docs.openhands.dev/openhands/usage/agent-canvas/acp-agents",
@@ -53,6 +62,7 @@ const src = {
   llms: "https://docs.openhands.dev/openhands/usage/llms/llms",
   issueToPr:
     "https://docs.openhands.dev/openhands/usage/agent-canvas/prebuilt/issue-to-pr",
+  benchmarkIndex: "https://index.openhands.dev/home",
 };
 
 const comparisonRows = [
@@ -84,15 +94,25 @@ const comparisonRows = [
     dimension: "Task queue",
     shipwright: "Shared, assignable task-store queue, cron-native.",
     openhands:
-      "Automations: schedule daily / weekly / custom-interval tasks. Each run spawns a fresh sandbox with the configured LLM, secrets, and integrations already wired in.",
-    citation: src.automations,
+      "Automations: run on a schedule or in response to events, as an agent conversation or a script. Per-conversation Docker isolation is available as an option.",
+    citation: null,
+    citations: [
+      { label: "automations", url: src.automations },
+      { label: "Docker isolation", url: src.dockerExecution },
+    ],
   },
   {
     dimension: "Team visibility",
     shipwright: "Slack plus the PR trail.",
     openhands:
-      "Agent Canvas: a dashboard for creating and managing automations. Deeper team-wide visibility — shared workflows, audit logs, cost guardrails — sits in their commercial offering, not the open-source canvas.",
-    citation: src.canvas,
+      "Agent Canvas: a dashboard for creating and managing automations, with per-conversation and per-run budgets. Team-wide audit logs, usage monitoring and enforced budgets sit in their commercial offering.",
+    citation: null,
+    citations: [
+      { label: "canvas", url: src.canvas },
+      { label: "settings", url: src.customizeSettings },
+      { label: "managing automations", url: src.managingAutomations },
+      { label: "commercial", url: src.ossVsCommercial },
+    ],
   },
   {
     dimension: "Policy controls",
@@ -242,10 +262,10 @@ const dimensionRows = comparisonRows.map((row) => {
       relay each turn to it, so you can literally drive Claude Code from
       inside OpenHands. Its VCS reach is also broader today: OpenHands
       connects to <a href={src.issueToPr}>GitHub, GitLab, and Bitbucket</a>{" "}
-      out of the box, with <a href={src.automations}>broader reach including Azure
-      DevOps</a>. It also offers a managed hosting option for teams that don't
+      out of the box, with <a href={src.automations}>Azure DevOps event
+      integrations in their commercial offering</a>. It also offers a managed hosting option for teams that don't
       want to run any infrastructure themselves, and OpenHands' team{" "}
-      <a href={src.site}>publishes their own agentic-coding benchmark
+      <a href={src.benchmarkIndex}>publishes their own agentic-coding benchmark
       results</a>; Shipwright does not. If model breadth, VCS coverage,
       managed hosting, or a published benchmark matter to your decision,
       OpenHands has them today and Shipwright does not. We are not going to
@@ -298,7 +318,7 @@ const dimensionRows = comparisonRows.map((row) => {
           labelColor: "var(--sw-color-support-patriot-bright)",
           items: [
             { text: "You need maximum model and agent flexibility (any LiteLLM provider), or ACP support to drive Claude Code, Codex, or Gemini CLI directly." },
-            { text: "Your team spans GitHub, GitLab, and Bitbucket today, and you want that VCS breadth (with wider reach including Azure DevOps) out of the box." },
+            { text: "Your team spans GitHub, GitLab, and Bitbucket today, and you want that VCS breadth." },
             { text: "You want a managed hosting option and don't want to run any infrastructure yourself." },
             { text: "You want the most mature open-source agent ecosystem available right now, with published benchmark results to evaluate against." },
           ],

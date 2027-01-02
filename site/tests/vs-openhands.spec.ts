@@ -110,7 +110,7 @@ test("every OpenHands claim carries a citation link, and the page shows a verifi
   page,
 }) => {
   await page.goto("/vs/openhands");
-  await expect(page.getByText(/facts verified as of December 2, 2026/i)).toBeVisible();
+  await expect(page.getByText(/facts verified as of January 2, 2027/i)).toBeVisible();
   await expect(
     page.locator('a[href*="openhands.dev"]').first(),
   ).toBeVisible();
@@ -127,13 +127,71 @@ const CITED_ROWS: Record<string, number> = {
   License: 1,
   Deployment: 1,
   Models: 2,
-  "Task queue": 1,
-  "Team visibility": 1,
+  "Task queue": 2,
+  "Team visibility": 4,
   "Policy controls": 2,
   "Tests-first": 1,
   "Slack workflow": 1,
   "Open source": 1,
 };
+
+test("task queue and team visibility cells carry the re-verified wording", async ({
+  page,
+}) => {
+  await page.goto("/vs/openhands");
+  const cell = (dimension: string) =>
+    page
+      .locator("table tr")
+      .filter({
+        has: page.locator("td").first().getByText(dimension, { exact: true }),
+      })
+      .locator("td")
+      .nth(2);
+  await expect(cell("Task queue")).toContainText(
+    "Automations: run on a schedule or in response to events, as an agent conversation or a script. Per-conversation Docker isolation is available as an option.",
+  );
+  await expect(cell("Team visibility")).toContainText(
+    "Agent Canvas: a dashboard for creating and managing automations, with per-conversation and per-run budgets. Team-wide audit logs, usage monitoring and enforced budgets sit in their commercial offering.",
+  );
+});
+
+test("Azure DevOps is described only as a commercial-offering event integration", async ({
+  page,
+}) => {
+  await page.goto("/vs/openhands");
+  const text = ((await page.locator("body").textContent()) ?? "").replace(
+    /\s+/g,
+    " ",
+  );
+  const mentions = text.match(/Azure DevOps/g) ?? [];
+  const commercial =
+    text.match(
+      /Azure DevOps event integrations in their commercial offering/g,
+    ) ?? [];
+  expect(mentions.length).toBeGreaterThan(0);
+  expect(commercial.length).toBe(mentions.length);
+});
+
+test("'Choose OpenHands when' states VCS breadth without Azure DevOps", async ({
+  page,
+}) => {
+  await page.goto("/vs/openhands");
+  await expect(
+    page.getByText(
+      "Your team spans GitHub, GitLab, and Bitbucket today, and you want that VCS breadth.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+});
+
+test("benchmark link points at the OpenHands benchmark index", async ({
+  page,
+}) => {
+  await page.goto("/vs/openhands");
+  await expect(
+    page.getByRole("link", { name: /benchmark\s+results/i }),
+  ).toHaveAttribute("href", "https://index.openhands.dev/home");
+});
 
 test("every cited OpenHands claim row renders its citation link(s) — per row, not just anywhere on the page", async ({
   page,
