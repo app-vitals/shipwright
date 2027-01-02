@@ -33,6 +33,11 @@
 // ISO/IEC 27001:2022 is scoped to the Public Sector product; SOC 2 date cites
 // docs.devin.ai/admin/security. Devin's model menu spans Claude, GPT, Gemini,
 // open models and Cognition's own SWE models (https://devin.ai/pricing).
+//
+// Re-verified 2027-01-02: the Pipeline row now says Devin goes through PR
+// review and merge (docs.devin.ai/release-notes/2026); the deployment contrast
+// drops "dedicated" from its two deployment models; SpaceXAI joins the model
+// menu.
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import ChooseWhenGrid from "../../components/ChooseWhenGrid.astro";
 import ComparisonTable from "../../components/ComparisonTable.astro";
@@ -40,7 +45,7 @@ import TryItCta from "../../components/TryItCta.astro";
 import { LICENSE_URL } from "../../consts";
 import { escapeHtml } from "../../lib/html-escape";
 
-const verifiedDate = "December 2, 2026";
+const verifiedDate = "January 2, 2027";
 
 // Sources (Appendix, devin-alternative-positioning-research.md).
 const src = {
@@ -71,8 +76,8 @@ const comparisonRows = [
     dimension: "Pipeline",
     shipwright: "spec → plan → build → test → PR → deploy.",
     devin:
-      "Spec through PR. Devin can build and serve small internal apps from its own machine, but production deploys go through your existing CI/CD.",
-    citation: src.devinApps,
+      "Spec through PR review and merge. Devin can build and serve small internal apps from its own machine, but production deploys go through your existing CI/CD.",
+    citation: [src.devinApps, src.releaseNotes],
   },
   {
     dimension: "Economics",
@@ -195,7 +200,7 @@ const dimensionRows = comparisonRows.map((row) => {
   <section class="relative z-10 pb-16" style="border-top: 1px solid var(--sw-color-border-subtle); padding-top: 3rem;">
     <h2>The deployment contrast</h2>
     <p class="mt-3 max-w-2xl">
-      Per Devin's own documentation, both of its dedicated deployment models
+      Per Devin's own documentation, both of its deployment models
       are Cognition-hosted. "Customer Dedicated Deployment" runs in a
       Cognition-managed single-tenant VPC connected via PrivateLink or IPSec
       — a private network path, not a private environment.{" "}
@@ -238,14 +243,14 @@ const dimensionRows = comparisonRows.map((row) => {
               text: `You need off-the-shelf enterprise attestations. Cognition states it has been SOC 2 Type II certified since September 2024 (<a href="https://docs.devin.ai/admin/security">Devin security docs</a>), and <a href="${src.trust}">trust.cognition.ai</a> lists ISO/IEC 27001:2022 for its Public Sector product.`,
               html: true,
             },
-            { text: "You are not committed to Claude Code and want a managed agent that routes across Claude, GPT, Gemini, open models and Cognition's own SWE models." },
+            { text: "You are not committed to Claude Code and want a managed agent that routes across Claude, GPT, Gemini, SpaceXAI, open models and Cognition's own SWE models." },
           ],
         },
         {
           label: "Choose Shipwright when",
           labelColor: "var(--sw-color-brand-default)",
           items: [
-            { text: "You want the full pipeline — including the deploy stage — not just an opened PR." },
+            { text: "You want the full pipeline — including the deploy stage — not ending at a merged PR." },
             { text: "The code and the agent that writes it both need to stay entirely inside your own cloud, control plane included." },
             { text: "MIT licensing matters to you: audit every line, fork it, no vendor lock-in." },
             { text: "You've already committed to Claude Code and want a pipeline built for it, not averaged across providers." },
