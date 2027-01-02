@@ -90,7 +90,7 @@ It returns MET/PARTIAL/NOT MET per criterion. Fix any non-MET and re-dispatch un
 
 Evaluate each acceptance criterion against the diff (MET/PARTIAL/NOT MET/UNVERIFIABLE), print the table,
 tally `req_*`. Any PARTIAL/NOT MET after the fix loop → PATCH `status: blocked`,
-`blockedReason: requirements_not_met`, stop.
+`blockedReason: requirements_not_met`, `reasonCode: requirements_not_met`, stop.
 
 **Proof:** print the `REQUIREMENTS VERIFICATION` table. Closing message: `[step-ran:7] met={req_met} partial={req_partial} not_met={req_not_met}` (add `unverifiable={req_unverifiable}` when non-zero).
 
@@ -130,7 +130,7 @@ to report, the body carries a **Pattern check** bullet, on a reused PR too.
 Poll the GitHub Actions API for the head SHA with an in-Bash loop (30 s interval, 10 min cap), judging
 only the latest run per workflow. DIRTY merge state or a failing check enters the fix loop (max 6
 attempts, each a fresh subagent given prior attempts). Exhausted → PATCH `status: blocked`,
-`blockedReason: ci_max_retries_exhausted` and `pr`, clean up, stop. Mechanics:
+`blockedReason: ci_max_retries_exhausted`, `reasonCode: ci_max_retries_exhausted` and `pr`, clean up, stop. Mechanics:
 [push-and-ci.md](../../references/dev-task/push-and-ci.md).
 
 **Proof:** `✓ CI checks passed`, the no-CI notice, or `CI GATE FAILED`.
@@ -154,7 +154,8 @@ When the 2xx response names an `ignoredFields` entry, that field was not stored 
 ## Non-retryable failures
 
 If a required call fails non-retryably (a persistent 401/403 or other 4xx a retry cannot fix), PATCH
-`status: blocked` with a `blockedReason` naming the endpoint and status, release the claim, and stop;
+`status: blocked` with a `blockedReason` naming the endpoint and status and `reasonCode` `api_call_failed`,
+release the claim, and stop;
 never leave the task `in_progress` with only a prose explanation. Applies to SC-* system-cron tasks
 too. Retryable failures (timeouts, 408/429, 5xx) are retried, not blocked. Mechanics:
 [non-retryable-failures.md](../../references/dev-task/non-retryable-failures.md).

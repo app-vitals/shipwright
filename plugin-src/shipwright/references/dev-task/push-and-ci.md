@@ -22,7 +22,7 @@ as pattern id and `file:line` (never the matched snippet), or the load error wit
 
 ## PR failure cleanup
 PR creation fails after 2 retries → close orphaned PRs on the branch, delete the remote branch, remove the local branch,
-print a cleanup summary, PATCH `{"status":"blocked","blockedReason":"pr_creation_failed"}`.
+print a cleanup summary, PATCH `{"status":"blocked","blockedReason":"pr_creation_failed","reasonCode":"pr_creation_failed"}`.
 
 ## CI gate
 1. `gh pr view N --json mergeStateStatus`. `DIRTY` → fix loop (merge `origin/main`, resolve, push). On `BEHIND` dev-task takes no
@@ -44,4 +44,4 @@ print a cleanup summary, PATCH `{"status":"blocked","blockedReason":"pr_creation
 4. Fix loop: max 6 attempts; each a fresh `general-purpose` subagent ({% include foreground-flag %}) given the logs, the PR diff,
    and numbered prior attempts ("try a different approach"); it fixes, validates, commits `fix: ...`, pushes. Re-check merge
    state and CI after each.
-5. Exhausted → print `CI GATE FAILED`, run PR failure cleanup, PATCH `{"status":"blocked","blockedReason":"ci_max_retries_exhausted","pr":N}`.
+5. Exhausted → print `CI GATE FAILED`, run PR failure cleanup, PATCH `{"status":"blocked","blockedReason":"ci_max_retries_exhausted","pr":N,"reasonCode":"ci_max_retries_exhausted"}`.

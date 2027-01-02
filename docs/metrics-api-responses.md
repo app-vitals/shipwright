@@ -120,7 +120,7 @@ A task could have `ci_fix_attempts == 0` (a clean pre-open CI run) and still end
 
 ## Blocked work
 
-`GET /metrics/quality/blocks` reads three things from the task store: the block-episode summary (`GET /block-episodes/summary`), every page of the `unclassified` episodes (`GET /block-episodes?reasonCode=unclassified`) and the waiting split of `GET /blocked-summary`. The usual `{ data, meta }` envelope carries:
+`GET /metrics/quality/blocks` reads three things from the task store: the block-episode summary (`GET /block-episodes/summary`), every page of the `unnamed` category's episodes (`GET /block-episodes?category=unnamed`) and the waiting split of `GET /blocked-summary`. The usual `{ data, meta }` envelope carries:
 
 ```json
 {
@@ -154,7 +154,7 @@ A task could have `ci_fix_attempts == 0` (a clean pre-open CI run) and still end
 - The range selects episodes by start time. `openNow` (and each `open`) counts those of them that are still open; an open episode's duration is its elapsed time.
 - `named` is the blocks outside the `unnamed` category over all blocks; `ratio` is null with no blocks. `trend[].unnamed` is the `unnamed` category's count for that week.
 - `trend` weeks start on Monday in America/Los_Angeles, quiet weeks included.
-- `unnamedTexts` is the ten most frequent texts among `unclassified` episodes, with digits and commit ids replaced by `<n>`. Blank texts are not listed.
+- `unnamedTexts` is the ten most frequent texts among episodes in the `unnamed` category (`unclassified`, `other` and any code outside the table), with digits and commit ids replaced by `<n>`. Blank texts are not listed.
 - `reasonSources` says how the reasons of the same blocks arrived: a code the writer `sent`, one `parsed` from the reason text, or `missing` (blank text, or text that matched nothing). Each share is out of the blocks with a recorded source; `notRecorded` counts the rest (block-reason switch off, or opened before the source was stored). In `missingByMethod`, `total` is all `missing` blocks and `method` is `unknown` when none was stored. `ratio` is null when `total` is zero, and `reasonSources` is null when the task store does not report it.
 - `resolver` is null when the task store does not send it.
 - `waitingOnDependency` is a current count, not bound to the range, and waiting is not blocked. It follows `accountId` and `repo`, and is 0 for `subjectKind=pull_request`.

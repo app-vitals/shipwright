@@ -190,6 +190,7 @@ describe("routes", () => {
     expect(t.blockedReason).toBe(
       "needs-review: Which command is meant? Recommendation: use make test because CI does.",
     );
+    expect(t.reasonCode).toBe("needs_review");
   });
 
   it("plan is a pending prd for a person", () => {

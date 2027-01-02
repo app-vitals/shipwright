@@ -349,7 +349,7 @@ up front: **if they can, auto or review; if they cannot, plan.**
   literal check (pre-filing verification, Checklist Item 3), or a call-site list the
   executor should not touch without a go-ahead. Put the specific question in
   `question`. Only the first task (fix or build) is created `status: blocked` with
-  `blockedReason` starting `needs-review:`; any others are pending and held by the
+  `blockedReason` starting `needs-review:` and `reasonCode` `needs_review`; any others are pending and held by the
   dependency edges. Because a cancelled dependency counts as satisfied, rejecting a
   chain means cancelling every task in the chain, and the reason says so. Never
   `hitl: true`; a human unblocks via `POST /tasks/{id}/unblock` and agents then execute.
@@ -462,7 +462,7 @@ Plus the route fields:
 // auto, and every follower of a blocked first task
 { "kind": "dev", "status": "pending", "hitl": false }
 // review: the first task only
-{ "kind": "dev", "status": "blocked", "hitl": false, "blockedReason": "needs-review: <the question>" }
+{ "kind": "dev", "status": "blocked", "hitl": false, "blockedReason": "needs-review: <the question>", "reasonCode": "needs_review" }
 // the -plan task only
 { "kind": "prd", "status": "pending", "hitl": true }
 ```
@@ -596,7 +596,7 @@ Stop after printing — this is the sole final output.
 - **No cascade** — only queue what is in the store's current `ready_to_propose`
   findings. Do not re-scan during a run.
 - **`hitl` only on the plan task** (this skill has no credential route) — under
-  review, the first task is blocked `needs-review:`.
+  review, the first task is blocked `needs-review:` (`reasonCode` `needs_review`).
 - **Findings are not edited here** — a queued task only means a fix is scheduled.
   `duplication-scan` owns finding status; this skill never rewrites it.
 - **`--repo org/repo` is required**; no agent-local state is read or written.

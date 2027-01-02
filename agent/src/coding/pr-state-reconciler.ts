@@ -777,6 +777,7 @@ const ORPHANED_PR_PATCH_FIELDS: Record<string, unknown> = {
   blocked: true,
   blockedReason:
     "orphaned -- PR does not exist on GitHub (auto-closed by pr-state-reconciler)",
+  reasonCode: "orphaned",
 };
 
 /**

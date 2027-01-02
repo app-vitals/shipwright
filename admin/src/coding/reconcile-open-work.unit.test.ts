@@ -107,7 +107,7 @@ describe("createTaskStoreOpenWorkPort", () => {
     expect(prCalls[0]?.url.searchParams.getAll("repo")).toEqual(["o/removed"]);
   });
 
-  it("blocks each open task and PR with the reason", async () => {
+  it("blocks each open task and PR with the reason and access_required", async () => {
     const { port, calls } = make(handler);
     await port.blockOpenWork("a1", ["o/removed"], "repo removed");
     const patches = calls.filter((c) => c.method === "PATCH");
@@ -118,10 +118,12 @@ describe("createTaskStoreOpenWorkPort", () => {
     expect(patches[0]?.body).toEqual({
       status: "blocked",
       blockedReason: "repo removed",
+      reasonCode: "access_required",
     });
     expect(patches[1]?.body).toEqual({
       blocked: true,
       blockedReason: "repo removed",
+      reasonCode: "access_required",
     });
   });
 

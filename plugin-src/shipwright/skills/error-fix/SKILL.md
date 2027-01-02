@@ -280,8 +280,8 @@ or severity threshold ever forces a route (counts only order the queue). Set the
 | Route | When | Task shape |
 |---|---|---|
 | **auto** | A clear single root cause with an obvious fix: the trace points to one function/module and the fix is a straightforward change (null check, missing `await`, wrong type, off-by-one, one unhandled edge case), contained to one service | `kind: dev`, `status: pending`, `hitl: false` |
-| **review** | The cause is ambiguous, there is no clear reproduction path, several plausible fixes exist, a product decision is needed ("reject or normalize this input?"), or verification could not be confirmed by a literal check. State the specific question in `blockedReason` | `kind: dev`, `status: blocked`, `blockedReason: "needs-review: <question> Recommendation: <what I would do> because <why>."`, `hitl: false`; a human answers and calls `POST /tasks/{id}/unblock` |
-| **plan** | The fix is bigger than one task: the trace spans several services or repos, or it needs a design decision first | `kind: prd`, `status: blocked`, `blockedReason: "needs-plan: <why> Recommendation: <what I would do> because <why>."`, `hitl: false`, no branch; a human takes it through `{% cmd shipwright:prd %}` or `{% cmd shipwright:plan-session %}` and unblocks or cancels it |
+| **review** | The cause is ambiguous, there is no clear reproduction path, several plausible fixes exist, a product decision is needed ("reject or normalize this input?"), or verification could not be confirmed by a literal check. State the specific question in `blockedReason` | `kind: dev`, `status: blocked`, `blockedReason: "needs-review: <question> Recommendation: <what I would do> because <why>."`, `reasonCode: "needs_review"`, `hitl: false`; a human answers and calls `POST /tasks/{id}/unblock` |
+| **plan** | The fix is bigger than one task: the trace spans several services or repos, or it needs a design decision first | `kind: prd`, `status: blocked`, `blockedReason: "needs-plan: <why> Recommendation: <what I would do> because <why>."`, `reasonCode: "needs_plan"`, `hitl: false`, no branch; a human takes it through `{% cmd shipwright:prd %}` or `{% cmd shipwright:plan-session %}` and unblocks or cancels it |
 
 **Every blocked task states a recommendation with its question**: what you would do and why,
 phrased so a person can answer yes or no. This applies to companion tasks too.
@@ -294,7 +294,7 @@ The standard's "What goes to a person for planning" applies: a fix that involves
 task, a design choice, a change to access or behavior, or a new blocking check routes `plan`. A
 route is a minimum: the agent may raise it and never lowers it. A `false alarm` or `rule weakness`
 verdict is filed for a person, never `auto`: `review`, with the exact change it proposes in
-`blockedReason`, or `plan` if that change needs planning.
+`blockedReason` (`reasonCode` `needs_review`), or `plan` if that change needs planning.
 
 This skill has no suppression entry, so the text of a `false alarm` or `rule weakness` task says
 so and names what stops it being filed again. For a provider issue, closing it is enough while the
@@ -366,6 +366,7 @@ Cap at 10 issues per run (highest `count` first); note the cap if more remain.
   "priority": "low",
   "status": "pending | blocked",
   "blockedReason": "needs-review: <question> Recommendation: <what I would do> because <why>.  (review route) | needs-plan: <why> Recommendation: <what I would do> because <why>.  (plan route)",
+  "reasonCode": "needs_review (review route) | needs_plan (plan route)",
   "hitl": false,
   "capGroup": "error-{issue-id}",
   "acceptanceCriteria": ["<testable bullet>", "Test decision: <layers affected, tests added and retired and why>"],

@@ -268,6 +268,9 @@ describe("agent block texts", () => {
     expect(code.flatMap(([, s]) => s.match(/\.blockPr\(/g) ?? []).length).toBe(
       1,
     );
+    expect(code.map(([, s]) => s).join("\n")).toMatch(
+      /\.blockPr\([^)]*"patch_no_progress"/,
+    );
   });
 });
 

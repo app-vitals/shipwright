@@ -110,6 +110,7 @@ export interface DuplicationTask {
   status: "pending" | "blocked";
   hitl: boolean;
   blockedReason?: string;
+  reasonCode?: "needs_review";
   dependencies: string[];
   acceptanceCriteria: string[];
   complexity: number;
@@ -124,8 +125,15 @@ interface Step {
   acceptanceCriteria: string[];
   kind?: "prd";
   blockedReason?: string;
+  reasonCode?: "needs_review";
   complexity: 1 | 2 | 3 | 4 | 5;
 }
+
+/** The fields of a step or task blocked for a person's review. */
+const reviewBlock = (blockedReason: string) => ({
+  blockedReason,
+  reasonCode: "needs_review" as const,
+});
 
 type ProposedPattern = Record<string, unknown> & { id: string };
 
@@ -290,7 +298,9 @@ function exemptStep(c: DuplicationCandidate): Step {
       "The file passes the shipwright plugin's suppressions.ts check",
       "Test decision: no test changes, only a config entry; no test is retired",
     ],
-    blockedReason: `needs-review: Is "${oneLine(c.description)}" a ${c.verdict}? If so, unblock to record the exemption. Recommendation: ${noStop(c.recommendation ?? "unblock because the evidence in the description shows these copies should stay apart")}. To reject, cancel this task.`,
+    ...reviewBlock(
+      `needs-review: Is "${oneLine(c.description)}" a ${c.verdict}? If so, unblock to record the exemption. Recommendation: ${noStop(c.recommendation ?? "unblock because the evidence in the description shows these copies should stay apart")}. To reject, cancel this task.`,
+    ),
   };
 }
 
@@ -328,7 +338,9 @@ function patternFirstSteps(
     ],
     ...(question
       ? {
-          blockedReason: `needs-review: ${question} To reject, cancel every task in the chain (a cancelled dependency counts as satisfied, so cancelling only this one releases the next) and add a rule: duplication entry to .shipwright/suppressions.yml.`,
+          ...reviewBlock(
+            `needs-review: ${question} To reject, cancel every task in the chain (a cancelled dependency counts as satisfied, so cancelling only this one releases the next) and add a rule: duplication entry to .shipwright/suppressions.yml.`,
+          ),
         }
       : {}),
   };
@@ -447,13 +459,13 @@ function steps(
   // Only the first task is blocked; the dependency edges hold any others.
   const blocked = (single: boolean) =>
     question
-      ? {
-          blockedReason: `needs-review: ${question} ${recommendationFor(c)} To reject, ${
+      ? reviewBlock(
+          `needs-review: ${question} ${recommendationFor(c)} To reject, ${
             single
               ? "cancel this task"
               : "cancel every task in the chain (a cancelled dependency counts as satisfied, so cancelling only this one releases the next)"
           } and ${REJECT_SUPPRESS}`,
-        }
+        )
       : {};
 
   if (c.size === "small") {
@@ -676,7 +688,7 @@ function buildChain(
   // The pattern-first shape predates the recommendation in blockedReason.
   const reasoned = planned.map((s) =>
     patternFirst && s.blockedReason
-      ? { ...s, blockedReason: `${s.blockedReason} ${recommendationFor(c)}` }
+      ? { ...s, ...reviewBlock(`${s.blockedReason} ${recommendationFor(c)}`) }
       : s,
   );
   const evidence = text(c.evidence)
@@ -744,7 +756,7 @@ function buildChain(
       kind: s.kind ?? "dev",
       status: s.blockedReason ? "blocked" : "pending",
       hitl: s.kind === "prd",
-      ...(s.blockedReason ? { blockedReason: s.blockedReason } : {}),
+      ...(s.blockedReason ? reviewBlock(s.blockedReason) : {}),
       dependencies: previous ? [previous] : [],
       acceptanceCriteria: [
         ...s.acceptanceCriteria,

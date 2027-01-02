@@ -125,6 +125,12 @@ const EPISODES = [
     durationMs: 120_000,
   }),
   episode("7", { accountId: ACC_B, reasonText: "other account only" }),
+  // Sent as `other`: counted as unnamed, so its text is listed too.
+  episode("9", {
+    reasonCode: "other",
+    reasonText: "vendor portal needs a signature",
+    repo: "org/c",
+  }),
   // Before the 7-day window.
   episode("8", {
     reasonText: "before the window",
@@ -256,6 +262,7 @@ describe("GET /metrics/quality/blocks", () => {
     expect(body.data.unnamedTexts).toEqual([
       { text: "stuck at <n>", count: 3 },
       { text: "other thing", count: 1 },
+      { text: "vendor portal needs a signature", count: 1 },
     ]);
     expect(body.data.waitingOnDependency).toBe(5);
     expect(body.meta.accountId).toBe(ACC_A);
@@ -293,7 +300,7 @@ describe("GET /metrics/quality/blocks", () => {
         accountId: ACC_A,
         repo: ["org/a", "org/b"],
         subjectKind: "task",
-        reasonCode: "unclassified",
+        category: "unnamed",
       },
     ]);
     expect(params("getWaitingOnDependencyCount")).toEqual([
@@ -342,6 +349,7 @@ describe("GET /metrics/quality/blocks", () => {
     expect(tasks.unnamedTexts).toEqual([
       { text: "stuck at <n>", count: 2 },
       { text: "other thing", count: 1 },
+      { text: "vendor portal needs a signature", count: 1 },
     ]);
     expect(prs.unnamedTexts).toEqual([{ text: "stuck at <n>", count: 1 }]);
     expect(store.count("getBlockSummary")).toBe(2);
@@ -420,8 +428,8 @@ describe("GET /metrics/export/quality/blocks", () => {
     expect(res.headers.get("content-type")).toContain("text/csv");
     const got = lines(await res.text());
     expect(got[0]).toBe(HEADER);
-    // Six episodes of account A over pages of two; account B's is not there.
-    expect(got.at(-1)).toBe(`${CSV_END_MARKER},6`);
+    // Seven episodes of account A over pages of two; account B's is not there.
+    expect(got.at(-1)).toBe(`${CSV_END_MARKER},7`);
     expect(got.join("\n")).not.toContain("other account only");
     expect(got[1]).toBe(
       "task,task-1,org/a,unnamed,unclassified,unknown,2026-06-10T10:00:00.000Z,2026-06-10T11:00:00.000Z,3600000,human,stuck at abc1234,parsed,fail",

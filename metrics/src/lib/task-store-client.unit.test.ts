@@ -863,7 +863,7 @@ describe("HttpTaskStoreClient block reads", () => {
       accountId: "acct_1",
       repo: "org/a",
       subjectKind: "task",
-      reasonCode: "unclassified",
+      category: "unnamed",
       from: "2026-06-01T07:00:00.000Z",
       to: "2026-06-08T06:59:59.999Z",
     })) {
@@ -877,7 +877,7 @@ describe("HttpTaskStoreClient block reads", () => {
         accountId: "acct_1",
         repo: "org/a",
         subjectKind: "task",
-        reasonCode: "unclassified",
+        category: "unnamed",
         from: "2026-06-01T07:00:00.000Z",
         to: "2026-06-08T06:59:59.999Z",
         limit: "500",

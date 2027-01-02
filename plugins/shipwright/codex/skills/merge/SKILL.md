@@ -368,7 +368,7 @@ if [[ $PR_RECORD_ID == [!{]* ]]; then
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
-    -d '{"blocked": true, "blockedReason": "Merge blocked by branch protection — a self-review APPROVE does not satisfy the native GitHub required-review rule; a human must add a real approval or configure this identity as a ruleset bypass actor."}' | jq .
+    -d '{"blocked": true, "blockedReason": "Merge blocked by branch protection — a self-review APPROVE does not satisfy the native GitHub required-review rule; a human must add a real approval or configure this identity as a ruleset bypass actor.", "reasonCode": "branch_protection"}' | jq .
 else
   echo "PR_RECORD_ID is empty - not sending request" >&2
 fi
@@ -400,7 +400,7 @@ if [[ $PR_RECORD_ID == [!{]* ]]; then
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
-    -d "$(jq -n --arg reason "Squash merge failed — ${MERGE_OUTPUT:-no output captured}" '{"blocked": true, "blockedReason": $reason}')" | jq .
+    -d "$(jq -n --arg reason "Squash merge failed — ${MERGE_OUTPUT:-no output captured}" '{"blocked": true, "blockedReason": $reason, "reasonCode": "squash_merge_failed"}')" | jq .
 else
   echo "PR_RECORD_ID is empty - not sending request" >&2
 fi
@@ -679,7 +679,7 @@ if [ "$MERGE_ONLY" != "true" ] && [ -n "$TASK_IDS" ]; then
       -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
       -H "Content-Type: application/json" \
       "$SHIPWRIGHT_TASK_STORE_URL/tasks/$tid" \
-      -d "{\"status\": \"blocked\", \"blockedReason\": \"$BLOCK_REASON\"}" | jq .
+      -d "{\"status\": \"blocked\", \"blockedReason\": \"$BLOCK_REASON\", \"reasonCode\": \"post_merge_ci_failed\"}" | jq .
   done
 elif [ -n "$PR_RECORD_ID" ]; then
   [[ $PR_RECORD_ID == [!{]* ]] || { echo "PR_RECORD_ID is empty - not sending request" >&2; exit 1; }
@@ -687,7 +687,7 @@ elif [ -n "$PR_RECORD_ID" ]; then
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
-    -d "{\"blocked\": true, \"blockedReason\": \"$BLOCK_REASON\"}" | jq .
+    -d "{\"blocked\": true, \"blockedReason\": \"$BLOCK_REASON\", \"reasonCode\": \"post_merge_ci_failed\"}" | jq .
 else
   echo "TASK_IDS and PR_RECORD_ID are empty - not sending request" >&2
 fi

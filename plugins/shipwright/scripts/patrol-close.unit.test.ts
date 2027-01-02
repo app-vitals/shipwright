@@ -375,8 +375,30 @@ describe("planReopen — a self-closed error issue is reported again", () => {
     ]);
     expect(out).toEqual([
       { id: "error-101", blocked: false },
-      { id: "error-101-obs", blocked: true },
+      {
+        id: "error-101-obs",
+        blocked: true,
+        blockedReason: "needs-review: which level?",
+        reasonCode: "needs_review",
+      },
     ]);
+  });
+
+  test.each([
+    ["needs-plan: spans two services", undefined, "needs_plan"],
+    [
+      "needs-review: which level?",
+      "contract_change_gate",
+      "contract_change_gate",
+    ],
+  ])("keeps the stored reason %s and its code", (reason, stored, code) => {
+    const [out] = planReopen("error", REPO, report, [
+      closed("error-101", {
+        blockedReason: reason,
+        blockedReasonCode: stored,
+      }),
+    ]);
+    expect(out).toMatchObject({ blockedReason: reason, reasonCode: code });
   });
 
   test("reopens a cluster task when any member issue is reported", () => {
@@ -396,6 +418,18 @@ describe("planReopen — a self-closed error issue is reported again", () => {
     ["not cancelled", closed("error-101", { status: "done" })],
   ])("leaves a task alone: %s", (_label, task) => {
     expect(planReopen("error", REPO, report, [task])).toEqual([]);
+  });
+
+  test("a task left holding by a failed unblock is reopened as pending again", () => {
+    const [first] = planReopen("error", REPO, report, [closed("error-101")]);
+    expect(first).toEqual({ id: "error-101", blocked: false });
+    const [out] = planReopen("error", REPO, report, [
+      closed("error-101", {
+        blockedReason:
+          "patrol reopen: the error is reported again; held as blocked while the task is restored to pending. Recommendation: unblock it because the restore did not finish.",
+      }),
+    ]);
+    expect(out).toEqual({ id: "error-101", blocked: false });
   });
 
   test("a failed scan reopens nothing", () => {

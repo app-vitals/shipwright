@@ -92,6 +92,7 @@ describe("applyPreviewVerdict", () => {
       branch: `fix/${task.id.toLowerCase()}`,
     });
     expect(out.blockedReason).toStartWith("needs-review: Does job boot in ");
+    expect(out.reasonCode).toBe("needs_review");
     expect(out.blockedReason).toMatch(/Recommendation: unblock because .+\./);
     expect(out.description).toMatch(
       /\nVerdict: false alarm\nEvidence: .+\nRisk: .+\n/,
@@ -171,6 +172,7 @@ describe("applyPreviewVerdict", () => {
       status: "blocked",
       blockedReason:
         "needs-review: Does the smoke script start the real app? Recommendation: treat it as a gap because the script only builds.",
+      reasonCode: "needs_review",
     });
     expect(out.description).toContain("Does the smoke script start");
     expect(out.description).toContain("treat it as a gap");

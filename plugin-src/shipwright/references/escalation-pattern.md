@@ -23,7 +23,9 @@ that site's own pre-work claim (Step 4a.6 / 5a.6 / 6b.5).
 
 - **`{blockedReason}`** — the human-readable reason string sent to PR-record
   `blockedReason` field. Distinct per call site (e.g. "merge-conflict resolution blocked —
-  automated conflict resolution could not complete").
+  automated conflict resolution could not complete"). Always sent with `{reasonCode}`.
+- **`{reasonCode}`** — the code for that reason, sent as PR-record `reasonCode`. Each call site
+  names it next to its `{blockedReason}`.
 - **`{comment_body}`** — the PR comment text explaining the escalation to a human reader.
   Distinct per call site.
 - **`{temp_file_slug}`** — used to build the temp file path
@@ -44,7 +46,7 @@ PR_RECORD_ID="{PR_RECORD_ID}"  # literal record id from the claim output
 curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
-  -d '{"blocked": true, "blockedReason": "{blockedReason}"}' > /dev/null 2>&1 || \
+  -d '{"blocked": true, "blockedReason": "{blockedReason}", "reasonCode": "{reasonCode}"}' > /dev/null 2>&1 || \
   echo "⚠ PATCH /prs/$PR_RECORD_ID blocked flag failed — continuing"
 ```
 

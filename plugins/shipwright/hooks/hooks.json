@@ -1,0 +1,15 @@
+{
+  "description": "Load the Shipwright overview at session start",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat \"${CLAUDE_PLUGIN_ROOT}/references/overview-loop.md\" && echo && cat \"${CLAUDE_PLUGIN_ROOT}/references/overview-plugin.md\""
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -8,7 +8,7 @@ Mechanics for `skills/dev-task/SKILL.md`. Auth header on all calls: `Authorizati
 ## PRD-shaped guard
 Block when ANY holds: id matches `^prd-`; description opens with
 `Commit as PRODUCT-SPEC.md and run {% cmd shipwright:plan-session %}`; `branch == "main"` with empty `acceptanceCriteria`.
-`PATCH /tasks/{id}` `{"status":"blocked","blockedReason":"misrouted_needs_plan_session_not_dev_task"}`; stop.
+`PATCH /tasks/{id}` `{"status":"blocked","blockedReason":"misrouted_needs_plan_session_not_dev_task","reasonCode":"invalid_task"}`; stop.
 
 ## Dependency check (pending only)
 Satisfied when dep status ∈ {merged, done, deployed, released, cancelled}; or same-branch dep in
@@ -17,7 +17,7 @@ Satisfied when dep status ∈ {merged, done, deployed, released, cancelled}; or 
 The tagged reason keeps the loop orchestrator from counting the defer toward `SKIP_BLOCK_THRESHOLD`.
 
 ## Missing branch
-PATCH `{"status":"blocked","blockedReason":"missing_branch"}` and print the PATCH command to set `branch` (`feat/{id-lowercase}`); stop.
+PATCH `{"status":"blocked","blockedReason":"missing_branch","reasonCode":"invalid_task"}` and print the PATCH command to set `branch` (`feat/{id-lowercase}`); stop.
 
 ## Same-branch sibling check
 `GET /tasks?branch={branch}&status=in_progress&repo={repo}` (the `repo` filter is required: agent-scoped

@@ -261,6 +261,14 @@ dispatch). Reuse `blocked` and give it a distinct `blockedReason` prefix instead
 
 **Which flag, which record.** `hitl` is intentional, human-executed work and exists only on a task. `blocked` means the automation cannot move forward; it goes on a task or a PR, whichever work item the command or skill is operating on: patch, merge and review block the PR; dev-task, plan-session and dev-command block the task.
 
+**Every block says why.** Each block instruction sends `reasonCode` with its `blockedReason`, using
+a code from `task-store/src/reason-code.ts`. A fixed reason text takes the code the task store would
+parse from it. A reason no code covers sends `other` with reason text of at least 20 characters;
+`other` is in category `unnamed`, so it shows what to name next. Nothing is refused for a missing
+code. `task-store/src/reason-code-instructions.content.test.ts` fails on an instruction without one,
+and the `unblock` skill's tables are generated from the code table
+(`bun run generate:unblock-table && bun run generate:plugin`).
+
 `hitl` is a separate concept: it marks work that needs a human to execute it. It is not a
 second way to block, and does not replace `blocked`.
 

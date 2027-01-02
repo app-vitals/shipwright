@@ -81,7 +81,7 @@ the response has no parseable `STATUS:` line, retry once with the same `PATCH_SU
 same prompt. If the retry also fails:
 
 - **Built-in default** (`general-purpose`): treat as `BLOCKED` — the lane's BLOCKED handling, with
-  `{blockedReason}` noting "no parseable status after retry".
+  `{blockedReason}` noting "no parseable status after retry"; `{reasonCode}` stays the lane's.
 - **Configured override**: dispatch the built-in `general-purpose` fresh with the same prompt, and
   print a one-line note that `{PATCH_SUBAGENT_TYPE}` failed after retry and the built-in fixer was
   used as a fallback. If that also fails, retry the built-in once more; only then fall into BLOCKED.

@@ -33,6 +33,7 @@ import {
   type BlockedWork,
   buildBlockedWork,
   createReasonTextCounter,
+  UNNAMED_CATEGORY,
   TOP_UNNAMED_TEXTS,
 } from "../lib/blocked-work.ts";
 import { type Clock, SystemClock } from "../lib/clock.ts";
@@ -1337,7 +1338,7 @@ export class TaskStoreProvider implements MetricsProvider {
 
   /**
    * Blocked work: the task store's episode summary, the unnamed reason texts
-   * counted over every page of the `unclassified` episodes, and the number of
+   * counted over every page of the `unnamed` category's episodes, and the number of
    * tasks waiting on an earlier task. Shaping lives in lib/blocked-work.ts.
    */
   async blockedWork(
@@ -1369,7 +1370,7 @@ export class TaskStoreProvider implements MetricsProvider {
           const counter = createReasonTextCounter();
           for await (const page of this.taskStore.listBlockEpisodePages({
             ...query,
-            reasonCode: "unclassified",
+            category: UNNAMED_CATEGORY,
           })) {
             for (const e of page) counter.add(e.reasonText);
           }
