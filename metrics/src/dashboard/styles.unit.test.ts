@@ -111,3 +111,17 @@ describe("perfect-PR trend chart", () => {
     expect(ruleBody(".pp-series-missed")).toMatch(/stroke-dasharray/);
   });
 });
+
+describe("blocked-work charts", () => {
+  it("colours series and bars from palette variables only", () => {
+    for (const sel of [".bw-series-all", ".bw-series-unnamed", ".bw-bar"]) {
+      const body = ruleBody(sel);
+      expect(body).toMatch(/var\(--[a-z-]+\)/);
+      expect(body).not.toMatch(/#[0-9a-fA-F]{3,8}|rgb\(/);
+    }
+  });
+
+  it("draws the unnamed series dashed so colour is not the only cue", () => {
+    expect(ruleBody(".bw-series-unnamed")).toMatch(/stroke-dasharray/);
+  });
+});

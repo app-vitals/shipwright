@@ -757,6 +757,7 @@ describe("renderDashboardPage — staged section markers", () => {
   test("the Quality tab stages the perfect-PR section, the feature table, the reviewers table and back to the plan", () => {
     expect(stagedKeys(renderDashboardPage(QUALITY_OPTS)).sort()).toEqual([
       "adherence",
+      "blockedWork",
       "features",
       "perfectPr",
       "plan",
@@ -1266,6 +1267,65 @@ describe("renderDashboardPage — perfect-PR section", () => {
         activeTab: undefined,
       }),
     ).not.toContain("perfect-pr-section");
+  });
+});
+
+describe("renderDashboardPage — blocked-work section", () => {
+  const html = renderDashboardPage(QUALITY_OPTS);
+  const start = html.indexOf('id="blocked-work-section"');
+  const section = html.slice(start, html.indexOf("</section>", start));
+
+  test("sits on the Quality tab directly after Perfect PR", () => {
+    const perfect = html.indexOf('id="perfect-pr-section"');
+    expect(start).toBeGreaterThan(perfect);
+    expect(html.slice(perfect, start).match(/<section /g)?.length).toBe(1);
+    expect(section).toContain(">Blocked work</h2>");
+    expect(section).toContain('data-section="blockedWork"');
+  });
+
+  test("has slots for the headline, both charts, tables and the waiting line", () => {
+    for (const id of [
+      "blocked-work-blocks",
+      "blocked-work-open",
+      "blocked-work-named",
+      "blocked-work-trend",
+      "blocked-work-trend-tbody",
+      "blocked-work-bars",
+      "blocked-work-bars-tbody",
+      "blocked-work-categories-tbody",
+      "blocked-work-unnamed-tbody",
+      "blocked-work-empty",
+      "blocked-work-waiting",
+    ]) {
+      expect(section).toContain(`id="${id}"`);
+    }
+  });
+
+  test("offers the kind filter with both selected and the measure switch", () => {
+    expect(section).toContain('data-kind="" aria-pressed="true">Both<');
+    expect(section).toContain('data-kind="task" aria-pressed="false">');
+    expect(section).toContain('data-kind="pull_request" aria-pressed="false">');
+    expect(section).toContain('data-measure="blocks" aria-pressed="true">');
+    expect(section).toContain('data-measure="time" aria-pressed="false">');
+  });
+
+  test("has an export button and a not-available state with retry", () => {
+    expect(section).toContain(
+      '<a class="export-btn" data-export="quality/blocks" href="/metrics/export/quality/blocks?preset=',
+    );
+    expect(section).toContain("Blocked work: not available.");
+    expect(section).toContain("data-section-retry");
+  });
+
+  test("Operations, the public page and a switched-off tab have no section", () => {
+    for (const opts of [
+      PUBLIC_ON_OPTS,
+      PUBLIC_OFF_OPTS,
+      { ...QUALITY_OPTS, activeTab: "operations" as const },
+      { ...QUALITY_OPTS, tabs: undefined, activeTab: undefined },
+    ]) {
+      expect(renderDashboardPage(opts)).not.toContain("blocked-work-section");
+    }
   });
 });
 

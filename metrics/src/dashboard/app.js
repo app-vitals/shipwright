@@ -623,6 +623,12 @@
       path: (q) => `/quality/perfect-pr?${q}`,
       render: (res) => updatePerfectPr(res),
     },
+    // Quality tab only (authenticated route): blocked work.
+    blockedWork: {
+      elId: "blocked-work-section",
+      path: (q) => buildBlockedWorkPath(q, blockedWorkKind),
+      render: (res) => updateBlockedWork(res),
+    },
     // Quality tab only (authenticated route): the six stage cards.
     stages: {
       elId: "stages-section",
@@ -2829,21 +2835,21 @@
 
   const PP_CHART = { width: 640, height: 260, l: 40, r: 76, t: 18, b: 34 };
 
-  // Pure: the weekly trend chart as geometry. Two series that differ by dash
-  // and marker shape (and carry direct end labels), so colour is never the
-  // only cue; release markers only for releases inside the plotted weeks.
-  function buildPerfectPrTrend(trend) {
-    const weeks = trend?.weeks ?? [];
+  // Pure: weekly line-chart geometry shared by Perfect PR and Blocked work.
+  // `defs` are [key, label, class, dashed, marker]; each week carries `week`
+  // and one value per key.
+  function buildWeeklyLines(weeks, defs) {
     const { width, height, l, r, t, b } = PP_CHART;
-    if (weeks.length === 0)
-      return { empty: true, series: [], releases: [], rows: [] };
     const plotW = width - l - r;
     const plotH = height - t - b;
-    const max = Math.max(1, ...weeks.flatMap((w) => [w.perfect, w.missed]));
+    const max = Math.max(
+      1,
+      ...weeks.flatMap((w) => defs.map(([key]) => w[key])),
+    );
     const xAt = (i) =>
       weeks.length === 1 ? l + plotW / 2 : l + (plotW * i) / (weeks.length - 1);
     const yAt = (v) => t + plotH - (v / max) * plotH;
-    const mk = (key, label, cls, dashed, marker) => {
+    const series = defs.map(([key, label, cls, dashed, marker]) => {
       const points = weeks.map((w, i) => ({
         week: w.week,
         value: w[key],
@@ -2861,7 +2867,28 @@
           .map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
           .join(" "),
       };
+    });
+    return {
+      width,
+      height,
+      plot: { l, t, w: plotW, h: plotH },
+      max,
+      series,
     };
+  }
+
+  // Pure: the weekly trend chart as geometry. Two series that differ by dash
+  // and marker shape (and carry direct end labels), so colour is never the
+  // only cue; release markers only for releases inside the plotted weeks.
+  function buildPerfectPrTrend(trend) {
+    const weeks = trend?.weeks ?? [];
+    if (weeks.length === 0)
+      return { empty: true, series: [], releases: [], rows: [] };
+    const lines = buildWeeklyLines(weeks, [
+      ["perfect", "Perfect", "pp-series-perfect", false, "circle"],
+      ["missed", "Missed", "pp-series-missed", true, "square"],
+    ]);
+    const { l, w: plotW } = lines.plot;
     const t0 = Date.parse(weeks[0].week);
     const t1 = Date.parse(weeks[weeks.length - 1].week);
     const releases = [];
@@ -2873,14 +2900,7 @@
     }
     return {
       empty: false,
-      width,
-      height,
-      plot: { l, t, w: plotW, h: plotH },
-      max,
-      series: [
-        mk("perfect", "Perfect", "pp-series-perfect", false, "circle"),
-        mk("missed", "Missed", "pp-series-missed", true, "square"),
-      ],
+      ...lines,
       releases,
       rows: weeks.map((w) => [
         w.week,
@@ -2902,7 +2922,7 @@
     return el;
   }
 
-  function renderPerfectPrChart(container, model) {
+  function renderWeeklyLines(container, model) {
     container.innerHTML = "";
     if (model.empty) return;
     const { l, t, w, h } = model.plot;
@@ -2962,6 +2982,7 @@
       g.appendChild(svgEl("text", { x: rel.x + 3, y: t + 10 }, rel.version));
       svg.appendChild(g);
     }
+    let labelY = null;
     for (const s of model.series) {
       const g = svgEl("g", { class: s.cls, "data-series": s.key });
       g.appendChild(svgEl("path", { class: "pp-line", d: s.path }));
@@ -2982,12 +3003,13 @@
         g.appendChild(m);
       }
       const end = s.points[s.points.length - 1];
+      // Keep the end labels apart where the series finish close together.
+      let y = end.y + 4;
+      if (labelY !== null && Math.abs(y - labelY) < 13)
+        y = y >= labelY ? labelY + 13 : labelY - 13;
+      labelY = y;
       g.appendChild(
-        svgEl(
-          "text",
-          { class: "pp-label", x: end.x + 10, y: end.y + 4 },
-          s.label,
-        ),
+        svgEl("text", { class: "pp-label", x: end.x + 10, y }, s.label),
       );
       svg.appendChild(g);
     }
@@ -3031,12 +3053,293 @@
     );
     const trend = buildPerfectPrTrend(res.trend);
     const chart = document.getElementById("perfect-pr-trend");
-    if (chart) renderPerfectPrChart(chart, trend);
+    if (chart) renderWeeklyLines(chart, trend);
     fillRows("perfect-pr-trend-tbody", trend.rows);
     const empty = document.getElementById("perfect-pr-trend-empty");
     if (empty) empty.style.display = trend.empty ? "" : "none";
     const data = document.getElementById("perfect-pr-trend-data");
     if (data) data.style.display = trend.empty ? "none" : "";
+  }
+
+  // ─── Blocked work ────────────────────────────────────────────────────────
+
+  // The section's two controls. The kind filter is a query parameter of the
+  // read; the measure only reorders figures already in the response.
+  let blockedWorkKind = ""; // "" (both) | "task" | "pull_request"
+  let blockedWorkMeasure = "blocks"; // "blocks" | "time"
+  let blockedWorkLoaded = null; // { data, kind } of the last good read
+  const blockedWorkOpen = new Set(); // expanded categories
+
+  function buildBlockedWorkPath(q, kind) {
+    return `/quality/blocks?${q}${kind ? `&subjectKind=${kind}` : ""}`;
+  }
+
+  function fmtDurationMs(ms) {
+    const minutes = (Number(ms) || 0) / 60_000;
+    if (minutes < 60) return `${Math.round(minutes)}m`;
+    const hours = minutes / 60;
+    return hours < 48 ? `${fmtNum(hours)}h` : `${fmtNum(hours / 24)}d`;
+  }
+
+  const BW_CHART = { width: 640, labelW: 150, barW: 310, row: 28, bar: 18 };
+
+  // Pure: one horizontal bar per category, longest first, each labelled with
+  // its figure and its share of the total as numerator/denominator.
+  function buildBlockedWorkBars(categories, measure) {
+    const time = measure === "time";
+    const key = time ? "totalDurationMs" : "episodes";
+    const fmt = time ? fmtDurationMs : String;
+    const sorted = [...categories].sort(
+      (a, b) => b[key] - a[key] || a.category.localeCompare(b.category),
+    );
+    const share = (c, of, format) => {
+      const total = categories.reduce((n, g) => n + g[of], 0);
+      const text = `${format(c[of])}/${format(total)}`;
+      return total > 0
+        ? `${text} (${Math.round((c[of] / total) * 100)}%)`
+        : text;
+    };
+    const { width, labelW, barW, row, bar } = BW_CHART;
+    const max = Math.max(1, ...sorted.map((c) => c[key]));
+    return {
+      width,
+      height: sorted.length * row,
+      items: sorted.map((c, i) => ({
+        category: c.category,
+        label: share(c, key, fmt),
+        x: labelW,
+        y: i * row + (row - bar) / 2,
+        w: (c[key] / max) * barW,
+        h: bar,
+      })),
+      rows: sorted.map((c) => [
+        c.category,
+        share(c, "episodes", String),
+        share(c, "totalDurationMs", fmtDurationMs),
+      ]),
+      ariaLabel: `${time ? "Time blocked" : "Number of blocks"} by category, largest first; the category data table lists every value`,
+    };
+  }
+
+  function blockedWorkCells(g, resolver) {
+    return [
+      String(g.episodes),
+      String(g.open),
+      fmtDurationMs(g.medianDurationMs),
+      fmtDurationMs(g.p90DurationMs),
+      fmtDurationMs(g.totalDurationMs),
+      resolver,
+    ];
+  }
+
+  // Pure: every figure of the section as text and chart geometry.
+  function buildBlockedWorkModel(data, measure = "blocks", kind = "") {
+    const h = data.headline;
+    const categories = data.categories ?? [];
+    const weeks = (data.trend ?? []).map((w) => ({
+      week: w.weekStart,
+      blocks: w.blocks,
+      unnamed: w.unnamed,
+    }));
+    const waiting = data.waitingOnDependency ?? 0;
+    return {
+      empty: h.blocks === 0,
+      headline: {
+        blocks: String(h.blocks),
+        openNow: String(h.openNow),
+        named: `${fmtPlanRate({ pass: h.named.count, known: h.named.total })} named`,
+      },
+      trend: {
+        empty: weeks.length === 0,
+        ...buildWeeklyLines(weeks, [
+          ["blocks", "All blocks", "bw-series-all", false, "circle"],
+          ["unnamed", "Unnamed", "bw-series-unnamed", true, "square"],
+        ]),
+        releases: [],
+        rows: weeks.map((w) => [
+          w.week,
+          String(w.blocks),
+          fmtPlanRate({ pass: w.unnamed, known: w.blocks }),
+        ]),
+        ariaLabel: `All and unnamed blocks started per week over ${weeks.length} ${weeks.length === 1 ? "week" : "weeks"}; the weekly data table lists every value`,
+      },
+      bars: buildBlockedWorkBars(categories, measure),
+      categories: [...categories]
+        .sort(
+          (a, b) =>
+            b.episodes - a.episodes || a.category.localeCompare(b.category),
+        )
+        .map((c) => ({
+          category: c.category,
+          cells: blockedWorkCells(c, ""),
+          codes: c.codes.map((code) => ({
+            code: code.code,
+            cells: blockedWorkCells(code, code.resolver ?? NOT_AVAILABLE),
+          })),
+        })),
+      unnamed: (data.unnamedTexts ?? []).map((u) => [u.text, String(u.count)]),
+      // Only tasks wait, so a PR-records-only view has no waiting line.
+      waiting:
+        kind === "pull_request"
+          ? ""
+          : `${waiting} ${waiting === 1 ? "task is" : "tasks are"} waiting on an earlier task.`,
+    };
+  }
+
+  function renderBlockedWorkBars(container, model) {
+    container.innerHTML = "";
+    if (model.items.length === 0) return;
+    const svg = svgEl("svg", {
+      viewBox: `0 0 ${model.width} ${model.height}`,
+      class: "pp-chart",
+      role: "img",
+      "aria-label": model.ariaLabel,
+    });
+    for (const item of model.items) {
+      const textY = item.y + item.h / 2 + 4;
+      const g = svgEl("g", { "data-category": item.category });
+      g.appendChild(
+        svgEl(
+          "text",
+          {
+            class: "pp-tick",
+            x: item.x - 8,
+            y: textY,
+            "text-anchor": "end",
+          },
+          item.category,
+        ),
+      );
+      const rect = svgEl("rect", {
+        class: "bw-bar",
+        x: item.x,
+        y: item.y,
+        width: item.w,
+        height: item.h,
+      });
+      rect.appendChild(svgEl("title", {}, `${item.category}: ${item.label}`));
+      g.appendChild(rect);
+      g.appendChild(
+        svgEl(
+          "text",
+          { class: "pp-tick", x: item.x + item.w + 8, y: textY },
+          item.label,
+        ),
+      );
+      svg.appendChild(g);
+    }
+    container.appendChild(svg);
+  }
+
+  // Category rows, each followed by its (collapsed) reason-code rows. All
+  // server strings go in through textContent.
+  function fillBlockedCategories(categories) {
+    const tbody = document.getElementById("blocked-work-categories-tbody");
+    if (!tbody) return;
+    tbody.innerHTML = "";
+    const row = (first, cells) => {
+      const tr = document.createElement("tr");
+      const head = document.createElement("td");
+      head.className = "features-prefix";
+      head.append(first);
+      tr.appendChild(head);
+      for (const text of cells) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+      return tr;
+    };
+    for (const c of categories) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "bw-expand";
+      const codeRows = [];
+      const show = (open) => {
+        btn.setAttribute("aria-expanded", String(open));
+        btn.textContent = `${open ? "\u25be" : "\u25b8"} ${c.category}`;
+        for (const tr of codeRows) tr.hidden = !open;
+      };
+      btn.addEventListener("click", () => {
+        const open = !blockedWorkOpen.has(c.category);
+        if (open) blockedWorkOpen.add(c.category);
+        else blockedWorkOpen.delete(c.category);
+        show(open);
+      });
+      row(btn, c.cells);
+      for (const code of c.codes) {
+        const tr = row(code.code, code.cells);
+        tr.className = "bw-code-row";
+        codeRows.push(tr);
+      }
+      show(blockedWorkOpen.has(c.category));
+    }
+  }
+
+  function renderBlockedWork() {
+    if (!blockedWorkLoaded) return;
+    const m = buildBlockedWorkModel(
+      blockedWorkLoaded.data,
+      blockedWorkMeasure,
+      blockedWorkLoaded.kind,
+    );
+    const $ = (id) => document.getElementById(id);
+    const set = (id, text) => {
+      const el = $(id);
+      if (el) el.textContent = text;
+    };
+    set("blocked-work-blocks", m.headline.blocks);
+    set("blocked-work-open", m.headline.openNow);
+    set("blocked-work-named", m.headline.named);
+    set("blocked-work-waiting", m.waiting);
+    const waiting = $("blocked-work-waiting-line");
+    if (waiting) waiting.style.display = m.waiting ? "" : "none";
+    const empty = $("blocked-work-empty");
+    if (empty) empty.style.display = m.empty ? "" : "none";
+    const body = $("blocked-work-data");
+    if (body) body.style.display = m.empty ? "none" : "";
+    const trend = $("blocked-work-trend");
+    if (trend) renderWeeklyLines(trend, m.trend);
+    fillRows("blocked-work-trend-tbody", m.trend.rows);
+    const bars = $("blocked-work-bars");
+    if (bars) renderBlockedWorkBars(bars, m.bars);
+    fillRows("blocked-work-bars-tbody", m.bars.rows);
+    fillBlockedCategories(m.categories);
+    fillRows("blocked-work-unnamed-tbody", m.unnamed);
+    const none = $("blocked-work-unnamed-empty");
+    if (none) none.style.display = m.unnamed.length === 0 ? "" : "none";
+  }
+
+  function updateBlockedWork(res) {
+    if (!res?.data?.headline) {
+      // Surfaces through the section's error state ("not available").
+      throw new Error(String(res?.error ?? "no data"));
+    }
+    blockedWorkLoaded = { data: res.data, kind: blockedWorkKind };
+    renderBlockedWork();
+  }
+
+  function initBlockedWorkControls() {
+    const bind = (id, choose) => {
+      const group = document.getElementById(id);
+      group?.addEventListener("click", (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        for (const b of group.querySelectorAll("button"))
+          b.setAttribute("aria-pressed", String(b === btn));
+        choose(btn.dataset);
+      });
+    };
+    bind("blocked-work-kind", ({ kind }) => {
+      blockedWorkKind = kind;
+      // Supersedes any read in flight.
+      sectionLoader.retry("blockedWork", currentRange);
+    });
+    bind("blocked-work-measure", ({ measure }) => {
+      blockedWorkMeasure = measure;
+      renderBlockedWork();
+    });
   }
 
   // ─── Main Refresh ─────────────────────────────────────────────────────────
@@ -3211,6 +3514,7 @@
       if (activeTab() === "operations") initMetricClicks();
       initMergedPrsRepoSelect();
       initCoverageRepoSelect();
+      initBlockedWorkControls();
       initSections();
       document.addEventListener("visibilitychange", () =>
         refreshScheduler.onVisibilityChange(),
@@ -3254,6 +3558,9 @@
       buildAdherenceModel,
       buildPerfectPrFigures,
       buildPerfectPrTrend,
+      buildBlockedWorkModel,
+      buildBlockedWorkPath,
+      fmtDurationMs,
       fmtStageNumber,
       fmtPlanRate,
       buildPlanOutcomeRows,

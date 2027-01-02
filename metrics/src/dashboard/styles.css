@@ -1294,6 +1294,64 @@ body {
   font-size: 12px;
 }
 
+/* ─── Blocked work section ────────────────────────────────────────────────── */
+
+.bw-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0 0 0.75rem;
+}
+.bw-toggle button {
+  font: inherit;
+  font-size: 12px;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.bw-toggle button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+  text-decoration: underline;
+}
+.bw-title {
+  margin-top: 1.25rem;
+}
+.bw-series-all {
+  color: var(--accent);
+}
+.bw-series-unnamed {
+  color: var(--critical);
+  stroke-dasharray: 6 4;
+}
+.bw-series-unnamed .pp-point,
+.bw-series-unnamed .pp-label {
+  stroke-dasharray: none;
+}
+.bw-bar {
+  fill: var(--accent);
+}
+.bw-scroll {
+  overflow-x: auto;
+}
+.bw-expand {
+  font: inherit;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.bw-code-row .features-prefix {
+  padding-left: 2rem;
+  font-weight: 400;
+}
+
 /* ─── Stage cards (Quality tab) ─────────────────────────────────────────── */
 
 .stage-cards {
