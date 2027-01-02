@@ -18,7 +18,7 @@ function extractStep6Section(md: string): string {
 
 function extractSuppressionSubStep(md: string): string {
   const match = md.match(
-    /### 6a\. Offer Gitleaksignore Suppression[\s\S]*?(?=\n### 6b\.)/,
+    /### 6a\. Offer Secret-Finding Suppression[\s\S]*?(?=\n### 6b\.)/,
   );
   expect(match).not.toBeNull();
   return match?.[0] ?? "";
@@ -103,9 +103,9 @@ describe("hitl.md — findings suppression close-out step (FPS-2.1)", () => {
   });
 });
 
-describe("hitl.md — gitleaksignore suppression sub-step exists (GLB-2.2 AC1)", () => {
+describe("hitl.md — secret-finding suppression sub-step exists (GLB-2.2 AC1)", () => {
   it("contains a Step 6a suppression sub-step section", () => {
-    expect(content).toContain("### 6a. Offer Gitleaksignore Suppression");
+    expect(content).toContain("### 6a. Offer Secret-Finding Suppression");
   });
 
   it("is gated on parsing Rule: gitleaks-secret or Rule: hardcoded-credential out of TASK_DESC", () => {
@@ -141,7 +141,7 @@ describe("hitl.md — rotation vs. false-positive are two distinct questions (GL
     expect(hasGuardrail).toBe(true);
   });
 
-  it("only asks about findings confirmed as false positives as candidates for .gitleaksignore, even when some findings are rotated", () => {
+  it("only asks about findings confirmed as false positives as candidates for .betterleaksignore, even when some findings are rotated", () => {
     const section = extractSuppressionSubStep(content);
     const lower = section.toLowerCase();
     expect(lower).toContain("only the false-positive");
@@ -149,16 +149,15 @@ describe("hitl.md — rotation vs. false-positive are two distinct questions (GL
 });
 
 describe("hitl.md — fingerprint resolution (GLB-2.2)", () => {
-  it("documents the gitleaks fingerprint format commit:file:rule:startLine", () => {
+  it("resolves a finding to the SHA-256 of its value", () => {
     const section = extractSuppressionSubStep(content);
-    expect(section).toContain("commit:file:rule:startLine");
+    expect(section).toContain("SHA-256");
+    expect(section).toContain(".match.fingerprint");
   });
 
-  it("handles the case where TASK_DESC already breaks out fingerprints directly", () => {
+  it("handles an older task that lists commit:file:rule:startLine", () => {
     const section = extractSuppressionSubStep(content);
-    const lower = section.toLowerCase();
-    expect(lower).toContain("already");
-    expect(lower).toContain("fingerprint");
+    expect(section).toContain("commit:file:rule:startLine");
   });
 
   it("otherwise asks the human to supply file:line and derive/look up the fingerprint via git blame/git log or the security report", () => {
@@ -172,7 +171,7 @@ describe("hitl.md — fingerprint resolution (GLB-2.2)", () => {
   });
 });
 
-describe("hitl.md — worktree → .gitleaksignore → commit → push → PR flow (GLB-2.2 AC2)", () => {
+describe("hitl.md — worktree → .betterleaksignore → commit → push → PR flow (GLB-2.2 AC2)", () => {
   it("creates a worktree following the standard convention (pull, worktree add, absolute path)", () => {
     const section = extractSuppressionSubStep(content);
     expect(section).toContain("git -C repos/");
@@ -183,14 +182,14 @@ describe("hitl.md — worktree → .gitleaksignore → commit → push → PR fl
 
   it("defines an explicit branch name for the suppression worktree, distinct from the original task's branch", () => {
     const section = extractSuppressionSubStep(content);
-    expect(section).toContain("chore/gitleaksignore-suppress-{TASK_ID}");
+    expect(section).toContain("chore/betterleaksignore-suppress-{TASK_ID}");
     const lower = section.toLowerCase();
     expect(lower).toContain("do not reuse that task's branch");
   });
 
-  it("appends confirmed fingerprint lines to the target repo's root .gitleaksignore, creating it if absent", () => {
+  it("appends confirmed fingerprint lines to the target repo's root .betterleaksignore, creating it if absent", () => {
     const section = extractSuppressionSubStep(content);
-    expect(section).toContain(".gitleaksignore");
+    expect(section).toContain(".betterleaksignore");
     const lower = section.toLowerCase();
     expect(lower).toContain("create");
     expect(lower).toContain("append");
@@ -337,7 +336,7 @@ describe("hitl.md — concise task context, ask last (CSM-2.4)", () => {
   });
 });
 
-describe("hitl.md — shipwright label on gitleaks suppression PR", () => {
+describe("hitl.md — shipwright label on secret suppression PR", () => {
   it("upserts the label before gh pr create and passes --label shipwright", () => {
     const labelIdx = content.indexOf("gh label create shipwright");
     const prIdx = content.indexOf("gh pr create");

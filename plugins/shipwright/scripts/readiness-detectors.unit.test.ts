@@ -627,6 +627,12 @@ describe("pre-commit hooks meet the standard", () => {
         ".githooks/pre-commit": "ruff check .\ngitleaks detect",
       }),
     ).toBe("pass");
+    expect(
+      run("pre-commit-configured", {
+        ".githooks/pre-commit":
+          "ruff check .\ngit diff --cached | betterleaks stdin --git-diff",
+      }),
+    ).toBe("pass");
   });
   test("pre-commit framework form", () => {
     const cfg =

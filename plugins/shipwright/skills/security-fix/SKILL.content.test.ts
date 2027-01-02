@@ -825,7 +825,7 @@ describe("security-fix — tasks follow the patrol task standard", () => {
   it("says what stops refiling a rule with no suppression entry", () => {
     for (const phrase of [
       "no suppression entry",
-      "`.gitleaksignore`",
+      "`.betterleaksignore`",
       "`.github/zizmor.yml`",
       "`auth.public_routes`",
       "Closing the task is not an exemption",

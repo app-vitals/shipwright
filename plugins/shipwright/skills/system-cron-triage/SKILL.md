@@ -82,8 +82,23 @@ and do not offer Close until the rest are checked. On the agent the task names, 
 match as a file and line with the value hidden:
 
 ```bash
-gitleaks dir --redact -v --enable-rule {rule} ~/.claude/projects
+if betterleaks version 2>/dev/null | grep -q '^v\?2\.'; then
+  set -o pipefail
+  betterleaks fs ~/.claude/projects --validate=false --analyze=false \
+    --allow-signature gitleaks:allow --silent --exit-code 0 --output - |
+    jq -nr 'input
+      | if .schema_version != "1" or .scan.state != "complete" then error("incomplete scan") else . end
+      | .findings[] | select(.rule_id == "{rule}") | "\(.location.path):\(.location.start_line)"' | sort -u
+else
+  gitleaks dir --redact -v --exit-code 0 --enable-rule {rule} ~/.claude/projects
+fi
 ```
+
+A non-zero exit means the check did not run: say so and do not offer Close. Only exit 0 with nothing
+printed means no matches.
+
+Never give Betterleaks `-v`, `--validate` or `--analyze`: they send the found keys to their providers.
+Its raw report holds the values, so keep it in the pipe.
 
 ## 3. One message
 
@@ -172,7 +187,7 @@ It counts once merged. An open or held task stops a second one.
 
 | Patrol | If only closed | To prevent it |
 |---|---|---|
-| `security-patrol` | yes, ids carry the week (a `done` task holds it back 14 days) | `osv`, `grype`, `posture` or `contract` suppression; gitleaks: `.gitleaksignore`; zizmor: `.github/zizmor.yml`; `hardcoded-credential` has none: fix and rotate |
+| `security-patrol` | yes, ids carry the week (a `done` task holds it back 14 days) | `osv`, `grype`, `posture` or `contract` suppression; secrets: `.betterleaksignore`; zizmor: `.github/zizmor.yml`; `hardcoded-credential` has none: fix and rotate |
 | `entropy-patrol` | yes, ids carry the week | `entropy` suppression (`file` + `symbol`); a `pattern:` finding takes a `patternExemptions` entry |
 | `environments` | yes, ids carry the week; cancelling is not a waiver | `environment` waiver (`false_positive`, or `accepted_risk` with `expires`) or a `met` entry |
 | `duplication-patrol` | yes, as a new chain, once every task in the chain is closed (for a one-task fix, this close); nothing new while any is open | `duplication` suppression (`pattern`), always needed; rejecting a chain also means closing every task in it, so say how many |

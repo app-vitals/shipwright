@@ -129,7 +129,7 @@ function fakeServer(
   return { fetchFn, posted, patched, calls, taskQueries };
 }
 
-/** gitleaks absent: keeps these tests independent of the host PATH. */
+/** No scanner: keeps these tests independent of the host PATH. */
 const noGitleaks: RunCmd = () => ({ status: null, error: new Error("ENOENT") });
 
 /**
@@ -138,7 +138,8 @@ const noGitleaks: RunCmd = () => ({ status: null, error: new Error("ENOENT") });
  */
 function fakeGitleaks(report: (root: string) => unknown[], dirStatus = 0) {
   const calls: string[][] = [];
-  const runCmd: RunCmd = (_cmd, args) => {
+  const runCmd: RunCmd = (cmd, args) => {
+    if (cmd !== "gitleaks") return noGitleaks(cmd, args);
     calls.push(args);
     if (args[0] === "dir")
       return {
@@ -720,7 +721,7 @@ describe("runPatrol gitleaks sweep (fake runCmd)", () => {
     });
     expect(r.metrics.filed).toBe(2);
     expect(logs).toContain(
-      "gitleaks not found on PATH; skipping the gitleaks sweep",
+      "betterleaks not found on PATH; gitleaks not found on PATH; skipping the gitleaks sweep",
     );
   });
 });
@@ -1261,12 +1262,15 @@ describe("runPatrol verifies matches before filing", () => {
   it("skips the sweep on a gitleaks too old to report to stdout", async () => {
     const logs: string[] = [];
     const r = await run(fakeServer().fetchFn, {
-      runCmd: () => ({ status: 0, stdout: "8.19.2\n" }),
+      runCmd: (cmd: string, args: string[]) =>
+        cmd === "gitleaks"
+          ? { status: 0, stdout: "8.19.2\n" }
+          : noGitleaks(cmd, args),
       log: (m: string) => logs.push(m),
     });
     expect(r.metrics.filed).toBe(2);
     expect(logs).toContain(
-      "gitleaks 8.19.2 is older than 8.21.4; skipping the gitleaks sweep",
+      "betterleaks not found on PATH; gitleaks 8.19.2 is older than 8.21.4; skipping the gitleaks sweep",
     );
   });
 });

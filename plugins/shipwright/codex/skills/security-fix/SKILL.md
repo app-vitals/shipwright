@@ -270,7 +270,7 @@ suppressions:
 
 The other rules have no suppression entry. Say so, and name what would stop it being filed again:
 
-- `gitleaks-secret`: the `commit:file:rule:startLine` fingerprint in `.gitleaksignore`.
+- `gitleaks-secret`: the SHA-256 of the value in `.betterleaksignore` (`hitl` Step 6a prints it).
 - `zizmor-lint`: an `ignore` entry in `.github/zizmor.yml`.
 - `hardcoded-credential`: nothing exempts it; the flagged value has to leave the code.
 - `authz-missing-check`: an intentionally public route declared in `auth.public_routes` of

@@ -472,7 +472,8 @@ export function disproven(
   return null;
 }
 
-const KIND_LABELS: Record<string, string> = {
+/** Rule ids are the same in gitleaks and Betterleaks v2. */
+export const KIND_LABELS: Record<string, string> = {
   "anthropic-api-key": "Anthropic API key",
   "aws-access-token": "AWS access key",
   "gcp-api-key": "Google API key",

@@ -76,6 +76,14 @@ describe("classifyCiFailure — downstream-repo incident shape", () => {
     expect(r.scanNeverRan).toBe(true);
     expect(r.reason.length).toBeGreaterThan(0);
   });
+  it("knows a job named only after Betterleaks as a scan job", () => {
+    const r = classifyCiFailure({
+      conclusion: "failure",
+      jobs: [job("Betterleaks", "Run actions/checkout@v4")],
+      failedStepLog: "fatal: Repository not found.",
+    });
+    expect(r.scanNeverRan).toBe(true);
+  });
 });
 
 describe("classifyCiFailure — real failures", () => {

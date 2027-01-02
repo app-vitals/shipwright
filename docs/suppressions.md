@@ -57,7 +57,9 @@ An entry matches a finding when the `rule` is equal and every match-key field is
 
 Entropy findings that report no named symbol use a fixed per-principle `symbol` convention, documented in [`entropy-scan/references/suppressions.md`](../plugins/shipwright/skills/entropy-scan/references/suppressions.md). `rule_id` is not part of the key, so one entry suppresses every principle that reports the same `file` + `symbol`.
 
-Findings from rules with no suppression schema (gitleaks, zizmor, `hardcoded-credential`) are not candidates and pass through unchanged. gitleaks keeps its native `.gitleaksignore` and zizmor its `.github/zizmor.yml`; suppressions are in addition to those, not a replacement.
+Findings from rules with no suppression schema (Betterleaks, zizmor, `hardcoded-credential`) are not candidates and pass through unchanged. Betterleaks keeps its native `.betterleaksignore` and zizmor its `.github/zizmor.yml`; suppressions are in addition to those, not a replacement.
+
+`.betterleaksignore` holds the SHA-256 of each false-positive value, one per line, and hides the value in every commit, file and rule. Entries already in a repo's `.gitleaksignore` (`commit:file:rule:startLine`) still count, but new ones go into `.betterleaksignore`. `security-scan` uses a repo's `.betterleaks.toml` when there is one and does not read `.gitleaks.toml`, so allowlists there have to be carried over.
 
 ## `false_positive` vs `accepted_risk`
 
@@ -160,7 +162,7 @@ To renew a risk, edit the entry's `expires` (and `reason` if it changed) in a PR
 4. **Confirm.** hitl prints the draft and waits for an explicit yes. On decline it revises or skips; it never opens a PR unconfirmed.
 5. **Land it.** hitl creates a worktree on `chore/suppress-{TASK_ID}`, appends the entry (creating the file if absent), validates it with `bun plugins/shipwright/scripts/suppressions.ts .shipwright/suppressions.yml` until it exits 0, then opens a small `chore: suppress {false positive|accepted risk} finding ({TASK_ID})` PR. PR review is the approval step.
 
-`gitleaks-secret` and `hardcoded-credential` findings are handled separately (Step 6a, `.gitleaksignore`), and suppression is never offered for credentials closed by rotation.
+`gitleaks-secret` and `hardcoded-credential` findings are handled separately (Step 6a, `.betterleaksignore`), and suppression is never offered for credentials closed by rotation.
 
 ## Validating by hand
 

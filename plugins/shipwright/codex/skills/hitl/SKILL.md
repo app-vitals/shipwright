@@ -150,7 +150,7 @@ If `TASK_PR` is empty (purely standalone infra work), proceed normally with both
 2. Then mark the task done in the task store as described further down (**Step 6c**), which
    also includes an optional outcome-note prompt.
 
-### 6a. Offer Gitleaksignore Suppression
+### 6a. Offer Secret-Finding Suppression
 
 **Gate:** parse `TASK_DESC` for a trailer line of the form
 `Rule: {rule} | Severity: {severity} | Tier: {tier} | HITL: true | requires-credential-action: true`
@@ -165,23 +165,23 @@ tasks). Extract `{rule}`.
 - Otherwise ({rule} is `gitleaks-secret` or `hardcoded-credential`), continue below.
 
 **Why this exists:** a committed secret's exposure can't be undone by a code edit — the
-gitleaks full-history scan will keep re-detecting the same commits every subsequent scan
-unless the human's disposition is recorded somewhere gitleaks itself respects
-(`.gitleaksignore`). Without this, a human closing the task as a false positive today gets
+full-history secret scan will keep re-detecting the same commits every subsequent scan
+unless the human's disposition is recorded somewhere the scanner itself respects
+(`.betterleaksignore`). Without this, a human closing the task as a false positive today gets
 an identical task re-filed next week.
 
 **Ask the human two distinct questions — do not conflate them:**
 
 1. "Which of the findings listed above (if any) are **confirmed false positives** you want
-   to permanently suppress via `.gitleaksignore`?"
+   to permanently suppress via `.betterleaksignore`?"
 2. "Which of the findings (if any) were closed because the **credential was rotated/revoked**?"
 
 These are separate human answers. Suppression is **never offered for rotated credentials** —
 never for a finding closed via rotation. An old fingerprint from a rotated secret is
 harmless to leave undetected, but suppression must only ever be applied to findings the
 human explicitly confirms as false positives. If a finding is rotated, it needs no
-`.gitleaksignore` entry at all; just let it be. Only the false-positive-confirmed findings
-are candidates for `.gitleaksignore` — even when the same task has a mix of some findings
+`.betterleaksignore` entry at all; just let it be. Only the false-positive-confirmed findings
+are candidates for `.betterleaksignore` — even when the same task has a mix of some findings
 rotated and some false-positive, ask about suppression only for the false-positive subset.
 
 If the human is still deciding, or all findings in this task were closed via rotation (no
@@ -190,20 +190,35 @@ false positives to suppress), **skip suppression** and go straight to marking th
 
 **If the human confirms one or more findings for suppression:**
 
-1. **Resolve each confirmed finding to a gitleaks fingerprint.** The gitleaks fingerprint
-   format is `commit:file:rule:startLine` (verified against gitleaks v8.27.2).
-   - If `TASK_DESC` already breaks out full fingerprints for its findings (e.g. a backfill
-     task written directly in that format), use those fingerprints directly — no further
-     lookup needed.
-   - Otherwise, `TASK_DESC`'s findings list is plain `- {file}:{line} — {finding_description}`
-     (per `security-fix/SKILL.md` Step 6.4) with no commit SHA. Ask the human to supply the
-     full fingerprint for each confirmed finding, since that is what gitleaks actually
-     matches on. If they only have `file:line`, tell them to look up the commit SHA via
-     `git blame`/`git log` on that file/line, or via the finding's PatrolFinding in the task store
-     (`GET /patrol-findings`, fingerprint in the task id), which holds the per-finding detail.
+1. **Resolve each confirmed finding to a value fingerprint.** A `.betterleaksignore` entry is the
+   SHA-256 of the exact value, 64 hex characters. It hides that value in every commit, file and
+   rule, so tell the human when the same value may also be a real credential elsewhere.
+   - Each finding in `TASK_DESC` gives a file and line, and the commit in `<rule> (commit <commit>)`.
+     Older tasks may list `commit:file:rule:startLine` instead, or have no commit: then look it up
+     with `git blame`/`git log` on that line, or in the finding's PatrolFinding in the task store
+     (`GET /patrol-findings`, fingerprint in the task id).
+   - From the target repo's root, print the fingerprint without the value. It needs Betterleaks
+     v2; when `betterleaks` is not on PATH, download it as `security-scan` Step 3.1 does. Add
+     `--config .betterleaks.toml` when the repo has that file:
+     ```bash
+     set -o pipefail
+     betterleaks git . --validate=false --analyze=false --max-archive-depth=0 \
+       --silent --log-level error --exit-code 0 --output - |
+       jq -nr --arg commit "{commit}" --arg file "{file}" --argjson line {line} '
+         input
+         | if .schema_version != "1" or .scan.state != "complete" then error("incomplete scan") else . end
+         | .findings[]
+         | select(.attributes["git.sha"] == $commit and .location.path == $file and .location.start_line == $line)
+         | "\(.match.fingerprint) \(.rule_id)"' | sort -u
+     ```
+     The raw report holds secret values: keep it in the pipe, and never use `-v`, `--validate` or
+     `--analyze`, which send them to their providers. A non-zero exit means the check did not run:
+     fix the cause and run it again before deciding. Exit 0 with nothing printed means v2 does not
+     report the finding, so it needs no entry. More than one line means several values on that line:
+     ask the human which rule is the false positive.
 
 2. **Create a worktree for the target repo**, following the standard convention. Use branch
-   name `chore/gitleaksignore-suppress-{TASK_ID}` for this suppression PR (a new, distinct
+   name `chore/betterleaksignore-suppress-{TASK_ID}` for this suppression PR (a new, distinct
    change from the original credential-rotation task — do not reuse that task's branch):
    ```bash
    git -C repos/{repo} pull
@@ -212,7 +227,7 @@ false positives to suppress), **skip suppression** and go straight to marking th
    Use an absolute path for the worktree (naming: `{repo}-{branch}`, no timestamps, no
    nesting) per the standard worktree convention.
 
-3. **Append the confirmed fingerprint lines to that repo's root `.gitleaksignore`**,
+3. **Append the confirmed fingerprint lines to that repo's root `.betterleaksignore`**,
    creating the file if it doesn't exist. Each appended line carries a comment citing the
    HITL task ID and today's date:
    ```
@@ -222,14 +237,14 @@ false positives to suppress), **skip suppression** and go straight to marking th
 
 4. **Commit, push, and open a PR** in that worktree, using a `fix:` or `docs:` prefix per
    the target repo's own commit-message convention (`fix:` if the repo treats a
-   `.gitleaksignore` entry as suppressing a would-be finding/check failure; `docs:` if the
+   `.betterleaksignore` entry as suppressing a would-be finding/check failure; `docs:` if the
    repo treats it as a non-functional record-keeping change):
    ```bash
-   git add .gitleaksignore
-   git commit -m "fix: suppress confirmed false-positive gitleaks finding ({TASK_ID})"
+   git add .betterleaksignore
+   git commit -m "fix: suppress confirmed false-positive secret finding ({TASK_ID})"
    git push -u origin {branch}
    gh label create shipwright --description "Opened by a Shipwright agent" --color 4F8EF7 --force
-   gh pr create --title "fix: suppress confirmed false-positive gitleaks finding ({TASK_ID})" \
+   gh pr create --title "fix: suppress confirmed false-positive secret finding ({TASK_ID})" \
      --body "Confirmed false positive during HITL review of {TASK_ID}. See task for finding detail." \
      --label shipwright
    ```
