@@ -864,17 +864,25 @@ describeOrSkip("BlockEpisodeService category and trend (integration)", () => {
     ).toEqual([]);
   });
 
-  it("rejects a window too large to bucket", async () => {
-    for (const q of [
-      { from: new Date("0001-01-01T00:00:00Z") },
-      { from: new Date("2000-01-01T00:00:00Z") },
-      { to: new Date("9999-01-01T00:00:00Z") },
-      {
-        from: new Date("0001-01-01T00:00:00Z"),
-        to: new Date("0001-01-02T00:00:00Z"),
-      },
-    ]) {
-      await expect(summary(q)).rejects.toThrow("trend window");
+  it("keeps only the latest 520 weeks of a very wide window", async () => {
+    for (const from of ["0001-01-01", "1970-01-01"]) {
+      const s = await summary({ from: new Date(from) });
+      expect(s.trend).toHaveLength(520);
+      expect(s.trend.at(-1)?.weekStart).toBe("2026-03-23");
+      expect(s.byCategory.map((g) => g.episodes)).toEqual([3, 1]);
     }
+  });
+
+  it("ends a window that runs into the future at now", async () => {
+    const s = await summary({ to: new Date("9999-01-01T00:00:00Z") });
+    expect(s.trend.at(-1)?.weekStart).toBe("2026-03-23");
+  });
+
+  it("has no trend for a window before 1970", async () => {
+    const s = await summary({
+      from: new Date("0001-01-01T00:00:00Z"),
+      to: new Date("0001-01-02T00:00:00Z"),
+    });
+    expect(s.trend).toEqual([]);
   });
 });

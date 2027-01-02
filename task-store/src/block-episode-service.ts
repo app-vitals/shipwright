@@ -13,7 +13,6 @@
 import type { Principal } from "./access-policy.ts";
 import type { BlockEndedBy } from "./block-episode.ts";
 import { type Clock, SystemClock } from "./clock.ts";
-import { BadRequestError } from "./errors.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import type { PrismaClient } from "./prisma-client.ts";
 import {
@@ -191,7 +190,7 @@ export const MAX_LIST_LIMIT = 500;
 
 /** The zone the metrics reads report in; trend weeks follow its calendar. */
 const REPORTING_TZ = "America/Los_Angeles";
-/** Ten years; a wider trend window is refused rather than built or cut short. */
+/** Ten years; a wider trend window keeps only its latest weeks. */
 export const MAX_TREND_WEEKS = 520;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -207,61 +206,64 @@ function weekStartOf(at: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Every week from `from` (else the earliest row) to `to`, no gaps. */
+function groupRows<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const r of rows) {
+    const k = keyOf(r);
+    const g = groups.get(k);
+    if (g) g.push(r);
+    else groups.set(k, [r]);
+  }
+  return groups;
+}
+
+/**
+ * Every week from `from` (else the earliest row) to `to`, no gaps. The window
+ * is held to 1970 onwards and to its latest MAX_TREND_WEEKS weeks, so an
+ * "all time" range cannot build an unbounded list.
+ */
 function weeklyTrend(
   rows: { e: ClassifiedEpisodeRow; ms: number }[],
   from: Date | undefined,
   to: Date,
 ): BlockTrendWeek[] {
-  const start =
-    from ??
-    rows.reduce<Date | undefined>(
-      (min, r) => (!min || r.e.startTime < min ? r.e.startTime : min),
-      undefined,
-    );
-  if (!start || start > to) return [];
-  if (
-    start.getUTCFullYear() < 1970 ||
-    to.getUTCFullYear() > 9999 ||
-    to.getTime() - start.getTime() > MAX_TREND_WEEKS * WEEK_MS
-  ) {
-    throw new BadRequestError(
-      `trend window must start in 1970 or later and span at most ${MAX_TREND_WEEKS} weeks; narrow from/to`,
-    );
-  }
+  const requested =
+    from?.getTime() ??
+    rows.reduce((min, r) => Math.min(min, r.e.startTime.getTime()), Infinity);
+  const start = Math.max(
+    requested,
+    to.getTime() - (MAX_TREND_WEEKS - 1) * WEEK_MS,
+    0,
+  );
+  if (start > to.getTime()) return [];
 
-  const byWeek = new Map<string, typeof rows>();
-  for (const r of rows) {
-    const k = weekStartOf(r.e.startTime);
-    const g = byWeek.get(k);
-    if (g) g.push(r);
-    else byWeek.set(k, [r]);
-  }
+  const byWeek = groupRows(rows, (r) => weekStartOf(r.e.startTime));
   const last = weekStartOf(to);
   const weeks: BlockTrendWeek[] = [];
-  const cursor = new Date(`${weekStartOf(start)}T00:00:00.000Z`);
-  for (
-    let weekStart = weekStartOf(start);
-    weekStart <= last;
-    cursor.setUTCDate(cursor.getUTCDate() + 7),
-      weekStart = cursor.toISOString().slice(0, 10)
-  ) {
-    const inWeek = byWeek.get(weekStart) ?? [];
+  const monday = new Date(`${weekStartOf(new Date(start))}T00:00:00.000Z`);
+  let weekStart = monday.toISOString().slice(0, 10);
+  while (weekStart <= last) {
+    const byCategory = groupRows(
+      byWeek.get(weekStart) ?? [],
+      (r) => r.e.category,
+    );
     weeks.push({
       weekStart,
       categories: REASON_CATEGORY_NAMES.flatMap((category) => {
-        const g = inWeek.filter((r) => r.e.category === category);
-        return g.length === 0
-          ? []
-          : [
+        const g = byCategory.get(category);
+        return g
+          ? [
               {
                 category,
                 episodes: g.length,
                 totalDurationMs: g.reduce((a, r) => a + r.ms, 0),
               },
-            ];
+            ]
+          : [];
       }),
     });
+    monday.setUTCDate(monday.getUTCDate() + 7);
+    weekStart = monday.toISOString().slice(0, 10);
   }
   return weeks;
 }
@@ -317,14 +319,7 @@ function summarize<E extends BlockEpisodeRow>(
   rows: { e: E; ms: number }[],
   keyOf: (e: E) => string,
 ): BlockSummaryGroup[] {
-  const groups = new Map<string, typeof rows>();
-  for (const r of rows) {
-    const k = keyOf(r.e);
-    const g = groups.get(k);
-    if (g) g.push(r);
-    else groups.set(k, [r]);
-  }
-  return [...groups.entries()]
+  return [...groupRows(rows, (r) => keyOf(r.e)).entries()]
     .map(([key, g]) => {
       const sorted = g.map((r) => r.ms).sort((a, b) => a - b);
       return {
@@ -379,6 +374,12 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
           }
         : {}),
     };
+  }
+
+  /** `to`, but never later than now: weeks still to come are not buckets. */
+  private trendEnd(to: Date | undefined): Date {
+    const now = this.clock.now();
+    return to && to < now ? to : now;
   }
 
   private durationMs(e: BlockEpisodeRow): number {
@@ -513,7 +514,7 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
       byResolver: summarize(rows, (e) => e.resolver),
       byEndedBy: summarize(rows, (e) => e.endedBy ?? "open"),
       byCategory: summarize(rows, (e) => e.category),
-      trend: weeklyTrend(rows, query.from, query.to ?? this.clock.now()),
+      trend: weeklyTrend(rows, query.from, this.trendEnd(query.to)),
     };
   }
 
