@@ -218,7 +218,11 @@ tar -xz -f "$TOOLS_DIR/betterleaks.tar.gz" -C "$TOOLS_DIR" betterleaks
 ```bash
 set -o pipefail
 set -- --validate=false --analyze=false --max-archive-depth=0
-if [ -f .betterleaks.toml ]; then set -- "$@" --config .betterleaks.toml; fi
+if [ -f .betterleaks.toml ]; then
+  set -- "$@" --config .betterleaks.toml
+elif [ -f .gitleaks.toml ]; then
+  echo "NOTICE: .gitleaks.toml is not read and there is no .betterleaks.toml"
+fi
 if [ -f .betterleaksignore ]; then set -- "$@" --ignore-file .betterleaksignore; fi
 "$TOOLS_DIR/betterleaks" git . "$@" --silent --log-level error --exit-code 0 --output - |
   jq -n --rawfile old <(cat .gitleaksignore 2>/dev/null) '
@@ -254,7 +258,10 @@ treat betterleaks as skipped (`tools_skipped`), never as a clean result.
   (see GLB-2.2), never automatically.
 - **Config.** `.betterleaks.toml` is used when the repo has one. `.gitleaks.toml` is not read:
   Betterleaks v2 rejects its allowlist format, so a repo that relies on it must carry the
-  allowlist over to a `.betterleaks.toml`.
+  allowlist over to a `.betterleaks.toml`
+  ([how](https://github.com/app-vitals/shipwright/blob/main/docs/migration.md)). When the command
+  prints the `NOTICE`, values that file allowed come back as findings: still record them, and add
+  the notice line to the Step 9 summary.
 
 ### 3.4 syft — SBOM generation
 
@@ -941,6 +948,7 @@ Tools run: {N} / 6 incl. image-scan, dependency-scan and sast artifacts (skipped
 {If Step 3.7 read no dependency report and Step 5's proof was not `waived`: "Dependencies were not checked ({no dependency-scan.yml | dependency report unreadable})."}
 {If Step 5's proof was `waived`: "Dependency scanning is covered by job {job} in {workflow}; the patrol does not read its results."}
 {If it was `unknown`: "Dependency-scan proof unreadable (job {job} in {workflow}): nothing filed."}
+{If Step 3.1 printed its notice: ".gitleaks.toml is not read: carry its allowlist over to .betterleaks.toml (https://github.com/app-vitals/shipwright/blob/main/docs/migration.md), or values it allowed are filed as leaked."}
 {If a contract check was skipped: "Contract: {missing | incomplete | invalid}; skipped checks: {list}."}
 {If --dry-run: "Dry run — nothing recorded."}  {Else: "Recorded to the task store."}
 ```

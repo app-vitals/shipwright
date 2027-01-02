@@ -4,6 +4,52 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Upgrade: `security-scan` reads `.betterleaks.toml`, not `.gitleaks.toml` _(system-cron-improvements-14.2)_
+
+**Version**: next (system-cron-improvements-14.2)
+
+**Who this affects**: repos scanned by `/shipwright:security-scan` that have a `.gitleaks.toml` with
+an allowlist or rules of their own. Repos without that file need no change, and existing
+`.gitleaksignore` entries still count.
+
+The secret scan now runs Betterleaks v2, which cannot load a gitleaks allowlist. Until it is carried
+over, values it allowed come back as `gitleaks-secret` findings, which `/shipwright:security-fix`
+files as credential rotation tasks for a person. The scan prints a notice when a repo has
+`.gitleaks.toml` but no `.betterleaks.toml`.
+
+**Upgrade step**: add a `.betterleaks.toml` at the repo root before the next scan. An expression
+that returns `true` drops the match:
+
+```toml
+prefilter = '''
+matchesAny(attributes["path"], [`^tests/fixtures/`])
+|| attributes["git.sha"] in ["{full commit sha}"]
+'''
+filter = '''
+matchesAny(finding["secret"], [`^example_`])
+'''
+
+[extend]
+useDefault = true
+```
+
+| `.gitleaks.toml` allowlist | `.betterleaks.toml` |
+|---|---|
+| `paths` | `matchesAny(attributes["path"], [...])` in `prefilter` |
+| `commits` | `attributes["git.sha"] in [...]` in `prefilter` |
+| `regexes` | `matchesAny(finding["secret"], [...])` in `filter`; use `finding["match"]` or `finding["line"]` if `regexTarget` says so |
+| `stopwords` | `containsAny(finding["secret"], [...])` in `filter` |
+
+Leave out the parts you do not use. Join alternatives with `||`. For an allowlist with
+`condition = "AND"`, join its parts with `&&` in `filter`, which can read `attributes` too. Keep
+`useDefault = true`, or the built-in rules are off. Your own rules and per-rule allowlists need the
+changes in the [Betterleaks v2 migration guide](https://github.com/betterleaks/betterleaks/blob/v2.0.3/docs/v2_migration.md).
+Check the file with `betterleaks config check --config .betterleaks.toml`.
+
+Keep `.gitleaks.toml` if your CI or a hook still runs gitleaks.
+
+---
+
 ## Breaking: read-only tokens cannot list `/tokens`, and `prUrl` must be http(s) _(security-posture-security-contract-missing)_
 
 **Version**: next (security-posture-security-contract-missing)

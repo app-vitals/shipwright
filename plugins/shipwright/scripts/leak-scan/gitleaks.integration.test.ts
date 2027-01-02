@@ -75,11 +75,10 @@ const only =
 
 const isMissing = (tool: Tool) => unusable(tool, defaultRun) !== undefined;
 /**
- * Skipped where a tool is missing, except gitleaks in CI, which installs it: a
- * missing one must fail the run there.
+ * Skipped where a tool is missing, except in CI, which installs both: a missing
+ * one must fail the run there.
  */
-const skipReal = (tool: Tool) =>
-  isMissing(tool) && !(process.env.CI && tool.name === "gitleaks");
+const skipReal = (tool: Tool) => isMissing(tool) && !process.env.CI;
 const betterleaks = TOOLS.find((t) => t.name === "betterleaks") as Tool;
 const gitleaks = TOOLS.find((t) => t.name === "gitleaks") as Tool;
 const eachTool = TOOLS.map((tool) => [tool.name, tool] as const);

@@ -87,6 +87,16 @@ describe("SKILL.md — Tier 1 pinned-version + sha256 download steps", () => {
     expect(content).toContain("v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz");
   });
 
+  it("is tested in CI with the same Betterleaks release", () => {
+    const ci = readFileSync(
+      join(import.meta.dir, "../../../../.github/workflows/ci.yml"),
+      "utf8",
+    );
+    const pin = (name: string) => new RegExp(`^  ${name}: (\\S+)$`, "m").exec(ci)?.[1];
+    expect(content).toContain(`/v${pin("BETTERLEAKS_VERSION")}/betterleaks_`);
+    expect(content).toContain(`${pin("BETTERLEAKS_SHA256")}  $TOOLS_DIR/betterleaks.tar.gz`);
+  });
+
   it("references pinned release download URLs for each tool", () => {
     expect(content).toContain("github.com/betterleaks/betterleaks/releases/download");
     expect(content).toContain("github.com/anchore/syft/releases/download");
@@ -522,7 +532,10 @@ describe("SKILL.md — requires --repo (PCR-3.3)", () => {
 describe("SKILL.md — store-only findings, no repo write path (PCR-3.3)", () => {
   it("never mentions security-report.md or a docs/ output", () => {
     expect(content).not.toContain("security-report.md");
-    expect(content).not.toContain("docs/");
+    // A link to Shipwright's own docs is not an output path.
+    expect(content.replace(/https:\/\/github\.com\/app-vitals\/shipwright\/\S+/g, "")).not.toContain(
+      "docs/",
+    );
   });
 
   it("holds finding detail in PatrolFinding and hands off through the store", () => {
