@@ -247,6 +247,27 @@ describe("GET /block-episodes/summary", () => {
     });
   });
 
+  it("returns reasonSources counts and missing by method", async () => {
+    const app = makeApp([
+      ep({ id: "a", reasonSource: "sent", startedMethod: "fail" }),
+      ep({ id: "b", reasonSource: "parsed", startedMethod: "fail" }),
+      ep({ id: "c", reasonSource: "missing", startedMethod: "update" }),
+      ep({ id: "d", reasonSource: null, startedMethod: null }),
+    ]);
+    const res = await app.request("/block-episodes/summary?accountId=acct-1", {
+      headers: admin,
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { reasonSources: unknown };
+    expect(body.reasonSources).toEqual({
+      sent: 1,
+      parsed: 1,
+      missing: 1,
+      notRecorded: 1,
+      missingByMethod: [{ method: "update", episodes: 1 }],
+    });
+  });
+
   it("merges repeated repo params into one set of groups", async () => {
     const rows = [
       ep({ id: "a", repo: "org/a" }),

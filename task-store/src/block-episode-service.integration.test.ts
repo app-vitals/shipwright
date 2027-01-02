@@ -465,6 +465,85 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
     expect(s.byReasonCode[0]?.episodes).toBe(1);
   });
 
+  it("summary counts how reasons arrived, within the filters", async () => {
+    const writer = new BlockEpisodeService(prisma);
+    const add = (
+      subjectId: string,
+      reasonSource: "sent" | "parsed" | "missing",
+      startedMethod: string | null,
+      repo = "org/src",
+      subjectKind: "task" | "pull_request" = "task",
+    ) =>
+      writer.open({
+        accountId: DEFAULT_ACCOUNT_ID,
+        subjectKind,
+        subjectId,
+        repo,
+        reasonText: reasonSource === "missing" ? null : "gate: a",
+        hitl: false,
+        reasonSource,
+        startedMethod,
+        at: T0,
+      });
+    await add("s1", "sent", "fail");
+    await add("s2", "parsed", "update");
+    await add("s3", "missing", "update");
+    await add("s4", "missing", null);
+    await add("s5", "missing", "patch", "org/src", "pull_request");
+    await add("s6", "missing", "patch", "org/elsewhere");
+    // Opened with no recorded source.
+    await writer.open({
+      accountId: DEFAULT_ACCOUNT_ID,
+      subjectKind: "task",
+      subjectId: "s7",
+      repo: "org/src",
+      reasonText: "gate: a",
+      hitl: false,
+      at: T0,
+    });
+
+    const all = await svc.summary({ repo: "org/src" }, scope);
+    expect(all.reasonSources).toEqual({
+      sent: 1,
+      parsed: 1,
+      missing: 3,
+      notRecorded: 1,
+      missingByMethod: [
+        { method: "patch", episodes: 1 },
+        { method: "unknown", episodes: 1 },
+        { method: "update", episodes: 1 },
+      ],
+    });
+    const tasks = await svc.summary(
+      { repo: "org/src", subjectKind: "task" },
+      scope,
+    );
+    expect(tasks.reasonSources.missing).toBe(2);
+    const unnamed = await svc.summary(
+      { repo: "org/src", category: "unnamed" },
+      scope,
+    );
+    expect(unnamed.reasonSources).toMatchObject({
+      sent: 0,
+      parsed: 0,
+      missing: 3,
+      notRecorded: 0,
+    });
+    const later = await svc.summary(
+      { repo: "org/src", from: new Date(T0.getTime() + MIN) },
+      scope,
+    );
+    expect(later.reasonSources.missing).toBe(0);
+    const none = await svc.summary({ repos: ["org/src"] }, { ...scope, repos: [] });
+    expect(none.reasonSources).toEqual({
+      sent: 0,
+      parsed: 0,
+      missing: 0,
+      notRecorded: 0,
+      missingByMethod: [],
+    });
+  });
+
   it("list narrows to one subject by subjectKind and subjectId", async () => {
     await seed({
       subjectId: "g1",

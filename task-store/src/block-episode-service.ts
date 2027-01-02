@@ -172,6 +172,17 @@ export interface BlockTrendWeek {
   }[];
 }
 
+/** How the reasons of the summarised episodes arrived (block-reasons 5.5). */
+export interface BlockReasonSources {
+  sent: number;
+  parsed: number;
+  missing: number;
+  /** Episodes with no recorded source; in none of the three counts above. */
+  notRecorded: number;
+  /** `missing` episodes by writing method (`unknown` when none was stored). */
+  missingByMethod: { method: string; episodes: number }[];
+}
+
 export interface BlockSummary {
   byReasonCode: BlockReasonSummaryGroup[];
   byResolver: BlockSummaryGroup[];
@@ -179,6 +190,7 @@ export interface BlockSummary {
   byEndedBy: BlockSummaryGroup[];
   byCategory: BlockSummaryGroup[];
   trend: BlockTrendWeek[];
+  reasonSources: BlockReasonSources;
 }
 
 export interface BlockEpisodeReadServiceLike {
@@ -294,6 +306,28 @@ export function median(sorted: number[]): number {
   return n % 2
     ? (sorted[mid] as number)
     : Math.round(((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2);
+}
+
+/** Counts by `reasonSource`, and the `missing` ones by writing method. */
+export function summarizeReasonSources(
+  rows: Pick<BlockEpisodeRow, "reasonSource" | "startedMethod">[],
+): BlockReasonSources {
+  const count = (source: ReasonSource | null) =>
+    rows.filter((r) => (r.reasonSource ?? null) === source).length;
+  const missing = rows.filter((r) => r.reasonSource === "missing");
+  return {
+    sent: count("sent"),
+    parsed: count("parsed"),
+    missing: missing.length,
+    notRecorded: count(null),
+    missingByMethod: [
+      ...groupRows(missing, (r) => r.startedMethod || "unknown").entries(),
+    ]
+      .map(([method, g]) => ({ method, episodes: g.length }))
+      .sort(
+        (a, b) => b.episodes - a.episodes || a.method.localeCompare(b.method),
+      ),
+  };
 }
 
 /** The filters that apply to the values re-read on the way out. */
@@ -492,7 +526,7 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
 
   /**
    * Summary over episodes started in the window, by reason code, by resolver,
-   * by how they ended, by category and by week.
+   * by how they ended, by category and by week, and how their reasons arrived.
    * Percentiles are computed in process over the window's rows (nearest rank for
    * p90); open episodes count elapsed time to the injected clock's now.
    */
@@ -508,6 +542,7 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
         byEndedBy: [],
         byCategory: [],
         trend: [],
+        reasonSources: summarizeReasonSources([]),
       };
     }
     const found = (await this.prisma.blockEpisode.findMany({
@@ -527,6 +562,7 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
       byEndedBy: summarize(rows, (e) => e.endedBy ?? "open"),
       byCategory: summarize(rows, (e) => e.category),
       trend: weeklyTrend(rows, query.from, this.trendEnd(query.to)),
+      reasonSources: summarizeReasonSources(rows.map((r) => r.e)),
     };
   }
 

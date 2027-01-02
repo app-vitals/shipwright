@@ -4356,7 +4356,7 @@ export interface paths {
     };
     /**
      * Summarise block episodes by reason code, resolver, ending, category and week
-     * @description Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, a `subjectKind` (`task` or `pull_request`), and one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver, byEndedBy, byCategory, trend }` (`byEndedBy` keys are the `endedBy` values, plus `open` for episodes not yet ended). Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category` and expected `resolver`, and `byCategory` is keyed by category. `trend` has one entry per week (Monday start, `weekStart` as a date in America/Los_Angeles) from `from` (else the earliest matching episode) to `to` (else now, and never past now), quiet weeks included, with episodes started and total time blocked per category in the week each episode started; it is empty with no `from` and no episodes. The trend is held to 1970 onwards and to the latest 520 weeks of the window; the other groups are not cut. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list. `400` on a bad timestamp, `category` or `subjectKind`.
+     * @description Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, a `subjectKind` (`task` or `pull_request`), and one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver, byEndedBy, byCategory, trend, reasonSources }` (`reasonSources` counts how the reasons of the same episodes arrived: `sent`, `parsed`, `missing`, `notRecorded` for those with no recorded source, and `missingByMethod`) (`byEndedBy` keys are the `endedBy` values, plus `open` for episodes not yet ended). Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category` and expected `resolver`, and `byCategory` is keyed by category. `trend` has one entry per week (Monday start, `weekStart` as a date in America/Los_Angeles) from `from` (else the earliest matching episode) to `to` (else now, and never past now), quiet weeks included, with episodes started and total time blocked per category in the week each episode started; it is empty with no `from` and no episodes. The trend is held to 1970 onwards and to the latest 520 weeks of the window; the other groups are not cut. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list. `400` on a bad timestamp, `category` or `subjectKind`.
      */
     get: {
       parameters: {
@@ -9334,6 +9334,16 @@ export interface components {
         | "unnamed";
       hitl: boolean;
       groupKey: string | null;
+      /**
+       * @description How the reason arrived; null with SHIPWRIGHT_BLOCK_REASON_REQUIRED=off, and on episodes opened before it was stored.
+       * @enum {string|null}
+       */
+      reasonSource: "sent" | "parsed" | "missing" | null;
+      /**
+       * @description Method of the write that opened the episode; null on episodes opened before it was stored.
+       * @example fail
+       */
+      startedMethod: string | null;
       /** @example 2026-12-01T00:00:00.000Z */
       startTime: string;
       endTime: string | null;
@@ -9362,6 +9372,7 @@ export interface components {
       byCategory: components["schemas"]["BlockSummaryGroup"][];
       /** @description One entry per week of the window, oldest first, quiet weeks included. */
       trend: components["schemas"]["BlockTrendWeek"][];
+      reasonSources: components["schemas"]["BlockReasonSources"];
     };
     BlockReasonSummaryGroup: components["schemas"]["BlockSummaryGroup"] & {
       /**
@@ -9425,6 +9436,22 @@ export interface components {
           | "unnamed";
         episodes: number;
         totalDurationMs: number;
+      }[];
+    };
+    BlockReasonSources: {
+      /** @description Episodes whose writer sent a reason code. */
+      sent: number;
+      /** @description Episodes whose code was read from the reason text. */
+      parsed: number;
+      /** @description Episodes whose reason text was blank or matched nothing. */
+      missing: number;
+      /** @description Episodes with no recorded source (switch off, or opened before it was stored); in none of the other counts. */
+      notRecorded: number;
+      /** @description `missing` episodes by writing method, most first; `unknown` when no method was stored. */
+      missingByMethod: {
+        /** @example update */
+        method: string;
+        episodes: number;
       }[];
     };
     EditedAfterPlanningResponse: {

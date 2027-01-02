@@ -3,6 +3,7 @@ import {
   deriveCheckName,
   episodeDurationMs,
   mainRedGroupKey,
+  summarizeReasonSources,
 } from "./block-episode-service.ts";
 
 describe("block-episode-service helpers", () => {
@@ -30,5 +31,44 @@ describe("block-episode-service helpers", () => {
       }),
     ).toBe(5000);
     expect(episodeDurationMs({ startTime: s, endTime: null })).toBeNull();
+  });
+});
+
+describe("summarizeReasonSources", () => {
+  const row = (
+    reasonSource: "sent" | "parsed" | "missing" | null,
+    startedMethod: string | null = null,
+  ) => ({ reasonSource, startedMethod });
+
+  it("counts each source and keeps unrecorded episodes apart", () => {
+    expect(
+      summarizeReasonSources([
+        row("sent", "fail"),
+        row("sent", "update"),
+        row("parsed", "fail"),
+        row(null, "fail"),
+      ]),
+    ).toEqual({
+      sent: 2,
+      parsed: 1,
+      missing: 0,
+      notRecorded: 1,
+      missingByMethod: [],
+    });
+  });
+
+  it("groups missing by method, most first, with no method as unknown", () => {
+    expect(
+      summarizeReasonSources([
+        row("missing", "update"),
+        row("missing", "fail"),
+        row("missing", "update"),
+        row("missing", null),
+      ]).missingByMethod,
+    ).toEqual([
+      { method: "update", episodes: 2 },
+      { method: "fail", episodes: 1 },
+      { method: "unknown", episodes: 1 },
+    ]);
   });
 });
