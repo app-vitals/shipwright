@@ -7,6 +7,7 @@ import {
   kindLabel,
   maskValue,
   normalizeValue,
+  pieceSource,
 } from "./classify.ts";
 import { githubToken } from "./github-token.fixture.ts";
 
@@ -263,6 +264,65 @@ describe("maskValue", () => {
         last4: end.slice(-4),
         fingerprint: expect.any(String),
       });
+  });
+});
+
+describe("maskValue: private key matches with no isolated secret", () => {
+  const armor = (edge: string, type = "") =>
+    j("-----", edge, " ", type, "PRIVATE KEY-----");
+  const body = "Q7w2E9r4T1y6U3i8".repeat(4);
+  const printOnly = (v: string) => ({
+    fingerprint: createHash("sha256").update(normalizeValue(v)).digest("hex"),
+  });
+  const encrypted = String(
+    generateKeyPairSync("ec", {
+      namedCurve: "prime256v1",
+      publicKeyEncoding: { type: "spki", format: "pem" },
+      privateKeyEncoding: {
+        type: "sec1",
+        format: "pem",
+        cipher: "aes-256-cbc",
+        passphrase: "Q7w2E9r4T1y6U3i8",
+      },
+    }).privateKey,
+  ).trim();
+  const pem = (inner: string, type = "") =>
+    `${armor("BEGIN", type)}\n${inner}\n${armor("END", type)}`;
+  const shapes: Record<string, string> = {
+    "encrypted with header lines": encrypted,
+    "encrypted, JSON-escaped": JSON.stringify(encrypted).slice(1, -1),
+    "diff output with a hyphen in the body": pem(`-${body}\n+${body}`),
+    "grep output": pem(`key.pem-2-${body}`, "RSA "),
+    "two headers": `${armor("BEGIN")} see ${pem(body)}`,
+    "lowercase armor": pem(`${body}-1`).toLowerCase(),
+    "armored block": pem(`Comment: a-b\n${body}`, "PGP ").replaceAll(
+      "KEY-----",
+      "KEY BLOCK-----",
+    ),
+    "no key in it": `${armor("BEGIN")} is the marker we look for - see ${armor("END")}`,
+  };
+
+  for (const [name, value] of Object.entries(shapes))
+    it(`fingerprints without last4 or pieces: ${name}`, () => {
+      expect(maskValue(value)).toEqual(printOnly(value));
+      expect(pieceSource(value)).toBeUndefined();
+    });
+
+  it("gives nothing for a normalized body under the minimum length", () => {
+    const short = "Q7w2-E9r4";
+    for (const v of [
+      pem(short),
+      pem(short, "ENCRYPTED "),
+      pem(short).toLowerCase(),
+      pem(short).replaceAll("PRIVATE", "X_PRIVATE"),
+      `${armor("BEGIN")}\n${armor("BEGIN")}\n${short}`,
+      armor("BEGIN"),
+    ])
+      expect([v, maskValue(v)]).toEqual([v, {}]);
+  });
+
+  it("gives nothing for the same text without a private key header", () => {
+    expect(maskValue(`see - ${body}`)).toEqual({});
   });
 });
 
