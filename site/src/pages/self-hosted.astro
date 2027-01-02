@@ -6,7 +6,8 @@
 // safe-to-print register (2026-07-14), re-verified against vendor primary
 // sources on 2026-10-02 (Cursor and Factory rows updated) and again on 2026-11-02
 // (Factory, OpenHands and Cursor rows updated) and again on 2026-12-02 (Cursor row
-// renamed Grok Build), and cited inline.
+// renamed Grok Build), and cited inline. Re-verified 2027-01-02 (Grok Build row
+// updated).
 // Re-verify before any future edit — see site/brand/MESSAGING.md D10 for the surface-scoped
 // competitor-naming policy this page operates under. OpenCode is
 // deliberately not named (unverified — never-print list).
@@ -17,7 +18,7 @@ import ComparisonTable from "../components/ComparisonTable.astro";
 import TryItCta from "../components/TryItCta.astro";
 import { escapeHtml } from "../lib/html-escape";
 
-const verifiedDate = "December 2, 2026";
+const verifiedDate = "January 2, 2027";
 
 // Sources (Appendix, devin-alternative-positioning-research.md).
 const src = {
@@ -25,6 +26,8 @@ const src = {
   cursorSelfHosted: "https://docs.grok.com/build/agents-window/cloud-agent/self-hosted",
   cursorAgentSdk: "https://docs.grok.com/build/agents-window/agent-sdk/deployment",
   grokRename: "https://grok.com/news/cursor-is-now-grok-build",
+  grokPlanMode: "https://docs.grok.com/build/agents-window/agent/plan-mode",
+  cursorLiveApps: "https://cursor.com/changelog/build-live-apps",
   openhandsPricing: "https://www.openhands.dev/pricing",
   openhandsLicense: "https://github.com/OpenHands/OpenHands/blob/main/LICENSE",
   openhandsEnterprise: "https://github.com/OpenHands/enterprise",
@@ -83,8 +86,8 @@ const architectureRows = [
     license: "Proprietary",
     architecture: "Hybrid — no documented customer-controlled control plane.",
     detail:
-      "Self-hosted machines keep your codebase, build outputs and secrets on your own infrastructure, and the agent runs tool calls there, but Grok Build runs the agent loop, inference and planning. Its Agent SDK can be self-hosted, yet still signs in to the Grok Build API. No spec phase, no deploy stage.",
-    citation: [src.cursor, src.cursorSelfHosted, src.cursorAgentSdk, src.grokRename],
+      "Self-hosted machines keep your codebase, build outputs and secrets on your own infrastructure, and the agent runs tool calls there, but Grok Build runs the agent loop, inference and planning. Its Agent SDK can be self-hosted, yet still signs in to the Grok Build API. Plan review is opt-in, and app publishing goes to Grok Build's hosting rather than yours.",
+    citation: [src.cursor, src.cursorSelfHosted, src.cursorAgentSdk, src.grokRename, src.grokPlanMode, src.cursorLiveApps],
     self: false,
   },
   {
