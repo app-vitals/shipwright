@@ -17,6 +17,7 @@ import type {
   AdherenceTrend,
   RunsSummary,
 } from "./lib/admin-metrics-client.ts";
+import type { BlockedWork } from "./lib/blocked-work.ts";
 import type { CsvCell } from "./lib/csv.ts";
 import type {
   MissedPr,
@@ -26,6 +27,7 @@ import type {
 import type { SiblingUsefulnessResult } from "./lib/sibling-usefulness.ts";
 import type { StageNumbers } from "./lib/stage-metrics.ts";
 import type {
+  BlockSubjectKind,
   ReadinessCatalogueRecord,
   ReadinessSummaryRecord,
   ReviewPassSummaryRecord,
@@ -238,7 +240,8 @@ export type QualityExportGroup =
   | "quality/reviewers"
   | "quality/plan"
   | "quality/adherence"
-  | "quality/adherence-skipped";
+  | "quality/adherence-skipped"
+  | "quality/blocks";
 
 export const QUALITY_EXPORT_COLUMNS: Record<
   QualityExportGroup,
@@ -317,6 +320,19 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "step_title",
     "reason",
     "reason_source",
+  ],
+  "quality/blocks": [
+    "subject_kind",
+    "subject_id",
+    "repo",
+    "category",
+    "code",
+    "resolver",
+    "start",
+    "end",
+    "duration_ms",
+    "ended_by",
+    "reason",
   ],
 };
 
@@ -441,6 +457,18 @@ export interface MetricsProvider {
     scope: Scope,
     range: QueryDateRange,
   ): Promise<ReviewPassSummaryRecord>;
+  /**
+   * Blocked work (Quality tab) over `range`: headline, categories with their
+   * reason codes, weekly trend, top unnamed reason texts and the tasks waiting
+   * on an earlier task now. `subjectKind` omitted means tasks and PR records.
+   * Optional: the /metrics/quality/blocks route answers 501 when a provider
+   * lacks it.
+   */
+  blockedWork?(
+    scope: Scope,
+    range: QueryDateRange,
+    subjectKind?: BlockSubjectKind,
+  ): Promise<BlockedWork>;
   /**
    * Sibling usefulness per repo over `range`: reviews with siblings offered or
    * opened, advisory findings and their verified share, advisory findings no

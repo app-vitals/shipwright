@@ -149,6 +149,11 @@ describe("metrics route authentication sweep", () => {
         (r) => r.method === "GET" && r.path === "/metrics/quality/adherence",
       ),
     ).toBe(true);
+    expect(
+      app.routes.some(
+        (r) => r.method === "GET" && r.path === "/metrics/quality/blocks",
+      ),
+    ).toBe(true);
     for (const sub of ["trend", "compare", "skipped", "runs"]) {
       expect(
         app.routes.some(

@@ -31,6 +31,7 @@ import type { components } from "../../../admin/src/coding/task-store-types.ts";
 type TaskSchema = components["schemas"]["Task"];
 type PullRequestSchema = components["schemas"]["PullRequest"];
 type ReviewFindingSchema = components["schemas"]["ReviewFinding"];
+type BlockSummarySchema = components["schemas"]["BlockSummaryResponse"];
 
 /** Fields required on the generated Task schema that TaskRecord treats as optional. */
 type TaskOptionalOverrides = Pick<TaskSchema, "createdAt">;
@@ -407,6 +408,27 @@ const EXPORT_PR_KEYS = {
 export const EXPORT_PR_FIELDS = Object.keys(
   EXPORT_PR_KEYS,
 ) as (keyof typeof EXPORT_PR_KEYS)[];
+
+// ─── Block-episode reads (Quality tab: blocked work) ─────────────────────────
+
+/** One episode of GET /block-episodes. */
+export type BlockEpisodeRecord = components["schemas"]["BlockEpisode"];
+
+/** One group of the summary; `key` is a category or a reason code. */
+export type BlockGroupRecord = components["schemas"]["BlockSummaryGroup"];
+
+/** GET /block-episodes/summary. */
+export type BlockSummaryRecord = BlockSummarySchema;
+
+export type BlockSubjectKind = BlockEpisodeRecord["subjectKind"];
+
+/** Episodes started in [from, to] (both inclusive). */
+export interface BlockEpisodeQuery extends AccountScope {
+  repo?: RepoScope;
+  subjectKind?: BlockSubjectKind;
+  from?: string;
+  to?: string;
+}
 
 // ─── Reviewer findings export read (Quality tab export) ──────────────────────
 
@@ -1010,6 +1032,22 @@ export interface TaskStoreClient {
   listAdvisorySiblingFindings(
     params: SiblingUsageQuery,
   ): Promise<AdvisorySiblingFindingRecord[]>;
+  /** Block episodes summarised (GET /block-episodes/summary). */
+  getBlockSummary(params: BlockEpisodeQuery): Promise<BlockSummaryRecord>;
+  /**
+   * Block episodes (GET /block-episodes), newest first per repo, one page per
+   * yield, every page, read fresh.
+   */
+  listBlockEpisodePages(
+    params: BlockEpisodeQuery & { reasonCode?: string },
+  ): AsyncIterable<BlockEpisodeRecord[]>;
+  /**
+   * Tasks waiting on an earlier task right now (GET /blocked-summary's waiting
+   * split). Waiting is not blocked, and has no range.
+   */
+  getWaitingOnDependencyCount(
+    params: AccountScope & { repo?: RepoScope },
+  ): Promise<number>;
   /** Verification checks counted by check name and status (GET /verification-checks/summary). */
   getVerificationCheckSummary(
     params: VerificationCheckSummaryQuery,
@@ -1640,6 +1678,84 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         until: params.until,
         accountId: this.account(params.accountId),
       })}`,
+    );
+  }
+
+  async getBlockSummary(
+    params: BlockEpisodeQuery,
+  ): Promise<BlockSummaryRecord> {
+    // An empty repo list matches nothing; sending no `repo` would match all.
+    if (isEmptyScope(params.repo)) {
+      return {
+        byReasonCode: [],
+        byResolver: [],
+        byEndedBy: [],
+        byCategory: [],
+        trend: [],
+      };
+    }
+    return this.fetch<BlockSummaryRecord>(
+      `/block-episodes/summary${HttpTaskStoreClient.query({
+        repo: params.repo,
+        subjectKind: params.subjectKind,
+        from: params.from,
+        to: params.to,
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+  }
+
+  async *listBlockEpisodePages(
+    params: BlockEpisodeQuery & { reasonCode?: string },
+  ): AsyncGenerator<BlockEpisodeRecord[], void, undefined> {
+    if (isEmptyScope(params.repo)) return;
+    // The list takes one repo, so several repos are walked one after another.
+    const repos =
+      typeof params.repo === "string" || params.repo === undefined
+        ? [params.repo]
+        : params.repo;
+    for (const repo of repos) {
+      let cursor: string | null = null;
+      do {
+        const res: {
+          episodes: BlockEpisodeRecord[];
+          nextCursor: string | null;
+        } = await this.fetch(
+          `/block-episodes${HttpTaskStoreClient.query({
+            repo,
+            subjectKind: params.subjectKind,
+            reasonCode: params.reasonCode,
+            from: params.from,
+            to: params.to,
+            accountId: this.account(params.accountId),
+            limit: "500",
+            cursor: cursor ?? undefined,
+          })}`,
+          { "Cache-Control": "no-cache" },
+        );
+        if (res.episodes.length > 0) yield res.episodes;
+        cursor = res.nextCursor ?? null;
+      } while (cursor !== null);
+    }
+  }
+
+  async getWaitingOnDependencyCount(
+    params: AccountScope & { repo?: RepoScope },
+  ): Promise<number> {
+    if (isEmptyScope(params.repo)) return 0;
+    // Counts cover every item; `limit=1` keeps the item list small.
+    const res = await this.fetch<{
+      waiting: { byState: { key: string; count: number }[] };
+    }>(
+      `/blocked-summary${HttpTaskStoreClient.query({
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+        limit: "1",
+      })}`,
+    );
+    return (
+      res.waiting.byState.find((g) => g.key === "waiting_on_dependency")
+        ?.count ?? 0
     );
   }
 

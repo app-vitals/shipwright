@@ -22,6 +22,9 @@ import { qualityPrAnchor } from "../lib/perfect-pr.ts";
 import {
   type AccountScope,
   type AdvisorySiblingFindingRecord,
+  type BlockEpisodeQuery,
+  type BlockEpisodeRecord,
+  type BlockSummaryRecord,
   type CoverageSnapshotRecord,
   type CronTaskQuery,
   type EditedAfterPlanningQuery,
@@ -84,6 +87,21 @@ const EMPTY_READINESS: ReadinessSummaryRecord = {
   rescorePendingCount: 0,
   levelDistribution: { "0": 0, "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
   repos: [],
+  trend: [],
+};
+
+/** Canned block-episode data (rows may carry accountId). */
+export interface RecordedBlocks {
+  summary?: BlockSummaryRecord;
+  episodes?: BlockEpisodeRecord[];
+  waitingOnDependency?: number;
+}
+
+const EMPTY_BLOCK_SUMMARY: BlockSummaryRecord = {
+  byReasonCode: [],
+  byResolver: [],
+  byEndedBy: [],
+  byCategory: [],
   trend: [],
 };
 
@@ -169,7 +187,37 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
       string,
       ReviewPassVersionRecord[]
     > = {},
+    /** Canned block-episode reads (Quality tab: blocked work). */
+    private readonly blocks: RecordedBlocks = {},
   ) {}
+
+  /** The canned summary; the double does not re-aggregate. */
+  async getBlockSummary(
+    _params: BlockEpisodeQuery,
+  ): Promise<BlockSummaryRecord> {
+    return this.blocks.summary ?? EMPTY_BLOCK_SUMMARY;
+  }
+
+  /** Episodes filtered like the live list, cut into pages of `exportPageSize`. */
+  async *listBlockEpisodePages(
+    params: BlockEpisodeQuery & { reasonCode?: string },
+  ): AsyncGenerator<BlockEpisodeRecord[], void, undefined> {
+    const rows = (this.blocks.episodes ?? []).filter(
+      (e) =>
+        inAccount(e, params.accountId) &&
+        matchesRepo(e.repo, params.repo) &&
+        (!params.subjectKind || e.subjectKind === params.subjectKind) &&
+        (!params.reasonCode || e.reasonCode === params.reasonCode) &&
+        inWindow(e.startTime, params),
+    );
+    for (let i = 0; i < rows.length; i += this.exportPageSize) {
+      yield rows.slice(i, i + this.exportPageSize);
+    }
+  }
+
+  async getWaitingOnDependencyCount(_params: AccountScope): Promise<number> {
+    return this.blocks.waitingOnDependency ?? 0;
+  }
 
   /** Tasks created in [from, to], like the live store's createdFrom/createdTo, stage-projected. */
   async listStageTasks(params: {
@@ -686,6 +734,25 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   listAdvisorySiblingFindings(params: SiblingUsageQuery) {
     this.record("listAdvisorySiblingFindings", params);
     return this.inner.listAdvisorySiblingFindings(params);
+  }
+
+  getBlockSummary(params: BlockEpisodeQuery) {
+    this.record("getBlockSummary", params);
+    return this.inner.getBlockSummary(params);
+  }
+
+  listBlockEpisodePages(
+    params: Parameters<TaskStoreClient["listBlockEpisodePages"]>[0],
+  ) {
+    this.record("listBlockEpisodePages", params);
+    return this.inner.listBlockEpisodePages(params);
+  }
+
+  getWaitingOnDependencyCount(
+    params: Parameters<TaskStoreClient["getWaitingOnDependencyCount"]>[0],
+  ) {
+    this.record("getWaitingOnDependencyCount", params);
+    return this.inner.getWaitingOnDependencyCount(params);
   }
 
   getVerificationCheckSummary(params: VerificationCheckSummaryQuery) {

@@ -29,6 +29,12 @@ import {
   type RunsSummary,
   type TokenAggregate,
 } from "../lib/admin-metrics-client.ts";
+import {
+  type BlockedWork,
+  buildBlockedWork,
+  createReasonTextCounter,
+  TOP_UNNAMED_TEXTS,
+} from "../lib/blocked-work.ts";
 import { type Clock, SystemClock } from "../lib/clock.ts";
 import { CoalescingCache } from "../lib/coalescing-cache.ts";
 import type { CsvCell } from "../lib/csv.ts";
@@ -53,6 +59,7 @@ import {
   slotOf,
 } from "../lib/system-cron-buckets.ts";
 import {
+  type BlockSubjectKind,
   DEFAULT_READINESS_CHANGE_WINDOW,
   inWindow,
   matchesRepo,
@@ -622,6 +629,39 @@ export class TaskStoreProvider implements MetricsProvider {
         return this.exportAdherence(range);
       case "quality/adherence-skipped":
         return this.exportSkippedSteps(range);
+      case "quality/blocks":
+        return this.exportBlockEpisodes(win);
+    }
+  }
+
+  /**
+   * One line per block episode started in the range, read a page at a time
+   * and yielded as read. `duration_ms` of an open episode is its elapsed time.
+   */
+  private async *exportBlockEpisodes(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    for await (const page of this.taskStore.listBlockEpisodePages({
+      ...win,
+      repo: this.repoScope,
+      ...this.scope(),
+    })) {
+      for (const e of page) {
+        yield [
+          e.subjectKind,
+          e.subjectId,
+          e.repo,
+          e.category,
+          e.reasonCode,
+          e.resolver,
+          e.startTime,
+          e.endTime,
+          e.durationMs,
+          e.endedBy,
+          e.reasonText,
+        ];
+      }
     }
   }
 
@@ -1289,6 +1329,59 @@ export class TaskStoreProvider implements MetricsProvider {
           ),
         );
         return mergeReviewPassSummaries(parts);
+      },
+    );
+  }
+
+  /**
+   * Blocked work: the task store's episode summary, the unnamed reason texts
+   * counted over every page of the `unclassified` episodes, and the number of
+   * tasks waiting on an earlier task. Shaping lives in lib/blocked-work.ts.
+   */
+  async blockedWork(
+    scope: Scope,
+    range: QueryDateRange,
+    subjectKind?: BlockSubjectKind,
+  ): Promise<BlockedWork> {
+    const view = this.forView(scope.account, scope.repos);
+    if (view !== this) {
+      return view.blockedWork(OWN_SCOPE, range, subjectKind);
+    }
+    const win = resolveQueryRange(range, this.clock);
+    return this.cache.get(
+      readKey({
+        kind: "blockedWork",
+        ...win,
+        scope: repoKey(this.repoScope),
+        account: this.account,
+        subjectKind,
+      }),
+      async () => {
+        const narrow = { repo: this.repoScope, ...this.scope() };
+        const query = {
+          ...win,
+          ...narrow,
+          ...(subjectKind ? { subjectKind } : {}),
+        };
+        const unnamed = async () => {
+          const counter = createReasonTextCounter();
+          for await (const page of this.taskStore.listBlockEpisodePages({
+            ...query,
+            reasonCode: "unclassified",
+          })) {
+            for (const e of page) counter.add(e.reasonText);
+          }
+          return counter.top(TOP_UNNAMED_TEXTS);
+        };
+        const [summary, texts, waiting] = await Promise.all([
+          this.taskStore.getBlockSummary(query),
+          unnamed(),
+          // Only tasks wait; a PR-records-only view has none.
+          subjectKind === "pull_request"
+            ? 0
+            : this.taskStore.getWaitingOnDependencyCount(narrow),
+        ]);
+        return buildBlockedWork(summary, texts, waiting);
       },
     );
   }

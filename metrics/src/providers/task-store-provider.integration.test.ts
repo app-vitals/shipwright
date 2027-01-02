@@ -160,6 +160,22 @@ class CountingTaskStoreClient implements TaskStoreClient {
     return this.inner.getReviewPassSummary(params);
   }
 
+  getBlockSummary(params: Parameters<TaskStoreClient["getBlockSummary"]>[0]) {
+    return this.inner.getBlockSummary(params);
+  }
+
+  listBlockEpisodePages(
+    params: Parameters<TaskStoreClient["listBlockEpisodePages"]>[0],
+  ) {
+    return this.inner.listBlockEpisodePages(params);
+  }
+
+  getWaitingOnDependencyCount(
+    params: Parameters<TaskStoreClient["getWaitingOnDependencyCount"]>[0],
+  ) {
+    return this.inner.getWaitingOnDependencyCount(params);
+  }
+
   getVerificationCheckSummary(
     params: Parameters<TaskStoreClient["getVerificationCheckSummary"]>[0],
   ) {
