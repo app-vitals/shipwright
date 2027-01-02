@@ -277,6 +277,56 @@ describe("plugin block instructions", () => {
   });
 });
 
+describe("block instructions whose reason text is filled in at run time", () => {
+  /** No fixed text to parse, so the code each one sends is pinned here. */
+  const PINNED: readonly (readonly [
+    file: string,
+    snippet: string,
+    codes: readonly string[],
+  ])[] = [
+    [
+      "skills/merge/SKILL.md",
+      'BLOCK_REASON="{BLOCK_REASON}"',
+      // The task payload, then the PR-record payload.
+      ["post_merge_ci_failed", "post_merge_ci_failed"],
+    ],
+    [
+      "references/dev-task/non-retryable-failures.md",
+      '--arg r "$REASON"',
+      ["api_call_failed"],
+    ],
+    [
+      "skills/dev-task/SKILL.md",
+      "naming the endpoint and status",
+      ["api_call_failed"],
+    ],
+    [
+      "skills/dev-command/SKILL.md",
+      "naming the endpoint and status",
+      ["api_call_failed"],
+    ],
+  ];
+
+  for (const [file, snippet, codes] of PINNED) {
+    it(`${file} sends ${codes[0]}`, () => {
+      const found = instructions.filter(
+        (i) => i.file === file && i.segment.text.includes(snippet),
+      );
+      expect(found.map((i) => sentCodes(i.segment.text))).toEqual([[...codes]]);
+    });
+  }
+});
+
+describe("the task-store skill's `other` rule", () => {
+  // The store does not check the length, so this sentence alone carries the rule.
+  it("allows `other` only when no code fits, with 20 characters of reason", () => {
+    const skill = files.find((f) => f.file === "skills/task-store/SKILL.md");
+    expect(skill?.source.replace(/\s+/g, " ")).toMatch(
+      /Use `other` only when none fits, with reason text of at least 20 characters/,
+    );
+  });
+});
+
 describe("the block-instruction detector", () => {
   const check = (text: string): string[] => problems({ text, fenced: false });
 

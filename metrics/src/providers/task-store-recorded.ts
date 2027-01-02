@@ -200,14 +200,14 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
 
   /** Episodes filtered like the live list, cut into pages of `exportPageSize`. */
   async *listBlockEpisodePages(
-    params: BlockEpisodeQuery & { reasonCode?: string },
+    params: BlockEpisodeQuery & { category?: string },
   ): AsyncGenerator<BlockEpisodeRecord[], void, undefined> {
     const rows = (this.blocks.episodes ?? []).filter(
       (e) =>
         inAccount(e, params.accountId) &&
         matchesRepo(e.repo, params.repo) &&
         (!params.subjectKind || e.subjectKind === params.subjectKind) &&
-        (!params.reasonCode || e.reasonCode === params.reasonCode) &&
+        (!params.category || e.category === params.category) &&
         inWindow(e.startTime, params),
     );
     for (let i = 0; i < rows.length; i += this.exportPageSize) {

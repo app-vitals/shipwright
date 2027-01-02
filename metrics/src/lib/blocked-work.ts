@@ -13,7 +13,7 @@ import type {
 export const TOP_UNNAMED_TEXTS = 10;
 
 /** The task store's category for reasons nobody has named. */
-const UNNAMED_CATEGORY = "unnamed";
+export const UNNAMED_CATEGORY = "unnamed";
 
 /** A digit run, or a commit id: 7 to 40 hex characters holding a digit. */
 const VARIABLE_PART = /\b(?=[a-f]*\d)[0-9a-f]{7,40}\b|\d+/gi;
