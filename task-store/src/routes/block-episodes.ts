@@ -5,7 +5,7 @@
  *
  * Routes (mounted at /block-episodes):
  *   GET /          ?repo=&reasonCode=&resolver=&category=&subjectKind=&subjectId=&state=open|closed&from=&to=&limit=&cursor=
- *   GET /summary   ?repo=&repo=&category=&from=&to= (repo repeatable) — grouped by reason code, resolver and ending
+ *   GET /summary   ?repo=&repo=&category=&subjectKind=&from=&to= (repo repeatable) — grouped by reason code, resolver, ending, category and week
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
@@ -13,6 +13,7 @@ import { principalFromContext } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import {
   type BlockEpisodeReadServiceLike,
+  type BlockSubjectKindName,
   DEFAULT_LIST_LIMIT,
 } from "../block-episode-service.ts";
 import { BadRequestError } from "../errors.ts";
@@ -55,9 +56,10 @@ const summaryRoute = createRoute({
   method: "get",
   path: "/summary",
   tags: ["Block Episodes"],
-  summary: "Summarise block episodes by reason code, resolver and ending",
+  summary:
+    "Summarise block episodes by reason code, resolver, ending, category and week",
   description:
-    "Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, and to one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver, byEndedBy }` (`byEndedBy` keys are the `endedBy` values, plus `open` for episodes not yet ended). Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
+    "Over episodes started in the `from`/`to` window (optionally narrowed to a `category`, a `subjectKind` (`task` or `pull_request`), and one or more `repo` params; repeat `repo` for several, merged into one set of groups), returns `{ byReasonCode, byResolver, byEndedBy, byCategory, trend }` (`byEndedBy` keys are the `endedBy` values, plus `open` for episodes not yet ended). Reason code, resolver and category are read as on the list; each `byReasonCode` group carries its `category`, and `byCategory` is keyed by category. `trend` has one entry per week (Monday start, `weekStart` as a date in America/Los_Angeles) from `from` (else the earliest matching episode) to `to` (else now, and never past now), quiet weeks included, with episodes started and total time blocked per category in the week each episode started; it is empty with no `from` and no episodes. The trend is held to 1970 onwards and to the latest 520 weeks of the window; the other groups are not cut. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list. `400` on a bad timestamp, `category` or `subjectKind`.",
   request: { query: BlockEpisodeSummaryQuerySchema },
   responses: {
     200: {
@@ -90,6 +92,16 @@ function parseCategory(raw: string | undefined): ReasonCategory | undefined {
   return raw;
 }
 
+function parseSubjectKind(
+  raw: string | undefined,
+): BlockSubjectKindName | undefined {
+  if (!raw) return undefined;
+  if (raw !== "task" && raw !== "pull_request") {
+    throw new BadRequestError("subjectKind must be 'task' or 'pull_request'");
+  }
+  return raw;
+}
+
 export function createBlockEpisodesRoutes(
   service: BlockEpisodeReadServiceLike,
 ): OpenAPIHono<TaskStoreAuthEnv> {
@@ -101,13 +113,7 @@ export function createBlockEpisodesRoutes(
     if (q.state && q.state !== "open" && q.state !== "closed") {
       throw new BadRequestError("state must be 'open' or 'closed'");
     }
-    if (
-      q.subjectKind &&
-      q.subjectKind !== "task" &&
-      q.subjectKind !== "pull_request"
-    ) {
-      throw new BadRequestError("subjectKind must be 'task' or 'pull_request'");
-    }
+    const subjectKind = parseSubjectKind(q.subjectKind);
     let limit: number | undefined;
     if (q.limit !== undefined) {
       limit = Number(q.limit);
@@ -121,8 +127,7 @@ export function createBlockEpisodesRoutes(
         reasonCode: q.reasonCode || undefined,
         resolver: q.resolver || undefined,
         category: parseCategory(q.category),
-        subjectKind:
-          (q.subjectKind as "task" | "pull_request" | undefined) || undefined,
+        subjectKind,
         subjectId: q.subjectId || undefined,
         state: (q.state as "open" | "closed" | undefined) || undefined,
         from: parseDate("from", q.from),
@@ -151,6 +156,7 @@ export function createBlockEpisodesRoutes(
         from: parseDate("from", q.from),
         to: parseDate("to", q.to),
         category: parseCategory(q.category),
+        subjectKind: parseSubjectKind(q.subjectKind),
       },
       principalFromContext(c),
     );

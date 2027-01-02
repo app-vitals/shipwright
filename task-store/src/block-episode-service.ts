@@ -21,6 +21,7 @@ import {
   classifyBlockReason,
   deriveReasonCode,
   parseMainRedGroupKey,
+  REASON_CATEGORY_NAMES,
   type ReasonCategory,
   resolverFor,
   UNCLASSIFIED,
@@ -109,13 +110,12 @@ export interface BlockEpisodeFilter {
   from?: Date;
   to?: Date;
   category?: ReasonCategory;
+  subjectKind?: BlockSubjectKindName;
 }
 
 export interface ListEpisodesQuery extends BlockEpisodeFilter {
   reasonCode?: string;
   resolver?: string;
-  /** Narrow to one subject: `task` or `pull_request`. */
-  subjectKind?: "task" | "pull_request";
   /** Narrow to one subject id (a task id, or a PR record id). */
   subjectId?: string;
   state?: "open" | "closed";
@@ -149,11 +149,25 @@ export type BlockReasonSummaryGroup = BlockSummaryGroup & {
   category: ReasonCategory;
 };
 
+/** One week of the summary trend, Monday start in the reporting time zone. */
+export interface BlockTrendWeek {
+  /** Monday of the week, YYYY-MM-DD. */
+  weekStart: string;
+  /** Categories with an episode started that week; empty for a quiet week. */
+  categories: {
+    category: ReasonCategory;
+    episodes: number;
+    totalDurationMs: number;
+  }[];
+}
+
 export interface BlockSummary {
   byReasonCode: BlockReasonSummaryGroup[];
   byResolver: BlockSummaryGroup[];
   /** Keys are the `endedBy` values, plus `open` for episodes not yet ended. */
   byEndedBy: BlockSummaryGroup[];
+  byCategory: BlockSummaryGroup[];
+  trend: BlockTrendWeek[];
 }
 
 export interface BlockEpisodeReadServiceLike {
@@ -173,6 +187,86 @@ export interface BlockEpisodeReadServiceLike {
 
 export const DEFAULT_LIST_LIMIT = 50;
 export const MAX_LIST_LIMIT = 500;
+
+/** The zone the metrics reads report in; trend weeks follow its calendar. */
+const REPORTING_TZ = "America/Los_Angeles";
+/** Ten years; a wider trend window keeps only its latest weeks. */
+export const MAX_TREND_WEEKS = 520;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+const DAY_FORMAT = new Intl.DateTimeFormat("en-CA", { timeZone: REPORTING_TZ });
+
+/**
+ * Monday (YYYY-MM-DD) of the reporting-zone week holding `at`. Calendar-date
+ * arithmetic on the local day, so DST does not move a boundary.
+ */
+function weekStartOf(at: Date): string {
+  const d = new Date(`${DAY_FORMAT.format(at)}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+function groupRows<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const r of rows) {
+    const k = keyOf(r);
+    const g = groups.get(k);
+    if (g) g.push(r);
+    else groups.set(k, [r]);
+  }
+  return groups;
+}
+
+/**
+ * Every week from `from` (else the earliest row) to `to`, no gaps. The window
+ * is held to 1970 onwards and to its latest MAX_TREND_WEEKS weeks, so an
+ * "all time" range cannot build an unbounded list.
+ */
+function weeklyTrend(
+  rows: { e: ClassifiedEpisodeRow; ms: number }[],
+  from: Date | undefined,
+  to: Date,
+): BlockTrendWeek[] {
+  const requested =
+    from?.getTime() ??
+    rows.reduce((min, r) => Math.min(min, r.e.startTime.getTime()), Infinity);
+  const start = Math.max(
+    requested,
+    to.getTime() - (MAX_TREND_WEEKS - 1) * WEEK_MS,
+    0,
+  );
+  if (start > to.getTime()) return [];
+
+  const byWeek = groupRows(rows, (r) => weekStartOf(r.e.startTime));
+  const last = weekStartOf(to);
+  const weeks: BlockTrendWeek[] = [];
+  const monday = new Date(`${weekStartOf(new Date(start))}T00:00:00.000Z`);
+  let weekStart = monday.toISOString().slice(0, 10);
+  while (weekStart <= last) {
+    const byCategory = groupRows(
+      byWeek.get(weekStart) ?? [],
+      (r) => r.e.category,
+    );
+    weeks.push({
+      weekStart,
+      categories: REASON_CATEGORY_NAMES.flatMap((category) => {
+        const g = byCategory.get(category);
+        return g
+          ? [
+              {
+                category,
+                episodes: g.length,
+                totalDurationMs: g.reduce((a, r) => a + r.ms, 0),
+              },
+            ]
+          : [];
+      }),
+    });
+    monday.setUTCDate(monday.getUTCDate() + 7);
+    weekStart = monday.toISOString().slice(0, 10);
+  }
+  return weeks;
+}
 
 /** Nearest-rank percentile (p in (0,1]) over an ascending-sorted array. */
 export function percentile(sorted: number[], p: number): number {
@@ -221,18 +315,11 @@ function classified(e: BlockEpisodeRow): ClassifiedEpisodeRow {
   };
 }
 
-function summarize(
-  rows: { e: BlockEpisodeRow; ms: number }[],
-  keyOf: (e: BlockEpisodeRow) => string,
+function summarize<E extends BlockEpisodeRow>(
+  rows: { e: E; ms: number }[],
+  keyOf: (e: E) => string,
 ): BlockSummaryGroup[] {
-  const groups = new Map<string, typeof rows>();
-  for (const r of rows) {
-    const k = keyOf(r.e);
-    const g = groups.get(k);
-    if (g) g.push(r);
-    else groups.set(k, [r]);
-  }
-  return [...groups.entries()]
+  return [...groupRows(rows, (r) => keyOf(r.e)).entries()]
     .map(([key, g]) => {
       const sorted = g.map((r) => r.ms).sort((a, b) => a - b);
       return {
@@ -277,6 +364,7 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
     return {
       ...(scope.accountId !== null ? { accountId: scope.accountId } : {}),
       ...repoFilter,
+      ...(q.subjectKind ? { subjectKind: q.subjectKind } : {}),
       ...(q.from || q.to
         ? {
             startTime: {
@@ -286,6 +374,12 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
           }
         : {}),
     };
+  }
+
+  /** `to`, but never later than now: weeks still to come are not buckets. */
+  private trendEnd(to: Date | undefined): Date {
+    const now = this.clock.now();
+    return to && to < now ? to : now;
   }
 
   private durationMs(e: BlockEpisodeRow): number {
@@ -342,7 +436,6 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
     if (!base) return { episodes: [], total: 0, nextCursor: null };
     const narrowed = {
       ...base,
-      ...(query.subjectKind ? { subjectKind: query.subjectKind } : {}),
       ...(query.subjectId ? { subjectId: query.subjectId } : {}),
       ...(query.state === "open" ? { endTime: null } : {}),
       ...(query.state === "closed" ? { endTime: { not: null } } : {}),
@@ -387,8 +480,8 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
   }
 
   /**
-   * Summary over episodes started in the window, by reason code, by resolver and
-   * by how they ended.
+   * Summary over episodes started in the window, by reason code, by resolver,
+   * by how they ended, by category and by week.
    * Percentiles are computed in process over the window's rows (nearest rank for
    * p90); open episodes count elapsed time to the injected clock's now.
    */
@@ -397,7 +490,15 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
     scope: BlockEpisodeScope,
   ): Promise<BlockSummary> {
     const where = this.scopeWhere(query, scope);
-    if (!where) return { byReasonCode: [], byResolver: [], byEndedBy: [] };
+    if (!where) {
+      return {
+        byReasonCode: [],
+        byResolver: [],
+        byEndedBy: [],
+        byCategory: [],
+        trend: [],
+      };
+    }
     const found = (await this.prisma.blockEpisode.findMany({
       where,
     })) as BlockEpisodeRow[];
@@ -412,6 +513,8 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
       })),
       byResolver: summarize(rows, (e) => e.resolver),
       byEndedBy: summarize(rows, (e) => e.endedBy ?? "open"),
+      byCategory: summarize(rows, (e) => e.category),
+      trend: weeklyTrend(rows, query.from, this.trendEnd(query.to)),
     };
   }
 
